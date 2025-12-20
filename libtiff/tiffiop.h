@@ -3742,6 +3742,18 @@ extern "C"
      */
     extern int TIFFInitZSTD(TIFF *tif, int scheme);
 #endif
+#ifdef JPEG2000_SUPPORT
+    /**
+     * @brief Install the OpenJPEG strip, tile and scanline codec.
+     * @ingroup libtiff_private_jpeg2000
+     * @param[in,out] tif TIFF handle with default compression callbacks.
+     * @param[in] scheme COMPRESSION_JP2000, COMPRESSION_APERIO_JP2000_RGB or
+     * COMPRESSION_APERIO_JP2000_YCBCR.
+     * @return 1 on success or 0 if the codec state could not be allocated.
+     */
+    extern int TIFFInitJPEG2000(TIFF *tif, int scheme);
+#endif
+
 #ifdef WEBP_SUPPORT
     /**
      * @brief Allocate WebP codec state and install buffered frame callbacks.

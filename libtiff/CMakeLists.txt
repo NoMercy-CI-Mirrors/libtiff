@@ -71,6 +71,7 @@ set(tiff_lib_SOURCES
         tif_hash_set.c
         tif_jbig.c
         tif_jpeg.c
+        tif_jpeg2000.c
         tif_jpeg_12.c
         tif_jpeg_16.c
         tif_lerc.c
@@ -240,6 +241,10 @@ if(JPEG_SUPPORT)
                          LIBRARIES ${JPEG12_LIBRARIES})
   endif()
 endif()
+if(JPEG2000_SUPPORT)
+  tiff_link_dependency(LINK OpenJPEG::OpenJPEG CMAKE OpenJPEG 2.5 MODULE
+                       PKGCONFIG "libopenjp2 >= 2.5")
+endif()
 if(JBIG_SUPPORT)
   # jbigkit installs no pkg-config module.
   tiff_release_library(_jbig_library JBIG)
@@ -388,8 +393,10 @@ if(tiff-install)
   if(tiff-static)
     set(TIFF_CONFIG_DEPENDENCIES "${tiff_cmake_dependencies}")
     foreach(dep IN LISTS tiff_cmake_dependencies)
-      if(EXISTS "${PROJECT_SOURCE_DIR}/cmake/Find${dep}.cmake")
-        install(FILES "${PROJECT_SOURCE_DIR}/cmake/Find${dep}.cmake"
+      string(REPLACE "|" ";" dep_args "${dep}")
+      list(GET dep_args 0 dep_name)
+      if(EXISTS "${PROJECT_SOURCE_DIR}/cmake/Find${dep_name}.cmake")
+        install(FILES "${PROJECT_SOURCE_DIR}/cmake/Find${dep_name}.cmake"
                 DESTINATION "${TIFF_CONFIGDIR}/modules")
       endif()
     endforeach()

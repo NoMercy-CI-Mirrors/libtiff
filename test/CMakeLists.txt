@@ -32,3 +32,17 @@ if(TIFF_BUILD_UNITTESTS)
   add_subdirectory(unit)
   add_subdirectory(system)
 endif()
+
+# FindOpenJPEG.cmake chooses the right OpenJPEG installation.  The test
+# configures a small project against stand-in packages, so it needs no
+# OpenJPEG installation.
+add_test(NAME cmake_find_openjpeg
+         COMMAND "${CMAKE_COMMAND}"
+                 "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/cmake/find-openjpeg"
+                 "-DMODULE_DIR=${PROJECT_SOURCE_DIR}/cmake"
+                 "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/find-openjpeg"
+                 "-DGENERATOR=${CMAKE_GENERATOR}"
+                 "-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+                 "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+                 -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_find_openjpeg.cmake")
+set_tests_properties(cmake_find_openjpeg PROPERTIES LABELS cmake)

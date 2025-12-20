@@ -57,6 +57,8 @@ Options
   :command:`-c zip` for Deflate compression,
   :command:`-c lzma` for LZMA2 compression,
   :command:`-c jpeg` for baseline JPEG compression,
+  :command:`-c jpeg2000` for lossless JPEG 2000 compression (compression
+  value 34712),
   :command:`-c g3` for CCITT Group 3 (T.4) compression,
   :command:`-c g4` for CCITT Group 4 (T.6) compression, or
   :command:`-c sgilog` for SGILOG compression.

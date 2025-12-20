@@ -79,6 +79,7 @@ libtiff_la_SOURCES = \
 	tif_hash_set.c \
 	tif_jbig.c \
 	tif_jpeg.c \
+	tif_jpeg2000.c \
 	tif_jpeg_12.c \
 	tif_jpeg_16.c \
 	tif_lerc.c \
@@ -130,8 +131,12 @@ endif
 if TIFF_UNITTESTS
 noinst_LTLIBRARIES = libtiff_unit.la
 libtiff_unit_la_SOURCES = $(libtiff_la_SOURCES)
-libtiff_unit_la_CPPFLAGS = $(AM_CPPFLAGS) -DTIFF_DO_NOT_USE_NON_EXT_ALLOC_FUNCTIONS
+libtiff_unit_la_CPPFLAGS = $(AM_CPPFLAGS) $(OPENJPEG_CFLAGS) -DTIFF_DO_NOT_USE_NON_EXT_ALLOC_FUNCTIONS
+libtiff_unit_la_LIBADD = $(OPENJPEG_LIBS)
 endif
+
+libtiff_la_CPPFLAGS = $(AM_CPPFLAGS) $(OPENJPEG_CFLAGS)
+libtiff_la_LIBADD = $(OPENJPEG_LIBS)
 
 libtiff_la_LDFLAGS = \
 	-no-undefined \

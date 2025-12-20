@@ -39,7 +39,9 @@ EXTRA_DIST = \
 	$(REFFILES) \
 	$(IMAGES_EXTRA_DIST) \
 	$(CORPUS_IMAGES) \
-	CMakeLists.txt
+	CMakeLists.txt \
+	cmake/test_find_openjpeg.cmake \
+	cmake/find-openjpeg/CMakeLists.txt
 
 # This list should contain the references files
 # from the 'refs' subdirectory

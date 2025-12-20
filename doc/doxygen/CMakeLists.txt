@@ -72,6 +72,7 @@ set(DOXYGEN_PREDEFINED "TIFF_ATTRIBUTE(x)=" "TIFF_GCC_DEPRECATED="
     "TIFF_ATTRIBUTE_MALLOC=" "TIFF_ATTRIBUTE_ALLOC_SIZE(n)="
     "TIFF_ATTRIBUTE_ALLOC_SIZE2(n,m)=" "TIFF_ATTRIBUTE_DEALLOC(f,n)="
     # Include optional JBIG source contracts even without the dependency.
+    "JPEG2000_SUPPORT=1"
     "JBIG_SUPPORT=1"
     # Expose the IJG 9d compatibility helper independently of host headers.
     "JPEG_LIB_VERSION_MAJOR=9" "JPEG_LIB_VERSION_MINOR=4")

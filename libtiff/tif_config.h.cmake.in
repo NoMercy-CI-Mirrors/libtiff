@@ -273,6 +273,12 @@
 #cmakedefine WEBP_SUPPORT 1
 
 /**
+ * @brief Indicate inclusion of JPEG 2000 codec support when defined.
+ * @ingroup libtiff_private_configuration
+ */
+#cmakedefine JPEG2000_SUPPORT 1
+
+/**
  * @brief Indicate inclusion of Zstandard compression support when defined.
  * @ingroup libtiff_private_configuration
  */
