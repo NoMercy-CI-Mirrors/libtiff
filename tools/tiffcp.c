@@ -639,6 +639,11 @@ static int processCompressOptions(char *opt)
     {
         defcompression = COMPRESSION_PACKBITS;
     }
+    /* Before "jpeg", which matches any option with that prefix. */
+    else if (streq(opt, "jpeg2000"))
+    {
+        defcompression = COMPRESSION_JP2000;
+    }
     else if (strneq(opt, "jpeg", 4))
     {
         char *cp = strchr(opt, ':');
@@ -815,6 +820,9 @@ static const char usage_info[] =
     "    For example, -c jpeg:r:50 for JPEG-encoded RGB with 50% comp. "
     "quality\n"
 #endif
+#ifdef JPEG2000_SUPPORT
+    " -c jpeg2000     compress output with lossless JPEG 2000 encoding\n"
+#endif
 #ifdef JBIG_SUPPORT
     " -c jbig         compress output with ISO JBIG encoding\n"
 #endif
@@ -837,7 +845,8 @@ static const char usage_info[] =
 #if defined(LZW_SUPPORT) || defined(ZIP_SUPPORT) || defined(LZMA_SUPPORT) ||   \
     defined(ZSTD_SUPPORT) || defined(WEBP_SUPPORT) || defined(JPEG_SUPPORT) || \
     defined(JBIG_SUPPORT) || defined(PACKBITS_SUPPORT) ||                      \
-    defined(CCITT_SUPPORT) || defined(LOGLUV_SUPPORT) || defined(LERC_SUPPORT)
+    defined(CCITT_SUPPORT) || defined(LOGLUV_SUPPORT) ||                       \
+    defined(LERC_SUPPORT) || defined(JPEG2000_SUPPORT)
     " -c none         use no compression algorithm on output\n"
 #endif
     "\n"

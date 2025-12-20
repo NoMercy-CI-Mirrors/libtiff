@@ -92,6 +92,8 @@ Other codec libraries supported by LibTIFF are:
 * LZMA2:   `<https://tukaani.org/xz/>`_
 * | ZSTD:  info at `<https://facebook.github.io/zstd/>`_
   | and can be retrieved from `<https://github.com/facebook/zstd>`_
+* JPEG 2000 compression through `OpenJPEG <https://www.openjpeg.org/>`_.
+
 * WebP:  `<https://developers.google.com/speed/webp>`_
 
 By default :file:`tiffconf.h` defines
@@ -154,6 +156,11 @@ and
       - ZStandard (ZSTD) deflate like scheme
         (compression 50000 - not registered in Adobe-maintained registry)
         (requires zstd library)
+
+    * - :c:macro:`JPEG2000_SUPPORT`
+      - JPEG 2000 codec support (compression 34712, and Aperio 33005 RGB;
+        Aperio 33003 YCbCr is recognised but not yet supported)
+        (requires OpenJPEG 2.5 or later)
 
     * - :c:macro:`WEBP_SUPPORT`
       - WebP raster graphic compression support

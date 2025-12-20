@@ -533,6 +533,65 @@ TEST(TiffcpConvert, Jpeg32bpp)
     (void)std::remove(out.c_str());
 }
 
+/* JPEG 2000 compression is lossless in strips and tiles. */
+TEST(TiffcpConvert, Jpeg2000IsLossless)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JP2000, "JPEG 2000");
+    const std::string source = "tool_tiffcp_jpeg2000_in.tif";
+    const std::string strips = "tool_tiffcp_jpeg2000_strips.tif";
+    const std::string tiles = "tool_tiffcp_jpeg2000_tiles.tif";
+    const std::string back = "tool_tiffcp_jpeg2000_back.tif";
+    constexpr uint32_t kWidth = 37;
+    constexpr uint32_t kLength = 23;
+    {
+        TIFF *tif = TIFFOpen(source.c_str(), "w");
+        ASSERT_NE(tif, nullptr);
+        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kWidth);
+        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kLength);
+        TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 16);
+        TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+        TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+        TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 8);
+        std::vector<uint16_t> row(static_cast<size_t>(kWidth) * 3);
+        for (uint32_t y = 0; y < kLength; y++)
+        {
+            for (uint32_t i = 0; i < row.size(); i++)
+            {
+                row[i] =
+                    static_cast<uint16_t>((i * 40503U) ^ (y * 2654435761U));
+            }
+            ASSERT_EQ(TIFFWriteScanline(tif, row.data(), y, 0), 1);
+        }
+        TIFFClose(tif);
+    }
+
+    /* "jpeg2000" must not be taken as "jpeg" with a suffix. */
+    runTiffcpOk({"-c", "jpeg2000", source, strips});
+    runTiffcpOk(
+        {"-c", "jpeg2000", "-t", "-w", "16", "-l", "16", source, tiles});
+    runTiffcpOk({"-c", "none", "-s", tiles, back});
+    for (const std::string &file : {strips, tiles})
+    {
+        EXPECT_EQ(readTag16(file, TIFFTAG_COMPRESSION), COMPRESSION_JP2000)
+            << file;
+    }
+    EXPECT_EQ(readTag16(back, TIFFTAG_COMPRESSION), COMPRESSION_NONE);
+
+    std::vector<uint8_t> expected, actual;
+    uint32_t width = 0, length = 0;
+    ASSERT_TRUE(readScanlines(source, expected, width, length));
+    for (const std::string &file : {strips, back})
+    {
+        ASSERT_TRUE(readScanlines(file, actual, width, length)) << file;
+        EXPECT_EQ(actual, expected) << file;
+    }
+    for (const std::string &file : {source, strips, tiles, back})
+    {
+        (void)std::remove(file.c_str());
+    }
+}
+
 #ifdef TIFFTEST_HAVE_JPEG16
 /* 16-bit JPEG is lossless (#635), with no colour conversion: an RGB image
  * stays RGB, is not subsampled, and copies back exactly. */

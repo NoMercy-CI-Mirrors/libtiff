@@ -464,6 +464,11 @@
  */
 
 /**
+ * @defgroup libtiff_private_jpeg2000 JPEG 2000 codestream codec
+ * @ingroup libtiff_private_codecs
+ */
+
+/**
  * @defgroup libtiff_private_webp WebP frame codec
  * @ingroup libtiff_private_codecs
  * @brief Stage and transfer WebP RGB or RGBA frames.

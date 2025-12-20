@@ -105,6 +105,7 @@ AC_SUBST(LIBTIFF_RELEASE_DATE)
 
 dnl Checks for programs.
 AC_PROG_CC
+PKG_PROG_PKG_CONFIG
 AM_PROG_CC_C_O  # Necessary if objects are placed in subdirectories.
 
 dnl Checks for programs
@@ -1070,6 +1071,26 @@ fi
 AM_CONDITIONAL(HAVE_WEBP, test "$HAVE_WEBP" = 'yes')
 
 dnl ---------------------------------------------------------------------------
+dnl Check for OpenJPEG.
+dnl ---------------------------------------------------------------------------
+
+HAVE_JPEG2000=no
+AC_ARG_ENABLE([jpeg2000],
+    [AS_HELP_STRING([--disable-jpeg2000], [disable OpenJPEG support])])
+
+if test "x$enable_jpeg2000" != "xno"; then
+  PKG_CHECK_MODULES([OPENJPEG], [libopenjp2 >= 2.5],
+    [HAVE_JPEG2000=yes], [HAVE_JPEG2000=no])
+fi
+if test "x$enable_jpeg2000" = "xyes" && test "$HAVE_JPEG2000" != "yes"; then
+  AC_MSG_ERROR([JPEG 2000 support requested but OpenJPEG 2.5 or newer was not found; check PKG_CONFIG_PATH or use --disable-jpeg2000])
+fi
+if test "$HAVE_JPEG2000" = "yes"; then
+  AC_DEFINE([JPEG2000_SUPPORT], [1], [Support JPEG 2000 compression])
+  tiff_requires_private="libopenjp2 >= 2.5 ${tiff_requires_private}"
+fi
+
+dnl ---------------------------------------------------------------------------
 dnl Should 8/12 bit jpeg mode be enabled?
 dnl This should not be used starting with libjpeg-turbo >= 3.0 that has
 dnl built-in support for dual mode.
@@ -1169,7 +1190,6 @@ if test "x$enable_unit_tests" != "xno" ; then
   if test "x$tiff_cxx_works" != "xyes" ; then
     unit_tests_missing="a C++ compiler"
   else
-    PKG_PROG_PKG_CONFIG
     PKG_CHECK_MODULES([GTEST], [gtest_main gtest],
                       [TIFF_UNITTESTS=yes],
                       [unit_tests_missing="Google Test (gtest and gtest_main not found via pkg-config)"])
@@ -1854,6 +1874,7 @@ LOC_MSG([  LERC support:                       ${HAVE_LERC}])
 LOC_MSG([  LZMA2 support:                      ${HAVE_LZMA}])
 LOC_MSG([  ZSTD support:                       ${HAVE_ZSTD}])
 LOC_MSG([  WEBP support:                       ${HAVE_WEBP}])
+LOC_MSG([  JPEG 2000 support:                  ${HAVE_JPEG2000}])
 LOC_MSG()
 LOC_MSG([  C++ support:                        ${HAVE_CXX}])
 LOC_MSG([  Unit tests (Google Test):           ${TIFF_UNITTESTS}])

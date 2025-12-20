@@ -49,6 +49,29 @@ See @ref lzma for LZMA2 streaming codec state and transfer contracts.
 
 See @ref deflate for Deflate codec state and transfer contracts.
 
+The optional JPEG 2000 codec uses one raw J2K codestream per strip or
+tile under COMPRESSION_JP2000 (34712). It supports grayscale and RGB TIFF
+photometrics with signed or unsigned 8- or 16-bit samples, including
+separate sample planes. Contiguous components must be full resolution and
+match the TIFF sample precision and signedness. A final strip uses its
+actual row count and edge tiles use the full tile size. The encoder writes
+lossless codestreams and requires every row in the strile before flushing.
+The encoder writes raw J2K. The decoder also accepts JP2 files, which some
+writers stored in strips and tiles. OpenJPEG does not convert colour, so a
+JP2 colour specification must match the TIFF photometric: sRGB for
+contiguous RGB, and greyscale for MinIsBlack or one plane of a
+separate-plane image. Other colour spaces, ICC profiles and greyscale for
+MinIsWhite are refused. Components must be
+full resolution. Scanlines can be read in any order on a read-only handle;
+on a handle opened for writing they must be read in order, as with the
+other compressed codecs. OpenJPEG manages its internal allocations independently
+of libtiff's allocation limits.
+
+The same codec handles the Leica Aperio values. COMPRESSION_APERIO_JP2000_RGB
+(33005) is read like 34712 and is written only when set explicitly, for 8-bit
+unsigned RGB with contiguous samples. COMPRESSION_APERIO_JP2000_YCBCR (33003)
+stores YCbCr components with subsampled chroma and is not yet supported.
+
 See @ref webp for WebP frame codec state and transfer contracts.
 
 See @ref jbig for JBIG plane codec state and transfer contracts.
