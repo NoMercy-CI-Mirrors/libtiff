@@ -106,6 +106,8 @@ endif
 
 if BUILD_STATIC
 STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read test_overflow_ext
+
+STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read test_hash_set
 endif
 
 # Executable programs which need to be built in order to support tests
@@ -308,6 +310,10 @@ test_negative_size_args_SOURCES = test_negative_size_args.c
 test_negative_size_args_LDADD = $(LIBTIFF)
 
 if BUILD_STATIC
+test_hash_set_SOURCES = test_hash_set.c
+test_hash_set_LDADD = $(LIBTIFF)
+test_hash_set_LDFLAGS = -static
+
 rational_precision2double_SOURCES = rational_precision2double.c
 rational_precision2double_LDADD = $(LIBTIFF)
 rational_precision2double_LDFLAGS = -static
