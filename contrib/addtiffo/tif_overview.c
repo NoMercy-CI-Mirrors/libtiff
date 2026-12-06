@@ -114,10 +114,13 @@ static int TIFFOverviewAdd64(uint64_t a, uint64_t b, uint64_t *out)
 
 static int TIFFOverviewToSize(uint64_t value, size_t *out)
 {
-    if (value > (uint64_t)((size_t)-1))
+#if SIZE_MAX < UINT64_MAX
+    /* Only a size_t narrower than 64 bits can fail to hold the value. */
+    if (value > (uint64_t)SIZE_MAX)
     {
         return 0;
     }
+#endif
     *out = (size_t)value;
     return 1;
 }
@@ -606,10 +609,12 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
                     break;
                 }
                 srcOffset = pixelOffset * (uint32_t)nPixelGroupBytes;
-                if (srcOffset > (uint64_t)((size_t)-1))
+#if SIZE_MAX < UINT64_MAX
+                if (srcOffset > (uint64_t)SIZE_MAX)
                 {
                     break;
                 }
+#endif
                 pabySrc = pabySrcTile + (size_t)srcOffset;
 
                 /*
@@ -664,10 +669,12 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
                     break;
                 }
                 srcOffset = pixelOffset * (uint32_t)nPixelGroupBytes;
-                if (srcOffset > (uint64_t)((size_t)-1))
+#if SIZE_MAX < UINT64_MAX
+                if (srcOffset > (uint64_t)SIZE_MAX)
                 {
                     break;
                 }
+#endif
                 pabySrc = pabySrcTile + (size_t)srcOffset;
 
                 TIFF_GetSourceSamples(padfSamples, pabySrc, nPixelBytes,
