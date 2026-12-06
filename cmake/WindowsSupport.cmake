@@ -53,23 +53,39 @@ set(USE_WIN32_FILEIO ${win32-io})
 # tree is removed.  A DLL or executable has a linker PDB, installed to the
 # bin directory.  A static library has only the compiler PDB, which CMake
 # puts in the object directory without the debug postfix when using Ninja;
-# move it beside the .lib, with the same base name, and install it to the
-# lib directory.  OPTIONAL skips configurations that write no PDB, such as
-# Release.
+# give it a known directory and the .lib's base name for each
+# configuration, and install it to the lib directory.  CMake before 4.x
+# does not evaluate generator expressions in the COMPILE_PDB_* properties,
+# so they are set per configuration with plain values.  OPTIONAL skips
+# configurations that write no PDB, such as Release.
 function(tiff_install_pdb)
   if(NOT MSVC)
     return()
   endif()
+  get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+  if(multi_config)
+    set(configs ${CMAKE_CONFIGURATION_TYPES})
+  else()
+    set(configs ${CMAKE_BUILD_TYPE})
+  endif()
   foreach(target IN LISTS ARGN)
     get_target_property(type ${target} TYPE)
     if(type STREQUAL "STATIC_LIBRARY")
-      set_target_properties(${target} PROPERTIES
-        COMPILE_PDB_NAME "$<TARGET_FILE_BASE_NAME:${target}>"
-        COMPILE_PDB_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:${target}>")
-      install(FILES
-              "$<TARGET_FILE_DIR:${target}>/$<TARGET_FILE_BASE_NAME:${target}>.pdb"
+      set(pdb_dir "${CMAKE_CURRENT_BINARY_DIR}/pdb/${target}")
+      foreach(config IN LISTS configs)
+        string(TOUPPER "${config}" upper)
+        get_target_property(postfix ${target} ${upper}_POSTFIX)
+        if(NOT postfix)
+          set(postfix "")
+        endif()
+        set_target_properties(${target} PROPERTIES
+          COMPILE_PDB_NAME_${upper} "${target}${postfix}"
+          COMPILE_PDB_OUTPUT_DIRECTORY_${upper} "${pdb_dir}/${config}")
+      endforeach()
+      install(DIRECTORY "${pdb_dir}/$<CONFIG>/"
               DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-              OPTIONAL)
+              OPTIONAL
+              FILES_MATCHING PATTERN "*.pdb")
     else()
       install(FILES "$<TARGET_PDB_FILE:${target}>"
               DESTINATION "${CMAKE_INSTALL_BINDIR}"
