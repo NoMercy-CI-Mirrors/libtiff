@@ -245,6 +245,91 @@ cmake_build()
     # Stay in cmake-build for coverity_build()
 }
 
+# List each Mach-O file installed under $1 with its architectures and
+# platform, and fail unless there is at least one and every one is an
+# arm64 iOS binary.
+ios_check_binaries()
+{
+    count=0
+    for f in $(find "$1" -type f); do
+        if ! file "$f" | grep -q "Mach-O"; then
+            continue
+        fi
+        archs=$(lipo -archs "$f")
+        platform=$(xcrun vtool -show-build "$f" | awk '$1 == "platform" { print $2 }')
+        echo "${f#$1/}: $archs $platform"
+        if [ "$archs" != "arm64" ] || [ "$platform" != "IOS" ]; then
+            echo "$f is not an arm64 iOS binary" >&2
+            exit 1
+        fi
+        count=$((count + 1))
+    done
+    if [ "$count" -eq 0 ]; then
+        echo "No binaries were installed in $1" >&2
+        exit 1
+    fi
+    echo "$count arm64 iOS binaries installed"
+}
+
+# Test cmake cross-compiled build for iOS.  The result cannot be run on
+# the build host, so this only checks that the library and tools configure,
+# build and install, and that a downstream project can use the installed
+# package.  $1: generator; $2: comma-separated build types (several need a
+# multi-config generator, such as Xcode).
+cmake_ios_build()
+{
+    PATH="$(pwd)/tools/bin:$(pwd)/tools/CMake.app/Contents/bin:$PATH"
+    # The iOS SDK and the Xcode generator need a full Xcode installation,
+    # not only the Command Line Tools.  Use the newest installed Xcode if
+    # the selected developer directory is not one.
+    if [ -z "${DEVELOPER_DIR:-}" ] && ! xcodebuild -version >/dev/null 2>&1; then
+        for xcode in $(ls -d /Applications/Xcode*.app 2>/dev/null | sort -r); do
+            DEVELOPER_DIR="$xcode/Contents/Developer"
+            export DEVELOPER_DIR
+            break
+        done
+    fi
+    xcode-select -p
+    if ! xcodebuild -version || ! xcrun --sdk iphoneos --show-sdk-path; then
+        echo "The iOS build needs Xcode with the iOS SDK installed" >&2
+        exit 1
+    fi
+    generator=$1
+    configs=$(echo "$2" | tr ',' ' ')
+    case "$generator" in
+        Xcode|*"Multi-Config")
+            config_opts="-DCMAKE_CONFIGURATION_TYPES=$(echo $configs | tr ' ' ';')"
+            ;;
+        *)
+            if [ "$(echo $configs | wc -w)" -gt 1 ]; then
+                echo "Several build types ($2) need a multi-config generator, not \"$generator\"" >&2
+                exit 1
+            fi
+            config_opts="-DCMAKE_BUILD_TYPE=$configs"
+            ;;
+    esac
+    ios_opts="-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"
+    # The tools are built as iOS application bundles, which Xcode would
+    # otherwise need to sign.
+    if [ "$generator" = "Xcode" ]; then
+        native_opts="-- CODE_SIGNING_ALLOWED=NO"
+    else
+        native_opts=""
+    fi
+    opts="-Dfatal-warnings=ON -Dextra-warnings=ON -Dcxx-compat-warnings=ON -Dhardening=ON -Dhardening-auto-var-init=pattern"
+    cmake -G "$generator" "${config_opts}" -DCMAKE_INSTALL_PREFIX="$top_srcdir/cmake-install" ${ios_opts} ${opts} -S . -B cmake-build
+    for config in $configs; do
+        cmake --build cmake-build --config "$config" ${native_opts}
+        cmake --install cmake-build --config "$config"
+        ios_check_binaries "$top_srcdir/cmake-install"
+        # The downstream project is configured once the package is installed
+        if [ ! -d cmake-test-build ]; then
+            cmake -G "$generator" "${config_opts}" "-DTiff_DIR=$top_srcdir/cmake-install/lib/cmake/tiff" ${ios_opts} -S build/test_cmake -B cmake-test-build
+        fi
+        cmake --build cmake-test-build --config "$config" ${native_opts}
+    done
+}
+
 # Static-analysis with coverity
 coverity_build()
 {
@@ -295,6 +380,10 @@ case $build in
     cmake)
         echo "Testing CMake build"
         cmake_build "$@"
+        ;;
+    cmake-ios)
+        echo "Testing CMake build for iOS"
+        cmake_ios_build "$@"
         ;;
     coverity)
         echo "Static analysis with Coverity"

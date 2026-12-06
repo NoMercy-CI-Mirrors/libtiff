@@ -409,6 +409,19 @@ macos26:
   script:
     - sh build/gitlab-ci cmake "Ninja Multi-Config" Debug,Release
 
+# Cross-compiled build for iOS with the Xcode generator, as most iOS users
+# build it.  Nothing is run: this checks the configuration, build and
+# install, and builds a downstream project against the installed package
+# (#282).  It needs a runner with Xcode and the iOS platform installed.
+ios-xcode:
+  stage: build
+  dependencies: []
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  tags: [xcode27]
+  script:
+    - sh build/gitlab-ci cmake-ios Xcode Debug,Release
+
 # Windows jobs
 #
 # The Windows runners are the slowest and have the least capacity, so they
