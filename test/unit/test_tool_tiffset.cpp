@@ -82,6 +82,14 @@ class TiffSet : public ::testing::Test
         std::error_code ec;
         ASSERT_TRUE(std::filesystem::copy_file(imagePath(kSource), copy_, ec))
             << ec.message();
+        /* copy_file() keeps the source's permissions, and the distributed
+         * images are read-only in some trees (make distcheck), but tiffset
+         * opens the file for update. */
+        std::filesystem::permissions(copy_,
+                                     std::filesystem::perms::owner_read |
+                                         std::filesystem::perms::owner_write,
+                                     std::filesystem::perm_options::add, ec);
+        ASSERT_FALSE(ec) << ec.message();
     }
 
     ScratchFiles scratch_;
