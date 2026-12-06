@@ -21,6 +21,7 @@ EXTRA_DIST = \
 	raw_tiff.h \
 	tiff_image_compare.h \
 	tiff_test_support.h \
+	tool_cli.h \
 	tool_runner.h
 
 if TIFF_UNITTESTS
@@ -70,7 +71,8 @@ if TIFF_TOOLS
 check_PROGRAMS += unit_tool_tiffcp unit_tool_tiffdump unit_tool_tiffinfo \
 	unit_tool_tiffsplit unit_tool_tiff2rgba unit_tool_tiff2bw \
 	unit_tool_tiffcrop unit_tool_tiff2ps unit_tool_tiff2pdf \
-	unit_tool_ppm2tiff unit_tool_fax2tiff unit_tool_tiffmedian
+	unit_tool_ppm2tiff unit_tool_fax2tiff unit_tool_tiffmedian \
+	unit_tool_pal2rgb
 endif
 
 # The addtiffo suite drives the contrib addtiffo tool, which is only built
@@ -376,6 +378,12 @@ unit_tool_tiffmedian_SOURCES = test_tool_tiffmedian.cpp tool_runner.h
 unit_tool_tiffmedian_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_tiffmedian_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_tool_pal2rgb_SOURCES = test_tool_pal2rgb.cpp tool_cli.h tool_runner.h
+unit_tool_pal2rgb_CPPFLAGS = $(AM_CPPFLAGS) \
+	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
+unit_tool_pal2rgb_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_tool_addtiffo_SOURCES = test_tool_addtiffo.cpp tool_runner.h
