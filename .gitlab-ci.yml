@@ -211,13 +211,16 @@ gcc-cpp-compat:
     - sh build/gitlab-ci cmake "Ninja" Debug cxxcompat
 
 # The FreeBSD jobs use Clang from the llvm23 package rather than the base
-# system compiler, to test with a current Clang release.
+# system compiler, to test with a current Clang release.  The release and
+# debug builds also check every source file with its clang-tidy (see
+# .clang-tidy); any diagnostic fails the build.
 
 .freebsd15-clang23:
   tags: [freebsd15]
   variables:
     CC: clang23
     CXX: clang++23
+    CLANG_TIDY: clang-tidy23
 
 freebsd15-release:
   extends: .freebsd15-clang23
@@ -225,7 +228,7 @@ freebsd15-release:
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
   script:
-    - sh build/gitlab-ci cmake Ninja Release
+    - sh build/gitlab-ci cmake Ninja Release tidy
 
 freebsd15-debug:
   extends: .freebsd15-clang23
@@ -233,7 +236,7 @@ freebsd15-debug:
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
   script:
-    - sh build/gitlab-ci cmake Ninja Debug
+    - sh build/gitlab-ci cmake Ninja Debug tidy
 
 clang-cpp-compat:
   extends: .freebsd15-clang23
