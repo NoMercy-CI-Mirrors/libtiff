@@ -123,7 +123,7 @@ TEST(ThumbnailCli, HIsHeightNotHelp)
 {
     const ToolResult result = runTool("thumbnail", {"-h"});
     EXPECT_TRUE(showsUsage(result, 1, Stream::Err, kUsage));
-    EXPECT_TRUE(contains(result.errors, "-- h")) << result.errors;
+    EXPECT_TRUE(tifftest::getoptMentions(result.errors, 'h')) << result.errors;
 }
 
 TEST(ThumbnailCli, UnknownOptionShowsUsageAndFails)

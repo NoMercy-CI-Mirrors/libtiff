@@ -137,6 +137,13 @@ TEST(ToolCliHelpers, FailsWithChecksExitCodeAndStderr)
     EXPECT_FALSE(failsWith(r, 2, "cannot open"));
 }
 
+TEST(ToolCliHelpers, GetoptMentionsAcceptsBothDiagnosticStyles)
+{
+    EXPECT_TRUE(tifftest::getoptMentions("x: illegal option -- Q\n", 'Q'));
+    EXPECT_TRUE(tifftest::getoptMentions("x: invalid option -- 'Q'\n", 'Q'));
+    EXPECT_FALSE(tifftest::getoptMentions("x: invalid option -- 'R'\n", 'Q'));
+}
+
 TEST(ToolCliHelpers, ScratchFilesRemovesBeforeAndAfter)
 {
     const std::string name = "tool_cli_selftest_scratch.tmp";

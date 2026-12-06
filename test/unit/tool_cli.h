@@ -20,6 +20,7 @@
 #ifndef TIFF_TEST_TOOL_CLI_H
 #define TIFF_TEST_TOOL_CLI_H
 
+#include <cstdio>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -48,6 +49,26 @@ inline bool fileExists(const std::string &path)
 {
     std::error_code ec;
     return std::filesystem::exists(path, ec);
+}
+
+/* @p errors carries a getopt diagnostic naming option @p letter.  BSD libc
+ * and libtiff's port/getopt.c write "-- X"; glibc quotes it as "-- 'X'". */
+inline bool getoptMentions(const std::string &errors, char letter)
+{
+    return contains(errors, std::string("-- ") + letter) ||
+           contains(errors, std::string("-- '") + letter + "'");
+}
+
+/* Write @p text to @p path (binary mode); false on failure. */
+inline bool writeTextFile(const std::string &path, const std::string &text)
+{
+    std::FILE *f = std::fopen(path.c_str(), "wb");
+    if (f == nullptr)
+    {
+        return false;
+    }
+    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    return std::fclose(f) == 0 && ok;
 }
 
 namespace internal

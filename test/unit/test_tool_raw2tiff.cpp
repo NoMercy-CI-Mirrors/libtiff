@@ -145,7 +145,7 @@ TEST(Raw2TiffCli, UnknownOptionIsIgnored)
         runTool("raw2tiff", {"-Q", "-w", "16", "-l", "4", raw, out});
     EXPECT_EQ(result.exitCode, 0);
     EXPECT_FALSE(result.signalled);
-    EXPECT_TRUE(contains(result.errors, "-- Q")) << result.errors;
+    EXPECT_TRUE(tifftest::getoptMentions(result.errors, 'Q')) << result.errors;
     EXPECT_FALSE(contains(result.errors, kUsage)) << result.errors;
     EXPECT_TRUE(tifftest::fileExists(out));
 }

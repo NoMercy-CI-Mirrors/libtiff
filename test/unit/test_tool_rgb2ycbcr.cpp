@@ -111,7 +111,7 @@ TEST(Rgb2YCbCrCli, HIsSubsamplingNotHelp)
     /* -h takes a value, so on its own it is a missing option value. */
     const ToolResult result = runTool("rgb2ycbcr", {"-h"});
     EXPECT_TRUE(showsUsage(result, 1, Stream::Err, kUsage));
-    EXPECT_TRUE(tifftest::contains(result.errors, "-- h")) << result.errors;
+    EXPECT_TRUE(tifftest::getoptMentions(result.errors, 'h')) << result.errors;
 }
 
 TEST(Rgb2YCbCrCli, UnknownOptionShowsUsageAndFails)
