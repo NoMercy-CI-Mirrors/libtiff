@@ -62,9 +62,6 @@ class Jbig : public ::testing::Test
 
 constexpr uint32_t kJbigWidth = 32;
 constexpr uint32_t kJbigHeight = 32;
-/* Decoded plane size of the test image: ceil(width / 8) * height. */
-constexpr unsigned long kJbigDecodedSize =
-    (unsigned long)(kJbigWidth / 8) * kJbigHeight;
 
 /* Write a one-strip bilevel JBIG image holding `data`. */
 void writeJbigFile(MemoryTiff &mem, const unsigned char *data, size_t size)
@@ -154,16 +151,18 @@ volatile int g_interposedCalls = 0;
 volatile int g_injectOversize = 0;
 } // namespace
 
+/* Unless injecting, report the real size of a fully decoded single-layer
+ * plane, so that tests of other image sizes work where this definition
+ * takes effect (for example with a shared jbig-kit on ELF). */
 extern "C" __attribute__((weak)) unsigned long
 jbg_dec_getsize(const struct jbg_dec_state *s)
 {
-    (void)s;
     g_interposedCalls = g_interposedCalls + 1;
     if (g_injectOversize)
     {
         return (unsigned long)-1; /* larger than TIFF_TMSIZE_T_MAX */
     }
-    return kJbigDecodedSize;
+    return ((jbg_dec_getwidth(s) + 7) / 8) * jbg_dec_getheight(s);
 }
 
 #endif /* weak symbols */
@@ -558,6 +557,20 @@ TEST_F(TiffFx, T85ImageLargerThanTheStripIsRejectedBeforeDecoding)
               {COMPRESSION_T85, kW, 16, 1, 1, PHOTOMETRIC_MINISWHITE, 0, 16},
               {b.bie});
     EXPECT_TRUE(isDiag(decodeError(mem), "JBIG", {"does not fit"}));
+}
+
+TEST_F(TiffFx, T85MultiPlaneBieIsRejectedBeforeDecoding)
+{
+    /* jbig-kit would allocate every plane, but T.85 has one and only
+     * plane 0 would be returned. */
+    const std::vector<uint8_t> bie =
+        encodeBie(kW, kH, splitPlanes(kW, kH, 1, 2, false));
+    ASSERT_EQ(bie[2], 2); /* P */
+    MemoryTiff mem;
+    buildFile(mem,
+              {COMPRESSION_T85, kW, kH, 1, 1, PHOTOMETRIC_MINISWHITE, 0, kH},
+              {bie});
+    EXPECT_TRUE(isDiag(decodeError(mem), "JBIG", {"2 bit planes"}));
 }
 
 TEST_F(TiffFx, T85EncodingIsRejected)
