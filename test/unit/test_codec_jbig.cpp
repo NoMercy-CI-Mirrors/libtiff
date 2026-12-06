@@ -710,6 +710,16 @@ TEST_F(TiffFx, T43LayoutMustMatchTheDirectory)
     EXPECT_TRUE(isDiag(decodeError(mem), "T.43", {"does not match"}));
 }
 
+TEST_F(TiffFx, T43MoreThan12BitsAreRejected)
+{
+    /* RFC 3949 allows at most 12 bits per sample in Profile L. */
+    const T43Case c{"Grey16", 32, {16}, 1, 16, PHOTOMETRIC_ITULAB, true};
+    MemoryTiff mem;
+    buildFile(mem, {COMPRESSION_T43, kW, kH, 1, 16, PHOTOMETRIC_ITULAB, 0, kH},
+              {t43Strip(c)});
+    EXPECT_TRUE(isDiag(decodeError(mem), "T.43", {"16 bits per component"}));
+}
+
 TEST_F(TiffFx, T43UnequalComponentBitsAreRejected)
 {
     const T43Case c{"Lab", 48, {8, 4, 4}, 3, 8, PHOTOMETRIC_ITULAB, true};

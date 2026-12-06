@@ -557,8 +557,8 @@ typedef struct
  * ECIH entry (number 255) ends the header and is followed by the BIE.
  * Other entries (gamut, illuminant, colour table) are skipped.  The image
  * type and bit counts must describe the directory's SamplesPerPixel and
- * BitsPerSample.  Every read is bounded by size.  Diagnoses failure; no
- * allocation.
+ * BitsPerSample, with at most 12 bits per component as in RFC 3949.  Every read
+ * is bounded by size.  Diagnoses failure; no allocation.
  *
  * @param[in] tif Non-NULL live handle, for its directory and diagnostics.
  * @param[in] data Borrowed BCIE bytes in normal bit order.
@@ -693,8 +693,17 @@ static int JBIGParseT43Header(TIFF *tif, const uint8_t *data, tmsize_t size,
                           (unsigned)type);
             return 0;
     }
-    if (layout->bits < 1 || layout->bits > 16 ||
-        layout->samples != td->td_samplesperpixel ||
+    /* RFC 3949 limits Profile L to 12 bits per sample.  Up to that the
+     * samples are a packed bit stream, which needs no byte swapping. */
+    if (layout->bits < 1 || layout->bits > 12)
+    {
+        TIFFErrorExtR(tif, module,
+                      "%u bits per component is not supported (TIFF-FX "
+                      "allows at most 12)",
+                      (unsigned)layout->bits);
+        return 0;
+    }
+    if (layout->samples != td->td_samplesperpixel ||
         layout->bits != td->td_bitspersample ||
         td->td_planarconfig != PLANARCONFIG_CONTIG)
     {
