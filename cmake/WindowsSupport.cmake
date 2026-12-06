@@ -45,3 +45,35 @@ endif()
 option(win32-io "Use Win32 I/O" ${win32_io_default})
 
 set(USE_WIN32_FILEIO ${win32-io})
+
+# tiff_install_pdb(<target>...)
+#
+# Install the MSVC program database (PDB) of each <target> beside its
+# installed binary, so the installed files can be debugged after the build
+# tree is removed.  A DLL or executable has a linker PDB, installed to the
+# bin directory.  A static library has only the compiler PDB, which CMake
+# puts in the object directory without the debug postfix when using Ninja;
+# move it beside the .lib, with the same base name, and install it to the
+# lib directory.  OPTIONAL skips configurations that write no PDB, such as
+# Release.
+function(tiff_install_pdb)
+  if(NOT MSVC)
+    return()
+  endif()
+  foreach(target IN LISTS ARGN)
+    get_target_property(type ${target} TYPE)
+    if(type STREQUAL "STATIC_LIBRARY")
+      set_target_properties(${target} PROPERTIES
+        COMPILE_PDB_NAME "$<TARGET_FILE_BASE_NAME:${target}>"
+        COMPILE_PDB_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:${target}>")
+      install(FILES
+              "$<TARGET_FILE_DIR:${target}>/$<TARGET_FILE_BASE_NAME:${target}>.pdb"
+              DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+              OPTIONAL)
+    else()
+      install(FILES "$<TARGET_PDB_FILE:${target}>"
+              DESTINATION "${CMAKE_INSTALL_BINDIR}"
+              OPTIONAL)
+    endif()
+  endforeach()
+endfunction()
