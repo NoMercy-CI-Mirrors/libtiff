@@ -1328,7 +1328,7 @@ class TiffcpExif : public ::testing::TestWithParam<Layout>
         ASSERT_TRUE(stream);
     }
 
-    void writeExif(RawTiff &file, std::vector<RawTiff::Entry> fields)
+    void writeExif(RawTiff &file, const std::vector<RawTiff::Entry> &fields)
     {
         RawTiff::IfdOptions opts;
         opts.linkFromPrevious = false;

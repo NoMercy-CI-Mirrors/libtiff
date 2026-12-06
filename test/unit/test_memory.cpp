@@ -126,7 +126,7 @@ TEST(Memory, ReallocGrowPreservesContents)
 
     void *grown = _TIFFrealloc(buf.get(), large);
     ASSERT_NE(grown, nullptr);
-    buf.release();
+    static_cast<void>(buf.release());
     buf.reset(static_cast<uint8_t *>(grown));
 
     ASSERT_NO_FATAL_FAILURE(expectPattern(buf.get(), small));
@@ -145,7 +145,7 @@ TEST(Memory, ReallocShrinkPreservesPrefix)
 
     void *shrunk = _TIFFrealloc(buf.get(), small);
     ASSERT_NE(shrunk, nullptr);
-    buf.release();
+    static_cast<void>(buf.release());
     buf.reset(static_cast<uint8_t *>(shrunk));
 
     ASSERT_NO_FATAL_FAILURE(expectPattern(buf.get(), small));
@@ -162,7 +162,7 @@ TEST(Memory, ReallocGrowThenShrinkPreservesPrefix)
 
     void *p = _TIFFrealloc(buf.get(), n1);
     ASSERT_NE(p, nullptr);
-    buf.release();
+    static_cast<void>(buf.release());
     buf.reset(static_cast<uint8_t *>(p));
     ASSERT_NO_FATAL_FAILURE(expectPattern(buf.get(), n0));
 
@@ -170,7 +170,7 @@ TEST(Memory, ReallocGrowThenShrinkPreservesPrefix)
     fillPattern(buf.get(), n1);
     p = _TIFFrealloc(buf.get(), n2);
     ASSERT_NE(p, nullptr);
-    buf.release();
+    static_cast<void>(buf.release());
     buf.reset(static_cast<uint8_t *>(p));
     ASSERT_NO_FATAL_FAILURE(expectPattern(buf.get(), n2));
 }
@@ -193,6 +193,7 @@ TEST(Memory, MemsetUsesLowByteOfValue)
     /* As memset: the value is converted to unsigned char. */
     std::vector<uint8_t> a(16, 0), b(16, 0);
     _TIFFmemset(a.data(), 0x1FF, a.size());
+    // NOLINTNEXTLINE(bugprone-suspicious-memset-usage): truncation tested
     std::memset(b.data(), 0x1FF, b.size());
     EXPECT_EQ(a, b);
     EXPECT_EQ(a[0], 0xFF);
