@@ -429,6 +429,9 @@ extern "C"
                 os->seekp(offset, ios::end);
                 break;
             }
+            default:
+                // Invalid whence, as for lseek()
+                return static_cast<uint64_t>(-1);
         }
 
         // Attempt to workaround problems with seeking past the end of the
@@ -552,6 +555,9 @@ extern "C"
                 data->stream->seekg(offset, ios::end);
                 break;
             }
+            default:
+                // Invalid whence, as for lseek()
+                return static_cast<uint64_t>(-1);
         }
 
         ios::pos_type pos = data->stream->tellg();
