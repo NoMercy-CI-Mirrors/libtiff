@@ -98,6 +98,43 @@ static void usage(int code)
     exit(code);
 }
 
+/*
+ * Whether TIFFSetField() takes a single integer value for @p fip, although
+ * its count in the file varies.  libtiff stores one value for all of the
+ * samples of SampleFormat, MinSampleValue, MaxSampleValue and DataType.
+ */
+static int IsSingleValueField(const TIFFField *fip)
+{
+    const TIFFSetGetFieldType type = fip->set_get_field_type;
+    if (TIFFFieldWriteCount(fip) != TIFF_VARIABLE || TIFFFieldPassCount(fip) ||
+        TIFFFieldDataType(fip) == TIFF_ANY)
+    {
+        return 0;
+    }
+    return type == TIFF_SETGET_UINT8 || type == TIFF_SETGET_SINT8 ||
+           type == TIFF_SETGET_UINT16 || type == TIFF_SETGET_SINT16 ||
+           type == TIFF_SETGET_UINT32 || type == TIFF_SETGET_SINT32 ||
+           type == TIFF_SETGET_UINT64 || type == TIFF_SETGET_SINT64;
+}
+
+/* Whether the @p count integer values are all the same (and there is one). */
+static int AllValuesEqual(char *const *values, int count)
+{
+    int i;
+    if (count < 1)
+    {
+        return 0;
+    }
+    for (i = 1; i < count; i++)
+    {
+        if (strtoll(values[i], NULL, 10) != strtoll(values[0], NULL, 10))
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static const TIFFField *GetField(TIFF *tiff, const char *tagname)
 {
     const TIFFField *fip;
@@ -241,6 +278,7 @@ int main(int argc, char *argv[])
             {
                 int ret = 1;
                 short wc;
+                const int single = IsSingleValueField(fip);
 
                 if (TIFFFieldWriteCount(fip) == TIFF_VARIABLE)
                 {
@@ -266,7 +304,15 @@ int main(int argc, char *argv[])
                     return EXIT_FAILURE;
                 }
 
-                if (wc > 1 || TIFFFieldWriteCount(fip) == TIFF_VARIABLE)
+                if (single && !AllValuesEqual(argv + arg_index, wc))
+                {
+                    fprintf(stderr,
+                            "%s takes one value, the same for every sample\n",
+                            TIFFFieldName(fip));
+                    ret = 0;
+                }
+                else if (!single &&
+                         (wc > 1 || TIFFFieldWriteCount(fip) == TIFF_VARIABLE))
                 {
                     int i, size;
                     void *array;
