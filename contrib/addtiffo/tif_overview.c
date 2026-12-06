@@ -1388,7 +1388,16 @@ static int TIFF_BuildOverviewsFromBands(
         return FALSE;
     }
 
-    pabyBand = (unsigned char *)malloc(nBandBytes);
+    if (nBandBytes == 0)
+    {
+        TIFFErrorExt(TIFFClientdata(hTIFF), "TIFFBuildOverviews",
+                     "Overview source band is empty.");
+        return FALSE;
+    }
+
+    /* Zero-filled, so that rows and columns which are not read in (at the
+     * edges of the image) have defined values. */
+    pabyBand = (unsigned char *)calloc(nBandBytes, 1);
     panNextRow = (uint32_t *)calloc((size_t)nOverviews, sizeof(uint32_t));
     if (pabyBand == NULL || panNextRow == NULL)
     {

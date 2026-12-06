@@ -365,6 +365,19 @@ int tokenizer(unsigned inflag, char *token, int tokmax, char *line,
               const char *white, const char *brkchar, const char *quote,
               char eschar, char *brkused, int *next, char *quoted);
 
+/* Close the files opened with -i and -o, if any. */
+static void closeFiles(FILE *ifile, FILE *ofile)
+{
+    if (ifile != NULL)
+    {
+        fclose(ifile);
+    }
+    if (ofile != NULL)
+    {
+        fclose(ofile);
+    }
+}
+
 static char *super_fgets(char *b, int *blen, FILE *file)
 {
     int c, len;
@@ -382,16 +395,20 @@ static char *super_fgets(char *b, int *blen, FILE *file)
         if ((int)(q - b + 1) >= len)
         {
             ptrdiff_t tlen = q - b;
+            char *newb;
             if (len > (INT_MAX - 2) / 2)
             {
+                free(b);
                 return NULL;
             }
             len *= 2;
-            b = (char *)realloc(b, (size_t)len + 2);
-            if (b == NULL)
+            newb = (char *)realloc(b, (size_t)len + 2);
+            if (newb == NULL)
             {
-                break;
+                free(b);
+                return NULL;
             }
+            b = newb;
             q = b + tlen;
         }
         *q = (char)c;
@@ -404,6 +421,7 @@ static char *super_fgets(char *b, int *blen, FILE *file)
         tlen = (int)(q - b);
         if (tlen == 0)
         {
+            free(b);
             return NULL;
         }
         b[tlen] = '\0';
@@ -425,6 +443,7 @@ int main(int argc, char *argv[])
     int i, mode; /* iptc binary, or iptc text */
 
     FILE *ifile = stdin, *ofile = stdout;
+    FILE *opened_ifile = NULL, *opened_ofile = NULL; /* by -i and -o */
 
     char c;
     const char *usage =
@@ -463,6 +482,11 @@ int main(int argc, char *argv[])
 #endif
                     break;
                 case 'i':
+                    if (opened_ifile != NULL)
+                    {
+                        fclose(opened_ifile); /* given more than once */
+                        opened_ifile = NULL;
+                    }
                     if (mode == 0)
                     {
                         ifile = fopen(argv[++i], "rb");
@@ -474,10 +498,17 @@ int main(int argc, char *argv[])
                     if (ifile == (FILE *)NULL)
                     {
                         printf("Unable to open: %s\n", argv[i]);
+                        closeFiles(opened_ifile, opened_ofile);
                         return 1;
                     }
+                    opened_ifile = ifile;
                     break;
                 case 'o':
+                    if (opened_ofile != NULL)
+                    {
+                        fclose(opened_ofile); /* given more than once */
+                        opened_ofile = NULL;
+                    }
                     if (mode == 0)
                     {
                         ofile = fopen(argv[++i], "wt");
@@ -489,17 +520,21 @@ int main(int argc, char *argv[])
                     if (ofile == (FILE *)NULL)
                     {
                         printf("Unable to open: %s\n", argv[i]);
+                        closeFiles(opened_ifile, opened_ofile);
                         return 1;
                     }
+                    opened_ofile = ofile;
                     break;
                 default:
                     printf("Unknown option: %s\n", argv[i]);
+                    closeFiles(opened_ifile, opened_ofile);
                     return 1;
             }
         }
         else
         {
             puts(usage);
+            closeFiles(opened_ifile, opened_ofile);
             return 1;
         }
     }
