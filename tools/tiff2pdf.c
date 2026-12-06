@@ -85,15 +85,15 @@ typedef enum
 {
     T2P_COMPRESS_NONE = 0x00
 #ifdef CCITT_SUPPORT
-    ,
+        ,
     T2P_COMPRESS_G4 = 0x01
 #endif
 #if defined(JPEG_SUPPORT) || defined(OJPEG_SUPPORT)
-    ,
+        ,
     T2P_COMPRESS_JPEG = 0x02
 #endif
 #ifdef ZIP_SUPPORT
-    ,
+        ,
     T2P_COMPRESS_ZIP = 0x04
 #endif
 } t2p_compress_t;
@@ -802,8 +802,7 @@ int main(int argc, char **argv)
         goto fail;
     }
 
-    while (argv &&
-           (c = getopt(argc, argv,
+    while ((c = getopt(argc, argv,
                        "m:o:q:u:x:y:w:l:r:p:e:c:a:t:s:k:jzndifbhF")) != -1)
     {
         switch (c)
@@ -7136,6 +7135,8 @@ tsize_t t2p_write_pdf_trailer(T2P *t2p, TIFF *output)
     /* coverity[dont_call] */
     for (i = 0; i < sizeof(t2p->pdf_fileid) - 8; i += 8)
     {
+        /* The file identifier need not be cryptographically random. */
+        /* NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.rand) */
         snprintf(t2p->pdf_fileid + i, 9, "%.8X", (unsigned int)rand());
     }
 
