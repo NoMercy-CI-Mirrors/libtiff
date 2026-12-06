@@ -40,6 +40,10 @@ Software configuration changes
 * configure.ac: build the 12-bit JPEG tests when a separate 12-bit libjpeg is
   used (--enable-jpeg12), as CMake already did
 
+* cmake: fix configuring for iOS and the other Apple embedded platforms, where
+  CMAKE_MACOSX_BUNDLE is on by default and the tools are built as application
+  bundles, and give the frameworks valid bundle identifiers (:issue:`282`)
+
 Library changes
 ---------------
 

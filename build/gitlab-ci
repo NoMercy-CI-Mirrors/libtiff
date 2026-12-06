@@ -133,6 +133,29 @@ cmake_build()
     fi
 }
 
+# Test cmake cross-compiled build for iOS.  The result cannot be run on
+# the build host, so this only checks that the library and tools configure,
+# build and install, and that a downstream project can use the installed
+# package.  $1: generator; $2: build type.
+cmake_ios_build()
+{
+    PATH="$(pwd)/tools/bin:$(pwd)/tools/CMake.app/Contents/bin:$PATH"
+    ios_opts="-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"
+    # The tools are built as iOS application bundles, which Xcode would
+    # otherwise need to sign.
+    if [ "$1" = "Xcode" ]; then
+        native_opts="-- -quiet CODE_SIGNING_ALLOWED=NO"
+    else
+        native_opts=""
+    fi
+    opts="-Dfatal-warnings=ON -Dextra-warnings=ON -Dcxx-compat-warnings=ON"
+    cmake -G "$1" -DCMAKE_BUILD_TYPE="$2" -DCMAKE_INSTALL_PREFIX="$top_srcdir/cmake-install" ${ios_opts} ${opts} -S . -B cmake-build
+    cmake --build cmake-build --config "$2" ${native_opts}
+    cmake --install cmake-build --config "$2"
+    cmake -G "$1" -DCMAKE_BUILD_TYPE="$2" "-DTiff_DIR=$top_srcdir/cmake-install/lib/cmake/tiff" ${ios_opts} -S build/test_cmake -B cmake-test-build
+    cmake --build cmake-test-build --config "$2" ${native_opts}
+}
+
 # Static-analysis with coverity
 coverity_build()
 {
@@ -183,6 +206,10 @@ case $build in
     cmake)
         echo "Testing CMake build"
         cmake_build "$@"
+        ;;
+    cmake-ios)
+        echo "Testing CMake build for iOS"
+        cmake_ios_build "$@"
         ;;
     coverity)
         echo "Static analysis with Coverity"

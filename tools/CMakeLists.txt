@@ -161,8 +161,11 @@ set(libtiff_tools
     tiffsplit
 )
 
+# BUNDLE DESTINATION is needed when CMAKE_MACOSX_BUNDLE is on, as it is
+# by default for iOS, tvOS, visionOS and watchOS (CMake policy CMP0006).
 install(TARGETS ${libtiff_tools}
-        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        BUNDLE DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
 if(OPENGL_SUPPORT)
   add_executable(tiffgt ../placeholder.h)
@@ -171,7 +174,8 @@ if(OPENGL_SUPPORT)
   target_link_libraries(tiffgt PRIVATE OpenGL::GL GLUT::GLUT)
 
   install(TARGETS tiffgt
-          RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+          RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+          BUNDLE DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()
 
 # Apply C++ compatibility mode to all tool targets if enabled

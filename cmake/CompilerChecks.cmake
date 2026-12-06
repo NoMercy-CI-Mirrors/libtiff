@@ -139,6 +139,11 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU" OR
                 -Wstack-usage=N
                 -Wunsafe-loop-optimizations)
     endif()
+    if(CMAKE_GENERATOR STREQUAL "Xcode")
+        # Xcode adds its own DerivedSources include directories to every
+        # target, whether or not they exist.
+        list(REMOVE_ITEM test_flags -Wmissing-include-dirs)
+    endif()
     if(fatal-warnings)
         list(APPEND test_flags
                 -Werror)

@@ -250,6 +250,17 @@ macos26-debug:
   script:
     - sh build/gitlab-ci cmake Ninja Debug
 
+# Cross-compiled build for iOS with the Xcode generator, as most iOS users
+# build it.  Nothing is run: this checks the configuration, build and
+# install (#282).
+ios-xcode-release:
+  stage: build
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  tags: [macos26]
+  script:
+    - sh build/gitlab-ci cmake-ios Xcode Release
+
 # Windows jobs
 #
 # The Windows runners are the slowest and have the least capacity, so they
