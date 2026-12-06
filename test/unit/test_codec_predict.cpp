@@ -165,6 +165,7 @@ void horizontalRoundTrip(const char *mode, uint16_t samplesPerPixel)
     constexpr uint32_t kWidth = 8;
     constexpr uint32_t kLength = 3;
     std::vector<Sample> pixels(kWidth * kLength * samplesPerPixel);
+    // NOLINTNEXTLINE(bugprone-random-generator-seed): reproducible data
     std::mt19937_64 rng(0x9E3779B97F4A7C15ull);
     for (Sample &pixel : pixels)
     {
