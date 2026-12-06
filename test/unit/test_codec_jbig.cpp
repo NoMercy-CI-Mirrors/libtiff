@@ -23,6 +23,7 @@
 
 /* Behavioural tests for the JBIG codec (tif_jbig.c). */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
@@ -342,10 +343,13 @@ std::vector<uint8_t> makeBcie(uint8_t imageType,
                               const std::vector<uint8_t> &bie)
 {
     std::vector<uint8_t> out = {0xFF, 0xA8};
-    std::vector<uint8_t> g3fax0 = {0x07, 0xCD, 0x00, 0xC8, 0x00, imageType};
-    std::vector<uint8_t> counts = bitCounts;
-    counts.resize(4, 0);
-    g3fax0.insert(g3fax0.end(), counts.begin(), counts.end());
+    /* Built at its final size, with the four bit counts last: GCC 15 at -O3
+     * reports a false -Wstringop-overflow in libstdc++ when a copy of
+     * bitCounts is resized and appended instead. */
+    std::vector<uint8_t> g3fax0 = {0x07,      0xCD, 0x00, 0xC8, 0x00,
+                                   imageType, 0,    0,    0,    0};
+    std::copy_n(bitCounts.begin(), std::min<size_t>(bitCounts.size(), 4),
+                g3fax0.begin() + 6);
     appendEntry(out, 0, g3fax0);
     appendEntry(out, 1, {0, 0, 0, 0x64, 0, 0x80, 0, 1, 0, 0x60, 0, 1});
     if (imageType == 16)
