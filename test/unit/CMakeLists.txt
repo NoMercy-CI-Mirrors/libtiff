@@ -275,6 +275,14 @@ if(tiff-tools)
   target_compile_definitions(unit_tool_fax2ps PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:fax2ps>")
   add_dependencies(unit_tool_fax2ps fax2ps)
+  # tiffgt is only built with OpenGL and GLUT; its suite tests the
+  # argument checks that run before the viewer needs a display.
+  if(OPENGL_SUPPORT)
+    tiff_public_test(tool_tiffgt)
+    target_compile_definitions(unit_tool_tiffgt PRIVATE
+                               TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffgt>")
+    add_dependencies(unit_tool_tiffgt tiffgt)
+  endif()
 endif()
 # The addtiffo suite drives the contrib addtiffo tool, which is only built
 # with the contrib directory.  The target is defined after this directory

@@ -75,6 +75,11 @@ check_PROGRAMS += unit_tool_tiffcp unit_tool_tiffdump unit_tool_tiffinfo \
 	unit_tool_pal2rgb unit_tool_tiffcmp unit_tool_tiffset \
 	unit_tool_tiffdither unit_tool_raw2tiff unit_tool_rgb2ycbcr \
 	unit_tool_thumbnail unit_tool_fax2ps
+# tiffgt is only built with OpenGL and GLUT; its suite tests the argument
+# checks that run before the viewer needs a display.
+if HAVE_OPENGL
+check_PROGRAMS += unit_tool_tiffgt
+endif
 endif
 
 # The addtiffo suite drives the contrib addtiffo tool, which is only built
@@ -428,6 +433,12 @@ unit_tool_fax2ps_SOURCES = test_tool_fax2ps.cpp tool_cli.h tool_runner.h
 unit_tool_fax2ps_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_fax2ps_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_tool_tiffgt_SOURCES = test_tool_tiffgt.cpp tool_cli.h tool_runner.h
+unit_tool_tiffgt_CPPFLAGS = $(AM_CPPFLAGS) \
+	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
+unit_tool_tiffgt_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_tool_addtiffo_SOURCES = test_tool_addtiffo.cpp tool_runner.h
