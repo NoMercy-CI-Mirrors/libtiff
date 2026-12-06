@@ -73,7 +73,7 @@ check_PROGRAMS += unit_tool_tiffcp unit_tool_tiffdump unit_tool_tiffinfo \
 	unit_tool_tiffcrop unit_tool_tiff2ps unit_tool_tiff2pdf \
 	unit_tool_ppm2tiff unit_tool_fax2tiff unit_tool_tiffmedian \
 	unit_tool_pal2rgb unit_tool_tiffcmp unit_tool_tiffset \
-	unit_tool_tiffdither unit_tool_raw2tiff
+	unit_tool_tiffdither unit_tool_raw2tiff unit_tool_rgb2ycbcr
 endif
 
 # The addtiffo suite drives the contrib addtiffo tool, which is only built
@@ -411,6 +411,12 @@ unit_tool_raw2tiff_CPPFLAGS = $(AM_CPPFLAGS) \
 unit_tool_raw2tiff_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
+unit_tool_rgb2ycbcr_SOURCES = test_tool_rgb2ycbcr.cpp tool_cli.h tool_runner.h
+unit_tool_rgb2ycbcr_CPPFLAGS = $(AM_CPPFLAGS) \
+	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
+unit_tool_rgb2ycbcr_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
 unit_tool_addtiffo_SOURCES = test_tool_addtiffo.cpp tool_runner.h
 unit_tool_addtiffo_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/contrib/addtiffo"'
@@ -428,16 +434,17 @@ unit_api_pin_completeness: Makefile
 	echo 'exec $(SHELL) "$(abs_srcdir)/check_api_pins.sh" "$(abs_top_srcdir)/libtiff/libtiff.map" "$(abs_srcdir)/test_api_signatures.cpp"' >> $@-t && \
 	chmod +x $@-t && mv $@-t $@
 
-# The tiffcp suite drives the thumbnail tool, which is an EXTRA_PROGRAMS
-# member of tools/ that only its own "make check" reaches, so build it
-# from here too.  check_SCRIPTS is made before check-TESTS runs
-# (check-local is not); the phony target is never up to date, which
-# keeps the recursive make current when tools/ sources change.
+# The tiffcp suite drives the thumbnail tool and the rgb2ycbcr suite
+# drives rgb2ycbcr; both are EXTRA_PROGRAMS members of tools/ that only
+# its own "make check" reaches, so build them from here too.
+# check_SCRIPTS is made before check-TESTS runs (check-local is not); the
+# phony target is never up to date, which keeps the recursive make
+# current when tools/ sources change.
 if TIFF_TOOLS
-check_SCRIPTS += tools-thumbnail
-.PHONY: tools-thumbnail
-tools-thumbnail:
-	$(MAKE) -C $(top_builddir)/tools thumbnail$(EXEEXT)
+check_SCRIPTS += tools-extra
+.PHONY: tools-extra
+tools-extra:
+	$(MAKE) -C $(top_builddir)/tools thumbnail$(EXEEXT) rgb2ycbcr$(EXEEXT)
 endif
 
 TESTS = $(check_PROGRAMS) unit_api_pin_completeness
