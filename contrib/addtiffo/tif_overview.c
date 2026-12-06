@@ -327,6 +327,15 @@ uint32_t TIFF_WriteOverview(TIFF *hTIFF, uint32_t nXSize, uint32_t nYSize,
         return 0;
     }
     iNumDir = TIFFNumberOfDirectories(hTIFF);
+    if (iNumDir == 0)
+    {
+        /* Cannot happen after a successful TIFFWriteDirectory(), but the
+         * last directory is selected as iNumDir - 1 below. */
+        TIFFErrorExt(TIFFClientdata(hTIFF), "TIFF_WriteOverview",
+                     "File `%s' has no directories after writing one.",
+                     TIFFFileName(hTIFF));
+        return 0;
+    }
     if (iNumDir > TIFF_DIR_MAX)
     {
         TIFFErrorExt(TIFFClientdata(hTIFF), "TIFF_WriteOverview",
