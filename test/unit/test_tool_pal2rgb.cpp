@@ -146,6 +146,19 @@ TEST(ToolCliHelpers, GetoptMentionsAcceptsBothDiagnosticStyles)
     EXPECT_FALSE(tifftest::getoptMentions("x: unrecognized option: QR\n", 'Q'));
 }
 
+TEST(ToolCliHelpers, FailedToLoadRecognisesOnlyTheLoaderStatus)
+{
+    ToolResult r;
+    r.exitCode = 1;
+    EXPECT_FALSE(tifftest::failedToLoad(r));
+    r.exitCode = static_cast<int>(0xC0000135u); /* STATUS_DLL_NOT_FOUND */
+#if defined(_WIN32)
+    EXPECT_TRUE(tifftest::failedToLoad(r));
+#else
+    EXPECT_FALSE(tifftest::failedToLoad(r));
+#endif
+}
+
 TEST(ToolCliHelpers, ScratchFilesRemovesBeforeAndAfter)
 {
     const std::string name = "tool_cli_selftest_scratch.tmp";

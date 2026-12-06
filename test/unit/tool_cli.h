@@ -61,6 +61,19 @@ inline bool getoptMentions(const std::string &errors, char letter)
            contains(errors, std::string(": ") + letter + "\n");
 }
 
+/* The tool could not be started at all: on Windows the loader reports
+ * STATUS_DLL_NOT_FOUND (0xC0000135) as the exit status when a DLL the
+ * executable needs is missing.  Never true elsewhere. */
+inline bool failedToLoad(const ToolResult &r)
+{
+#if defined(_WIN32)
+    return !r.signalled && static_cast<unsigned>(r.exitCode) == 0xC0000135u;
+#else
+    (void)r;
+    return false;
+#endif
+}
+
 /* Write @p text to @p path (binary mode); false on failure. */
 inline bool writeTextFile(const std::string &path, const std::string &text)
 {
