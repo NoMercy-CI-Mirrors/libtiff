@@ -6,11 +6,10 @@
  * resulting TIFF back with libtiff.  "-i band" input is band sequential:
  * every row of band 0, then every row of band 1, and so on.
  *
- * Pinned departures from the usual command-line contract (see
- * tool-cli-deviations.md):
- *  - D3: an unknown option is reported by getopt but otherwise ignored;
+ * Pinned departures from the usual command-line contract:
+ *  - an unknown option is reported by getopt but otherwise ignored;
  *    the conversion runs and exits 0;
- *  - D16: an invalid -d, -p or -i value silently selects the default
+ *  - an invalid -d, -p or -i value silently selects the default
  *    (byte samples, min-is-black, pixel interleaving).
  *
  * Files are named "tool_raw2tiff_<test>_*" in the working directory and
@@ -135,7 +134,7 @@ TEST(Raw2TiffCli, HelpPrintsUsageOnStdoutAndSucceeds)
 
 TEST(Raw2TiffCli, UnknownOptionIsIgnored)
 {
-    /* Characterisation (D3): raw2tiff has no '?' case, so getopt's
+    /* Characterisation: raw2tiff has no '?' case, so getopt's
      * complaint is the only sign of the unknown option. */
     ScratchFiles scratch;
     const std::string raw = scratch.add("tool_raw2tiff_unknown.raw");
@@ -165,7 +164,8 @@ TEST(Raw2TiffCli, InvalidCompressionShowsUsageAndFails)
 
 TEST(Raw2TiffCli, InvalidValuesFallBackToDefaults)
 {
-    /* Characterisation (D16). */
+    /* Characterisation: invalid values select the defaults instead of
+     * failing. */
     ScratchFiles scratch;
     const std::string raw = scratch.add("tool_raw2tiff_invalid.raw");
     const std::string out = scratch.add("tool_raw2tiff_invalid_out.tif");

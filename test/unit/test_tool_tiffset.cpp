@@ -9,10 +9,9 @@
  * tiffset parses its own command line rather than using getopt, and it
  * opens the last argument for update before looking at any option.  So a
  * help or unknown option given on its own is taken as the file name and
- * fails to open (D7 in tool-cli-deviations.md); the tests pin that.  Other
- * pinned departures from the usual contract: -sf with an unreadable
- * source file exits 0 (D13), and an unknown tag name exits 3 with -s but
- * 1 with -u (D14).
+ * fails to open; the tests pin that.  Other pinned departures from the
+ * usual contract: -sf with an unreadable source file exits 0, and an
+ * unknown tag name exits 3 with -s but 1 with -u.
  */
 
 #include <cstdint>
@@ -115,7 +114,7 @@ TEST_F(TiffSet, HelpBeforeFilePrintsUsageOnStdoutAndSucceeds)
 
 TEST_F(TiffSet, HelpAloneIsTakenAsTheFileName)
 {
-    /* Characterisation (D7): the last argument is opened before options
+    /* Characterisation: the last argument is opened before options
      * are parsed, so "-h" on its own is an attempt to open a file "-h". */
     const ToolResult result = runTool("tiffset", {"-h"});
     EXPECT_TRUE(failsWith(result, 1, "-h"));
@@ -125,7 +124,7 @@ TEST_F(TiffSet, HelpAloneIsTakenAsTheFileName)
 
 TEST_F(TiffSet, UnknownOptionAloneIsTakenAsTheFileName)
 {
-    /* Characterisation (D7), as for -h. */
+    /* Characterisation, as for -h. */
     const ToolResult result = runTool("tiffset", {"-Q"});
     EXPECT_TRUE(failsWith(result, 1, "-Q"));
     EXPECT_FALSE(tifftest::contains(result.errors, kUsage)) << result.errors;
@@ -147,7 +146,7 @@ TEST_F(TiffSet, SetWithTooFewValuesShowsUsageAndFails)
 
 TEST_F(TiffSet, SetUnknownTagNameExitsThree)
 {
-    /* Characterisation (D14): exit status 3, where -u exits 1. */
+    /* Characterisation: exit status 3, where -u exits 1. */
     EXPECT_TRUE(failsWith(runTool("tiffset", {"-s", "NoSuchTag", "x", copy_}),
                           3, "Field name \"NoSuchTag\" is not recognised."));
 }
@@ -187,7 +186,7 @@ TEST_F(TiffSet, MissingFileFails)
 
 TEST_F(TiffSet, SetFromUnreadableFileExitsZero)
 {
-    /* Characterisation (D13): the fopen failure is reported with perror()
+    /* Characterisation: the fopen failure is reported with perror()
      * and the option is skipped, but the exit status is 0. */
     const ToolResult result =
         runTool("tiffset", {"-sf", "270", "tool_tiffset_no_such.txt", copy_});

@@ -1916,7 +1916,7 @@ TEST(TiffcpCli, InvalidOptionValuesShowUsageAndFail)
 
 TEST(TiffcpCli, NonNumericDirectoryOffsetIsAccepted)
 {
-    /* Characterisation (D23): "-o bogus" parses as offset 0, which means
+    /* Characterisation: "-o bogus" parses as offset 0, which means
      * "no offset", and the copy runs normally. */
     tifftest::ScratchFiles scratch;
     const std::string out = scratch.add("tool_tiffcp_cli_offset_out.tif");
@@ -1936,7 +1936,7 @@ TEST(TiffcpCli, OneOperandShowsUsageAndFails)
 
 TEST(TiffcpCli, MissingInputFailsAndLeavesOutput)
 {
-    /* Characterisation (D22): the output is created before the input is
+    /* Characterisation: the output is created before the input is
      * opened and is left behind when the input cannot be opened. */
     tifftest::ScratchFiles scratch;
     const std::string out = scratch.add("tool_tiffcp_cli_missing_out.tif");

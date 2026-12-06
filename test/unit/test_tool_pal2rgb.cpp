@@ -275,8 +275,7 @@ TEST(Pal2RgbConvert, SeparatePlanesOptionAlwaysFails)
      * BUG 2750 requires the output scanline to be at least three times the
      * input scanline, but with separate planes TIFFScanlineSize(out) is
      * the size of one plane's scanline, the same as the input's, so every
-     * run stops before writing any pixels.  Pinned as-is; see
-     * tool-cli-deviations.md (D9). */
+     * run stops before writing any pixels.  Pinned as-is. */
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_pal2rgb_separate_out.tif");
     EXPECT_TRUE(

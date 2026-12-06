@@ -574,7 +574,7 @@ TEST(Tiff2PdfCli, MissingOptionValueShowsUsageAndFails)
 
 TEST(Tiff2PdfCli, UnknownPaperSizeIsIgnored)
 {
-    /* Characterisation (D25): an unknown -p paper size is a warning and
+    /* Characterisation: an unknown -p paper size is a warning and
      * the conversion runs with the default page size. */
     tifftest::ScratchFiles scratch;
     const std::string out = scratch.add("tool_tiff2pdf_cli_paper_out.pdf");
@@ -590,7 +590,7 @@ TEST(Tiff2PdfCli, UnknownPaperSizeIsIgnored)
 
 TEST(Tiff2PdfCli, SuccessfulRunWarnsAboutAnIfdLoop)
 {
-    /* Characterisation (D20): every conversion prints a spurious libtiff
+    /* Characterisation: every conversion prints a spurious libtiff
      * warning from closing tiff2pdf's output TIFF handle. */
     tifftest::ScratchFiles scratch;
     const std::string out = scratch.add("tool_tiff2pdf_cli_warning_out.pdf");

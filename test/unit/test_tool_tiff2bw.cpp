@@ -284,7 +284,7 @@ TEST(Tiff2BwCli, OneOperandShowsUsageAndFails)
 
 TEST(Tiff2BwCli, ExtraOperandIsIgnored)
 {
-    /* Characterisation (D15): only "fewer than two operands" is checked. */
+    /* Characterisation: only "fewer than two operands" is checked. */
     tifftest::ScratchFiles scratch;
     const std::string out = scratch.add("tool_tiff2bw_cli_extra_out.tif");
     const std::string extra = scratch.add("tool_tiff2bw_cli_extra_unused.tif");

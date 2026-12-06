@@ -139,7 +139,7 @@ TEST(Fax2TiffCli, MissingOptionValueShowsUsageAndFails)
 
 TEST(Fax2TiffCli, MissingInputExitsZeroAndCreatesOutput)
 {
-    /* Characterisation (D21): the unreadable input is reported and
+    /* Characterisation: the unreadable input is reported and
      * skipped, the (empty) output is still created, and the exit status
      * is 0. */
     tifftest::ScratchFiles scratch;

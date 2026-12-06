@@ -273,7 +273,7 @@ TEST(Tiff2RgbaCli, OneOperandShowsUsageAndFails)
 
 TEST(Tiff2RgbaCli, NonTiffInputReportsButExitsZero)
 {
-    /* Characterisation (D8), as for a missing input
+    /* Characterisation, as for a missing input
      * (Tiff2RgbaOptions.MissingFileReportsButExitsZero). */
     tifftest::ScratchFiles scratch;
     const std::string junk = scratch.add("tool_tiff2rgba_cli_junk.tif");

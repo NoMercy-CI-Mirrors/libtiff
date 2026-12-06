@@ -4,15 +4,14 @@
  *
  * tiffcmp documents its exit status as 0 when the files are the same, 1
  * when they differ and 2 on error.  The tests characterise what it does,
- * which departs from that in several places (each pinned with a comment
- * and listed in tool-cli-deviations.md):
+ * which departs from that in several places (each pinned with a comment):
  *
- *  - D10: a difference in the basic geometry (BitsPerSample,
+ *  - a difference in the basic geometry (BitsPerSample,
  *    SamplesPerPixel, ImageWidth) or in a compared tag is printed, but the
  *    exit status is 0, and a tag difference skips the data comparison;
- *  - D11: with -l, or -z N and fewer than N differences, differing image
+ *  - with -l, or -z N and fewer than N differences, differing image
  *    data still exits 0;
- *  - D12: for IEEE floating-point samples the comparison is inverted, so
+ *  - for IEEE floating-point samples the comparison is inverted, so
  *    it prints the samples that are equal and none that differ.
  *
  * Input files are written with libtiff as "tool_tiffcmp_<test>_*" in the
@@ -247,7 +246,7 @@ TEST(TiffcmpCompare, PixelDifferenceExitsOneAtTheFirstDifference)
 
 TEST(TiffcmpCompare, ListAllDifferencesWithLExitsZero)
 {
-    /* Characterisation (D11): -l lists every difference, but then the
+    /* Characterisation: -l lists every difference, but then the
      * comparison completes normally and the exit status is 0. */
     ScratchFiles scratch;
     Page changed = bytePage();
@@ -278,7 +277,7 @@ TEST(TiffcmpCompare, ZLimitsReportedDifferences)
     EXPECT_FALSE(two.signalled);
     EXPECT_EQ(countLines(two.output, "Scanline"), 2u) << two.output;
 
-    /* Characterisation (D11): a limit above the number of differences
+    /* Characterisation: a limit above the number of differences
      * lists them all and exits 0. */
     const ToolResult five = runTool("tiffcmp", {"-z", "5", files.a, files.b});
     EXPECT_EQ(five.exitCode, 0);
@@ -288,7 +287,7 @@ TEST(TiffcmpCompare, ZLimitsReportedDifferences)
 
 TEST(TiffcmpCompare, TagDifferenceIsReportedButExitsZero)
 {
-    /* Characterisation (D10): a differing tag is printed, but the exit
+    /* Characterisation: a differing tag is printed, but the exit
      * status is 0, and the image data is not compared at all. */
     ScratchFiles scratch;
     Page first = bytePage();
@@ -323,7 +322,8 @@ TEST(TiffcmpCompare, TOptionComparesDataPastATagDifference)
 
 TEST(TiffcmpCompare, SamplesPerPixelMismatchIsReportedButExitsZero)
 {
-    /* Characterisation (D10). */
+    /* Characterisation: printed, but the exit status is 0 rather than
+     * the documented 1. */
     const ToolResult result =
         runTool("tiffcmp", {imagePath("rgb-3c-8b.tiff"),
                             imagePath("minisblack-1c-8b.tiff")});
@@ -349,11 +349,10 @@ TEST(TiffcmpCompare, ExtraDirectoryExitsOne)
 
 TEST(TiffcmpCompare, FloatComparisonReportsEqualSamples)
 {
-    /* Characterisation (D12): for IEEE float data the per-sample test is
+    /* Characterisation: for IEEE float data the per-sample test is
      * inverted (|a - b| < 1e-12), so once a scanline differs tiffcmp
      * prints the samples that are equal and skips the one that differs.
-     * With the default stop-on-first-difference it exits 1 at the first
-     * equal sample. */
+     * -l lists every such sample; the exit status is not pinned here. */
     ScratchFiles scratch;
     Page changed = floatPage();
     const float different = 100.0f;

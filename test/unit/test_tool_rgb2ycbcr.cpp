@@ -5,7 +5,7 @@
  * rgb2ycbcr has no help option: -h sets the horizontal subsampling, so a
  * bare -h is an option missing its value.  An input that cannot be opened
  * is skipped without failing the run, leaving an output file with no
- * directories (D4 in tool-cli-deviations.md); the test pins that.
+ * directories; the test pins that.
  *
  * Files are named "tool_rgb2ycbcr_<test>_*" in the working directory and
  * removed before and after each test.
@@ -154,7 +154,7 @@ TEST(Rgb2YCbCrCli, OneOperandShowsUsageAndFails)
 
 TEST(Rgb2YCbCrCli, MissingInputIsSkippedAndExitsZero)
 {
-    /* Characterisation (D4): the failed open is reported by libtiff, the
+    /* Characterisation: the failed open is reported by libtiff, the
      * input is skipped, and the output is left with no directories. */
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_rgb2ycbcr_missing_out.tif");

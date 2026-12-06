@@ -653,7 +653,8 @@ TEST(TiffcropCli, OneOperandShowsUsageAndFails)
 
 TEST(TiffcropCli, MissingInputExitsMinusThree)
 {
-    /* Characterisation (D24). */
+    /* Characterisation: main() returns -3 when an input cannot be
+     * opened. */
     tifftest::ScratchFiles scratch;
     const std::string out = scratch.add("tool_tiffcrop_cli_missing_out.tif");
     const ToolResult result =
@@ -668,7 +669,8 @@ TEST(TiffcropCli, MissingInputExitsMinusThree)
 
 TEST(TiffcropCli, NonTiffInputExitsMinusThree)
 {
-    /* Characterisation (D24). */
+    /* Characterisation: main() returns -3 when an input cannot be
+     * opened. */
     tifftest::ScratchFiles scratch;
     const std::string junk = scratch.add("tool_tiffcrop_cli_junk.tif");
     const std::string out = scratch.add("tool_tiffcrop_cli_junk_out.tif");

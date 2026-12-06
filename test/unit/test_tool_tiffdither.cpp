@@ -10,7 +10,7 @@
  * to one half.
  *
  * Extra operands after the output file are ignored rather than rejected
- * (D15 in tool-cli-deviations.md); the test pins that.
+ *; the test pins that.
  *
  * Files are named "tool_tiffdither_<test>_*" in the working directory and
  * removed before and after each test.
@@ -172,7 +172,7 @@ TEST(TiffditherCli, OneOperandShowsUsageAndFails)
 
 TEST(TiffditherCli, ExtraOperandIsIgnored)
 {
-    /* Characterisation (D15): only "fewer than two operands" is checked,
+    /* Characterisation: only "fewer than two operands" is checked,
      * so a third operand is silently ignored and the conversion runs. */
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_tiffdither_extra_out.tif");
@@ -287,13 +287,15 @@ TEST(TiffditherConvert, MaximumThresholdSetsNoSample)
     EXPECT_EQ(countSetSamples(out), 0);
 }
 
-TEST(TiffditherConvert, ThresholdIsClampedTo255)
+TEST(TiffditherConvert, NegativeThresholdIsClampedToZero)
 {
+    /* A sample is set when it exceeds the threshold.  Black samples (0)
+     * would all exceed an unclamped -5; clamped to 0 none does. */
     ScratchFiles scratch;
-    const std::string in = scratch.add("tool_tiffdither_t300_in.tif");
-    const std::string out = scratch.add("tool_tiffdither_t300_out.tif");
-    writeUniformGrey(in, 255);
-    runDitherOk({"-t", "300", in, out});
+    const std::string in = scratch.add("tool_tiffdither_tneg_in.tif");
+    const std::string out = scratch.add("tool_tiffdither_tneg_out.tif");
+    writeUniformGrey(in, 0);
+    runDitherOk({"-t", "-5", in, out});
     EXPECT_EQ(countSetSamples(out), 0);
 }
 

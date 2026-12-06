@@ -8,14 +8,13 @@
  * main IFD chain, and a copy of the original image as its SubIFD.
  * thumbnail has no help option: -h sets the thumbnail height.
  *
- * Pinned departures from the usual command-line contract (see
- * tool-cli-deviations.md):
- *  - D5: an unknown -c contrast keyword silently selects "exp";
- *  - D6: the output is created before the input is opened, so a missing
+ * Pinned departures from the usual command-line contract:
+ *  - an unknown -c contrast keyword silently selects "exp";
+ *  - the output is created before the input is opened, so a missing
  *    input exits 2 and leaves an empty output file behind;
- *  - D17: every successful run prints debugging lines ("rastersize=...",
+ *  - every successful run prints debugging lines ("rastersize=...",
  *    "bpr=...") on stderr;
- *  - D18: an input that is not bilevel, and -w 0, fail with exit 1 and no
+ *  - an input that is not bilevel, and -w 0, fail with exit 1 and no
  *    message.
  *
  * Files are named "tool_thumbnail_<test>_*" in the working directory and
@@ -162,7 +161,7 @@ TEST(ThumbnailCli, NegativeWidthShowsUsageAndFails)
 
 TEST(ThumbnailCli, ZeroWidthFailsWithoutAMessage)
 {
-    /* Characterisation (D18): the zero thumbnail size is only detected
+    /* Characterisation: the zero thumbnail size is only detected
      * after the output has been created, and nothing is printed. */
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_thumbnail_zero_out.tif");
@@ -175,7 +174,7 @@ TEST(ThumbnailCli, ZeroWidthFailsWithoutAMessage)
 
 TEST(ThumbnailCli, UnknownContrastIsAccepted)
 {
-    /* Characterisation (D5): an unrecognised -c keyword means "exp". */
+    /* Characterisation: an unrecognised -c keyword means "exp". */
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_thumbnail_contrast_out.tif");
     runThumbnailOk({"-c", "bogus", imagePath(kBilevel), out});
@@ -184,7 +183,8 @@ TEST(ThumbnailCli, UnknownContrastIsAccepted)
 
 TEST(ThumbnailCli, MissingInputExitsTwoAndLeavesOutput)
 {
-    /* Characterisation (D6). */
+    /* Characterisation: the output is created before the input is
+     * opened, and is left behind. */
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_thumbnail_missing_out.tif");
     EXPECT_TRUE(
@@ -203,7 +203,7 @@ TEST(ThumbnailCli, UnwritableOutputExitsTwo)
 
 TEST(ThumbnailCli, NonBilevelInputFailsWithoutAMessage)
 {
-    /* Characterisation (D18). */
+    /* Characterisation: rejected without any diagnostic. */
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_thumbnail_grey_out.tif");
     const ToolResult result =
@@ -215,7 +215,7 @@ TEST(ThumbnailCli, NonBilevelInputFailsWithoutAMessage)
 
 TEST(ThumbnailCli, SuccessPrintsDebuggingOutput)
 {
-    /* Characterisation (D17). */
+    /* Characterisation: debugging output on every successful run. */
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_thumbnail_debug_out.tif");
     const ToolResult result = runTool("thumbnail", {imagePath(kBilevel), out});

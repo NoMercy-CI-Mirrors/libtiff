@@ -92,7 +92,9 @@ TEST(TiffdumpCli, HIsHexNotHelp)
     const ToolResult hex =
         runTool("tiffdump", {"-h", imagePath("minisblack-1c-8b.tiff")});
     EXPECT_EQ(hex.exitCode, 0) << hex.errors;
-    EXPECT_TRUE(tifftest::contains(hex.output, "ImageWidth (256)"))
+    /* 157 in hexadecimal; the default listing prints "1<157>". */
+    EXPECT_TRUE(
+        tifftest::contains(hex.output, "ImageWidth (256) SHORT (3) 1<0x9d>"))
         << hex.output;
 }
 
@@ -123,7 +125,7 @@ TEST(TiffdumpCli, NegativeOptionValuesShowUsageAndFail)
 
 TEST(TiffdumpCli, MissingFileDiagnosticOmitsTheFileName)
 {
-    /* Characterisation (D26): the open failure is reported with
+    /* Characterisation: the open failure is reported with
      * perror(argv[0]), which names the program but not the file. */
     const ToolResult result =
         runTool("tiffdump", {"tool_tiffdump_cli_no_such.tif"});

@@ -6,14 +6,13 @@
  * standard output; with no operands it reads a TIFF from standard input
  * (the null device under tool_runner.h).
  *
- * Pinned departures from the usual command-line contract (see
- * tool-cli-deviations.md):
- *  - D1: problems with an input never change the exit status: an input
+ * Pinned departures from the usual command-line contract:
+ *  - problems with an input never change the exit status: an input
  *    that cannot be opened, one that is not bilevel (skipped without a
  *    message) or a -p page that does not exist all exit 0, and the
  *    PostScript trailer is still written;
- *  - D2: with no operands and empty standard input the run exits 0;
- *  - D19: several inputs produce one stream with a PostScript header per
+ *  - with no operands and empty standard input the run exits 0;
+ *  - several inputs produce one stream with a PostScript header per
  *    input.
  *
  * The facsimile tests use test/images/testfax4.tiff and are skipped when
@@ -93,7 +92,8 @@ TEST(Fax2PsCli, MissingOptionValueShowsUsageAndFails)
 
 TEST(Fax2PsCli, NoOperandsReadsEmptyStdinAndExitsZero)
 {
-    /* Characterisation (D2). */
+    /* Characterisation: empty standard input is not a TIFF, yet the
+     * run exits 0. */
     const ToolResult result = runTool("fax2ps", {});
     EXPECT_EQ(result.exitCode, 0);
     EXPECT_FALSE(result.signalled);
@@ -104,7 +104,8 @@ TEST(Fax2PsCli, NoOperandsReadsEmptyStdinAndExitsZero)
 
 TEST(Fax2PsCli, MissingInputExitsZero)
 {
-    /* Characterisation (D1). */
+    /* Characterisation: the input problem does not change the exit
+     * status. */
     const ToolResult result = runTool("fax2ps", {"tool_fax2ps_no_such.tif"});
     EXPECT_EQ(result.exitCode, 0);
     EXPECT_FALSE(result.signalled);
@@ -116,7 +117,8 @@ TEST(Fax2PsCli, MissingInputExitsZero)
 
 TEST(Fax2PsCli, NonBilevelInputIsSkippedSilently)
 {
-    /* Characterisation (D1). */
+    /* Characterisation: the input problem does not change the exit
+     * status. */
     const ToolResult result =
         runTool("fax2ps", {imagePath("minisblack-1c-8b.tiff")});
     EXPECT_EQ(result.exitCode, 0);
@@ -127,7 +129,8 @@ TEST(Fax2PsCli, NonBilevelInputIsSkippedSilently)
 
 TEST(Fax2PsCli, MissingPageExitsZero)
 {
-    /* Characterisation (D1). */
+    /* Characterisation: the input problem does not change the exit
+     * status. */
     SKIP_WITHOUT_FAX4();
     const ToolResult result = runTool("fax2ps", {"-p", "9", imagePath(kFax)});
     EXPECT_EQ(result.exitCode, 0);
@@ -168,7 +171,7 @@ TEST(Fax2PsConvert, MultipleInputsCountPagesAndRepeatTheHeader)
         runTool("fax2ps", {imagePath(kFax), imagePath(kFax)});
     ASSERT_EQ(result.exitCode, 0) << result.errors;
     expectTrailer(result, 2);
-    /* Characterisation (D19): one header per input in a single stream. */
+    /* Characterisation: one header per input in a single stream. */
     EXPECT_EQ(countOccurrences(result.output, "%!PS-Adobe-3.0"), 2u);
     EXPECT_EQ(countOccurrences(result.output, "%%Trailer"), 1u);
 }
