@@ -51,12 +51,14 @@ inline bool fileExists(const std::string &path)
     return std::filesystem::exists(path, ec);
 }
 
-/* @p errors carries a getopt diagnostic naming option @p letter.  BSD libc
- * and libtiff's port/getopt.c write "-- X"; glibc quotes it as "-- 'X'". */
+/* @p errors carries a getopt diagnostic naming option @p letter.  The
+ * wording is the C library's: BSD libc and libtiff's port/getopt.c write
+ * "... -- X", glibc "... -- 'X'", and musl "...: X". */
 inline bool getoptMentions(const std::string &errors, char letter)
 {
-    return contains(errors, std::string("-- ") + letter) ||
-           contains(errors, std::string("-- '") + letter + "'");
+    return contains(errors, std::string("-- ") + letter + "\n") ||
+           contains(errors, std::string("-- '") + letter + "'") ||
+           contains(errors, std::string(": ") + letter + "\n");
 }
 
 /* Write @p text to @p path (binary mode); false on failure. */

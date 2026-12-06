@@ -141,7 +141,9 @@ TEST(ToolCliHelpers, GetoptMentionsAcceptsBothDiagnosticStyles)
 {
     EXPECT_TRUE(tifftest::getoptMentions("x: illegal option -- Q\n", 'Q'));
     EXPECT_TRUE(tifftest::getoptMentions("x: invalid option -- 'Q'\n", 'Q'));
+    EXPECT_TRUE(tifftest::getoptMentions("x: unrecognized option: Q\n", 'Q'));
     EXPECT_FALSE(tifftest::getoptMentions("x: invalid option -- 'R'\n", 'Q'));
+    EXPECT_FALSE(tifftest::getoptMentions("x: unrecognized option: QR\n", 'Q'));
 }
 
 TEST(ToolCliHelpers, ScratchFilesRemovesBeforeAndAfter)
