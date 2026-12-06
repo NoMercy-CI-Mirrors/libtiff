@@ -723,6 +723,12 @@ TEST_F(Jpeg, ItulabSubsampledMaxRatioMatchesYcbcr)
     EXPECT_EQ(TIFFGetMaxCompressionRatio(tif), 512u);
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, 1, 1), 1);
     EXPECT_EQ(TIFFGetMaxCompressionRatio(tif), 256u);
+    /* Subsampling that TIFF-FX does not allow must not return 0, which
+     * would switch the decompression-bomb heuristic off. */
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, 1, 2), 1);
+    EXPECT_EQ(TIFFGetMaxCompressionRatio(tif), 256u);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, 4, 4), 1);
+    EXPECT_EQ(TIFFGetMaxCompressionRatio(tif), 256u);
     TIFFClose(tif);
 }
 

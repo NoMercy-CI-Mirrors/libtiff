@@ -4982,15 +4982,16 @@ static int JPEGInitializeLibJPEG(TIFF *tif, int decompress)
  *
  * Reads handle/state without allocation, I/O, diagnostics or ownership
  * transfer. Contiguous three-sample YCbCr reports a known estimate only for
- * 2x2 sampling; contiguous three-sample ITULAB is treated alike according to
- * its YCbCrSubSampling field (whose 2,2 default matches TIFF-FX), with 1,1
- * using the plain estimate; other layouts use precision-specific estimates.
+ * 2x2 sampling; contiguous three-sample ITULAB whose YCbCrSubSampling field
+ * is 2,2 (its default, as in TIFF-FX) is treated alike, and any other ITULAB
+ * sampling uses the plain estimate; other layouts use precision-specific
+ * estimates.
  * This is an allocation heuristic, not a content/precision guarantee.
  *
  * @param[in] tif Non-NULL live JPEG handle; directory and codec state are
  * only read.
  * @return 512 or 768 for eight/twelve-bit 2x2 YCbCr or ITULAB; zero for
- * other subsampled YCbCr or ITULAB; otherwise 256 or 384.
+ * other subsampled YCbCr; otherwise 256 or 384.
  */
 static uint64_t JPEGGetMaxCompressionRatio(TIFF *tif)
 {
@@ -5011,10 +5012,13 @@ static uint64_t JPEGGetMaxCompressionRatio(TIFF *tif)
         else if (tif->tif_dir.td_photometric == PHOTOMETRIC_ITULAB)
         {
             /* The codec state may not be set up yet, and the stream's
-             * factors are only known per strile, so use the field. */
+             * factors are only known per strile, so use the field.  Only
+             * 2,2 counts: TIFF-FX allows no other subsampling, and the
+             * field comes from the file, so other values must not switch
+             * the heuristic off by returning 0. */
             h_sampling = tif->tif_dir.td_ycbcrsubsampling[0];
             v_sampling = tif->tif_dir.td_ycbcrsubsampling[1];
-            subsampled = h_sampling != 1 || v_sampling != 1;
+            subsampled = h_sampling == 2 && v_sampling == 2;
         }
     }
     if (subsampled)
