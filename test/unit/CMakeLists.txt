@@ -255,6 +255,10 @@ if(tiff-tools)
   target_compile_definitions(unit_tool_tiffset PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffset>")
   add_dependencies(unit_tool_tiffset tiffset)
+  tiff_public_test(tool_tiffdither)
+  target_compile_definitions(unit_tool_tiffdither PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffdither>")
+  add_dependencies(unit_tool_tiffdither tiffdither)
 endif()
 # The addtiffo suite drives the contrib addtiffo tool, which is only built
 # with the contrib directory.  The target is defined after this directory
