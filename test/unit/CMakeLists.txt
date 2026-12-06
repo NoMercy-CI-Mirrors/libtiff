@@ -247,6 +247,10 @@ if(tiff-tools)
   target_compile_definitions(unit_tool_pal2rgb PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:pal2rgb>")
   add_dependencies(unit_tool_pal2rgb pal2rgb)
+  tiff_public_test(tool_tiffcmp)
+  target_compile_definitions(unit_tool_tiffcmp PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcmp>")
+  add_dependencies(unit_tool_tiffcmp tiffcmp)
 endif()
 # The addtiffo suite drives the contrib addtiffo tool, which is only built
 # with the contrib directory.  The target is defined after this directory
