@@ -390,7 +390,7 @@ void expectOverviews(const char *name, const Layout &l,
     EXPECT_FALSE(result.signalled);
     EXPECT_TRUE(hasOverviews(path, l, factors, r));
 
-    std::remove(path.c_str());
+    (void)std::remove(path.c_str());
 }
 
 TEST(AddtiffoOverviews, StripGray)
@@ -443,7 +443,7 @@ TEST(AddtiffoOverviews, StripCellsSpanStripsExactPixels)
     ASSERT_TRUE(readSamples(tif, got));
     EXPECT_EQ(got.at(8, 5, 0), sourceValue(64, 40, 0));
     TIFFClose(tif);
-    std::remove(path.c_str());
+    (void)std::remove(path.c_str());
 }
 
 TEST(AddtiffoOverviews, StripCellsSpanStripsAverage)
@@ -570,7 +570,7 @@ TEST(AddtiffoOverviews, DefaultFactors)
     EXPECT_EQ(result.exitCode, 0) << "stderr:\n" << result.errors;
     EXPECT_TRUE(hasOverviews(path, l, {2, 4, 8, 16}));
 
-    std::remove(path.c_str());
+    (void)std::remove(path.c_str());
 }
 
 /* Issue #1054: -subifd is accepted, but overviews are still appended to
@@ -588,7 +588,7 @@ TEST(AddtiffoOverviews, SubifdIsIgnoredWithWarning)
         << result.errors;
     EXPECT_TRUE(hasOverviews(path, l, {2, 4}));
 
-    std::remove(path.c_str());
+    (void)std::remove(path.c_str());
 }
 
 TEST(AddtiffoOverviews, AverageResampling)
@@ -645,7 +645,7 @@ TEST(AddtiffoOverviews, AverageResampling)
         }
     }
     TIFFClose(tif);
-    std::remove(path.c_str());
+    (void)std::remove(path.c_str());
 }
 
 TEST(AddtiffoErrors, NoArguments)
@@ -672,7 +672,7 @@ TEST(AddtiffoErrors, NotATiffFile)
     ToolResult result = runTool("addtiffo", {path, "2"});
     EXPECT_NE(result.exitCode, 0);
     EXPECT_FALSE(result.signalled);
-    std::remove(path.c_str());
+    (void)std::remove(path.c_str());
 }
 
 /* Invalid arguments must be refused before the file is modified. */
@@ -691,7 +691,7 @@ void expectRefused(const char *name, const std::vector<std::string> &before,
     EXPECT_FALSE(result.signalled);
     EXPECT_EQ(directoryCount(path), 1u);
 
-    std::remove(path.c_str());
+    (void)std::remove(path.c_str());
 }
 
 TEST(AddtiffoErrors, UnknownOption) { expectRefused("badopt", {"-x"}, {"2"}); }
@@ -763,7 +763,7 @@ TEST(AddtiffoErrors, UnsupportedBitsPerSample)
         << "stderr:\n"
         << result.errors;
 
-    std::remove(path.c_str());
+    (void)std::remove(path.c_str());
 }
 
 /* Write a 32x32 8-bit grey image of four 8-row strips, or four 16x16
@@ -840,7 +840,7 @@ void expectReadFailure(const char *name, bool tiled)
         << "stderr:\n"
         << result.errors;
 
-    std::remove(path.c_str());
+    (void)std::remove(path.c_str());
 }
 
 TEST(AddtiffoErrors, StripReadFailure)
