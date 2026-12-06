@@ -949,7 +949,8 @@ no_eoi:
 error_code:
     memset(op, 0, (size_t)occ);
     sp->read_error = 1;
-    TIFFErrorExtR(tif, tif->tif_name, "Using code not yet in table");
+    TIFFErrorExtR(tif, module, "%s: Using code not yet in table",
+                  tif->tif_name);
     return 0;
 }
 

@@ -454,6 +454,7 @@ static int TIFFFillStripPartial(TIFF *tif, int strip, tmsize_t read_ahead,
  */
 static int TIFFSeek(TIFF *tif, uint32_t row, uint16_t sample)
 {
+    static const char module[] = "TIFFSeek";
     TIFFDirectory *td = &tif->tif_dir;
     uint32_t strip;
     int whole_strip;
@@ -464,15 +465,16 @@ static int TIFFSeek(TIFF *tif, uint32_t row, uint16_t sample)
     */
     if (row >= td->td_imagelength)
     { /* out of range */
-        TIFFErrorExtR(tif, tif->tif_name,
-                      "%" PRIu32 ": Row out of range, max %" PRIu32 "", row,
-                      td->td_imagelength);
+        TIFFErrorExtR(tif, module,
+                      "%s: %" PRIu32 ": Row out of range, max %" PRIu32,
+                      tif->tif_name, row, td->td_imagelength);
         return (0);
     }
     if (td->td_rowsperstrip == 0)
     {
-        TIFFErrorExtR(tif, tif->tif_name,
-                      "Cannot compute strip: RowsPerStrip is zero");
+        TIFFErrorExtR(tif, module,
+                      "%s: Cannot compute strip: RowsPerStrip is zero",
+                      tif->tif_name);
         return (0);
     }
     if (td->td_planarconfig == PLANARCONFIG_SEPARATE)
@@ -481,9 +483,9 @@ static int TIFFSeek(TIFF *tif, uint32_t row, uint16_t sample)
         uint64_t strip64;
         if (sample >= td->td_samplesperpixel)
         {
-            TIFFErrorExtR(tif, tif->tif_name,
-                          "%" PRIu16 ": Sample out of range, max %" PRIu16 "",
-                          sample, td->td_samplesperpixel);
+            TIFFErrorExtR(tif, module,
+                          "%s: %" PRIu16 ": Sample out of range, max %" PRIu16,
+                          tif->tif_name, sample, td->td_samplesperpixel);
             return (0);
         }
         sample_offset =
@@ -847,6 +849,7 @@ tmsize_t _TIFFReadEncodedStripAndAllocBuffer(TIFF *tif, uint32_t strip,
                                              tmsize_t bufsizetoalloc,
                                              tmsize_t size_to_read)
 {
+    static const char module[] = "_TIFFReadEncodedStripAndAllocBuffer";
     tmsize_t this_stripsize;
     uint16_t plane;
 
@@ -882,11 +885,11 @@ tmsize_t _TIFFReadEncodedStripAndAllocBuffer(TIFF *tif, uint32_t strip,
             (uint64_t)tif->tif_rawdatasize <
                 (uint64_t)this_stripsize / maxCompressionRatio)
         {
-            TIFFErrorExtR(tif, TIFFFileName(tif),
-                          "Likely invalid strip byte count for strip %u. "
+            TIFFErrorExtR(tif, module,
+                          "%s: Likely invalid strip byte count for strip %u. "
                           "Uncompressed strip size is %" PRIu64 ", "
                           "compressed one is %" PRIu64,
-                          strip, (uint64_t)this_stripsize,
+                          TIFFFileName(tif), strip, (uint64_t)this_stripsize,
                           (uint64_t)tif->tif_rawdatasize);
             return ((tmsize_t)(-1));
         }
@@ -895,7 +898,8 @@ tmsize_t _TIFFReadEncodedStripAndAllocBuffer(TIFF *tif, uint32_t strip,
     *buf = _TIFFcallocExt(tif, 1, bufsizetoalloc);
     if (*buf == NULL)
     {
-        TIFFErrorExtR(tif, TIFFFileName(tif), "No space for strip buffer");
+        TIFFErrorExtR(tif, module, "%s: No space for strip buffer",
+                      TIFFFileName(tif));
         return ((tmsize_t)(-1));
     }
 
@@ -1544,10 +1548,11 @@ tmsize_t _TIFFReadEncodedTileAndAllocBuffer(TIFF *tif, uint32_t tile,
         const uint64_t bytecount = TIFFGetStrileByteCount(tif, tile);
         if (bytecount != (uint64_t)tilesize)
         {
-            TIFFErrorExtR(tif, TIFFFileName(tif),
-                          "Invalid tile byte count for tile %u. "
+            TIFFErrorExtR(tif, module,
+                          "%s: Invalid tile byte count for tile %u. "
                           "Expected %" PRIu64 ", got %" PRIu64,
-                          tile, (uint64_t)tilesize, bytecount);
+                          TIFFFileName(tif), tile, (uint64_t)tilesize,
+                          bytecount);
             return ((tmsize_t)(-1));
         }
     }
@@ -1565,11 +1570,11 @@ tmsize_t _TIFFReadEncodedTileAndAllocBuffer(TIFF *tif, uint32_t tile,
                 (uint64_t)tif->tif_rawdatasize <
                     (uint64_t)tilesize / maxCompressionRatio)
             {
-                TIFFErrorExtR(tif, TIFFFileName(tif),
-                              "Likely invalid tile byte count for tile %u. "
+                TIFFErrorExtR(tif, module,
+                              "%s: Likely invalid tile byte count for tile %u. "
                               "Uncompressed tile size is %" PRIu64 ", "
                               "compressed one is %" PRIu64,
-                              tile, (uint64_t)tilesize,
+                              TIFFFileName(tif), tile, (uint64_t)tilesize,
                               (uint64_t)tif->tif_rawdatasize);
                 return ((tmsize_t)(-1));
             }
@@ -1579,7 +1584,8 @@ tmsize_t _TIFFReadEncodedTileAndAllocBuffer(TIFF *tif, uint32_t tile,
     *buf = _TIFFmallocExt(tif, bufsizetoalloc);
     if (*buf == NULL)
     {
-        TIFFErrorExtR(tif, TIFFFileName(tif), "No space for tile buffer");
+        TIFFErrorExtR(tif, module, "%s: No space for tile buffer",
+                      TIFFFileName(tif));
         return ((tmsize_t)(-1));
     }
     _TIFFmemset(*buf, 0, bufsizetoalloc);
@@ -2259,14 +2265,16 @@ static int TIFFStartTile(TIFF *tif, uint32_t tile)
 
 static int TIFFCheckRead(TIFF *tif, int tiles)
 {
+    static const char module[] = "TIFFCheckRead";
     if (tif->tif_mode == O_WRONLY)
     {
-        TIFFErrorExtR(tif, tif->tif_name, "File not open for reading");
+        TIFFErrorExtR(tif, module, "%s: File not open for reading",
+                      tif->tif_name);
         return (0);
     }
     if (tiles ^ isTiled(tif))
     {
-        TIFFErrorExtR(tif, tif->tif_name,
+        TIFFErrorExtR(tif, module, "%s: %s", tif->tif_name,
                       tiles ? "Can not read tiles from a striped image"
                             : "Can not read scanlines from a tiled image");
         return (0);
@@ -2302,7 +2310,8 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
     }
     if (tif->tif_mode == O_WRONLY)
     {
-        TIFFErrorExtR(tif, tif->tif_name, "File not open for reading");
+        TIFFErrorExtR(tif, module, "%s: File not open for reading",
+                      tif->tif_name);
         return 0;
     }
     if (tif->tif_flags & TIFF_NOREADRAW)

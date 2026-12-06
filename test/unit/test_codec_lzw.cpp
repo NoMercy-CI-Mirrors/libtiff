@@ -436,8 +436,8 @@ TEST_F(Lzw, ScanlineSkipAheadIsRejected)
     /* The seek is refused by _TIFFNoSeek, which reports under the file
      * name rather than a module name. */
     ASSERT_EQ(capture.errors().size(), 1u);
-    EXPECT_TRUE(isDiag(capture.errors()[0], "memory.tif",
-                       {"does not support random access"}));
+    EXPECT_TRUE(isDiag(capture.errors()[0], "_TIFFNoSeek",
+                       {"memory.tif", "does not support random access"}));
     /* Restarting the strip from row 0 still works... */
     ASSERT_EQ(TIFFReadScanline(r, row, 0, 0), 1);
     EXPECT_EQ(row[0], 0);
@@ -499,8 +499,8 @@ TEST_F(Lzw, CodeBeyondNextFreeEntryFails)
     EXPECT_EQ(out[2], 0);
     EXPECT_EQ(out[3], 0);
     ASSERT_EQ(capture.errors().size(), 1u);
-    EXPECT_TRUE(
-        isDiag(capture.errors()[0], "memory.tif", {"code not yet in table"}));
+    EXPECT_TRUE(isDiag(capture.errors()[0], "LZWDecode",
+                       {"memory.tif", "code not yet in table"}));
     TIFFClose(tif);
 }
 

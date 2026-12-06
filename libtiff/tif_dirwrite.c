@@ -327,7 +327,8 @@ int TIFFDeferStrileArrayWriting(TIFF *tif)
     static const char module[] = "TIFFDeferStrileArrayWriting";
     if (tif->tif_mode == O_RDONLY)
     {
-        TIFFErrorExtR(tif, tif->tif_name, "File opened in read-only mode");
+        TIFFErrorExtR(tif, module, "%s: File opened in read-only mode",
+                      tif->tif_name);
         return 0;
     }
     if (tif->tif_diroff != 0)
@@ -425,7 +426,8 @@ static int TIFFRewriteDirectorySec(TIFF *tif, int isimage, int imagedone,
             TIFFSeekFile(tif, 4, SEEK_SET);
             if (!WriteOK(tif, &(tif->tif_header.classic.tiff_diroff), 4))
             {
-                TIFFErrorExtR(tif, tif->tif_name, "Error updating TIFF header");
+                TIFFErrorExtR(tif, module, "%s: Error updating TIFF header",
+                              tif->tif_name);
                 return (0);
             }
         }
@@ -506,7 +508,8 @@ static int TIFFRewriteDirectorySec(TIFF *tif, int isimage, int imagedone,
             TIFFSeekFile(tif, 8, SEEK_SET);
             if (!WriteOK(tif, &(tif->tif_header.big.tiff_diroff), 8))
             {
-                TIFFErrorExtR(tif, tif->tif_name, "Error updating TIFF header");
+                TIFFErrorExtR(tif, module, "%s: Error updating TIFF header",
+                              tif->tif_name);
                 return (0);
             }
         }
@@ -5358,7 +5361,8 @@ static int TIFFLinkDirectory(TIFF *tif)
             (void)TIFFSeekFile(tif, 4, SEEK_SET);
             if (!WriteOK(tif, &m, 4))
             {
-                TIFFErrorExtR(tif, tif->tif_name, "Error writing TIFF header");
+                TIFFErrorExtR(tif, module, "%s: Error writing TIFF header",
+                              tif->tif_name);
                 return (0);
             }
             if (!tif->tif_dir.td_iswrittentofile)
@@ -5452,7 +5456,8 @@ static int TIFFLinkDirectory(TIFF *tif)
             (void)TIFFSeekFile(tif, 8, SEEK_SET);
             if (!WriteOK(tif, &m, 8))
             {
-                TIFFErrorExtR(tif, tif->tif_name, "Error writing TIFF header");
+                TIFFErrorExtR(tif, module, "%s: Error writing TIFF header",
+                              tif->tif_name);
                 return (0);
             }
             if (!tif->tif_dir.td_iswrittentofile)

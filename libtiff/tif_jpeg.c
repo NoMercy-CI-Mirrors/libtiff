@@ -2883,6 +2883,7 @@ static int JPEGPreDecode(TIFF *tif, uint16_t s)
  */
 static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
 {
+    static const char module[] = "JPEGDecode";
     JPEGState *sp = JState(tif);
     tmsize_t nrows;
     tmsize_t jpeg_row_bytes;
@@ -2904,7 +2905,8 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
     nrows = cc / sp->bytesperline;
     if (cc % sp->bytesperline)
     {
-        TIFFWarningExtR(tif, tif->tif_name, "fractional scanline not read");
+        TIFFWarningExtR(tif, module, "%s: fractional scanline not read",
+                        tif->tif_name);
     }
 
     if (nrows > (tmsize_t)sp->cinfo.d.image_height)
@@ -3005,6 +3007,7 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
               */
 static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
 {
+    static const char module[] = "JPEGDecode";
     JPEGState *sp = JState(tif);
     tmsize_t nrows;
     (void)s;
@@ -3025,7 +3028,8 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
     nrows = cc / sp->bytesperline;
     if (cc % sp->bytesperline)
     {
-        TIFFWarningExtR(tif, tif->tif_name, "fractional scanline not read");
+        TIFFWarningExtR(tif, module, "%s: fractional scanline not read",
+                        tif->tif_name);
     }
 
     if (nrows > (tmsize_t)sp->cinfo.d.image_height)
@@ -4121,6 +4125,7 @@ static int JPEGPreEncode(TIFF *tif, uint16_t s)
  */
 static int JPEGEncode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
 {
+    static const char module[] = "JPEGEncode";
     JPEGState *sp = JState(tif);
     tmsize_t nrows;
     TIFF_JSAMPROW bufptr[1];
@@ -4133,7 +4138,8 @@ static int JPEGEncode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
     nrows = cc / sp->bytesperline;
     if (cc % sp->bytesperline)
     {
-        TIFFWarningExtR(tif, tif->tif_name, "fractional scanline discarded");
+        TIFFWarningExtR(tif, module, "%s: fractional scanline discarded",
+                        tif->tif_name);
     }
 
     /* The last strip will be limited to image size */
@@ -4234,6 +4240,7 @@ static int JPEGEncode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
  */
 static int JPEGEncodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
 {
+    static const char module[] = "JPEGEncodeRaw";
     JPEGState *sp = JState(tif);
     TIFF_JSAMPLE *outptr;
     tmsize_t nrows;
@@ -4248,7 +4255,8 @@ static int JPEGEncodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
 
     if (sp->encode_raw_error)
     {
-        TIFFErrorExtR(tif, tif->tif_name, "JPEGEncodeRaw() already failed");
+        TIFFErrorExtR(tif, module, "%s: JPEGEncodeRaw() already failed",
+                      tif->tif_name);
         return 0;
     }
 
@@ -4268,7 +4276,8 @@ static int JPEGEncodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
     nrows = (cc / bytesperclumpline) * sp->v_sampling;
     if (cc % bytesperclumpline)
     {
-        TIFFWarningExtR(tif, tif->tif_name, "fractional scanline discarded");
+        TIFFWarningExtR(tif, module, "%s: fractional scanline discarded",
+                        tif->tif_name);
     }
 
     /* Cb,Cr both have sampling factors 1, so this is correct */
