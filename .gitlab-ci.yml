@@ -105,7 +105,7 @@ doxygen-check-old:
 linux-ac-current:
   stage: build
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+    - when: never  # TEMPORARY: testing the iOS job only
   script:
     - sh build/gitlab-ci autoconf
   after_script:
@@ -118,7 +118,7 @@ linux-ac-current:
 linux-ac-old:
   stage: build
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+    - when: never  # TEMPORARY: testing the iOS job only
   image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04:latest
   script:
     - sh build/gitlab-ci autoconf-minimal
@@ -128,28 +128,28 @@ linux-ac-old:
 linux-cmake-make-current:
   stage: build
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+    - when: never  # TEMPORARY: testing the iOS job only
   script:
     - sh build/gitlab-ci cmake "Unix Makefiles" Release
 
 linux-cmake-make-current-static:
   stage: build
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+    - when: never  # TEMPORARY: testing the iOS job only
   script:
     - sh build/gitlab-ci cmake "Unix Makefiles" Release static
 
 linux-cmake-c-only:
   stage: build
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+    - when: never  # TEMPORARY: testing the iOS job only
   script:
     - sh build/gitlab-ci cmake "Ninja" Debug conly
 
 linux-cmake-ninja-current:
   stage: build
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+    - when: never  # TEMPORARY: testing the iOS job only
   script:
     - sh build/gitlab-ci cmake "Ninja" Debug
 
@@ -158,7 +158,7 @@ linux-cmake-ninja-current:
 coverage:
   stage: build
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+    - when: never  # TEMPORARY: testing the iOS job only
   script:
     # The image's gcovr (7.0) cannot parse gcov output for source lines past
     # 9999, which tif_dirread.c reaches; use a newer gcovr from PyPI.
@@ -179,7 +179,7 @@ coverage:
 linux-cmake-make-old:
   stage: build
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+    - when: never  # TEMPORARY: testing the iOS job only
   image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04:latest
   script:
     - sh build/gitlab-ci cmake "Unix Makefiles" Release
@@ -190,7 +190,7 @@ linux-cmake-make-old:
 linux-fuzzers:
   stage: build
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+    - when: never  # TEMPORARY: testing the iOS job only
   script:
     # libclang-rt-dev provides the sanitizer and libFuzzer runtimes; it is
     # only a recommendation of clang, so name it explicitly.
@@ -283,15 +283,11 @@ ios-xcode-release:
 
 .windows-release-rules:
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+    - when: never  # TEMPORARY: testing the iOS job only
 
 .windows-debug-rules:
   rules:
-    - if: '$CI_PROJECT_PATH != "libtiff/libtiff"'
-      when: never
-    - if: '$CI_COMMIT_TAG || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-    - when: manual
-      allow_failure: true
+    - when: never  # TEMPORARY: testing the iOS job only
 
 .windows-vs:
   extends: .windows-common
