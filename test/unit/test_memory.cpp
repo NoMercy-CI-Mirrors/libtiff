@@ -414,6 +414,12 @@ TEST(Memory, CumulatedAllocLimitNeverLeavesNullTagValue)
     }
 }
 
+/* Owns a FILE, so that a failed ASSERT cannot leak it. */
+struct FileCloser
+{
+    void operator()(FILE *fp) const { std::fclose(fp); }
+};
+
 TEST(Memory, FailedSetFieldDoesNotInstallTag)
 {
     std::string description(999, 'x');
@@ -422,8 +428,9 @@ TEST(Memory, FailedSetFieldDoesNotInstallTag)
     /* TIFFPrintDirectory() needs memory for the InkSet value; its sink is
      * never read.  tmpfile() may legitimately fail (e.g. without the
      * permission to create files), in which case the print is skipped, as
-     * in the original program. */
-    FILE *sink = std::tmpfile();
+     * in the original program.  It is closed however the test ends. */
+    const std::unique_ptr<FILE, FileCloser> sinkFile(std::tmpfile());
+    FILE *sink = sinkFile.get();
 
     /* Set a description of every length with little memory left: once the
      * description no longer fits, a subsequently failing TIFFSetField()
@@ -456,11 +463,6 @@ TEST(Memory, FailedSetFieldDoesNotInstallTag)
     }
     EXPECT_TRUE(descriptionRejected)
         << "the description fitted under the limit at every length";
-
-    if (sink)
-    {
-        fclose(sink);
-    }
 }
 
 } // namespace

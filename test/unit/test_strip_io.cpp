@@ -2023,8 +2023,8 @@ TEST(WriteBufferSize, LzwRefusesTinyBuffersWithoutOverrun)
     {
         SCOPED_TRACE((long)size);
         MemoryTiff mem;
-        bool writeOk;
-        bool guardOk;
+        bool writeOk = false;
+        bool guardOk = false;
         ASSERT_NO_FATAL_FAILURE(writeBufferedImage(mem, COMPRESSION_LZW, false,
                                                    size, &writeOk, &guardOk));
         EXPECT_FALSE(writeOk)
@@ -2040,8 +2040,8 @@ TEST(WriteBufferSize, LzwMatchesTheDefaultBuffer)
         GTEST_SKIP() << "LZW codec not configured";
     }
     MemoryTiff ref;
-    bool writeOk;
-    bool guardOk;
+    bool writeOk = false;
+    bool guardOk = false;
     ASSERT_NO_FATAL_FAILURE(
         writeBufferedImage(ref, COMPRESSION_LZW, true, 0, &writeOk, &guardOk));
     ASSERT_TRUE(writeOk);
@@ -2065,8 +2065,8 @@ TEST(WriteBufferSize, ZipMatchesTheDefaultBufferWithOneByte)
         GTEST_SKIP() << "Deflate codec not configured";
     }
     MemoryTiff ref;
-    bool writeOk;
-    bool guardOk;
+    bool writeOk = false;
+    bool guardOk = false;
     ASSERT_NO_FATAL_FAILURE(writeBufferedImage(ref, COMPRESSION_ADOBE_DEFLATE,
                                                true, 0, &writeOk, &guardOk));
     ASSERT_TRUE(writeOk);
