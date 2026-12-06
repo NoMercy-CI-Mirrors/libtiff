@@ -312,13 +312,13 @@ unit_stream_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiffxx.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
-unit_tool_tiffcp_SOURCES = test_tool_tiffcp.cpp tool_runner.h
+unit_tool_tiffcp_SOURCES = test_tool_tiffcp.cpp tool_cli.h tool_runner.h
 unit_tool_tiffcp_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 unit_tool_tiffcp_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 
-unit_tool_tiffdump_SOURCES = test_tool_tiffdump.cpp tool_runner.h
+unit_tool_tiffdump_SOURCES = test_tool_tiffdump.cpp tool_cli.h tool_runner.h
 unit_tool_tiffdump_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 unit_tool_tiffdump_CPPFLAGS = $(AM_CPPFLAGS) \
@@ -336,52 +336,52 @@ unit_tool_tiffsplit_CPPFLAGS = $(AM_CPPFLAGS) \
 unit_tool_tiffsplit_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
-unit_tool_tiff2rgba_SOURCES = test_tool_tiff2rgba.cpp tool_runner.h \
+unit_tool_tiff2rgba_SOURCES = test_tool_tiff2rgba.cpp tool_cli.h tool_runner.h \
 	tool_test_images.h
 unit_tool_tiff2rgba_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_tiff2rgba_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
-unit_tool_tiff2bw_SOURCES = test_tool_tiff2bw.cpp tool_runner.h \
+unit_tool_tiff2bw_SOURCES = test_tool_tiff2bw.cpp tool_cli.h tool_runner.h \
 	tool_test_images.h
 unit_tool_tiff2bw_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_tiff2bw_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
-unit_tool_tiffcrop_SOURCES = test_tool_tiffcrop.cpp tool_runner.h \
+unit_tool_tiffcrop_SOURCES = test_tool_tiffcrop.cpp tool_cli.h tool_runner.h \
 	tool_test_images.h
 unit_tool_tiffcrop_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_tiffcrop_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
-unit_tool_tiff2ps_SOURCES = test_tool_tiff2ps.cpp tool_runner.h
+unit_tool_tiff2ps_SOURCES = test_tool_tiff2ps.cpp tool_cli.h tool_runner.h
 unit_tool_tiff2ps_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_tiff2ps_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
-unit_tool_tiff2pdf_SOURCES = test_tool_tiff2pdf.cpp tool_runner.h
+unit_tool_tiff2pdf_SOURCES = test_tool_tiff2pdf.cpp tool_cli.h tool_runner.h
 unit_tool_tiff2pdf_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_tiff2pdf_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
-unit_tool_ppm2tiff_SOURCES = test_tool_ppm2tiff.cpp tool_runner.h
+unit_tool_ppm2tiff_SOURCES = test_tool_ppm2tiff.cpp tool_cli.h tool_runner.h
 unit_tool_ppm2tiff_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_ppm2tiff_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
-unit_tool_fax2tiff_SOURCES = test_tool_fax2tiff.cpp tool_runner.h
+unit_tool_fax2tiff_SOURCES = test_tool_fax2tiff.cpp tool_cli.h tool_runner.h
 unit_tool_fax2tiff_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_fax2tiff_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
-unit_tool_tiffmedian_SOURCES = test_tool_tiffmedian.cpp tool_runner.h
+unit_tool_tiffmedian_SOURCES = test_tool_tiffmedian.cpp tool_cli.h tool_runner.h
 unit_tool_tiffmedian_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_tiffmedian_LDADD = libtifftestsupport.la \
