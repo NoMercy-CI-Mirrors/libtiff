@@ -85,15 +85,15 @@ typedef enum
 {
     T2P_COMPRESS_NONE = 0x00
 #ifdef CCITT_SUPPORT
-        ,
+    ,
     T2P_COMPRESS_G4 = 0x01
 #endif
 #if defined(JPEG_SUPPORT) || defined(OJPEG_SUPPORT)
-        ,
+    ,
     T2P_COMPRESS_JPEG = 0x02
 #endif
 #ifdef ZIP_SUPPORT
-        ,
+    ,
     T2P_COMPRESS_ZIP = 0x04
 #endif
 } t2p_compress_t;
