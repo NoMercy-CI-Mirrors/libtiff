@@ -153,7 +153,9 @@ static int JBIGReadBIHSize(const uint8_t *bie, size_t len, unsigned int *planes,
  * @ingroup libtiff_private_jbig
  *
  * Reverses raw input bits in place when JBIGIsBitReversed() says the BIE is
- * stored bit-reversed, and optionally updates the BIE length
+ * stored bit-reversed, and optionally updates the BIE length. A BIE with
+ * more than one bit plane, or larger than the request, is rejected before
+ * decoding
  * without checking that helper status. Creates a temporary dependency
  * decoder, decodes all raw input and frees it on every ordinary exit.
  * Dependency error clears requested output and diagnoses; a decoded image
@@ -205,18 +207,36 @@ static int JBIGDecode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
      */
 #endif /* HAVE_JBG_NEWLEN */
 
-    /* Refuse, before jbig-kit allocates it, a plane that cannot fit. */
+    /* Refuse, before jbig-kit allocates it, an image that cannot fit.
+     * jbig-kit allocates every plane, but only plane 0 is returned, and
+     * T.85 and libtiff's encoder both use a single plane. */
     {
         unsigned int bihPlanes;
         uint32_t bihWidth, bihHeight;
+        int fits = 1;
         if (JBIGReadBIHSize(tif->tif_rawcp, (size_t)tif->tif_rawcc, &bihPlanes,
-                            &bihWidth, &bihHeight) &&
-            (uint64_t)TIFFhowmany8_32(bihWidth) * bihHeight > (uint64_t)size)
+                            &bihWidth, &bihHeight))
         {
-            TIFFErrorExtR(tif, "JBIG",
-                          "%" PRIu32 "x%" PRIu32
-                          " image does not fit in %" TIFF_SSIZE_FORMAT " bytes",
-                          bihWidth, bihHeight, size);
+            if (bihPlanes != 1)
+            {
+                TIFFErrorExtR(tif, "JBIG",
+                              "JBIG data with %u bit planes is not supported",
+                              bihPlanes);
+                fits = 0;
+            }
+            else if ((uint64_t)TIFFhowmany8_32(bihWidth) * bihHeight >
+                     (uint64_t)size)
+            {
+                TIFFErrorExtR(tif, "JBIG",
+                              "%" PRIu32 "x%" PRIu32
+                              " image does not fit in %" TIFF_SSIZE_FORMAT
+                              " bytes",
+                              bihWidth, bihHeight, size);
+                fits = 0;
+            }
+        }
+        if (!fits)
+        {
             if (size > 0)
             {
                 memset(buffer, 0, (size_t)size);
