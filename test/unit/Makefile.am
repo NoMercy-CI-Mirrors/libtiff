@@ -74,7 +74,7 @@ check_PROGRAMS += unit_tool_tiffcp unit_tool_tiffdump unit_tool_tiffinfo \
 	unit_tool_ppm2tiff unit_tool_fax2tiff unit_tool_tiffmedian \
 	unit_tool_pal2rgb unit_tool_tiffcmp unit_tool_tiffset \
 	unit_tool_tiffdither unit_tool_raw2tiff unit_tool_rgb2ycbcr \
-	unit_tool_thumbnail
+	unit_tool_thumbnail unit_tool_fax2ps
 endif
 
 # The addtiffo suite drives the contrib addtiffo tool, which is only built
@@ -422,6 +422,12 @@ unit_tool_thumbnail_SOURCES = test_tool_thumbnail.cpp tool_cli.h tool_runner.h
 unit_tool_thumbnail_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_thumbnail_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_tool_fax2ps_SOURCES = test_tool_fax2ps.cpp tool_cli.h tool_runner.h
+unit_tool_fax2ps_CPPFLAGS = $(AM_CPPFLAGS) \
+	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
+unit_tool_fax2ps_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_tool_addtiffo_SOURCES = test_tool_addtiffo.cpp tool_runner.h

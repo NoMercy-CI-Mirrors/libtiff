@@ -271,6 +271,10 @@ if(tiff-tools)
   target_compile_definitions(unit_tool_thumbnail PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:thumbnail>")
   add_dependencies(unit_tool_thumbnail thumbnail)
+  tiff_public_test(tool_fax2ps)
+  target_compile_definitions(unit_tool_fax2ps PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:fax2ps>")
+  add_dependencies(unit_tool_fax2ps fax2ps)
 endif()
 # The addtiffo suite drives the contrib addtiffo tool, which is only built
 # with the contrib directory.  The target is defined after this directory
