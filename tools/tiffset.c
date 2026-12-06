@@ -251,6 +251,12 @@ int main(int argc, char *argv[])
                     wc = (short)TIFFFieldWriteCount(fip);
                 }
 
+                if (wc < 0)
+                {
+                    fprintf(stderr, "Invalid count %d for %s tag\n", wc,
+                            TIFFFieldName(fip));
+                    return EXIT_FAILURE;
+                }
                 if (argc - arg_index < wc)
                 {
                     fprintf(stderr,
@@ -446,30 +452,30 @@ int main(int argc, char *argv[])
                         case TIFF_SBYTE:
                         case TIFF_SSHORT:
                             ret = TIFFSetField(tiff, TIFFFieldTag(fip),
-                                               atoi(argv[arg_index++]));
+                                               atoi(argv[arg_index]));
                             break;
                         case TIFF_LONG:
                         case TIFF_SLONG:
                         case TIFF_IFD:
                             ret = TIFFSetField(tiff, TIFFFieldTag(fip),
-                                               atol(argv[arg_index++]));
+                                               atol(argv[arg_index]));
                             break;
                         case TIFF_LONG8:
                         case TIFF_SLONG8:
                         case TIFF_IFD8:
                             ret = TIFFSetField(
                                 tiff, TIFFFieldTag(fip),
-                                strtoll(argv[arg_index++], (char **)NULL, 10));
+                                strtoll(argv[arg_index], (char **)NULL, 10));
                             break;
                         case TIFF_DOUBLE:
                             ret = TIFFSetField(tiff, TIFFFieldTag(fip),
-                                               atof(argv[arg_index++]));
+                                               atof(argv[arg_index]));
                             break;
                         case TIFF_RATIONAL:
                         case TIFF_SRATIONAL:
                         case TIFF_FLOAT:
                             ret = TIFFSetField(tiff, TIFFFieldTag(fip),
-                                               atof(argv[arg_index++]));
+                                               atof(argv[arg_index]));
                             break;
                         case TIFF_NOTYPE:
                         case TIFF_ASCII:
@@ -483,7 +489,9 @@ int main(int argc, char *argv[])
                 {
                     fprintf(stderr, "Failed to set %s\n", TIFFFieldName(fip));
                 }
-                arg_index += wc;
+                /* Leave arg_index at the last value, which the loop steps
+                 * past, so that a following option is not skipped. */
+                arg_index += wc - 1;
             }
         }
         else if (strcmp(argv[arg_index], "-sf") == 0 && arg_index < argc - 3)
