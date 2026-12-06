@@ -167,12 +167,16 @@ static size_t convertHTMLcodes(char *s, size_t len)
                     break;
                 }
             }
+            /* Only a complete code, "&#N;" or "&#NN;", is converted.
+             * Otherwise nothing is dropped, and the text is left as it
+             * is, so that the caller's length stays correct. */
             if (o < 5u && o < len)
             {
-                strcpy(s + 1u, s + 1u + o);
+                memmove(s + 1u, s + 1u + o, strlen(s + 1u + o) + 1u);
+                *s = (char)val;
+                return o;
             }
-            *s = (char)val;
-            return o;
+            return 0;
         }
     }
     else
@@ -186,7 +190,8 @@ static size_t convertHTMLcodes(char *s, size_t len)
                 if (STRNICMP(s, html_codes[i].code,
                              (size_t)html_codes[i].len) == 0)
                 {
-                    strcpy(s + 1, s + html_codes[i].len);
+                    memmove(s + 1, s + html_codes[i].len,
+                            strlen(s + html_codes[i].len) + 1);
                     *s = html_codes[i].val;
                     return (size_t)(html_codes[i].len - 1);
                 }
@@ -581,6 +586,11 @@ int main(int argc, char *argv[])
 
                             len -= convertHTMLcodes(s, strlen(s));
                         }
+                    }
+                    /* Never write more than the token buffer holds. */
+                    if (len > (size_t)inputlen)
+                    {
+                        len = (size_t)inputlen;
                     }
 
                     fputc(0x1c, ofile);
