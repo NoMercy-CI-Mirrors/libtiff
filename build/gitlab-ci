@@ -140,6 +140,21 @@ cmake_build()
 cmake_ios_build()
 {
     PATH="$(pwd)/tools/bin:$(pwd)/tools/CMake.app/Contents/bin:$PATH"
+    # The iOS SDK and the Xcode generator need a full Xcode installation,
+    # not only the Command Line Tools.  Use the newest installed Xcode if
+    # the selected developer directory is not one.
+    if [ -z "$DEVELOPER_DIR" ] && ! xcodebuild -version >/dev/null 2>&1; then
+        for xcode in $(ls -d /Applications/Xcode*.app 2>/dev/null | sort -r); do
+            DEVELOPER_DIR="$xcode/Contents/Developer"
+            export DEVELOPER_DIR
+            break
+        done
+    fi
+    xcode-select -p
+    if ! xcodebuild -version || ! xcrun --sdk iphoneos --show-sdk-path; then
+        echo "The iOS build needs Xcode with the iOS SDK installed" >&2
+        exit 1
+    fi
     ios_opts="-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"
     # The tools are built as iOS application bundles, which Xcode would
     # otherwise need to sign.
