@@ -2836,9 +2836,18 @@ static int JPEGPreDecode(TIFF *tif, uint16_t s)
 
     if (td->td_planarconfig == PLANARCONFIG_CONTIG)
     {
-        /* Component 0 should have expected sampling factors */
-        if (sp->cinfo.d.comp_info[0].h_samp_factor != sp->h_sampling ||
-            sp->cinfo.d.comp_info[0].v_samp_factor != sp->v_sampling)
+        /*
+         * Component 0 should have expected sampling factors.  Subsampled
+         * ITULAB is decoded through libjpeg's up-sampling, so the stream's
+         * factors need not match the tag: TIFF-FX files carry 2,2 (also
+         * the tag's default) while earlier libtiff releases wrote 1,1
+         * streams without the tag.
+         */
+        const int any_luma_sampling = sp->photometric == PHOTOMETRIC_ITULAB &&
+                                      sp->cinfo.d.num_components == 3;
+        if (!any_luma_sampling &&
+            (sp->cinfo.d.comp_info[0].h_samp_factor != sp->h_sampling ||
+             sp->cinfo.d.comp_info[0].v_samp_factor != sp->v_sampling))
         {
             TIFFErrorExtR(tif, module,
                           "Improper JPEG sampling factors %d,%d\n"
@@ -3871,6 +3880,30 @@ static int JPEGSetupEncode(TIFF *tif)
                 }
             }
             break;
+        case PHOTOMETRIC_ITULAB:
+            /*
+             * RFC 2301 (TIFF-FX) allows a*b* to be subsampled relative to
+             * L*, which libjpeg does from full-resolution input.  Only an
+             * explicitly set YCbCrSubSampling (TIFF-FX's
+             * ChromaSubSampling) is honoured, so that writers which never
+             * set it keep producing unsubsampled streams.
+             */
+            sp->h_sampling = 1;
+            sp->v_sampling = 1;
+            if (td->td_planarconfig == PLANARCONFIG_CONTIG &&
+                td->td_samplesperpixel == 3 &&
+                TIFFFieldSet(tif, FIELD_YCBCRSUBSAMPLING))
+            {
+                sp->h_sampling = td->td_ycbcrsubsampling[0];
+                sp->v_sampling = td->td_ycbcrsubsampling[1];
+                if (sp->h_sampling == 0 || sp->v_sampling == 0)
+                {
+                    TIFFErrorExtR(tif, module,
+                                  "Invalid horizontal/vertical sampling value");
+                    return (0);
+                }
+            }
+            break;
         case PHOTOMETRIC_PALETTE: /* disallowed by Tech Note */
         case PHOTOMETRIC_MASK:
             TIFFErrorExtR(tif, module,
@@ -4067,7 +4100,16 @@ static int JPEGPreEncode(TIFF *tif, uint16_t s)
             {
                 return (0);
             }
-            /* jpeg_set_colorspace set all sampling factors to 1 */
+            /*
+             * jpeg_set_colorspace set all sampling factors to 1; for
+             * subsampled ITULAB set those of L*, and libjpeg downsamples
+             * a*b* itself.
+             */
+            if (sp->photometric == PHOTOMETRIC_ITULAB)
+            {
+                sp->cinfo.c.comp_info[0].h_samp_factor = sp->h_sampling;
+                sp->cinfo.c.comp_info[0].v_samp_factor = sp->v_sampling;
+            }
         }
     }
     else
@@ -4938,13 +4980,15 @@ static int JPEGInitializeLibJPEG(TIFF *tif, int decompress)
  *
  * Reads handle/state without allocation, I/O, diagnostics or ownership
  * transfer. Contiguous three-sample YCbCr reports a known estimate only for
- * 2x2 sampling; other layouts use precision-specific estimates. This is an
- * allocation heuristic, not a content/precision guarantee.
+ * 2x2 sampling; contiguous three-sample ITULAB is treated alike according to
+ * its YCbCrSubSampling field (whose 2,2 default matches TIFF-FX), with 1,1
+ * using the plain estimate; other layouts use precision-specific estimates.
+ * This is an allocation heuristic, not a content/precision guarantee.
  *
  * @param[in] tif Non-NULL live JPEG handle; directory and codec state are
  * only read.
- * @return 512 or 768 for eight/twelve-bit 2x2 YCbCr; zero for other YCbCr
- * sampling; otherwise 256 or 384.
+ * @return 512 or 768 for eight/twelve-bit 2x2 YCbCr or ITULAB; zero for
+ * other subsampled YCbCr or ITULAB; otherwise 256 or 384.
  */
 static uint64_t JPEGGetMaxCompressionRatio(TIFF *tif)
 {
@@ -4952,11 +4996,28 @@ static uint64_t JPEGGetMaxCompressionRatio(TIFF *tif)
      * the maximum compression rate. */
 
     const JPEGState *sp = JState(tif);
-    if ((tif->tif_dir.td_photometric == PHOTOMETRIC_YCBCR) &&
-        (tif->tif_dir.td_planarconfig == PLANARCONFIG_CONTIG) &&
+    uint16_t h_sampling = sp->h_sampling;
+    uint16_t v_sampling = sp->v_sampling;
+    int subsampled = 0;
+    if ((tif->tif_dir.td_planarconfig == PLANARCONFIG_CONTIG) &&
         (tif->tif_dir.td_samplesperpixel == 3))
     {
-        if (sp->h_sampling == 2 && sp->v_sampling == 2)
+        if (tif->tif_dir.td_photometric == PHOTOMETRIC_YCBCR)
+        {
+            subsampled = 1;
+        }
+        else if (tif->tif_dir.td_photometric == PHOTOMETRIC_ITULAB)
+        {
+            /* The codec state may not be set up yet, and the stream's
+             * factors are only known per strile, so use the field. */
+            h_sampling = tif->tif_dir.td_ycbcrsubsampling[0];
+            v_sampling = tif->tif_dir.td_ycbcrsubsampling[1];
+            subsampled = h_sampling != 1 || v_sampling != 1;
+        }
+    }
+    if (subsampled)
+    {
+        if (h_sampling == 2 && v_sampling == 2)
         {
             if (tif->tif_dir.td_bitspersample == 12)
             {
