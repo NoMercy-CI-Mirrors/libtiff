@@ -153,31 +153,27 @@ static size_t convertHTMLcodes(char *s, size_t len)
 
     if (s[1] == '#')
     {
-        int val;
-        size_t o;
+        /* Only a complete reference is converted: "&#", one to three
+         * decimal digits and ";", for a value of at most 255, as
+         * formatString() writes.  Otherwise nothing is dropped, and the
+         * text is left as it is, so that the caller's length stays
+         * correct. */
+        unsigned int val = 0;
+        size_t o = 2u;
 
-        if (sscanf(s, "&#%d;", &val) == 1)
+        while (o < len && o < 5u && s[o] >= '0' && s[o] <= '9')
         {
-            o = 3u;
-            while (o < len && s[o] != ';')
-            {
-                o++;
-                if (o > 5)
-                {
-                    break;
-                }
-            }
-            /* Only a complete code, "&#N;" or "&#NN;", is converted.
-             * Otherwise nothing is dropped, and the text is left as it
-             * is, so that the caller's length stays correct. */
-            if (o < 5u && o < len)
-            {
-                memmove(s + 1u, s + 1u + o, strlen(s + 1u + o) + 1u);
-                *s = (char)val;
-                return o;
-            }
-            return 0;
+            val = val * 10u + (unsigned int)(s[o] - '0');
+            o++;
         }
+        if (o > 2u && o < len && s[o] == ';' && val <= 255u)
+        {
+            /* Drop "#digits;", o characters, after the converted one. */
+            memmove(s + 1u, s + 1u + o, strlen(s + 1u + o) + 1u);
+            *s = (char)val;
+            return o;
+        }
+        return 0;
     }
     else
     {
