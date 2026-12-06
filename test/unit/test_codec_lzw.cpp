@@ -630,6 +630,31 @@ TEST_F(Lzw, OldStyleLsbStreamDecodesWithWarning)
     TIFFClose(tif);
 }
 
+TEST_F(Lzw, OldStyleCodeAfterClearOutsideTableFails)
+{
+    /* In an old-style (LSB-first) stream, a code above CODE_CLEAR right
+     * after a clear refers to a table entry that cannot exist yet.
+     * LZWDecodeCompat reports it under its own name, with the file name
+     * at the start of the message. */
+    LsbCodeWriter codes;
+    codes.putCode(kClear, 9);
+    codes.putCode(300, 9);
+    codes.putCode(kEoi, 9);
+    const std::vector<uint8_t> strip = codes.finish();
+
+    MemoryTiff mem;
+    buildLzwFile(mem, strip, 2, 1, 1);
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    uint8_t out[2] = {0xEE, 0xEE};
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out, 2), -1);
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(isDiag(capture.errors()[0], "LZWDecodeCompat",
+                       {"memory.tif", "Corrupted LZW table at scanline 0"}));
+    TIFFClose(tif);
+}
+
 TEST_F(Lzw, UpdateModeRewritesStripAfterDecode)
 {
     /* Open "r+", decode strip 0, then re-encode it with new data on

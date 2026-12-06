@@ -1131,10 +1131,9 @@ static int LZWDecodeCompat(TIFF *tif, uint8_t *op0, tmsize_t occ0, uint16_t s)
             {
                 memset(op0, 0, (size_t)occ0);
                 sp->read_error = 1;
-                TIFFErrorExtR(
-                    tif, tif->tif_name,
-                    "LZWDecode: Corrupted LZW table at scanline %" PRIu32,
-                    tif->tif_dir.td_row);
+                TIFFErrorExtR(tif, module,
+                              "%s: Corrupted LZW table at scanline %" PRIu32,
+                              tif->tif_name, tif->tif_dir.td_row);
                 return (0);
             }
             *op++ = (uint8_t)code;

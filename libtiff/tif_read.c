@@ -2445,7 +2445,7 @@ void _TIFFSwab16BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 {
     if ((cc & 1) != 0)
     {
-        TIFFWarningExtR(tif, "_TIFFSwab16BitData()",
+        TIFFWarningExtR(tif, "_TIFFSwab16BitData",
                         "Number of bytes to swap %" TIFF_SSIZE_FORMAT
                         " is odd. Result might be incorrect",
                         cc);
@@ -2457,7 +2457,7 @@ void _TIFFSwab24BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 {
     if ((cc % 3) != 0)
     {
-        TIFFWarningExtR(tif, "_TIFFSwab24BitData()",
+        TIFFWarningExtR(tif, "_TIFFSwab24BitData",
                         "Number of bytes to swap %" TIFF_SSIZE_FORMAT
                         " is not a multiple of 3. Result might be incorrect",
                         cc);
@@ -2469,7 +2469,7 @@ void _TIFFSwab32BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 {
     if ((cc & 3) != 0)
     {
-        TIFFWarningExtR(tif, "_TIFFSwab32BitData()",
+        TIFFWarningExtR(tif, "_TIFFSwab32BitData",
                         "Number of bytes to swap %" TIFF_SSIZE_FORMAT
                         " is not a multiple of 4. Result might be incorrect",
                         cc);
@@ -2481,7 +2481,7 @@ void _TIFFSwab64BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 {
     if ((cc & 7) != 0)
     {
-        TIFFWarningExtR(tif, "_TIFFSwab64BitData()",
+        TIFFWarningExtR(tif, "_TIFFSwab64BitData",
                         "Number of bytes to swap %" TIFF_SSIZE_FORMAT
                         " is not a multiple of 8. Result might be incorrect",
                         cc);

@@ -1389,7 +1389,7 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
                         if (tv_size != 4)
                         {
                             TIFFErrorExtR(
-                                tif, "TIFFLib: _TIFFWriteDirectorySec()",
+                                tif, module,
                                 "Rational2Double: .set_get_field_type is "
                                 "not 4 but %d",
                                 tv_size);
@@ -1429,7 +1429,7 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
                         if (tv_size != 4)
                         {
                             TIFFErrorExtR(
-                                tif, "TIFFLib: _TIFFWriteDirectorySec()",
+                                tif, module,
                                 "Rational2Double: .set_get_field_type is "
                                 "not 4 but %d",
                                 tv_size);
@@ -4759,7 +4759,7 @@ static void DoubleToRational(double value, uint32_t *num, uint32_t *denom)
     if (!(value >= 0))
     {
         *num = *denom = 0;
-        TIFFErrorExt(0, "TIFFLib: DoubleToRational()",
+        TIFFErrorExt(0, "DoubleToRational",
                      " Negative Value for Unsigned Rational given.");
         return;
     }
@@ -4796,7 +4796,7 @@ static void DoubleToRational(double value, uint32_t *num, uint32_t *denom)
     if (ullNum > 0xFFFFFFFFUL || ullDenom > 0xFFFFFFFFUL ||
         ullNum2 > 0xFFFFFFFFUL || ullDenom2 > 0xFFFFFFFFUL)
     {
-        TIFFErrorExt(0, "TIFFLib: DoubleToRational()",
+        TIFFErrorExt(0, "DoubleToRational",
                      " Num or Denom exceeds ULONG: val=%14.6f, num=%12" PRIu64
                      ", denom=%12" PRIu64 " | num2=%12" PRIu64
                      ", denom2=%12" PRIu64 "",
@@ -4894,7 +4894,7 @@ static void DoubleToSrational(double value, int32_t *num, int32_t *denom)
     if (ullNum > 0x7FFFFFFFL || ullDenom > 0x7FFFFFFFL ||
         ullNum2 > 0x7FFFFFFFL || ullDenom2 > 0x7FFFFFFFL)
     {
-        TIFFErrorExt(0, "TIFFLib: DoubleToSrational()",
+        TIFFErrorExt(0, "DoubleToSrational",
                      " Num or Denom exceeds LONG: val=%14.6f, num=%12" PRIu64
                      ", denom=%12" PRIu64 " | num2=%12" PRIu64
                      ", denom2=%12" PRIu64 "",
@@ -5562,7 +5562,7 @@ static int TIFFLinkDirectory(TIFF *tif)
 int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
                       tmsize_t count, void *data)
 {
-    static const char module[] = "TIFFResetField";
+    static const char module[] = "_TIFFRewriteField";
     /* const TIFFField* fip = NULL; */
     uint16_t dircount;
     tmsize_t dirsize;

@@ -1879,7 +1879,7 @@ TIFFReadDirEntryArrayWithLimit(TIFF *tif, TIFFDirEntry *direntry,
         const uint64_t filesize = TIFFGetFileSize(tif);
         if (datasize > filesize)
         {
-            TIFFWarningExtR(tif, "ReadDirEntryArray",
+            TIFFWarningExtR(tif, "TIFFReadDirEntryArrayWithLimit",
                             "Requested memory size for tag %d (0x%x) %" PRIu32
                             " is greater than filesize %" PRIu64
                             ". Memory not allocated, tag not read",
