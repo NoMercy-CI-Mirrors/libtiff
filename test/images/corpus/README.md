@@ -36,17 +36,19 @@ to the corresponding geospatial tools.
 The manual GitLab job `freebsd-tiff-corpus` targets the FreeBSD runner jail
 tagged `freebsd15` and `tiff-corpus`. Set `TIFF_CORPUS_CACHE` in the
 `environment` array of each eligible runner's `[[runners]]` block in
-`config.toml`. Use the cache path visible inside that runner's jail. For
-example, for an image archive mounted at `/images`:
+`config.toml`. Use the shared image archive root visible inside that
+runner's jail. For an image archive mounted at `/images`:
 
 ```toml
-environment = ["TIFF_CORPUS_CACHE=/images/libtiff-pics"]
+environment = ["TIFF_CORPUS_CACHE=/images"]
 ```
 
 GitLab offers the manual job on protected refs. The script checks that
-the selected runner supplied a cache path. A cache miss requires write
-access and Git LFS to fetch the two selected camera TIFFs. The script checks
-the SHA-256 values in `test/system/libtiff-pics.sha256` on each run.
+the selected runner supplied the archive root and looks for the pinned
+snapshot in its `libtiff-pics/` subdirectory. Keep collections such as
+`openslide/` alongside it. A cache miss requires write access to populate
+`libtiff-pics/` and Git LFS to fetch the two selected camera TIFFs. The script
+checks the SHA-256 values in `test/system/libtiff-pics.sha256` on each run.
 
 For local development, set `TIFF_CORPUS_PICS_DIR` to an already hydrated
 libtiff-pics checkout and run the `system_tiff_corpus` binary with

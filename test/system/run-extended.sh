@@ -4,12 +4,13 @@
 set -eu
 
 executable=${1:?Pass the path to the system_tiff_corpus test executable}
-: "${TIFF_CORPUS_CACHE:?Set TIFF_CORPUS_CACHE to a persistent jail-visible directory}"
+: "${TIFF_CORPUS_CACHE:?Set TIFF_CORPUS_CACHE to the jail-visible image archive root}"
 
 manifest=test/system/libtiff-pics.sha256
 revision=99da18e065f52254d334bbe1d9912d639092a041
 manifest_hash=$(cmake -E sha256sum "$manifest")
-snapshot="$TIFF_CORPUS_CACHE/libtiff-pics-$revision-${manifest_hash%% *}"
+pics_cache="$TIFF_CORPUS_CACHE/libtiff-pics"
+snapshot="$pics_cache/libtiff-pics-$revision-${manifest_hash%% *}"
 
 verify_snapshot()
 {
@@ -23,8 +24,8 @@ verify_snapshot()
 }
 
 if [ ! -d "$snapshot" ]; then
-    mkdir -p "$TIFF_CORPUS_CACHE"
-    staging=$(mktemp -d "$TIFF_CORPUS_CACHE/.libtiff-pics.XXXXXXXX")
+    mkdir -p "$pics_cache"
+    staging=$(mktemp -d "$pics_cache/.libtiff-pics.XXXXXXXX")
     trap 'rm -rf "$staging"' EXIT
     trap 'exit 1' HUP INT TERM
     git -C "$staging" init --quiet
