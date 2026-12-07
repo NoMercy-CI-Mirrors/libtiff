@@ -209,6 +209,21 @@ freebsd15:
   script:
     - sh build/gitlab-ci cmake "Ninja Multi-Config" Debug,Release tidy
 
+# Run on the FreeBSD jail with the persistent corpus cache mounted.
+freebsd-tiff-corpus:
+  extends: .freebsd15-clang23
+  tags: [freebsd15, tiff-corpus]
+  stage: build
+  resource_group: freebsd-tiff-corpus
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff" && $CI_COMMIT_REF_PROTECTED == "true" && $TIFF_CORPUS_CACHE'
+      when: manual
+      allow_failure: true
+  script:
+    - cmake -S . -B cmake-corpus-build -G Ninja -DCMAKE_BUILD_TYPE=Debug -Dunit-tests=ON -Dfatal-warnings=ON -Dextra-warnings=ON
+    - cmake --build cmake-corpus-build --target system_tiff_corpus
+    - sh test/system/run-extended.sh cmake-corpus-build/test/system/system_tiff_corpus
+
 clang-cpp-compat:
   extends: .freebsd15-clang23
   stage: compat
