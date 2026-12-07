@@ -44,17 +44,10 @@ environment = ["TIFF_CORPUS_CACHE=/images"]
 ```
 
 The job runs on protected refs and merge request pipelines in the upstream
-libtiff project. The script checks that the selected runner
-supplied the archive root and looks for the pinned snapshot in its
-`libtiff-pics/` subdirectory. Keep collections such as `openslide/`
-alongside it. Pre-stage the snapshot for a read-only mount. A cache miss
-requires write access to populate `libtiff-pics/` and Git LFS to fetch the
-two selected camera TIFFs. The script checks the SHA-256 values in
-`test/system/libtiff-pics.sha256` on each run.
-
-For local development, set `TIFF_CORPUS_PICS_DIR` to an already hydrated
-libtiff-pics checkout and run the `system_tiff_corpus` binary with
-`--gtest_filter=ExtendedTiffCorpus.*`.
+libtiff project. Stage a hydrated `libtiff-pics/` checkout and the
+`openslide/` archive under that root, alongside the `libtiff-test-data/`
+reference repository. The job verifies fixture checksums and reads the mounted
+archive directly. It needs writable scratch space for selected ZIP members.
 
 Very large files can be staged on the host and mounted read-only into the
 jail when corresponding tests are added. Keep restricted fixtures on a
@@ -65,6 +58,30 @@ separate mount exposed only to jobs authorized to read them.
 [omezip]: https://downloads.openmicroscopy.org/images/OME-TIFF/2016-06/tubhiswt-2D.zip
 [ome]: https://docs.openmicroscopy.org/ome-model/6.2.2/ome-tiff/data.html
 [ccby]: https://creativecommons.org/licenses/by/4.0/
+
+## libtiff-pics checkout
+
+The extended suite checks all tracked TIFFs in the staged checkout. The
+references in `$TIFF_CORPUS_CACHE/libtiff-test-data/libtiff-pics/` identify
+the checkout revision and pin each file with its Git LFS SHA-256 object ID.
+
+The reference checks each main IFD and probes encoded strips and tiles.
+Decoded comparisons include packed samples, separate planes, floating-point
+samples, CCITT fax, and JPEG. TIFF-FX JBIG, SGILog, and old JPEG directories
+without an independent decoded reference still get metadata and file
+checksum checks. The old-JPEG codec does not expose raw striles. Where it
+has a standalone JPEG interchange stream, the generator samples luminance.
+
+Regenerate the reference with tifffile and imagecodecs from a hydrated
+libtiff-pics checkout:
+
+```sh
+python3 test/system/generate-corpus-reference.py --libtiff-pics \
+  /zarchive/images/libtiff-pics > /tmp/libtiff-pics-reference.tsv
+```
+
+Review the output before updating the archive reference and the
+corresponding checksum list.
 
 ## OpenSlide archive
 
@@ -102,7 +119,7 @@ readers. Run the generator against a mounted archive to regenerate all
 entries marked `tested` in the inventory:
 
 ```sh
-python3 test/system/generate-openslide-reference.py /zarchive/images/openslide \
+python3 test/system/generate-corpus-reference.py /zarchive/images/openslide \
   > /tmp/openslide-reference.tsv
 ```
 

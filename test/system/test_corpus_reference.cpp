@@ -1,10 +1,11 @@
 /*
- * Reference checks for the TIFF image directories in the mounted OpenSlide
- * corpus. The archived expectations come from tifffile and imagecodecs.
+ * Reference checks for the TIFF image directories in the mounted extended
+ * corpora. The archived expectations come from tifffile and imagecodecs.
  */
 
 #include "tiffio.h"
 
+#include <bit>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -97,25 +98,31 @@ void expectStrile(TIFF *tif, const Directory &directory, std::istream &values)
     EXPECT_EQ(TIFFGetStrileByteCount(tif, index), size);
 
     const bool tiled = directory.tileWidth > 0;
-    const auto rawSize = static_cast<tmsize_t>(size);
-    std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
-    const tmsize_t bytesRead =
-        tiled ? TIFFReadRawTile(tif, index, raw.data(), rawSize)
-              : TIFFReadRawStrip(tif, index, raw.data(), rawSize);
-    ASSERT_EQ(bytesRead, rawSize);
-    uint64_t hash = 0xcbf29ce484222325;
-    for (const auto byte : raw)
+    // The old JPEG codec reconstructs a stream from multiple TIFF fields.
+    // The archive checksum still covers its physical strile bytes.
+    if (directory.compression != COMPRESSION_OJPEG)
     {
-        hash = (hash ^ byte) * 0x100000001b3;
+        const auto rawSize = static_cast<tmsize_t>(size);
+        std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
+        const tmsize_t bytesRead =
+            tiled ? TIFFReadRawTile(tif, index, raw.data(), rawSize)
+                  : TIFFReadRawStrip(tif, index, raw.data(), rawSize);
+        ASSERT_EQ(bytesRead, rawSize);
+        uint64_t hash = 0xcbf29ce484222325;
+        for (const auto byte : raw)
+        {
+            hash = (hash ^ byte) * 0x100000001b3;
+        }
+        EXPECT_EQ(hash, rawHash);
     }
-    EXPECT_EQ(hash, rawHash);
 
     if (sampleCount == 0)
     {
         return;
     }
     ASSERT_TRUE(TIFFIsCODECConfigured(directory.compression));
-    if (directory.compression == COMPRESSION_JPEG)
+    if (directory.compression == COMPRESSION_JPEG &&
+        directory.photo == PHOTOMETRIC_YCBCR)
     {
         ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB),
                   1);
@@ -136,24 +143,26 @@ void expectStrile(TIFF *tif, const Directory &directory, std::istream &values)
         int expected = 0;
         int tolerance = 0;
         ASSERT_TRUE(values >> byteOffset >> expected >> tolerance);
+        const auto sampleBytes = static_cast<size_t>(directory.bits / 8);
+        if constexpr (std::endian::native == std::endian::big)
+        {
+            if (directory.bits % 8 == 0 && sampleBytes > 1)
+            {
+                const size_t withinSample = byteOffset % sampleBytes;
+                byteOffset =
+                    byteOffset - withinSample + sampleBytes - 1 - withinSample;
+            }
+        }
         ASSERT_LT(byteOffset, static_cast<size_t>(decodedBytes));
         EXPECT_NEAR(decoded[byteOffset], expected, tolerance)
             << "Decoded byte at " << byteOffset;
     }
 }
 
-TEST(ExtendedTiffCorpus, OpenSlideReference)
+void expectReference(const char *root, const char *reference,
+                     const char *unpacked = nullptr)
 {
-    const char *root = std::getenv("TIFF_CORPUS_OPENSLIDE_DIR");
-    if (!root || !*root)
-    {
-        GTEST_SKIP()
-            << "Set TIFF_CORPUS_OPENSLIDE_DIR to the OpenSlide archive";
-    }
-
-    const char *reference = std::getenv("TIFF_CORPUS_OPENSLIDE_REFERENCE");
-    ASSERT_TRUE(reference && *reference)
-        << "Set TIFF_CORPUS_OPENSLIDE_REFERENCE to the reference TSV";
+    ASSERT_TRUE(reference && *reference) << "Set the corpus reference TSV";
     std::ifstream manifest(reference);
     ASSERT_TRUE(manifest) << "Could not read " << reference;
     std::string line;
@@ -190,8 +199,6 @@ TEST(ExtendedTiffCorpus, OpenSlideReference)
             const auto separator = source.find('!');
             if (separator != std::string::npos)
             {
-                const char *unpacked =
-                    std::getenv("TIFF_CORPUS_OPENSLIDE_UNPACKED");
                 ASSERT_NE(unpacked, nullptr)
                     << "Run test/system/run-extended.sh";
                 path = std::filesystem::path(unpacked) /
@@ -245,6 +252,30 @@ TEST(ExtendedTiffCorpus, OpenSlideReference)
     ASSERT_TRUE(manifest.eof());
     EXPECT_EQ(nextIndex, directories) << source;
     EXPECT_GT(files, 0U) << "Empty reference manifest";
+}
+
+TEST(ExtendedTiffCorpus, OpenSlideReference)
+{
+    const char *root = std::getenv("TIFF_CORPUS_OPENSLIDE_DIR");
+    if (!root || !*root)
+    {
+        GTEST_SKIP()
+            << "Set TIFF_CORPUS_OPENSLIDE_DIR to the OpenSlide archive";
+    }
+    expectReference(root, std::getenv("TIFF_CORPUS_OPENSLIDE_REFERENCE"),
+                    std::getenv("TIFF_CORPUS_OPENSLIDE_UNPACKED"));
+}
+
+TEST(ExtendedTiffCorpus, LibtiffPicsReference)
+{
+    const char *root = std::getenv("TIFF_CORPUS_PICS_DIR");
+    const char *reference = std::getenv("TIFF_CORPUS_PICS_REFERENCE");
+    if (!root || !*root || !reference || !*reference)
+    {
+        GTEST_SKIP()
+            << "Set TIFF_CORPUS_PICS_DIR and TIFF_CORPUS_PICS_REFERENCE";
+    }
+    expectReference(root, reference);
 }
 
 } // namespace
