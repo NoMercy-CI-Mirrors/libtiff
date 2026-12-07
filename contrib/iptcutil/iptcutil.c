@@ -93,7 +93,7 @@ static void formatString(FILE *ofile, const char *s, int len)
     putc('"', ofile);
     for (; len > 0; --len, ++s)
     {
-        int c = *s;
+        int c = (unsigned char)*s;
         switch (c)
         {
             case '&':
