@@ -217,9 +217,7 @@ freebsd-tiff-corpus:
   stage: build
   resource_group: freebsd-tiff-corpus
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff" && $CI_COMMIT_REF_PROTECTED == "true"'
-      when: manual
-      allow_failure: true
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff" && ($CI_COMMIT_REF_PROTECTED == "true" || $CI_PIPELINE_SOURCE == "merge_request_event")'
   script:
     - cmake -S . -B cmake-corpus-build -G Ninja -DCMAKE_BUILD_TYPE=Debug -Dunit-tests=ON -Dfatal-warnings=ON -Dextra-warnings=ON
     - cmake --build cmake-corpus-build --target system_tiff_corpus
