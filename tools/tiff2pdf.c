@@ -802,8 +802,7 @@ int main(int argc, char **argv)
         goto fail;
     }
 
-    while (argv &&
-           (c = getopt(argc, argv,
+    while ((c = getopt(argc, argv,
                        "m:o:q:u:x:y:w:l:r:p:e:c:a:t:s:k:jzndifbhF")) != -1)
     {
         switch (c)
@@ -2572,12 +2571,13 @@ void t2p_read_tiff_size(T2P *t2p, TIFF *input)
             {
                 if (count > 4)
                 {
-                    k = checkAdd64(k, count, t2p);
+                    /* count > 4, so dropping the markers cannot wrap. */
+                    uint32_t used = count - 2; /* don't use EOI of header */
                     if (jpt[0] == 0xff && jpt[1] == 0xd8)
                     {
-                        k -= 2; /* don't use SOI of header */
+                        used -= 2; /* don't use SOI of header */
                     }
-                    k -= 2; /* don't use EOI of header */
+                    k = checkAdd64(k, used, t2p);
                 }
             }
 
@@ -2599,12 +2599,8 @@ void t2p_read_tiff_size(T2P *t2p, TIFF *input)
             }
             for (i = 0; i < stripcount; i++)
             {
-                k = checkAdd64(k, sbc[i], t2p);
-                if (sbc[i] >= 4)
-                {
-                    /* don't count SOI and EOI of strip */
-                    k -= 4;
-                }
+                /* don't count SOI and EOI of strip */
+                k = checkAdd64(k, sbc[i] >= 4 ? sbc[i] - 4 : sbc[i], t2p);
 
                 /* Add reset marker space if this is not the last strip and if
                  * we have multiple */
@@ -2715,10 +2711,8 @@ void t2p_read_tiff_size_tile(T2P *t2p, TIFF *input, ttile_t tile)
                 {
                     if (count > 4)
                     {
-                        k = checkAdd64(k, count, t2p);
-                        /* Coverity Scan false positive because here k>4 */
-                        /* coverity[overflow_const:FALSE] */
-                        k -= 2; /* don't use EOI of header or SOI of tile */
+                        /* don't use EOI of header or SOI of tile */
+                        k = checkAdd64(k, count - 2, t2p);
                     }
                 }
             }
@@ -7136,6 +7130,8 @@ tsize_t t2p_write_pdf_trailer(T2P *t2p, TIFF *output)
     /* coverity[dont_call] */
     for (i = 0; i < sizeof(t2p->pdf_fileid) - 8; i += 8)
     {
+        /* The file identifier need not be cryptographically random. */
+        /* NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.rand) */
         snprintf(t2p->pdf_fileid + i, 9, "%.8X", (unsigned int)rand());
     }
 

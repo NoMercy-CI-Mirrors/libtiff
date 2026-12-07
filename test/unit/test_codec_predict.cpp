@@ -28,6 +28,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -164,11 +165,11 @@ void horizontalRoundTrip(const char *mode, uint16_t samplesPerPixel)
     constexpr uint32_t kWidth = 8;
     constexpr uint32_t kLength = 3;
     std::vector<Sample> pixels(kWidth * kLength * samplesPerPixel);
-    uint64_t seed = 0x9E3779B97F4A7C15ull;
+    // NOLINTNEXTLINE(bugprone-random-generator-seed): reproducible data
+    std::mt19937_64 rng(0x9E3779B97F4A7C15ull);
     for (Sample &pixel : pixels)
     {
-        seed = seed * 6364136223846793005ull + 1442695040888963407ull;
-        pixel = static_cast<Sample>(seed >> 16);
+        pixel = static_cast<Sample>(rng() >> 16);
     }
     const tmsize_t byteCount =
         static_cast<tmsize_t>(pixels.size() * sizeof(Sample));
@@ -678,7 +679,7 @@ TEST_F(Predictor, SubsampledYCbCrTileDifferencesFullWidthRows)
         SCOPED_TRACE("decode: 48-byte-row deltas accumulate to the pixels");
         ErrorCapture capture;
         const std::vector<uint8_t> raw =
-            encodeYCbCrTile(PREDICTOR_NONE, deltas);
+            encodeYCbCrTile(PREDICTOR_NONE, std::move(deltas));
         ASSERT_FALSE(raw.empty());
         EXPECT_EQ(decodeYCbCrTile(PREDICTOR_HORIZONTAL, raw, capture), pixels);
         EXPECT_TRUE(capture.errors().empty());

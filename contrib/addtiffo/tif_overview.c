@@ -114,10 +114,13 @@ static int TIFFOverviewAdd64(uint64_t a, uint64_t b, uint64_t *out)
 
 static int TIFFOverviewToSize(uint64_t value, size_t *out)
 {
-    if (value > (uint64_t)((size_t)-1))
+#if SIZE_MAX < UINT64_MAX
+    /* Only a size_t narrower than 64 bits can fail to hold the value. */
+    if (value > (uint64_t)SIZE_MAX)
     {
         return 0;
     }
+#endif
     *out = (size_t)value;
     return 1;
 }
@@ -324,6 +327,15 @@ uint32_t TIFF_WriteOverview(TIFF *hTIFF, uint32_t nXSize, uint32_t nYSize,
         return 0;
     }
     iNumDir = TIFFNumberOfDirectories(hTIFF);
+    if (iNumDir == 0)
+    {
+        /* Cannot happen after a successful TIFFWriteDirectory(), but the
+         * last directory is selected as iNumDir - 1 below. */
+        TIFFErrorExt(TIFFClientdata(hTIFF), "TIFF_WriteOverview",
+                     "File `%s' has no directories after writing one.",
+                     TIFFFileName(hTIFF));
+        return 0;
+    }
     if (iNumDir > TIFF_DIR_MAX)
     {
         TIFFErrorExt(TIFFClientdata(hTIFF), "TIFF_WriteOverview",
@@ -387,6 +399,10 @@ static void TIFF_GetSourceSamples(double *padfSamples, unsigned char *pabySrc,
             {
                 padfSamples[iSample++] = ((uint32_t *)pabyData)[0];
             }
+            else if (nSampleFormat == SAMPLEFORMAT_INT && nPixelBytes == 1)
+            {
+                padfSamples[iSample++] = ((int8_t *)pabyData)[0];
+            }
             else if (nSampleFormat == SAMPLEFORMAT_INT && nPixelBytes == 2)
             {
                 padfSamples[iSample++] = ((int16_t *)pabyData)[0];
@@ -402,6 +418,12 @@ static void TIFF_GetSourceSamples(double *padfSamples, unsigned char *pabySrc,
             else if (nSampleFormat == SAMPLEFORMAT_IEEEFP && nPixelBytes == 8)
             {
                 padfSamples[iSample++] = ((double *)pabyData)[0];
+            }
+            else
+            {
+                /* Unsupported sample format: use a defined value, as
+                 * TIFF_SetSample() does not write such samples. */
+                padfSamples[iSample++] = 0.0;
             }
         }
     }
@@ -426,6 +448,10 @@ static void TIFF_SetSample(unsigned char *pabyData, int nPixelBytes,
     else if (nSampleFormat == SAMPLEFORMAT_UINT && nPixelBytes == 4)
     {
         *((uint32_t *)pabyData) = (uint32_t)dfValue;
+    }
+    else if (nSampleFormat == SAMPLEFORMAT_INT && nPixelBytes == 1)
+    {
+        *((int8_t *)pabyData) = (int8_t)MAX(-128, MIN(127, dfValue));
     }
     else if (nSampleFormat == SAMPLEFORMAT_INT && nPixelBytes == 2)
     {
@@ -606,10 +632,12 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
                     break;
                 }
                 srcOffset = pixelOffset * (uint32_t)nPixelGroupBytes;
-                if (srcOffset > (uint64_t)((size_t)-1))
+#if SIZE_MAX < UINT64_MAX
+                if (srcOffset > (uint64_t)SIZE_MAX)
                 {
                     break;
                 }
+#endif
                 pabySrc = pabySrcTile + (size_t)srcOffset;
 
                 /*
@@ -664,10 +692,12 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
                     break;
                 }
                 srcOffset = pixelOffset * (uint32_t)nPixelGroupBytes;
-                if (srcOffset > (uint64_t)((size_t)-1))
+#if SIZE_MAX < UINT64_MAX
+                if (srcOffset > (uint64_t)SIZE_MAX)
                 {
                     break;
                 }
+#endif
                 pabySrc = pabySrcTile + (size_t)srcOffset;
 
                 TIFF_GetSourceSamples(padfSamples, pabySrc, nPixelBytes,
@@ -1374,7 +1404,16 @@ static int TIFF_BuildOverviewsFromBands(
         return FALSE;
     }
 
-    pabyBand = (unsigned char *)malloc(nBandBytes);
+    if (nBandBytes == 0)
+    {
+        TIFFErrorExt(TIFFClientdata(hTIFF), "TIFFBuildOverviews",
+                     "Overview source band is empty.");
+        return FALSE;
+    }
+
+    /* Zero-filled, so that rows and columns which are not read in (at the
+     * edges of the image) have defined values. */
+    pabyBand = (unsigned char *)calloc(nBandBytes, 1);
     panNextRow = (uint32_t *)calloc((size_t)nOverviews, sizeof(uint32_t));
     if (pabyBand == NULL || panNextRow == NULL)
     {
