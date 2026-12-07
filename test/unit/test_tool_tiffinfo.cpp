@@ -18,6 +18,7 @@
  */
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -172,7 +173,8 @@ void writeGreyFile(const std::string &path, uint32_t width, uint32_t length,
     std::vector<uint8_t> row(width);
     for (uint32_t y = 0; y < length; y++)
     {
-        std::copy_n(pixels.begin() + size_t{y} * width, width, row.begin());
+        std::copy_n(pixels.begin() + static_cast<std::ptrdiff_t>(y) * width,
+                    width, row.begin());
         ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), y, 0), 1);
     }
     tif.reset();
