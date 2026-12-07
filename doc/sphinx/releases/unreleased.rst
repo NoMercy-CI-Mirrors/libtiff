@@ -465,6 +465,9 @@ Bug fixes:
 * tiffmedian: refuse 16-bit input and skip extra samples, which were read as
   colour data and produced a palette image that did not match the input
 
+* tiffdump: dump directories with no entries, instead of failing with "No space
+  for TIFF directory"
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 
