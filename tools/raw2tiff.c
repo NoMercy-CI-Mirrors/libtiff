@@ -372,10 +372,12 @@ int main(int argc, char *argv[])
     switch (compression)
     {
         case COMPRESSION_JPEG:
-            if (photometric == PHOTOMETRIC_RGB &&
+            if (photometric == PHOTOMETRIC_RGB && nbands == 3 &&
                 jpegcolormode == JPEGCOLORMODE_RGB)
             {
+                /* Write YCbCr: the codec converts the RGB input. */
                 photometric = PHOTOMETRIC_YCBCR;
+                TIFFSetField(out, TIFFTAG_PHOTOMETRIC, photometric);
             }
             TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
             TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, jpegcolormode);
