@@ -182,6 +182,24 @@ linux-fuzzers:
     - '! find /usr -name GTestConfig.cmake | grep .'
     - sh build/gitlab-ci-fuzz
 
+# Run the whole test suite under AddressSanitizer and
+# UndefinedBehaviorSanitizer, in the Debug and Release builds.  Any report
+# fails the job (see the "sanitize" variant in build/gitlab-ci).
+linux-sanitizers:
+  stage: build
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  variables:
+    CC: clang
+    CXX: clang++
+  script:
+    # libclang-rt-dev provides the sanitizer runtimes; it is only a
+    # recommendation of clang, so name it explicitly.  llvm provides
+    # llvm-symbolizer, which the sanitizers use to print stack traces with
+    # function names and line numbers.
+    - apt-get update && apt-get install -y clang libclang-rt-dev llvm
+    - sh build/gitlab-ci cmake "Ninja Multi-Config" Debug,Release sanitize
+
 gcc-cpp-compat:
   stage: compat
   rules:
