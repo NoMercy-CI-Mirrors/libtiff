@@ -34,11 +34,19 @@ to the corresponding geospatial tools.
 ## Extended suite
 
 The manual GitLab job `freebsd-tiff-corpus` targets the FreeBSD runner jail
-tagged `freebsd15` and `tiff-corpus`. Configure `TIFF_CORPUS_CACHE` with the
-path to a persistent writable directory visible inside the jail. The job
-requires Git LFS on a cache miss and hydrates the two selected camera TIFFs.
-It checks the SHA-256 values in `test/system/libtiff-pics.sha256` on each run.
-The job is available on protected refs once the cache path is configured.
+tagged `freebsd15` and `tiff-corpus`. Set `TIFF_CORPUS_CACHE` in the
+`environment` array of each eligible runner's `[[runners]]` block in
+`config.toml`. Use the cache path visible inside that runner's jail. For
+example, for an image archive mounted at `/images`:
+
+```toml
+environment = ["TIFF_CORPUS_CACHE=/images/libtiff-pics"]
+```
+
+GitLab offers the manual job on protected refs. The script checks that
+the selected runner supplied a cache path. A cache miss requires write
+access and Git LFS to fetch the two selected camera TIFFs. The script checks
+the SHA-256 values in `test/system/libtiff-pics.sha256` on each run.
 
 For local development, set `TIFF_CORPUS_PICS_DIR` to an already hydrated
 libtiff-pics checkout and run the `system_tiff_corpus` binary with

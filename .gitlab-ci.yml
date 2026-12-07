@@ -209,14 +209,15 @@ freebsd15:
   script:
     - sh build/gitlab-ci cmake "Ninja Multi-Config" Debug,Release tidy
 
-# Run on the FreeBSD jail with the persistent corpus cache mounted.
+# Select corpus runners by tag. Each runner supplies TIFF_CORPUS_CACHE
+# to the job at runtime through its own config.toml.
 freebsd-tiff-corpus:
   extends: .freebsd15-clang23
   tags: [freebsd15, tiff-corpus]
   stage: build
   resource_group: freebsd-tiff-corpus
   rules:
-    - if: '$CI_PROJECT_PATH == "libtiff/libtiff" && $CI_COMMIT_REF_PROTECTED == "true" && $TIFF_CORPUS_CACHE'
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff" && $CI_COMMIT_REF_PROTECTED == "true"'
       when: manual
       allow_failure: true
   script:
