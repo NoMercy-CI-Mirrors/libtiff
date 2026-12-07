@@ -108,6 +108,7 @@ CORPUS_IMAGES = \
 	images/corpus/README.md \
 	images/corpus/SHA256SUMS \
 	images/corpus/generate.py \
+	images/corpus/complex-big-endian.tif \
 	images/corpus/external-overview.tif \
 	images/corpus/external-overview.tif.ovr \
 	images/corpus/orientation-alpha.tif \

@@ -72,8 +72,9 @@ uint64_t hashBytes(uint64_t hash, std::span<const uint8_t> data)
 }
 
 /* Oracles were calculated from the source strip payloads, without libtiff.
- * Hash components in little-endian order, including the two components of
- * a complex sample independently. Keep the exact 16/24-bit float encodings. */
+ * Hash components in little-endian order and keep exact float encodings.
+ * For the complex formats, the libtiff reader swaps each real/imaginary
+ * component individually (see the SAMPLEFORMAT handling in tif_dir.c). */
 void expectScanlines(TIFF *tif, uint32_t height, size_t rowSize,
                      size_t componentSize, uint64_t expected)
 {
@@ -180,6 +181,32 @@ TEST(TiffCorpus, ComplexAndCompactFloatingPointSamples)
         expectScanlines(tif.get(), 20, 20 * sample.bits / 8,
                         sample.componentSize, sample.raster);
     }
+}
+
+TEST(TiffCorpus, BigEndianComplexSamplesKeepComponentOrder)
+{
+    // Distinct real and imaginary values catch a whole-sample byte swap.
+    const auto tif = openFixture("complex-big-endian.tif");
+    ASSERT_NE(tif, nullptr);
+    EXPECT_TRUE(TIFFIsBigEndian(tif.get()));
+    EXPECT_EQ(TIFFIsByteSwapped(tif.get()),
+              std::endian::native == std::endian::little);
+
+    expectDimensions(tif.get(), 1, 1);
+    expectSampleType(tif.get(), 32, SAMPLEFORMAT_COMPLEXINT);
+    std::array<int16_t, 2> integer{};
+    ASSERT_EQ(TIFFScanlineSize64(tif.get()), sizeof(integer));
+    ASSERT_EQ(TIFFReadScanline(tif.get(), integer.data(), 0, 0), 1);
+    EXPECT_EQ(integer, (std::array<int16_t, 2>{0x1234, -0x1234}));
+
+    ASSERT_TRUE(TIFFReadDirectory(tif.get()));
+    expectDimensions(tif.get(), 1, 1);
+    expectSampleType(tif.get(), 64, SAMPLEFORMAT_COMPLEXIEEEFP);
+    std::array<float, 2> floating{};
+    ASSERT_EQ(TIFFScanlineSize64(tif.get()), sizeof(floating));
+    ASSERT_EQ(TIFFReadScanline(tif.get(), floating.data(), 0, 0), 1);
+    EXPECT_EQ(floating, (std::array<float, 2>{1.25F, -13.5F}));
+    EXPECT_TRUE(TIFFLastDirectory(tif.get()));
 }
 
 template <class T, size_t Count>

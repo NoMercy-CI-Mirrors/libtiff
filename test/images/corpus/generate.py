@@ -31,9 +31,10 @@ def image(width, height, bits, payloads, *, samples=1, photo=1,
     return tags, payloads, tile is not None
 
 
-def write_tiff(name, images, next_ifds, children=None):
+def write_tiff(name, images, next_ifds, children=None, *, order="<"):
     """Write sample payloads and IFDs, then resolve their directory links."""
-    data = bytearray(b"II*\x00\x00\x00\x00\x00")
+    marker = b"II" if order == "<" else b"MM"
+    data = bytearray(marker + pack(order + "HI", 42, 0))
 
     def append(value):
         if len(data) % 2:
@@ -54,17 +55,17 @@ def write_tiff(name, images, next_ifds, children=None):
         entries = bytearray()
         child_pointer = None
         for tag, (kind, values) in sorted(tags.items()):
-            encoded = pack("<" + DATA_TYPES[kind] * len(values), *values)
-            entries.extend(pack("<HHI", tag, kind, len(values)))
+            encoded = pack(order + DATA_TYPES[kind] * len(values), *values)
+            entries.extend(pack(order + "HHI", tag, kind, len(values)))
             if len(encoded) > 4:
                 location = append(encoded)
-                entries.extend(pack("<I", location))
+                entries.extend(pack(order + "I", location))
             else:
                 location = None
                 entries.extend(encoded.ljust(4, b"\x00"))
             if tag == 330:
                 child_pointer = (location, len(entries) - 4)
-        offset = append(pack("<H", len(tags)) + entries + b"\x00" * 4)
+        offset = append(pack(order + "H", len(tags)) + entries + b"\x00" * 4)
         directories.append(offset)
         if child_pointer:
             location, inline = child_pointer
@@ -74,12 +75,12 @@ def write_tiff(name, images, next_ifds, children=None):
         target = next_ifds.get(index)
         end = directories[index] + 2 + len(tags) * 12
         if target is not None:
-            data[end:end + 4] = pack("<I", directories[target])
+            data[end:end + 4] = pack(order + "I", directories[target])
         if index in children:
             position = pointers[index]
-            encoded = b"".join(pack("<I", directories[i]) for i in children[index])
+            encoded = b"".join(pack(order + "I", directories[i]) for i in children[index])
             data[position:position + len(encoded)] = encoded
-    data[4:8] = pack("<I", directories[0])
+    data[4:8] = pack(order + "I", directories[0])
     (HERE / name).write_bytes(data)
 
 
@@ -157,7 +158,16 @@ def fax():
     write_tiff("packed-fax.tif", pages, {i: i + 1 for i in range(3)})
 
 
+def complex_samples():
+    integer = image(1, 1, 32, [pack(">hh", 0x1234, -0x1234)])
+    integer[0][339] = shorts(5)  # SAMPLEFORMAT_COMPLEXINT
+    floating = image(1, 1, 64, [pack(">ff", 1.25, -13.5)])
+    floating[0][339] = shorts(6)  # SAMPLEFORMAT_COMPLEXIEEEFP
+    write_tiff("complex-big-endian.tif", [integer, floating], {0: 1}, order=">")
+
+
 if __name__ == "__main__":
+    complex_samples()
     orientation()
     pyramid()
     fax()

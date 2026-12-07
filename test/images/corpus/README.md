@@ -20,8 +20,8 @@ runs include the routine corpus.
   [OME-TIFF sample-data collection][ome] under [CC BY 4.0][ccby].
   The archive SHA-256 is
   `1c7442a455a9382c5a2f166a61f6481b29d67a7338b70a5470b5f7f060b75127`.
-- `generate.py` regenerates the project-original orientation, alpha, pyramid,
-  sidecar, and packed-bit fixtures. It serializes TIFF bytes independently of
+- `generate.py` regenerates the project-original big-endian complex,
+  orientation, alpha, pyramid, sidecar, and packed-bit fixtures. It serializes TIFF bytes independently of
   libtiff. The expected pixel values are derived from the specified patterns.
   Run `python3 test/images/corpus/generate.py` to regenerate them.
 
