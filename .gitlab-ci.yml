@@ -142,12 +142,6 @@ coverage:
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
   script:
-    # The image's gcovr (7.0) cannot parse gcov output for source lines past
-    # 9999, which tif_dirread.c reaches; use a newer gcovr from PyPI.
-    - apt-get update && apt-get install -y --no-install-recommends python3-venv
-    - python3 -m venv /opt/gcovr
-    - /opt/gcovr/bin/pip install --quiet gcovr==8.9
-    - export PATH="/opt/gcovr/bin:$PATH"
     - gcovr --version
     - sh build/gitlab-ci cmake "Ninja" Debug coverage
   coverage: '/^TOTAL.*\s(\d+(?:\.\d+)?%)/'
@@ -166,10 +160,6 @@ linux-fuzzers:
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
   script:
-    # libclang-rt-dev provides the sanitizer and libFuzzer runtimes; it is
-    # only a recommendation of clang, so name it explicitly.
-    - apt-get update && apt-get install -y clang libclang-rt-dev nasm zip
-      unzip curl
     # The OSS-Fuzz container has none of these optional codecs, and
     # build.sh's link line does not list them, so remove them to build the
     # same libtiff configuration that OSS-Fuzz builds.
@@ -193,11 +183,6 @@ linux-sanitizers:
     CC: clang
     CXX: clang++
   script:
-    # libclang-rt-dev provides the sanitizer runtimes; it is only a
-    # recommendation of clang, so name it explicitly.  llvm provides
-    # llvm-symbolizer, which the sanitizers use to print stack traces with
-    # function names and line numbers.
-    - apt-get update && apt-get install -y clang libclang-rt-dev llvm
     - sh build/gitlab-ci cmake "Ninja Multi-Config" Debug,Release sanitize
 
 gcc-cpp-compat:
