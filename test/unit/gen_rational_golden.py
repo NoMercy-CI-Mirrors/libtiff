@@ -276,6 +276,119 @@ def emit_from_double(out, name, cases, signed):
     out.append("")
 
 
+def bounded_ref(value, signed_target):
+    """Reference for a rational value converted to a 32-bit target type.
+
+    Returns (status, numerator, denominator) for the canonical form if it
+    fits, otherwise the closest representable value.
+    """
+    if signed_target:
+        lo, hi, qmax = INT32_MIN, INT32_MAX, INT32_MAX
+    else:
+        lo, hi, qmax = 0, UINT32_MAX, UINT32_MAX
+    if value < lo or value > hi:
+        return "TIFF_RATIONAL_RANGE", 0, 0
+    if value == 0:
+        return "TIFF_RATIONAL_EXACT", 0, 1
+    n, d = value.numerator, value.denominator
+    if lo <= n <= hi and d <= qmax:
+        return "TIFF_RATIONAL_EXACT", n, d
+    neg = value < 0
+    pmax = -lo if neg else hi
+    p, q = best_rational(abs(value), pmax, qmax)
+    assert Fraction(p, q) != abs(value)
+    if p == 0:
+        q = 1
+    return "TIFF_RATIONAL_ROUNDED", -p if neg else p, q
+
+
+def to_signed_cases(rng):
+    cases = [(6, 4), (2**31, 1), (2**32 - 2, 2), (1, 3000000000),
+             (3000000001, 2), (UINT32_MAX, UINT32_MAX), (UINT32_MAX, 2),
+             (UINT32_MAX - 1, UINT32_MAX), (1, UINT32_MAX), (0, UINT32_MAX),
+             # Tie between 0/1 and 1/2147483647: the smaller denominator.
+             (1, UINT32_MAX - 1)]
+    for _ in range(300):
+        cases.append((rng.randint(0, UINT32_MAX), rng.randint(1, UINT32_MAX)))
+    for _ in range(300):
+        # Values in range whose components may not fit.
+        d = rng.randint(1, UINT32_MAX)
+        cases.append((rng.randint(0, min(UINT32_MAX, d * INT32_MAX)), d))
+    return cases
+
+
+def reduce_signed_cases(rng):
+    cases = [(6, -4), (0, -7), (INT32_MIN, INT32_MIN), (INT32_MIN, 2),
+             (INT32_MIN, -1), (INT32_MIN, -3), (1, INT32_MIN),
+             (-1, INT32_MIN), (3, INT32_MIN), (INT32_MAX, INT32_MIN),
+             (INT32_MIN, -INT32_MAX), (INT32_MIN, 1), (INT32_MIN, -2)]
+    for _ in range(300):
+        odd = rng.randint(-(2**30), 2**30 - 1) * 2 + 1
+        cases.append((INT32_MIN, -abs(odd)))
+        cases.append((odd, INT32_MIN))
+    for _ in range(300):
+        d = 0
+        while d == 0:
+            d = rng.randint(INT32_MIN, INT32_MAX)
+        cases.append((rng.randint(INT32_MIN, INT32_MAX), d))
+    return cases
+
+
+def emit_conv(out, name, ctype, cases):
+    out.append(f"static const ConvRow<{ctype}> {name}[] = {{")
+    for n, d in cases:
+        st, p, q = bounded_ref(Fraction(n, d), True)
+        out.append(f"    {{{n}, {d}, {st}, {p}, {q}}},")
+    out.append("};")
+    out.append("")
+
+
+def compare_cases(rng, signed):
+    if signed:
+        lo, hi = INT32_MIN, INT32_MAX
+        special = [(0, 1), (0, -3), (1, 2), (-1, -2), (1, -2), (-1, 2),
+                   (INT32_MIN, 1), (INT32_MIN, -1), (1, INT32_MIN),
+                   (INT32_MIN, INT32_MIN), (INT32_MAX, 1), (INT32_MAX, -1),
+                   (INT32_MAX, INT32_MIN), (INT32_MIN, INT32_MAX),
+                   (INT32_MAX - 1, INT32_MAX), (INT32_MAX, INT32_MAX - 1),
+                   (2, 4), (-3, 6), (5, 0), (0, 0)]
+    else:
+        lo, hi = 0, UINT32_MAX
+        special = [(0, 1), (0, 7), (1, 2), (2, 4), (1, 3), (UINT32_MAX, 1),
+                   (1, UINT32_MAX), (UINT32_MAX, UINT32_MAX),
+                   (UINT32_MAX - 1, UINT32_MAX),
+                   (UINT32_MAX - 2, UINT32_MAX - 1), (2**31, 1),
+                   (1, 2**31), (5, 0), (0, 0)]
+    cases = [(a, b) for a in special for b in special]
+
+    def rand_rational():
+        return (rng.randint(lo, hi), rng.randint(lo, hi))
+
+    for _ in range(300):
+        cases.append((rand_rational(), rand_rational()))
+    for _ in range(300):
+        # Nearly equal values: scaled copies and close neighbours.
+        n, d = rand_rational()
+        k = rng.randint(1, 4)
+        if lo <= n * k <= hi and lo <= d * k <= hi:
+            cases.append(((n, d), (n * k, d * k)))
+        cases.append(((n, d), (min(max(n + rng.choice([-1, 1]), lo), hi), d)))
+    return cases
+
+
+def emit_compare(out, name, ctype, cases):
+    out.append(f"static const CompareRow<{ctype}> {name}[] = {{")
+    for (an, ad), (bn, bd) in cases:
+        if ad == 0 or bd == 0:
+            st, res = "TIFF_RATIONAL_UNDEFINED", 0
+        else:
+            a, b = Fraction(an, ad), Fraction(bn, bd)
+            st, res = "TIFF_RATIONAL_EXACT", (a > b) - (a < b)
+        out.append(f"    {{{an}, {ad}, {bn}, {bd}, {st}, {res}}},")
+    out.append("};")
+    out.append("")
+
+
 def status_name(exact):
     return "TIFF_RATIONAL_EXACT" if exact else "TIFF_RATIONAL_ROUNDED"
 
@@ -380,6 +493,48 @@ def main():
                      from_double_cases(rng, False), False)
     emit_from_double(out, "kFromDoubleSigned",
                      from_double_cases(rng, True), True)
+    out.extend([
+        "// TIFFRationalToSRational and TIFFSRationalReduce: {numerator,",
+        "// denominator, status, result numerator, result denominator}.",
+        "template <typename T> struct ConvRow",
+        "{",
+        "    T numerator;",
+        "    T denominator;",
+        "    TIFFRationalStatus status;",
+        "    int64_t result_numerator;",
+        "    int64_t result_denominator;",
+        "};",
+        "",
+    ])
+    emit_conv(out, "kToSigned", "uint32_t", to_signed_cases(rng))
+    start = len(out)
+    emit_conv(out, "kReduceSigned", "int32_t", reduce_signed_cases(rng))
+    for i in range(start, len(out)):
+        # Only the input columns are int32_t; result columns are int64_t.
+        out[i] = out[i].replace("{" + str(INT32_MIN) + ",",
+                                "{GOLDEN_INT32_MIN,")
+        out[i] = out[i].replace(", " + str(INT32_MIN) + ", TIFF",
+                                ", GOLDEN_INT32_MIN, TIFF")
+    out.extend([
+        "// Compare: {a numerator, a denominator, b numerator, b denominator,",
+        "// status, result}; the result is meaningful only for EXACT.",
+        "template <typename T> struct CompareRow",
+        "{",
+        "    T a_numerator;",
+        "    T a_denominator;",
+        "    T b_numerator;",
+        "    T b_denominator;",
+        "    TIFFRationalStatus status;",
+        "    int result;",
+        "};",
+        "",
+    ])
+    emit_compare(out, "kCompareUnsigned", "uint32_t", compare_cases(rng, False))
+    start = len(out)
+    emit_compare(out, "kCompareSigned", "int32_t", compare_cases(rng, True))
+    for i in range(start, len(out)):
+        # Only the four input columns hold int32_t values.
+        out[i] = out[i].replace(str(INT32_MIN), "GOLDEN_INT32_MIN")
     out.append("#endif")
     with open(OUTPUT, "w", newline="\n") as f:
         f.write("\n".join(out) + "\n")

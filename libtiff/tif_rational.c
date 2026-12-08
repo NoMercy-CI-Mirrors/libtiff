@@ -632,3 +632,205 @@ TIFFRationalStatus TIFFSRationalFromDouble(double value, TIFFSRational *r)
     }
     return status;
 }
+
+/**
+ * @brief Compute a greatest common divisor.
+ * @ingroup libtiff_private_arithmetic
+ *
+ * @param[in] a First value.
+ * @param[in] b Second value.
+ * @return gcd(a, b); gcd(0, b) is b.
+ */
+static uint64_t TIFFRationalGCD(uint64_t a, uint64_t b)
+{
+    while (b != 0)
+    {
+        const uint64_t t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+/**
+ * @brief Store a signed value given by sign and magnitudes, rounding if
+ * needed.
+ * @ingroup libtiff_private_arithmetic
+ *
+ * Produces the canonical form when it fits in TIFFSRational, and otherwise
+ * the closest representable value from TIFFRationalBestApprox().
+ *
+ * @param[in] negative Nonzero if the value is negative.
+ * @param[in] n Numerator magnitude, at most 2^32.
+ * @param[in] d Denominator magnitude, 1 to 2^32.
+ * @param[out] out Non-NULL; receives the result unless the status is
+ * TIFF_RATIONAL_RANGE.
+ * @return TIFF_RATIONAL_EXACT, TIFF_RATIONAL_ROUNDED, or TIFF_RATIONAL_RANGE
+ * if the value is outside [-2^31, 2^31 - 1].
+ */
+static TIFFRationalStatus TIFFRationalStoreSigned(int negative, uint64_t n,
+                                                  uint64_t d,
+                                                  TIFFSRational *out)
+{
+    const uint64_t pmax =
+        negative ? (uint64_t)INT32_MAX + 1 : (uint64_t)INT32_MAX;
+    uint64_t g, p, q;
+    TIFFRationalStatus status = TIFF_RATIONAL_EXACT;
+
+    if (n == 0)
+    {
+        out->numerator = 0;
+        out->denominator = 1;
+        return TIFF_RATIONAL_EXACT;
+    }
+    /* pmax * d <= 2^31 * 2^32, which fits in 64 bits. */
+    if (n > pmax * d)
+    {
+        return TIFF_RATIONAL_RANGE;
+    }
+    g = TIFFRationalGCD(n, d);
+    p = n / g;
+    q = d / g;
+    if (p > pmax || q > (uint64_t)INT32_MAX)
+    {
+        if (!TIFFRationalBestApprox(TIFFRationalU128From(p), q, 0, pmax,
+                                    (uint64_t)INT32_MAX, &p, &q))
+        {
+            status = TIFF_RATIONAL_ROUNDED;
+        }
+        if (p == 0)
+        {
+            q = 1;
+        }
+    }
+    /* p <= 2^31, so the negation is exact in 64 bits and fits int32_t. */
+    out->numerator = (int32_t)(negative ? -(int64_t)p : (int64_t)p);
+    out->denominator = (int32_t)q;
+    return status;
+}
+
+TIFFRationalStatus TIFFRationalReduce(TIFFRational r, TIFFRational *out)
+{
+    uint64_t g;
+
+    if (out == NULL)
+    {
+        return TIFF_RATIONAL_INVALID_ARGUMENT;
+    }
+    if (r.denominator == 0)
+    {
+        return TIFF_RATIONAL_UNDEFINED;
+    }
+    g = TIFFRationalGCD(r.numerator, r.denominator);
+    out->numerator = (uint32_t)(r.numerator / g);
+    out->denominator = (uint32_t)(r.denominator / g);
+    return TIFF_RATIONAL_EXACT;
+}
+
+TIFFRationalStatus TIFFSRationalReduce(TIFFSRational r, TIFFSRational *out)
+{
+    uint64_t n, d;
+    int negative;
+
+    if (out == NULL)
+    {
+        return TIFF_RATIONAL_INVALID_ARGUMENT;
+    }
+    negative = TIFFSRationalMagnitude(r, &n, &d);
+    if (d == 0)
+    {
+        return TIFF_RATIONAL_UNDEFINED;
+    }
+    return TIFFRationalStoreSigned(negative, n, d, out);
+}
+
+TIFFRationalStatus TIFFRationalCompare(TIFFRational a, TIFFRational b,
+                                       int *result)
+{
+    uint64_t lhs, rhs;
+
+    if (result == NULL)
+    {
+        return TIFF_RATIONAL_INVALID_ARGUMENT;
+    }
+    if (a.denominator == 0 || b.denominator == 0)
+    {
+        return TIFF_RATIONAL_UNDEFINED;
+    }
+    /* Each product is below 2^64. */
+    lhs = (uint64_t)a.numerator * b.denominator;
+    rhs = (uint64_t)b.numerator * a.denominator;
+    *result = (lhs > rhs) - (lhs < rhs);
+    return TIFF_RATIONAL_EXACT;
+}
+
+TIFFRationalStatus TIFFSRationalCompare(TIFFSRational a, TIFFSRational b,
+                                        int *result)
+{
+    int64_t an = a.numerator, ad = a.denominator;
+    int64_t bn = b.numerator, bd = b.denominator;
+    int64_t lhs, rhs;
+
+    if (result == NULL)
+    {
+        return TIFF_RATIONAL_INVALID_ARGUMENT;
+    }
+    if (ad == 0 || bd == 0)
+    {
+        return TIFF_RATIONAL_UNDEFINED;
+    }
+    /* Make the denominators positive so that cross-multiplication preserves
+     * the order; each product has magnitude at most 2^62. */
+    if (ad < 0)
+    {
+        an = -an;
+        ad = -ad;
+    }
+    if (bd < 0)
+    {
+        bn = -bn;
+        bd = -bd;
+    }
+    lhs = an * bd;
+    rhs = bn * ad;
+    *result = (lhs > rhs) - (lhs < rhs);
+    return TIFF_RATIONAL_EXACT;
+}
+
+TIFFRationalStatus TIFFRationalToSRational(TIFFRational r, TIFFSRational *out)
+{
+    if (out == NULL)
+    {
+        return TIFF_RATIONAL_INVALID_ARGUMENT;
+    }
+    if (r.denominator == 0)
+    {
+        return TIFF_RATIONAL_UNDEFINED;
+    }
+    return TIFFRationalStoreSigned(0, r.numerator, r.denominator, out);
+}
+
+TIFFRationalStatus TIFFSRationalToRational(TIFFSRational r, TIFFRational *out)
+{
+    uint64_t n, d, g;
+    int negative;
+
+    if (out == NULL)
+    {
+        return TIFF_RATIONAL_INVALID_ARGUMENT;
+    }
+    negative = TIFFSRationalMagnitude(r, &n, &d);
+    if (d == 0)
+    {
+        return TIFF_RATIONAL_UNDEFINED;
+    }
+    if (negative)
+    {
+        return TIFF_RATIONAL_RANGE;
+    }
+    /* Both magnitudes are at most 2^31, so they fit in uint32_t. */
+    g = TIFFRationalGCD(n, d);
+    out->numerator = (uint32_t)(n / g);
+    out->denominator = (uint32_t)(d / g);
+    return TIFF_RATIONAL_EXACT;
+}

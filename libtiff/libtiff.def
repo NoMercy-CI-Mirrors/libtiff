@@ -63,6 +63,12 @@ EXPORTS	TIFFAccessTagMethods
 	TIFFSRationalToFloat
 	TIFFRationalFromDouble
 	TIFFSRationalFromDouble
+	TIFFRationalReduce
+	TIFFSRationalReduce
+	TIFFRationalCompare
+	TIFFSRationalCompare
+	TIFFRationalToSRational
+	TIFFSRationalToRational
 	TIFFGetMode
 	TIFFGetReadProc
 	TIFFGetSeekProc

@@ -14,6 +14,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numeric>
+#include <random>
+#include <vector>
 
 /* ---- Types and status values ----------------------------------------- */
 
@@ -382,5 +385,463 @@ TEST(RationalFromDouble, ExactResultsRoundTrip)
         ASSERT_EQ(TIFFSRationalFromDouble(x, &r), TIFF_RATIONAL_EXACT);
         EXPECT_EQ(TIFFSRationalToDouble(r, &back), TIFF_RATIONAL_EXACT);
         EXPECT_EQ(back, x);
+    }
+}
+
+/* ---- Reduction --------------------------------------------------------- */
+
+TEST(RationalReduce, Unsigned)
+{
+    TIFFRational o{42, 42};
+    EXPECT_EQ(TIFFRationalReduce({6, 4}, &o), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 3u);
+    EXPECT_EQ(o.denominator, 2u);
+    EXPECT_EQ(TIFFRationalReduce({0, 9}, &o), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 0u);
+    EXPECT_EQ(o.denominator, 1u);
+    EXPECT_EQ(TIFFRationalReduce({UINT32_MAX, UINT32_MAX}, &o),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 1u);
+    EXPECT_EQ(o.denominator, 1u);
+    EXPECT_EQ(TIFFRationalReduce({7, 1}, &o), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 7u);
+    EXPECT_EQ(o.denominator, 1u);
+    o = {42, 42};
+    EXPECT_EQ(TIFFRationalReduce({1, 0}, &o), TIFF_RATIONAL_UNDEFINED);
+    EXPECT_EQ(o.numerator, 42u);
+    EXPECT_EQ(o.denominator, 42u);
+}
+
+TEST(RationalReduce, Signed)
+{
+    TIFFSRational o{42, 42};
+    EXPECT_EQ(TIFFSRationalReduce({6, -4}, &o), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, -3);
+    EXPECT_EQ(o.denominator, 2);
+    EXPECT_EQ(TIFFSRationalReduce({-6, -4}, &o), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 3);
+    EXPECT_EQ(o.denominator, 2);
+    EXPECT_EQ(TIFFSRationalReduce({0, -7}, &o), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 0);
+    EXPECT_EQ(o.denominator, 1);
+    EXPECT_EQ(TIFFSRationalReduce({INT32_MIN, INT32_MIN}, &o),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 1);
+    EXPECT_EQ(o.denominator, 1);
+    EXPECT_EQ(TIFFSRationalReduce({INT32_MIN, 2}, &o), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, -1073741824);
+    EXPECT_EQ(o.denominator, 1);
+    EXPECT_EQ(TIFFSRationalReduce({INT32_MIN, 1}, &o), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, INT32_MIN);
+    EXPECT_EQ(o.denominator, 1);
+
+    // The value 2^31 is outside the range.
+    o = {42, 42};
+    EXPECT_EQ(TIFFSRationalReduce({INT32_MIN, -1}, &o), TIFF_RATIONAL_RANGE);
+    EXPECT_EQ(o.numerator, 42);
+    EXPECT_EQ(o.denominator, 42);
+
+    // In range, but the canonical form does not fit: rounded.
+    EXPECT_EQ(TIFFSRationalReduce({INT32_MIN, -3}, &o), TIFF_RATIONAL_ROUNDED);
+    EXPECT_EQ(o.numerator, 1431655765);
+    EXPECT_EQ(o.denominator, 2);
+    EXPECT_EQ(TIFFSRationalReduce({1, INT32_MIN}, &o), TIFF_RATIONAL_ROUNDED);
+    EXPECT_EQ(o.numerator, -1);
+    EXPECT_EQ(o.denominator, 2147483647);
+
+    o = {42, 42};
+    EXPECT_EQ(TIFFSRationalReduce({5, 0}, &o), TIFF_RATIONAL_UNDEFINED);
+    EXPECT_EQ(o.numerator, 42);
+    EXPECT_EQ(o.denominator, 42);
+}
+
+TEST(RationalReduce, GoldenSigned)
+{
+    for (const auto &row : kReduceSigned)
+    {
+        SCOPED_TRACE(::testing::Message()
+                     << row.numerator << "/" << row.denominator);
+        TIFFSRational o{42, 42};
+        EXPECT_EQ(TIFFSRationalReduce({row.numerator, row.denominator}, &o),
+                  row.status);
+        if (row.status == TIFF_RATIONAL_RANGE)
+        {
+            EXPECT_EQ(o.numerator, 42);
+            EXPECT_EQ(o.denominator, 42);
+            continue;
+        }
+        EXPECT_EQ(o.numerator, row.result_numerator);
+        EXPECT_EQ(o.denominator, row.result_denominator);
+    }
+}
+
+/* ---- Comparison -------------------------------------------------------- */
+
+TEST(RationalCompare, Unsigned)
+{
+    int c = 42;
+    EXPECT_EQ(TIFFRationalCompare({1, 2}, {2, 4}, &c), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, 0);
+    EXPECT_EQ(TIFFRationalCompare({1, 3}, {1, 2}, &c), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, -1);
+    EXPECT_EQ(TIFFRationalCompare({UINT32_MAX, 1}, {UINT32_MAX - 1, 1}, &c),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, 1);
+    // Differ only beyond double precision.
+    EXPECT_EQ(TIFFRationalCompare({UINT32_MAX - 1, UINT32_MAX},
+                                  {UINT32_MAX - 2, UINT32_MAX - 1}, &c),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, 1);
+    EXPECT_EQ(TIFFRationalCompare({0, 5}, {0, 1}, &c), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, 0);
+    c = 42;
+    EXPECT_EQ(TIFFRationalCompare({1, 0}, {1, 2}, &c), TIFF_RATIONAL_UNDEFINED);
+    EXPECT_EQ(TIFFRationalCompare({1, 2}, {0, 0}, &c), TIFF_RATIONAL_UNDEFINED);
+    EXPECT_EQ(c, 42);
+}
+
+TEST(RationalCompare, Signed)
+{
+    int c = 42;
+    EXPECT_EQ(TIFFSRationalCompare({-1, 2}, {1, -2}, &c), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, 0);
+    EXPECT_EQ(TIFFSRationalCompare({-1, -2}, {1, 2}, &c), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, 0);
+    EXPECT_EQ(TIFFSRationalCompare({INT32_MIN, 1}, {INT32_MAX, 1}, &c),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, -1);
+    EXPECT_EQ(TIFFSRationalCompare({INT32_MIN, -1}, {INT32_MAX, 1}, &c),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, 1);
+    EXPECT_EQ(TIFFSRationalCompare({1, INT32_MIN}, {0, 1}, &c),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, -1);
+    EXPECT_EQ(TIFFSRationalCompare({INT32_MIN, INT32_MIN}, {1, 1}, &c),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, 0);
+    EXPECT_EQ(TIFFSRationalCompare({0, -3}, {0, 5}, &c), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(c, 0);
+    c = 42;
+    EXPECT_EQ(TIFFSRationalCompare({INT32_MIN, 0}, {1, 2}, &c),
+              TIFF_RATIONAL_UNDEFINED);
+    EXPECT_EQ(TIFFSRationalCompare({1, 2}, {-1, 0}, &c),
+              TIFF_RATIONAL_UNDEFINED);
+    EXPECT_EQ(c, 42);
+}
+
+TEST(RationalCompare, GoldenUnsigned)
+{
+    for (const auto &row : kCompareUnsigned)
+    {
+        SCOPED_TRACE(::testing::Message()
+                     << row.a_numerator << "/" << row.a_denominator << " vs "
+                     << row.b_numerator << "/" << row.b_denominator);
+        int c = 42;
+        EXPECT_EQ(TIFFRationalCompare({row.a_numerator, row.a_denominator},
+                                      {row.b_numerator, row.b_denominator}, &c),
+                  row.status);
+        EXPECT_EQ(c, row.status == TIFF_RATIONAL_EXACT ? row.result : 42);
+    }
+}
+
+TEST(RationalCompare, GoldenSigned)
+{
+    for (const auto &row : kCompareSigned)
+    {
+        SCOPED_TRACE(::testing::Message()
+                     << row.a_numerator << "/" << row.a_denominator << " vs "
+                     << row.b_numerator << "/" << row.b_denominator);
+        int c = 42;
+        EXPECT_EQ(TIFFSRationalCompare({row.a_numerator, row.a_denominator},
+                                       {row.b_numerator, row.b_denominator},
+                                       &c),
+                  row.status);
+        EXPECT_EQ(c, row.status == TIFF_RATIONAL_EXACT ? row.result : 42);
+    }
+}
+
+/* ---- Signed and unsigned conversion ----------------------------------- */
+
+TEST(RationalSignConversion, ToSigned)
+{
+    TIFFSRational o{42, 42};
+    EXPECT_EQ(TIFFRationalToSRational({6, 4}, &o), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 3);
+    EXPECT_EQ(o.denominator, 2);
+    EXPECT_EQ(TIFFRationalToSRational({4294967294u, 2}, &o),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, INT32_MAX);
+    EXPECT_EQ(o.denominator, 1);
+    EXPECT_EQ(TIFFRationalToSRational({0, UINT32_MAX}, &o),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 0);
+    EXPECT_EQ(o.denominator, 1);
+    // Denominator too large: rounded.
+    EXPECT_EQ(TIFFRationalToSRational({1, 3000000000u}, &o),
+              TIFF_RATIONAL_ROUNDED);
+    EXPECT_EQ(o.numerator, 1);
+    EXPECT_EQ(o.denominator, INT32_MAX);
+    // Numerator too large although the value is in range: rounded. Tie
+    // between 1500000000/1 and 1500000001/1: the smaller numerator wins.
+    EXPECT_EQ(TIFFRationalToSRational({3000000001u, 2}, &o),
+              TIFF_RATIONAL_ROUNDED);
+    EXPECT_EQ(o.numerator, 1500000000);
+    EXPECT_EQ(o.denominator, 1);
+    // Tie between 0/1 and 1/2147483647: the smaller denominator wins.
+    EXPECT_EQ(TIFFRationalToSRational({1, 4294967294u}, &o),
+              TIFF_RATIONAL_ROUNDED);
+    EXPECT_EQ(o.numerator, 0);
+    EXPECT_EQ(o.denominator, 1);
+    o = {42, 42};
+    EXPECT_EQ(TIFFRationalToSRational({2147483648u, 1}, &o),
+              TIFF_RATIONAL_RANGE);
+    EXPECT_EQ(TIFFRationalToSRational({5, 0}, &o), TIFF_RATIONAL_UNDEFINED);
+    EXPECT_EQ(o.numerator, 42);
+    EXPECT_EQ(o.denominator, 42);
+}
+
+TEST(RationalSignConversion, ToSignedGolden)
+{
+    for (const auto &row : kToSigned)
+    {
+        SCOPED_TRACE(::testing::Message()
+                     << row.numerator << "/" << row.denominator);
+        TIFFSRational o{42, 42};
+        EXPECT_EQ(TIFFRationalToSRational({row.numerator, row.denominator}, &o),
+                  row.status);
+        if (row.status == TIFF_RATIONAL_RANGE)
+        {
+            EXPECT_EQ(o.numerator, 42);
+            EXPECT_EQ(o.denominator, 42);
+            continue;
+        }
+        EXPECT_EQ(o.numerator, row.result_numerator);
+        EXPECT_EQ(o.denominator, row.result_denominator);
+    }
+}
+
+TEST(RationalSignConversion, ToUnsigned)
+{
+    TIFFRational o{42, 42};
+    EXPECT_EQ(TIFFSRationalToRational({-6, -4}, &o), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 3u);
+    EXPECT_EQ(o.denominator, 2u);
+    EXPECT_EQ(TIFFSRationalToRational({INT32_MIN, -1}, &o),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 2147483648u);
+    EXPECT_EQ(o.denominator, 1u);
+    EXPECT_EQ(TIFFSRationalToRational({-1, INT32_MIN}, &o),
+              TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 1u);
+    EXPECT_EQ(o.denominator, 2147483648u);
+    EXPECT_EQ(TIFFSRationalToRational({0, -3}, &o), TIFF_RATIONAL_EXACT);
+    EXPECT_EQ(o.numerator, 0u);
+    EXPECT_EQ(o.denominator, 1u);
+    o = {42, 42};
+    EXPECT_EQ(TIFFSRationalToRational({-1, 2}, &o), TIFF_RATIONAL_RANGE);
+    EXPECT_EQ(TIFFSRationalToRational({1, -2}, &o), TIFF_RATIONAL_RANGE);
+    EXPECT_EQ(TIFFSRationalToRational({1, 0}, &o), TIFF_RATIONAL_UNDEFINED);
+    EXPECT_EQ(o.numerator, 42u);
+    EXPECT_EQ(o.denominator, 42u);
+}
+
+TEST(RationalNullOutput, ReduceCompareAndConvert)
+{
+    EXPECT_EQ(TIFFRationalReduce({1, 2}, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+    EXPECT_EQ(TIFFSRationalReduce({1, 2}, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+    EXPECT_EQ(TIFFRationalCompare({1, 2}, {1, 3}, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+    EXPECT_EQ(TIFFSRationalCompare({1, 2}, {1, 3}, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+    EXPECT_EQ(TIFFRationalToSRational({1, 2}, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+    EXPECT_EQ(TIFFSRationalToRational({1, 2}, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+    // A NULL output takes precedence over an undefined value.
+    EXPECT_EQ(TIFFRationalReduce({1, 0}, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+    EXPECT_EQ(TIFFSRationalCompare({1, 0}, {1, 0}, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+}
+
+/* ---- Properties --------------------------------------------------------- */
+
+namespace
+{
+
+std::vector<TIFFSRational> SignedSample()
+{
+    const int32_t special[] = {0,
+                               1,
+                               2,
+                               3,
+                               INT32_MAX,
+                               INT32_MIN,
+                               -1,
+                               -2,
+                               -3,
+                               INT32_MAX - 1,
+                               INT32_MIN + 1};
+    std::vector<TIFFSRational> v;
+    for (int32_t n : special)
+    {
+        for (int32_t d : special)
+        {
+            v.push_back({n, d});
+        }
+    }
+    // NOLINTNEXTLINE(bugprone-random-generator-seed): reproducible data
+    std::mt19937 rng(1112);
+    std::uniform_int_distribution<int32_t> dist(INT32_MIN, INT32_MAX);
+    for (int i = 0; i < 100000; i++)
+    {
+        v.push_back({dist(rng), dist(rng)});
+    }
+    return v;
+}
+
+std::vector<TIFFRational> UnsignedSample()
+{
+    const uint32_t special[] = {
+        0, 1, 2, 3, 2147483647u, 2147483648u, UINT32_MAX, UINT32_MAX - 1};
+    std::vector<TIFFRational> v;
+    for (uint32_t n : special)
+    {
+        for (uint32_t d : special)
+        {
+            v.push_back({n, d});
+        }
+    }
+    // NOLINTNEXTLINE(bugprone-random-generator-seed): reproducible data
+    std::mt19937 rng(1113);
+    std::uniform_int_distribution<uint32_t> dist(0, UINT32_MAX);
+    for (int i = 0; i < 100000; i++)
+    {
+        v.push_back({dist(rng), dist(rng)});
+    }
+    return v;
+}
+
+bool Canonical(TIFFSRational r)
+{
+    if (r.denominator <= 0)
+    {
+        return false;
+    }
+    const uint64_t n = static_cast<uint64_t>(
+        r.numerator < 0 ? -static_cast<int64_t>(r.numerator) : r.numerator);
+    return std::gcd(n, static_cast<uint64_t>(r.denominator)) == 1;
+}
+
+bool Canonical(TIFFRational r)
+{
+    return r.denominator != 0 && std::gcd(r.numerator, r.denominator) == 1;
+}
+
+} // namespace
+
+TEST(RationalProperties, SignedReduceCompareAndRoundTrip)
+{
+    for (const auto &r : SignedSample())
+    {
+        SCOPED_TRACE(::testing::Message()
+                     << r.numerator << "/" << r.denominator);
+        TIFFSRational red{};
+        const TIFFRationalStatus st = TIFFSRationalReduce(r, &red);
+        if (r.denominator == 0)
+        {
+            EXPECT_EQ(st, TIFF_RATIONAL_UNDEFINED);
+            continue;
+        }
+        if (st == TIFF_RATIONAL_RANGE)
+        {
+            continue; // only INT32_MIN/-1
+        }
+        EXPECT_TRUE(Canonical(red));
+        int c = 42;
+        EXPECT_EQ(TIFFSRationalCompare(r, red, &c), TIFF_RATIONAL_EXACT);
+        if (st == TIFF_RATIONAL_EXACT)
+        {
+            EXPECT_EQ(c, 0);
+        }
+        else
+        {
+            EXPECT_NE(c, 0);
+        }
+
+        // Antisymmetry against a fixed second value.
+        const TIFFSRational b{1, 3};
+        int ab = 42, ba = 42;
+        EXPECT_EQ(TIFFSRationalCompare(r, b, &ab), TIFF_RATIONAL_EXACT);
+        EXPECT_EQ(TIFFSRationalCompare(b, r, &ba), TIFF_RATIONAL_EXACT);
+        EXPECT_EQ(ab, -ba);
+
+        double x = 0.0;
+        if (TIFFSRationalToDouble(r, &x) == TIFF_RATIONAL_EXACT &&
+            st == TIFF_RATIONAL_EXACT)
+        {
+            TIFFSRational back{};
+            EXPECT_EQ(TIFFSRationalFromDouble(x, &back), TIFF_RATIONAL_EXACT);
+            EXPECT_EQ(back.numerator, red.numerator);
+            EXPECT_EQ(back.denominator, red.denominator);
+        }
+    }
+}
+
+TEST(RationalProperties, UnsignedReduceCompareAndConvert)
+{
+    TIFFRational prev{0, 1};
+    for (const auto &r : UnsignedSample())
+    {
+        SCOPED_TRACE(::testing::Message()
+                     << r.numerator << "/" << r.denominator);
+        TIFFRational red{};
+        const TIFFRationalStatus st = TIFFRationalReduce(r, &red);
+        if (r.denominator == 0)
+        {
+            EXPECT_EQ(st, TIFF_RATIONAL_UNDEFINED);
+            continue;
+        }
+        EXPECT_EQ(st, TIFF_RATIONAL_EXACT);
+        EXPECT_TRUE(Canonical(red));
+        int c = 42;
+        EXPECT_EQ(TIFFRationalCompare(r, red, &c), TIFF_RATIONAL_EXACT);
+        EXPECT_EQ(c, 0);
+
+        // Compare agrees with the order of the doubles where they differ.
+        double x = 0.0, y = 0.0;
+        TIFFRationalToDouble(r, &x);
+        TIFFRationalToDouble(prev, &y);
+        EXPECT_EQ(TIFFRationalCompare(r, prev, &c), TIFF_RATIONAL_EXACT);
+        if (x < y)
+        {
+            EXPECT_EQ(c, -1);
+        }
+        else if (x > y)
+        {
+            EXPECT_EQ(c, 1);
+        }
+        prev = r;
+
+        // Signed round trip of an exact conversion gives the reduced value.
+        TIFFSRational s{};
+        if (TIFFRationalToSRational(r, &s) == TIFF_RATIONAL_EXACT)
+        {
+            TIFFRational back{};
+            EXPECT_EQ(TIFFSRationalToRational(s, &back), TIFF_RATIONAL_EXACT);
+            EXPECT_EQ(back.numerator, red.numerator);
+            EXPECT_EQ(back.denominator, red.denominator);
+        }
+
+        if (st == TIFF_RATIONAL_EXACT &&
+            TIFFRationalToDouble(r, &x) == TIFF_RATIONAL_EXACT)
+        {
+            TIFFRational back{};
+            EXPECT_EQ(TIFFRationalFromDouble(x, &back), TIFF_RATIONAL_EXACT);
+            EXPECT_EQ(back.numerator, red.numerator);
+            EXPECT_EQ(back.denominator, red.denominator);
+        }
     }
 }

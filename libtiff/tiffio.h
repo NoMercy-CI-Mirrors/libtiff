@@ -5065,6 +5065,119 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
     extern TIFFRationalStatus TIFFSRationalFromDouble(double value,
                                                       TIFFSRational *r);
     /**
+     * @brief Reduce an unsigned rational to its canonical form.
+     * @ingroup libtiff_public_rational
+     *
+     * Divides both components by their greatest common divisor; zero gives
+     * 0/1. Pure function: no handle, state or diagnostics.
+     *
+     * @param[in] r Value to reduce.
+     * @param[out] out Receives the result when the status is
+     * TIFF_RATIONAL_EXACT; otherwise unchanged.
+     * @return TIFF_RATIONAL_EXACT, TIFF_RATIONAL_UNDEFINED for a zero
+     * denominator, or TIFF_RATIONAL_INVALID_ARGUMENT if out is NULL.
+     */
+    extern TIFFRationalStatus TIFFRationalReduce(TIFFRational r,
+                                                 TIFFRational *out);
+    /**
+     * @brief Reduce a signed rational to its canonical form.
+     * @ingroup libtiff_public_rational
+     *
+     * Produces the reduced value with the sign on the numerator and a
+     * positive denominator; zero gives 0/1. The canonical form does not fit
+     * when it needs a component of 2^31, which happens only for INT32_MIN
+     * inputs: INT32_MIN/d with odd negative d, and x/INT32_MIN with odd x.
+     * INT32_MIN/-1 (2^31) is then out of range; the others are rounded to
+     * the closest representable value, with equal distances going to the
+     * smaller denominator, then the smaller numerator magnitude. Pure
+     * function: no handle, state or diagnostics.
+     *
+     * @param[in] r Value to reduce.
+     * @param[out] out Receives the result when the status is
+     * TIFF_RATIONAL_EXACT or TIFF_RATIONAL_ROUNDED; otherwise unchanged.
+     * @return TIFF_RATIONAL_EXACT, TIFF_RATIONAL_ROUNDED if the canonical
+     * form does not fit, TIFF_RATIONAL_RANGE for INT32_MIN/-1,
+     * TIFF_RATIONAL_UNDEFINED for a zero denominator, or
+     * TIFF_RATIONAL_INVALID_ARGUMENT if out is NULL.
+     */
+    extern TIFFRationalStatus TIFFSRationalReduce(TIFFSRational r,
+                                                  TIFFSRational *out);
+    /**
+     * @brief Compare two unsigned rationals by value.
+     * @ingroup libtiff_public_rational
+     *
+     * Exact: compares by cross-multiplication in 64 bits, so 1/2 equals 2/4.
+     * Pure function: no handle, state or diagnostics.
+     *
+     * @param[in] a First value.
+     * @param[in] b Second value.
+     * @param[out] result Receives -1, 0 or 1 as a is less than, equal to or
+     * greater than b when the status is TIFF_RATIONAL_EXACT; otherwise
+     * unchanged.
+     * @return TIFF_RATIONAL_EXACT, TIFF_RATIONAL_UNDEFINED if either
+     * denominator is zero, or TIFF_RATIONAL_INVALID_ARGUMENT if result is
+     * NULL.
+     */
+    extern TIFFRationalStatus TIFFRationalCompare(TIFFRational a,
+                                                  TIFFRational b, int *result);
+    /**
+     * @brief Compare two signed rationals by value.
+     * @ingroup libtiff_public_rational
+     *
+     * Exact: compares by cross-multiplication in 64 bits after moving each
+     * sign to the numerator, so -1/2 equals 1/-2. Pure function: no handle,
+     * state or diagnostics.
+     *
+     * @param[in] a First value.
+     * @param[in] b Second value.
+     * @param[out] result Receives -1, 0 or 1 as a is less than, equal to or
+     * greater than b when the status is TIFF_RATIONAL_EXACT; otherwise
+     * unchanged.
+     * @return TIFF_RATIONAL_EXACT, TIFF_RATIONAL_UNDEFINED if either
+     * denominator is zero, or TIFF_RATIONAL_INVALID_ARGUMENT if result is
+     * NULL.
+     */
+    extern TIFFRationalStatus
+    TIFFSRationalCompare(TIFFSRational a, TIFFSRational b, int *result);
+    /**
+     * @brief Convert an unsigned rational to a signed one.
+     * @ingroup libtiff_public_rational
+     *
+     * Produces the canonical form (reduced, positive denominator) when it
+     * fits, and otherwise the closest representable value: a reduced
+     * numerator or denominator above 2^31 - 1 makes the result rounded even
+     * though the value is in range. Equal distances go to the smaller
+     * denominator, then the smaller numerator, so 1/4294967294 gives 0/1.
+     * Pure function: no handle, state or diagnostics.
+     *
+     * @param[in] r Value to convert.
+     * @param[out] out Receives the result when the status is
+     * TIFF_RATIONAL_EXACT or TIFF_RATIONAL_ROUNDED; otherwise unchanged.
+     * @return TIFF_RATIONAL_EXACT, TIFF_RATIONAL_ROUNDED,
+     * TIFF_RATIONAL_RANGE if the value exceeds 2147483647,
+     * TIFF_RATIONAL_UNDEFINED for a zero denominator, or
+     * TIFF_RATIONAL_INVALID_ARGUMENT if out is NULL.
+     */
+    extern TIFFRationalStatus TIFFRationalToSRational(TIFFRational r,
+                                                      TIFFSRational *out);
+    /**
+     * @brief Convert a signed rational to an unsigned one.
+     * @ingroup libtiff_public_rational
+     *
+     * Produces the canonical (reduced) form of a non-negative value, which
+     * always fits, including INT32_MIN/-1 as 2147483648/1. Pure function: no
+     * handle, state or diagnostics.
+     *
+     * @param[in] r Value to convert.
+     * @param[out] out Receives the result when the status is
+     * TIFF_RATIONAL_EXACT; otherwise unchanged.
+     * @return TIFF_RATIONAL_EXACT, TIFF_RATIONAL_RANGE if the value is
+     * negative, TIFF_RATIONAL_UNDEFINED for a zero denominator, or
+     * TIFF_RATIONAL_INVALID_ARGUMENT if out is NULL.
+     */
+    extern TIFFRationalStatus TIFFSRationalToRational(TIFFSRational r,
+                                                      TIFFRational *out);
+    /**
      * @brief Change the cached next payload write offset.
      * @ingroup libtiff_public_image_writing
      *
