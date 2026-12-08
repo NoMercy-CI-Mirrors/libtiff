@@ -4100,12 +4100,17 @@ static int JPEGSetupEncode(TIFF *tif)
     /* In lossless mode, libjpeg-turbo codes the data in the colour space
      * jpeg_default_colorspace() gives for the input colour space, whatever
      * was set before.  For YCbCr, that codes the chroma components with
-     * a second Huffman table, which libjpeg-turbo (3.0 to 3.2 at least)
-     * does not select in the SOS marker, so the stream is corrupt (see
-     * https://github.com/libjpeg-turbo/libjpeg-turbo/issues/952).  Code
-     * YCbCr and greyscale data with no colour space: one Huffman table,
-     * and no JFIF marker in each strip or tile.  RGB keeps its own colour
-     * space (and Adobe marker) so that other decoders recognise it.
+     * a second Huffman table, which libjpeg-turbo 3.0 to 3.2.1 does not
+     * select in the SOS marker, so the stream is corrupt (fixed in 3.2.2;
+     * see https://github.com/libjpeg-turbo/libjpeg-turbo/issues/952).
+     * Code YCbCr data with no colour space, which uses one Huffman table.
+     * This also keeps the output the same with every libjpeg-turbo
+     * version.  And since lossless mode does not convert colour spaces, a
+     * decoder that would convert YCbCr-labelled data to RGB (and so fail,
+     * as djpeg does) returns the samples unchanged instead.
+     * Greyscale is coded the same way, only so that no JFIF marker is
+     * written in each strip or tile.  RGB keeps its own colour space (and
+     * Adobe marker) so that other decoders recognise it.
      *
      * jpeg_start_compress() applies jpeg_default_colorspace() after
      * JPEGPreEncode(), so in lossless mode it also chooses the JFIF and
