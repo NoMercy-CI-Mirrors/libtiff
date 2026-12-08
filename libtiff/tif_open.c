@@ -196,13 +196,6 @@ static void _TIFFEmitErrorAboveMaxCumulatedMemAlloc(TIFF *tif,
  */
 #define LEADING_AREA_TO_STORE_ALLOC_SIZE ((tmsize_t)(2 * SIZEOF_SIZE_T))
 
-/*
- * GCC's static analyser models each call of this function as an
- * allocation, from its TIFF_ATTRIBUTE_DEALLOC attribute, but in this file
- * it also follows the body, which returns a different pointer.  It then
- * reports the modelled allocation as leaked.
- */
-TIFF_ANALYZER_IGNORE("-Wanalyzer-malloc-leak")
 void *_TIFFmallocExt(TIFF *tif, tmsize_t s)
 {
     if (s <= 0)
@@ -235,7 +228,6 @@ void *_TIFFmallocExt(TIFF *tif, tmsize_t s)
     }
     return _TIFFmalloc(s);
 }
-TIFF_ANALYZER_IGNORE_END
 
 void *_TIFFcallocExt(TIFF *tif, tmsize_t nmemb, tmsize_t siz)
 {

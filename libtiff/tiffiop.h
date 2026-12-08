@@ -1541,7 +1541,7 @@ typedef size_t TIFFIOSize_t;
  * @ingroup libtiff_private_state
  *
  * @param[in] warning The warning option, as a string literal, such as
- * "-Wanalyzer-malloc-leak".
+ * "-Wanalyzer-imprecise-fp-arithmetic".
  */
 #define TIFF_ANALYZER_IGNORE(warning)                                          \
     _Pragma("GCC diagnostic push") TIFF_PRAGMA(GCC diagnostic ignored warning)
@@ -1556,7 +1556,7 @@ typedef size_t TIFFIOSize_t;
  * @ingroup libtiff_private_state
  *
  * @param[in] warning The warning option, as a string literal, such as
- * "-Wanalyzer-malloc-leak".
+ * "-Wanalyzer-imprecise-fp-arithmetic".
  */
 #define TIFF_ANALYZER_IGNORE(warning)
 /**

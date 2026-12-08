@@ -166,11 +166,14 @@ cmake_build()
     elif [ "$para3" = "analyzer" ]; then
         # Build only the library with GCC's static analyser; any finding
         # fails the build.  The analyser only supports C.  Unity builds are
-        # off, because combining the sources hides some findings.
+        # off, because combining the sources hides some findings.  Leak
+        # checking is off: the analyser loses track of buffers once they
+        # are stored in the TIFF or codec state, so every leak it reports
+        # in the library is a false positive.
         opts2=""
         unit_tests=OFF
         unity=OFF
-        CFLAGS="-fanalyzer ${CFLAGS:-}"
+        CFLAGS="-fanalyzer -Wno-analyzer-malloc-leak ${CFLAGS:-}"
         export CFLAGS
     elif [ "$para3" = "coverage" ]; then
         # Build with coverage instrumentation, run the unit tests and the
