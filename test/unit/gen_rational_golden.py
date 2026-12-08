@@ -29,6 +29,9 @@ INT32_MIN = -(2**31)
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUTPUT = os.path.join(HERE, "rational_golden.h")
 
+# A quiet NaN with fixed bits: math.nan's bit pattern depends on the platform.
+NAN = struct.unpack("<d", struct.pack("<Q", 0x7FF8000000000000))[0]
+
 
 class SplitMix64:
     """Seeded pseudo-random numbers, fully defined by this code.
@@ -163,6 +166,116 @@ def to_real_row(n, d):
     return (sign * dv, dq == mag, sign * fv, fq == mag)
 
 
+def best_rational(m, pmax, qmax):
+    """Closest p/q to the non-negative Fraction m with p <= pmax, q <= qmax.
+
+    Ties go to the smaller denominator, then the smaller numerator.  This
+    walks the Stern-Brocot tree with binary-searched batch steps and compares
+    candidates by exact distance; it is written independently of the
+    continued-fraction code in tif_rational.c.  Requires m <= pmax.
+    """
+    lo = (0, 1)  # largest admissible fraction known to be <= m
+    hi = (1, 0)  # smallest admissible fraction known to be >= m (1/0 = inf)
+
+    def admissible(f):
+        return f[0] <= pmax and f[1] <= qmax
+
+    def batch(base, step, keep):
+        # Largest k >= 1 with base + k*step admissible and keep() true, or 0.
+        def ok(k):
+            f = (base[0] + k * step[0], base[1] + k * step[1])
+            return admissible(f) and keep(Fraction(f[0], f[1]))
+
+        if not ok(1):
+            return 0
+        lo_k, hi_k = 1, 2
+        while ok(hi_k):
+            lo_k, hi_k = hi_k, hi_k * 2
+        while hi_k - lo_k > 1:
+            mid = (lo_k + hi_k) // 2
+            if ok(mid):
+                lo_k = mid
+            else:
+                hi_k = mid
+        return lo_k
+
+    while True:
+        if Fraction(lo[0], lo[1]) == m:
+            return lo
+        if hi[1] != 0 and Fraction(hi[0], hi[1]) == m:
+            return hi
+        k = batch(lo, hi, lambda f: f <= m)
+        if k:
+            lo = (lo[0] + k * hi[0], lo[1] + k * hi[1])
+            continue
+        k = batch(hi, lo, lambda f: f >= m)
+        if k:
+            hi = (hi[0] + k * lo[0], hi[1] + k * lo[1])
+            continue
+        break
+    cands = [lo] + ([hi] if hi[1] != 0 else [])
+    cands.sort(key=lambda f: (abs(Fraction(f[0], f[1]) - m), f[1], f[0]))
+    return cands[0]
+
+
+def from_double_ref(x, signed):
+    """Reference FromDouble: (status, numerator, denominator)."""
+    if math.isnan(x):
+        return "TIFF_RATIONAL_UNDEFINED", 0, 0
+    if math.isinf(x):
+        return "TIFF_RATIONAL_RANGE", 0, 0
+    if x == 0:
+        return "TIFF_RATIONAL_EXACT", 0, 1
+    m = Fraction(x)
+    neg = m < 0
+    if signed:
+        pmax = 2**31 if neg else INT32_MAX
+        qmax = INT32_MAX
+    else:
+        if neg:
+            return "TIFF_RATIONAL_RANGE", 0, 0
+        pmax = qmax = UINT32_MAX
+    if abs(m) > pmax:
+        return "TIFF_RATIONAL_RANGE", 0, 0
+    p, q = best_rational(abs(m), pmax, qmax)
+    exact = Fraction(p, q) == abs(m)
+    if p == 0:
+        q = 1
+    return status_name(exact), -p if neg else p, q
+
+
+def from_double_cases(rng, signed):
+    cases = [0.5, -0.0, 3.0, 0.1, exact_float(Fraction(1, 3)), math.pi,
+             -math.pi, 4294967295.0,
+             4294967294.5, 4294967295.25, 2147483647.0, 2147483646.5,
+             -2147483647.5, -2147483648.0, 2147483648.0, 2.0**-31,
+             2.0**-32, 2.0**-33, 1e-300, 5e-324, -1e-300, 0.999999999999,
+             1.7976931348623157e308, math.inf, -math.inf, NAN,
+             # Ties between different denominators: the smaller wins.
+             2147483647.75, -1073741823.25]
+    for edge in [0.0, 2.0**31, -(2.0**31), 4294967295.0, 2.0**-31, 2.0**-32,
+                 2.0**-33, 1.0]:
+        cases.append(math.nextafter(edge, math.inf))
+        cases.append(math.nextafter(edge, -math.inf))
+    for _ in range(700):
+        cases.append(rng.random())
+    for _ in range(700):
+        cases.append(math.ldexp(rng.random(), rng.randint(-80, 33)))
+    for _ in range(600):
+        lo = -3e9 if signed else 0.0
+        cases.append(rng.uniform(lo, 4.3e9))
+    return cases
+
+
+def emit_from_double(out, name, cases, signed):
+    out.append(f"static const FromDoubleRow {name}[] = {{")
+    for x in cases:
+        st, p, q = from_double_ref(x, signed)
+        out.append(f"    {{0x{double_bits(x):016x}u, {st}, {p}, {q}}},")
+    out.append("};")
+    out.append("")
+
+
 def status_name(exact):
     return "TIFF_RATIONAL_EXACT" if exact else "TIFF_RATIONAL_ROUNDED"
 
@@ -251,6 +364,22 @@ def main():
     emit_to_real(out, "kToRealSigned", "int32_t", signed_cases)
     for i in range(start, len(out)):
         out[i] = out[i].replace(str(INT32_MIN), "GOLDEN_INT32_MIN")
+    out.extend([
+        "// FromDouble: {double bits, status, numerator, denominator}; the",
+        "// numerator and denominator are meaningful only for written results.",
+        "struct FromDoubleRow",
+        "{",
+        "    uint64_t bits;",
+        "    TIFFRationalStatus status;",
+        "    int64_t numerator;",
+        "    int64_t denominator;",
+        "};",
+        "",
+    ])
+    emit_from_double(out, "kFromDoubleUnsigned",
+                     from_double_cases(rng, False), False)
+    emit_from_double(out, "kFromDoubleSigned",
+                     from_double_cases(rng, True), True)
     out.append("#endif")
     with open(OUTPUT, "w", newline="\n") as f:
         f.write("\n".join(out) + "\n")

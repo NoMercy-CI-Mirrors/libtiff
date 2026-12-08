@@ -9,9 +9,11 @@
 #include "rational_golden.h"
 
 #include <bit>
+#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 /* ---- Types and status values ----------------------------------------- */
 
@@ -198,5 +200,187 @@ TEST(RationalToReal, GoldenSigned)
         EXPECT_EQ(TIFFSRationalToFloat({row.numerator, row.denominator}, &f),
                   row.float_status);
         EXPECT_EQ(std::bit_cast<uint32_t>(f), row.float_bits);
+    }
+}
+
+/* ---- Conversion from double ------------------------------------------- */
+
+namespace
+{
+
+struct FromCase
+{
+    double x;
+    TIFFRationalStatus status;
+    int64_t numerator;
+    int64_t denominator;
+};
+
+constexpr double kInf = std::numeric_limits<double>::infinity();
+constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+void CheckUnsigned(const FromCase &c)
+{
+    SCOPED_TRACE(::testing::Message() << std::hexfloat << c.x);
+    TIFFRational r{42, 42};
+    EXPECT_EQ(TIFFRationalFromDouble(c.x, &r), c.status);
+    if (c.status == TIFF_RATIONAL_EXACT || c.status == TIFF_RATIONAL_ROUNDED)
+    {
+        EXPECT_EQ(static_cast<int64_t>(r.numerator), c.numerator);
+        EXPECT_EQ(static_cast<int64_t>(r.denominator), c.denominator);
+    }
+    else
+    {
+        EXPECT_EQ(r.numerator, 42u);
+        EXPECT_EQ(r.denominator, 42u);
+    }
+}
+
+void CheckSigned(const FromCase &c)
+{
+    SCOPED_TRACE(::testing::Message() << std::hexfloat << c.x);
+    TIFFSRational r{42, 42};
+    EXPECT_EQ(TIFFSRationalFromDouble(c.x, &r), c.status);
+    if (c.status == TIFF_RATIONAL_EXACT || c.status == TIFF_RATIONAL_ROUNDED)
+    {
+        EXPECT_EQ(static_cast<int64_t>(r.numerator), c.numerator);
+        EXPECT_EQ(static_cast<int64_t>(r.denominator), c.denominator);
+    }
+    else
+    {
+        EXPECT_EQ(r.numerator, 42);
+        EXPECT_EQ(r.denominator, 42);
+    }
+}
+
+} // namespace
+
+TEST(RationalFromDouble, Unsigned)
+{
+    const FromCase cases[] = {
+        {0.5, TIFF_RATIONAL_EXACT, 1, 2},
+        {-0.0, TIFF_RATIONAL_EXACT, 0, 1},
+        {0.0, TIFF_RATIONAL_EXACT, 0, 1},
+        {3.0, TIFF_RATIONAL_EXACT, 3, 1},
+        {0.1, TIFF_RATIONAL_ROUNDED, 1, 10},
+        {4294967295.0, TIFF_RATIONAL_EXACT, 4294967295, 1},
+        // Tie: equal distances; smaller numerator wins.
+        {4294967294.5, TIFF_RATIONAL_ROUNDED, 4294967294, 1},
+        // Tie with 4294967295/2: equal distances; smaller denominator wins.
+        {2147483647.75, TIFF_RATIONAL_ROUNDED, 2147483648, 1},
+        {0x1p-31, TIFF_RATIONAL_EXACT, 1, 2147483648},
+        {0x1p-32, TIFF_RATIONAL_ROUNDED, 1, 4294967295},
+        {0x1p-33, TIFF_RATIONAL_ROUNDED, 0, 1},
+        {1e-300, TIFF_RATIONAL_ROUNDED, 0, 1},
+        {4.9e-324, TIFF_RATIONAL_ROUNDED, 0, 1},
+        {0.999999999999, TIFF_RATIONAL_ROUNDED, 1, 1},
+        {3.141592653589793, TIFF_RATIONAL_ROUNDED, 2698940791, 859099536},
+        {4294967295.25, TIFF_RATIONAL_RANGE, 0, 0},
+        {4294967296.0, TIFF_RATIONAL_RANGE, 0, 0},
+        {std::nextafter(4294967295.0, kInf), TIFF_RATIONAL_RANGE, 0, 0},
+        {DBL_MAX, TIFF_RATIONAL_RANGE, 0, 0},
+        {-1e-300, TIFF_RATIONAL_RANGE, 0, 0},
+        {-1.0, TIFF_RATIONAL_RANGE, 0, 0},
+        {kInf, TIFF_RATIONAL_RANGE, 0, 0},
+        {-kInf, TIFF_RATIONAL_RANGE, 0, 0},
+        {kNaN, TIFF_RATIONAL_UNDEFINED, 0, 0},
+    };
+    for (const auto &c : cases)
+    {
+        CheckUnsigned(c);
+    }
+}
+
+TEST(RationalFromDouble, Signed)
+{
+    const FromCase cases[] = {
+        {-0.5, TIFF_RATIONAL_EXACT, -1, 2},
+        {-0.0, TIFF_RATIONAL_EXACT, 0, 1},
+        {-2147483648.0, TIFF_RATIONAL_EXACT, INT32_MIN, 1},
+        {2147483647.0, TIFF_RATIONAL_EXACT, INT32_MAX, 1},
+        {2147483646.5, TIFF_RATIONAL_ROUNDED, 2147483646, 1},
+        // Tie: equal distances; smaller magnitude wins.
+        {-2147483647.5, TIFF_RATIONAL_ROUNDED, -2147483647, 1},
+        // Tie with -2147483647/2: equal distances; smaller denominator wins.
+        {-1073741823.25, TIFF_RATIONAL_ROUNDED, -1073741823, 1},
+        {0x1p-31, TIFF_RATIONAL_ROUNDED, 1, 2147483647},
+        {-0x1p-31, TIFF_RATIONAL_ROUNDED, -1, 2147483647},
+        {-1e-300, TIFF_RATIONAL_ROUNDED, 0, 1},
+        {3.141592653589793, TIFF_RATIONAL_ROUNDED, 1881244168, 598818617},
+        {-3.141592653589793, TIFF_RATIONAL_ROUNDED, -1881244168, 598818617},
+        {2147483648.0, TIFF_RATIONAL_RANGE, 0, 0},
+        {-2147483648.5, TIFF_RATIONAL_RANGE, 0, 0},
+        {std::nextafter(-2147483648.0, -kInf), TIFF_RATIONAL_RANGE, 0, 0},
+        {-DBL_MAX, TIFF_RATIONAL_RANGE, 0, 0},
+        {kInf, TIFF_RATIONAL_RANGE, 0, 0},
+        {-kInf, TIFF_RATIONAL_RANGE, 0, 0},
+        {kNaN, TIFF_RATIONAL_UNDEFINED, 0, 0},
+    };
+    for (const auto &c : cases)
+    {
+        CheckSigned(c);
+    }
+}
+
+TEST(RationalFromDouble, NullOutput)
+{
+    EXPECT_EQ(TIFFRationalFromDouble(0.5, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+    EXPECT_EQ(TIFFSRationalFromDouble(0.5, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+    EXPECT_EQ(TIFFRationalFromDouble(kNaN, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+    EXPECT_EQ(TIFFSRationalFromDouble(-kInf, nullptr),
+              TIFF_RATIONAL_INVALID_ARGUMENT);
+}
+
+TEST(RationalFromDouble, GoldenUnsigned)
+{
+    for (const auto &row : kFromDoubleUnsigned)
+    {
+        CheckUnsigned({std::bit_cast<double>(row.bits), row.status,
+                       row.numerator, row.denominator});
+    }
+}
+
+TEST(RationalFromDouble, GoldenSigned)
+{
+    for (const auto &row : kFromDoubleSigned)
+    {
+        CheckSigned({std::bit_cast<double>(row.bits), row.status, row.numerator,
+                     row.denominator});
+    }
+}
+
+// An exact conversion converts back to the same double.
+TEST(RationalFromDouble, ExactResultsRoundTrip)
+{
+    for (const auto &row : kFromDoubleUnsigned)
+    {
+        if (row.status != TIFF_RATIONAL_EXACT)
+        {
+            continue;
+        }
+        const double x = std::bit_cast<double>(row.bits);
+        SCOPED_TRACE(::testing::Message() << std::hexfloat << x);
+        TIFFRational r{};
+        double back = 0.0;
+        ASSERT_EQ(TIFFRationalFromDouble(x, &r), TIFF_RATIONAL_EXACT);
+        EXPECT_EQ(TIFFRationalToDouble(r, &back), TIFF_RATIONAL_EXACT);
+        EXPECT_EQ(back, x);
+    }
+    for (const auto &row : kFromDoubleSigned)
+    {
+        if (row.status != TIFF_RATIONAL_EXACT)
+        {
+            continue;
+        }
+        const double x = std::bit_cast<double>(row.bits);
+        SCOPED_TRACE(::testing::Message() << std::hexfloat << x);
+        TIFFSRational r{};
+        double back = 0.0;
+        ASSERT_EQ(TIFFSRationalFromDouble(x, &r), TIFF_RATIONAL_EXACT);
+        EXPECT_EQ(TIFFSRationalToDouble(r, &back), TIFF_RATIONAL_EXACT);
+        EXPECT_EQ(back, x);
     }
 }

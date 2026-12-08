@@ -382,6 +382,10 @@ static constexpr TIFFRationalStatus (*p_TIFFRationalToFloat)(
     TIFFRational, float *) = &TIFFRationalToFloat;
 static constexpr TIFFRationalStatus (*p_TIFFSRationalToFloat)(
     TIFFSRational, float *) = &TIFFSRationalToFloat;
+static constexpr TIFFRationalStatus (*p_TIFFRationalFromDouble)(
+    double, TIFFRational *) = &TIFFRationalFromDouble;
+static constexpr TIFFRationalStatus (*p_TIFFSRationalFromDouble)(
+    double, TIFFSRational *) = &TIFFSRationalFromDouble;
 static constexpr TIFFCodec *(*p_TIFFRegisterCODEC)(
     uint16_t, const char *, TIFFInitMethod) = &TIFFRegisterCODEC;
 static constexpr void (*p_TIFFUnRegisterCODEC)(TIFFCodec *) =
@@ -679,6 +683,8 @@ const PinEntry kPins[] = {
     PIN(TIFFSRationalToDouble),
     PIN(TIFFRationalToFloat),
     PIN(TIFFSRationalToFloat),
+    PIN(TIFFRationalFromDouble),
+    PIN(TIFFSRationalFromDouble),
     PIN(TIFFRegisterCODEC),
     PIN(TIFFUnRegisterCODEC),
     PIN(TIFFIsCODECConfigured),
@@ -722,12 +728,12 @@ const PinEntry kPins[] = {
 
 #undef PIN
 
-/* All of libtiff.map (212 symbols), less TIFFOpenW and TIFFOpenWExt, which
+/* All of libtiff.map (214 symbols), less TIFFOpenW and TIFFOpenWExt, which
  * are only declared and exported on Windows. */
 #ifdef _WIN32
-constexpr std::size_t kExpectedPins = 212;
+constexpr std::size_t kExpectedPins = 214;
 #else
-constexpr std::size_t kExpectedPins = 210;
+constexpr std::size_t kExpectedPins = 212;
 #endif
 
 } // namespace

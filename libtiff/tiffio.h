@@ -5015,6 +5015,56 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
     extern TIFFRationalStatus TIFFSRationalToFloat(TIFFSRational r,
                                                    float *value);
     /**
+     * @brief Convert a double to the closest unsigned rational.
+     * @ingroup libtiff_public_rational
+     *
+     * Finds the closest rational whose components fit, by an exact integer
+     * continued-fraction search, so the result does not depend on the host's
+     * floating-point evaluation. Equal distances go to the smaller
+     * denominator, then the smaller numerator magnitude. The result is
+     * reduced, with a positive denominator; zero (including -0.0) gives 0/1.
+     * A value nearer zero than the smallest positive representable value
+     * gives 0/1 with TIFF_RATIONAL_ROUNDED. Pure function: no handle, state
+     * or diagnostics.
+     *
+     * @param[in] value Value to convert.
+     * @param[out] r Receives the result when the status is
+     * TIFF_RATIONAL_EXACT or TIFF_RATIONAL_ROUNDED; otherwise unchanged.
+     * @return TIFF_RATIONAL_EXACT if the result equals value,
+     * TIFF_RATIONAL_ROUNDED if it is the nearest representable value,
+     * TIFF_RATIONAL_RANGE if value is negative, infinite or above
+     * 4294967295, TIFF_RATIONAL_UNDEFINED for NaN, or
+     * TIFF_RATIONAL_INVALID_ARGUMENT if r is NULL.
+     */
+    extern TIFFRationalStatus TIFFRationalFromDouble(double value,
+                                                     TIFFRational *r);
+    /**
+     * @brief Convert a double to the closest signed rational.
+     * @ingroup libtiff_public_rational
+     *
+     * Finds the closest rational whose numerator is in [-2^31, 2^31 - 1] and
+     * whose denominator is in [1, 2^31 - 1], by an exact integer
+     * continued-fraction search, so the result does not depend on the host's
+     * floating-point evaluation. Equal distances go to the smaller
+     * denominator, then the smaller numerator magnitude. The result is
+     * reduced, with the sign on the numerator and a positive
+     * denominator; zero (including -0.0) gives 0/1.
+     * A value nearer zero than the smallest positive representable value
+     * gives 0/1 with TIFF_RATIONAL_ROUNDED. Pure function: no handle, state
+     * or diagnostics.
+     *
+     * @param[in] value Value to convert.
+     * @param[out] r Receives the result when the status is
+     * TIFF_RATIONAL_EXACT or TIFF_RATIONAL_ROUNDED; otherwise unchanged.
+     * @return TIFF_RATIONAL_EXACT if the result equals value,
+     * TIFF_RATIONAL_ROUNDED if it is the nearest representable value,
+     * TIFF_RATIONAL_RANGE if value is infinite or outside
+     * [-2147483648, 2147483647], TIFF_RATIONAL_UNDEFINED for NaN, or
+     * TIFF_RATIONAL_INVALID_ARGUMENT if r is NULL.
+     */
+    extern TIFFRationalStatus TIFFSRationalFromDouble(double value,
+                                                      TIFFSRational *r);
+    /**
      * @brief Change the cached next payload write offset.
      * @ingroup libtiff_public_image_writing
      *

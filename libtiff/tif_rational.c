@@ -240,3 +240,395 @@ TIFFRationalStatus TIFFSRationalToFloat(TIFFSRational r, float *value)
     *value = (float)v; /* exact: v has at most 24 significant bits */
     return status;
 }
+
+/**
+ * @brief Hold an unsigned 128-bit integer for exact intermediate results.
+ * @ingroup libtiff_private_arithmetic
+ *
+ * Portable C99 has no 128-bit integer type. Only the operations the
+ * best-approximation search needs are provided.
+ */
+typedef struct
+{
+    /** @brief High 64 bits. */
+    uint64_t hi;
+    /** @brief Low 64 bits. */
+    uint64_t lo;
+} TIFFRationalU128;
+
+/**
+ * @brief Widen a 64-bit value to 128 bits.
+ * @ingroup libtiff_private_arithmetic
+ *
+ * @param[in] v Value to widen.
+ * @return v as a 128-bit value.
+ */
+static TIFFRationalU128 TIFFRationalU128From(uint64_t v)
+{
+    TIFFRationalU128 r;
+    r.hi = 0;
+    r.lo = v;
+    return r;
+}
+
+/**
+ * @brief Form a power of two as a 128-bit value.
+ * @ingroup libtiff_private_arithmetic
+ *
+ * @param[in] k Exponent, 0 to 127.
+ * @return 2^k.
+ */
+static TIFFRationalU128 TIFFRationalU128Pow2(int k)
+{
+    TIFFRationalU128 r;
+    r.hi = k >= 64 ? (uint64_t)1 << (k - 64) : 0;
+    r.lo = k < 64 ? (uint64_t)1 << k : 0;
+    return r;
+}
+
+/**
+ * @brief Multiply two 64-bit values exactly.
+ * @ingroup libtiff_private_arithmetic
+ *
+ * @param[in] a First factor.
+ * @param[in] b Second factor.
+ * @return The full 128-bit product.
+ */
+static TIFFRationalU128 TIFFRationalMul64(uint64_t a, uint64_t b)
+{
+    const uint64_t mask = 0xFFFFFFFFU;
+    const uint64_t a0 = a & mask, a1 = a >> 32;
+    const uint64_t b0 = b & mask, b1 = b >> 32;
+    const uint64_t p00 = a0 * b0;
+    const uint64_t p01 = a0 * b1;
+    const uint64_t p10 = a1 * b0;
+    const uint64_t p11 = a1 * b1;
+    /* Sum of the middle partial products and the carry out of p00; at most
+     * 3 * (2^32 - 1), so it fits in 64 bits. */
+    const uint64_t mid = (p00 >> 32) + (p01 & mask) + (p10 & mask);
+    TIFFRationalU128 r;
+    r.lo = (mid << 32) | (p00 & mask);
+    r.hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+    return r;
+}
+
+/**
+ * @brief Multiply a 128-bit value by a 64-bit value.
+ * @ingroup libtiff_private_arithmetic
+ *
+ * The caller guarantees that the product is below 2^128.
+ *
+ * @param[in] a 128-bit factor.
+ * @param[in] b 64-bit factor.
+ * @return a * b.
+ */
+static TIFFRationalU128 TIFFRationalU128Mul(TIFFRationalU128 a, uint64_t b)
+{
+    TIFFRationalU128 r = TIFFRationalMul64(a.lo, b);
+    r.hi += a.hi * b;
+    return r;
+}
+
+/**
+ * @brief Compare two 128-bit values.
+ * @ingroup libtiff_private_arithmetic
+ *
+ * @param[in] a First value.
+ * @param[in] b Second value.
+ * @return Negative, zero or positive as a is less than, equal to or greater
+ * than b.
+ */
+static int TIFFRationalU128Cmp(TIFFRationalU128 a, TIFFRationalU128 b)
+{
+    if (a.hi != b.hi)
+    {
+        return a.hi < b.hi ? -1 : 1;
+    }
+    if (a.lo != b.lo)
+    {
+        return a.lo < b.lo ? -1 : 1;
+    }
+    return 0;
+}
+
+/**
+ * @brief Divide a 128-bit value by a 64-bit divisor.
+ * @ingroup libtiff_private_arithmetic
+ *
+ * Shift-and-subtract long division; the divisor bound keeps every partial
+ * remainder within 64 bits.
+ *
+ * @param[in] u Dividend.
+ * @param[in] v Divisor, 1 to 2^63.
+ * @param[out] q Non-NULL; receives the quotient.
+ * @param[out] r Non-NULL; receives the remainder.
+ */
+static void TIFFRationalU128DivMod(TIFFRationalU128 u, uint64_t v,
+                                   TIFFRationalU128 *q, uint64_t *r)
+{
+    uint64_t rem = 0;
+    int i;
+
+    if (u.hi == 0)
+    {
+        *q = TIFFRationalU128From(u.lo / v);
+        *r = u.lo % v;
+        return;
+    }
+    q->hi = 0;
+    q->lo = 0;
+    for (i = 127; i >= 0; i--)
+    {
+        const uint64_t bit = i >= 64 ? (u.hi >> (i - 64)) & 1 : (u.lo >> i) & 1;
+        rem = (rem << 1) | bit; /* rem < v <= 2^63, so this cannot overflow */
+        if (rem >= v)
+        {
+            rem -= v;
+            if (i >= 64)
+            {
+                q->hi |= (uint64_t)1 << (i - 64);
+            }
+            else
+            {
+                q->lo |= (uint64_t)1 << i;
+            }
+        }
+    }
+    *r = rem;
+}
+
+/**
+ * @brief Find the closest bounded rational to an exact non-negative value.
+ * @ingroup libtiff_private_arithmetic
+ *
+ * Walks the continued fraction of the value with exact integer arithmetic.
+ * When the next convergent would exceed a bound, the result is the better of
+ * the last convergent and the largest admissible semiconvergent; equal
+ * distances keep the convergent, which has the smaller denominator (or, at
+ * the first level, the smaller numerator). Results are in lowest terms.
+ *
+ * @param[in] u Numerator of the value, or its denominator when inverted.
+ * @param[in] v Denominator of the value, or its numerator when inverted;
+ * 1 to 2^63.
+ * @param[in] inverted Nonzero if the value is v/u, with v < u, so that its
+ * first partial quotient is zero.
+ * @param[in] pmax Largest admissible numerator; at least the value and at
+ * least 1.
+ * @param[in] qmax Largest admissible denominator; at least 1 and below
+ * 2^32.
+ * @param[out] p Non-NULL; receives the numerator.
+ * @param[out] q Non-NULL; receives the denominator, at least 1.
+ * @return 1 if p/q equals the value, 0 if it was rounded.
+ */
+static int TIFFRationalBestApprox(TIFFRationalU128 u, uint64_t v, int inverted,
+                                  uint64_t pmax, uint64_t qmax, uint64_t *p,
+                                  uint64_t *q)
+{
+    /* Convergents h/k: h1/k1 is the latest and h2/k2 the one before. */
+    uint64_t h2 = inverted ? 1 : 0, h1 = inverted ? 0 : 1;
+    uint64_t k2 = inverted ? 0 : 1, k1 = inverted ? 1 : 0;
+
+    for (;;)
+    {
+        TIFFRationalU128 a;
+        uint64_t r, tmax, tq;
+
+        if (v == 0)
+        {
+            *p = h1;
+            *q = k1;
+            return 1;
+        }
+        TIFFRationalU128DivMod(u, v, &a, &r);
+
+        /* Largest partial quotient t keeping t*h1+h2 <= pmax and
+         * t*k1+k2 <= qmax. At least one of h1 and k1 is nonzero. */
+        tmax = h1 > 0 ? (pmax - h2) / h1 : UINT64_MAX;
+        if (k1 > 0)
+        {
+            tq = (qmax - k2) / k1;
+            if (tq < tmax)
+            {
+                tmax = tq;
+            }
+        }
+
+        if (a.hi == 0 && a.lo <= tmax)
+        {
+            const uint64_t h = a.lo * h1 + h2;
+            const uint64_t k = a.lo * k1 + k2;
+            h2 = h1;
+            h1 = h;
+            k2 = k1;
+            k1 = k;
+            u = TIFFRationalU128From(v);
+            v = r;
+            continue;
+        }
+
+        /* A bound is hit. The semiconvergent s = (t*h1+h2)/(t*k1+k2) is
+         * closer than the convergent c = h1/k1 exactly when
+         * k1*u < (2*t*k1 + k2)*v, where u/v is the complete quotient. */
+        if (tmax >= 1)
+        {
+            const TIFFRationalU128 lhs = TIFFRationalU128Mul(u, k1);
+            const TIFFRationalU128 rhs =
+                TIFFRationalMul64(2 * tmax * k1 + k2, v);
+            if (TIFFRationalU128Cmp(lhs, rhs) < 0)
+            {
+                *p = tmax * h1 + h2;
+                *q = tmax * k1 + k2;
+                return 0;
+            }
+        }
+        *p = h1;
+        *q = k1;
+        return 0;
+    }
+}
+
+/**
+ * @brief Convert a positive finite double to the closest bounded rational.
+ * @ingroup libtiff_private_arithmetic
+ *
+ * Decomposes the double exactly into an integer significand and a power of
+ * two, checks the range exactly, and runs TIFFRationalBestApprox().
+ *
+ * @param[in] mag Positive finite value.
+ * @param[in] pmax Largest admissible numerator.
+ * @param[in] qmax Largest admissible denominator, below 2^32.
+ * @param[out] p Non-NULL; receives the numerator on success.
+ * @param[out] q Non-NULL; receives the denominator on success.
+ * @return TIFF_RATIONAL_EXACT, TIFF_RATIONAL_ROUNDED, or TIFF_RATIONAL_RANGE
+ * if mag exceeds pmax (p and q are then unchanged).
+ */
+static TIFFRationalStatus TIFFRationalFromMagnitude(double mag, uint64_t pmax,
+                                                    uint64_t qmax, uint64_t *p,
+                                                    uint64_t *q)
+{
+    int e;
+    uint64_t m;
+    int exact;
+
+    /* mag = m * 2^e exactly, with m < 2^53. */
+    m = (uint64_t)ldexp(frexp(mag, &e), TIFF_RATIONAL_DOUBLE_BITS);
+    e -= TIFF_RATIONAL_DOUBLE_BITS;
+    while ((m & 1) == 0 && e < 0)
+    {
+        m >>= 1;
+        e++;
+    }
+
+    if (e >= 0)
+    {
+        /* An integer: m * 2^e <= pmax < 2^32 or out of range. */
+        if (e > 32 || m > (pmax >> e))
+        {
+            return TIFF_RATIONAL_RANGE;
+        }
+        *p = m << e;
+        *q = 1;
+        return TIFF_RATIONAL_EXACT;
+    }
+    if (-e > 86)
+    {
+        /* mag < 2^53 * 2^-87 = 2^-34, nearer 0 than 1/qmax >= 2^-32. */
+        *p = 0;
+        *q = 1;
+        return TIFF_RATIONAL_ROUNDED;
+    }
+    if (-e <= 63)
+    {
+        const uint64_t den = (uint64_t)1 << -e;
+        if (TIFFRationalU128Cmp(TIFFRationalU128From(m),
+                                TIFFRationalMul64(pmax, den)) > 0)
+        {
+            return TIFF_RATIONAL_RANGE;
+        }
+        exact = TIFFRationalBestApprox(TIFFRationalU128From(m), den, 0, pmax,
+                                       qmax, p, q);
+    }
+    else
+    {
+        /* 2^-e does not fit in 64 bits: mag < 1 <= pmax, so its first
+         * partial quotient is zero; search the reciprocal's expansion. */
+        exact = TIFFRationalBestApprox(TIFFRationalU128Pow2(-e), m, 1, pmax,
+                                       qmax, p, q);
+    }
+    if (*p == 0)
+    {
+        *q = 1;
+    }
+    return exact ? TIFF_RATIONAL_EXACT : TIFF_RATIONAL_ROUNDED;
+}
+
+TIFFRationalStatus TIFFRationalFromDouble(double value, TIFFRational *r)
+{
+    TIFFRationalStatus status;
+    uint64_t p, q;
+
+    if (r == NULL)
+    {
+        return TIFF_RATIONAL_INVALID_ARGUMENT;
+    }
+    if (isnan(value))
+    {
+        return TIFF_RATIONAL_UNDEFINED;
+    }
+    if (isinf(value) || value < 0.0)
+    {
+        return TIFF_RATIONAL_RANGE;
+    }
+    if (fpclassify(value) == FP_ZERO)
+    {
+        r->numerator = 0;
+        r->denominator = 1;
+        return TIFF_RATIONAL_EXACT;
+    }
+    status = TIFFRationalFromMagnitude(value, UINT32_MAX, UINT32_MAX, &p, &q);
+    if (status != TIFF_RATIONAL_RANGE)
+    {
+        r->numerator = (uint32_t)p;
+        r->denominator = (uint32_t)q;
+    }
+    return status;
+}
+
+TIFFRationalStatus TIFFSRationalFromDouble(double value, TIFFSRational *r)
+{
+    TIFFRationalStatus status;
+    uint64_t p, q;
+    int negative;
+
+    if (r == NULL)
+    {
+        return TIFF_RATIONAL_INVALID_ARGUMENT;
+    }
+    if (isnan(value))
+    {
+        return TIFF_RATIONAL_UNDEFINED;
+    }
+    if (isinf(value))
+    {
+        return TIFF_RATIONAL_RANGE;
+    }
+    if (fpclassify(value) == FP_ZERO)
+    {
+        r->numerator = 0;
+        r->denominator = 1;
+        return TIFF_RATIONAL_EXACT;
+    }
+    negative = value < 0.0;
+    /* A negative numerator can reach -2^31; a positive one only 2^31 - 1. */
+    status = TIFFRationalFromMagnitude(negative ? -value : value,
+                                       negative ? (uint64_t)INT32_MAX + 1
+                                                : (uint64_t)INT32_MAX,
+                                       (uint64_t)INT32_MAX, &p, &q);
+    if (status != TIFF_RATIONAL_RANGE)
+    {
+        /* p <= 2^31, so the negation is exact in 64 bits and fits int32_t. */
+        r->numerator = (int32_t)(negative ? -(int64_t)p : (int64_t)p);
+        r->denominator = (int32_t)q;
+    }
+    return status;
+}
