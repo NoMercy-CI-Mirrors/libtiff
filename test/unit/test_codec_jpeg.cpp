@@ -1827,6 +1827,97 @@ bool hasMarker(const std::vector<uint8_t> &jpeg, uint8_t code)
     return false;
 }
 
+/* What a JPEG stream's header markers say, up to the first SOS. */
+struct JpegHeader16
+{
+    bool jfif = false;                  /* APP0 */
+    bool adobe = false;                 /* APP14 */
+    std::vector<uint8_t> componentIds;  /* SOF */
+    std::vector<uint8_t> huffmanTables; /* DHT class and id bytes */
+    std::vector<uint8_t> scanDcTables;  /* SOS DC table selectors */
+};
+
+JpegHeader16 parseJpegHeader16(const std::vector<uint8_t> &jpeg)
+{
+    JpegHeader16 h;
+    size_t i = 2; /* after SOI */
+    while (i + 4 <= jpeg.size() && jpeg[i] == 0xff)
+    {
+        const uint8_t marker = jpeg[i + 1];
+        const size_t length = (static_cast<size_t>(jpeg[i + 2]) << 8) |
+                              static_cast<size_t>(jpeg[i + 3]);
+        const size_t body = i + 4;
+        if (length < 2 || i + 2 + length > jpeg.size())
+        {
+            break;
+        }
+        if (marker == 0xe0)
+        {
+            h.jfif = true;
+        }
+        else if (marker == 0xee)
+        {
+            h.adobe = true;
+        }
+        else if (marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 &&
+                 marker != 0xc8 && marker != 0xcc && length >= 8)
+        {
+            const size_t count = jpeg[body + 5];
+            for (size_t c = 0; c < count && body + 6 + 3 * c < jpeg.size(); c++)
+            {
+                h.componentIds.push_back(jpeg[body + 6 + 3 * c]);
+            }
+        }
+        else if (marker == 0xc4)
+        {
+            /* One or more tables: class/id, 16 counts, then the values */
+            size_t t = body;
+            while (t + 17 <= i + 2 + length)
+            {
+                h.huffmanTables.push_back(jpeg[t]);
+                size_t values = 0;
+                for (size_t k = 1; k <= 16; k++)
+                {
+                    values += jpeg[t + k];
+                }
+                t += 17 + values;
+            }
+        }
+        else if (marker == 0xda)
+        {
+            const size_t count = jpeg[body];
+            for (size_t c = 0; c < count && body + 2 + 2 * c < jpeg.size(); c++)
+            {
+                h.scanDcTables.push_back(
+                    static_cast<uint8_t>(jpeg[body + 2 + 2 * c] >> 4));
+            }
+            break;
+        }
+        i += 2 + length;
+    }
+    return h;
+}
+
+/* The raw (compressed) bytes of strip `strip`. */
+std::vector<uint8_t> rawStrip16(MemoryTiff &mem, uint32_t strip)
+{
+    TiffPtr tif = adopt(mem.open("r"));
+    EXPECT_NE(tif, nullptr);
+    if (tif == nullptr)
+    {
+        return {};
+    }
+    const tmsize_t rawSize = TIFFRawStripSize(tif.get(), strip);
+    EXPECT_GT(rawSize, 0);
+    if (rawSize <= 0)
+    {
+        return {};
+    }
+    std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
+    EXPECT_EQ(TIFFReadRawStrip(tif.get(), strip, raw.data(), rawSize), rawSize);
+    return raw;
+}
+
 /* Write one strile of `l` (which must have a single strile). */
 void writeOneStrip16(TIFF *tif, const Layout16 &l)
 {
@@ -1884,6 +1975,90 @@ TEST_F(Jpeg, Jpeg16UnsubsampledYcbcrRoundTripsExactly)
         EXPECT_TRUE(capture.errors().empty());
     }
     ASSERT_NO_FATAL_FAILURE(checkJpeg16(mem, l));
+}
+
+TEST_F(Jpeg, Jpeg16SeparateYcbcrRoundTripsExactly)
+{
+    /* Each plane is a separate one-component stream.  The lossy codec
+     * codes the chroma planes with the second Huffman table, which
+     * libjpeg-turbo does not select in a lossless SOS marker (see
+     * libjpeg-turbo #952): every plane must use table 0. */
+    const Layout16 l = {21, 10, 3, PHOTOMETRIC_YCBCR, PLANARCONFIG_SEPARATE,
+                        10, 0,  0};
+    MemoryTiff mem;
+    {
+        ErrorCapture capture;
+        TiffPtr tif = adopt(mem.open("w", capture.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(setFields16(tif.get(), l));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_YCBCRSUBSAMPLING, 1, 1), 1);
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            std::vector<uint16_t> samples = strile16(l, i);
+            const tmsize_t size = static_cast<tmsize_t>(samples.size()) *
+                                  static_cast<tmsize_t>(sizeof(uint16_t));
+            ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), i, samples.data(), size),
+                      size)
+                << "plane " << i;
+        }
+        EXPECT_TRUE(capture.errors().empty());
+    }
+    ASSERT_NO_FATAL_FAILURE(checkJpeg16(mem, l));
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        const JpegHeader16 h = parseJpegHeader16(rawStrip16(mem, i));
+        EXPECT_EQ(h.huffmanTables, std::vector<uint8_t>{0x00}) << "plane " << i;
+        EXPECT_EQ(h.scanDcTables, std::vector<uint8_t>{0}) << "plane " << i;
+    }
+}
+
+TEST_F(Jpeg, Jpeg16ColourSpaceMarkers)
+{
+    /* In lossless mode libjpeg-turbo writes the marker of the JPEG colour
+     * space: an Adobe marker and 'R', 'G', 'B' component ids for RGB, so
+     * that other decoders recognise it.  YCbCr and greyscale are coded
+     * with no colour space (to avoid libjpeg-turbo #952), so with neither
+     * a JFIF nor an Adobe marker. */
+    {
+        const Layout16 l = {8, 4, 3, PHOTOMETRIC_RGB, PLANARCONFIG_CONTIG,
+                            4, 0, 0};
+        MemoryTiff mem;
+        ASSERT_NO_FATAL_FAILURE(writeJpeg16(mem, "w", l));
+        const JpegHeader16 h = parseJpegHeader16(rawStrip16(mem, 0));
+        EXPECT_TRUE(h.adobe);
+        EXPECT_FALSE(h.jfif);
+        EXPECT_EQ(h.componentIds, (std::vector<uint8_t>{'R', 'G', 'B'}));
+        EXPECT_EQ(h.huffmanTables, std::vector<uint8_t>{0x00});
+    }
+    {
+        const Layout16 l = {8, 4, 3, PHOTOMETRIC_YCBCR, PLANARCONFIG_CONTIG,
+                            4, 0, 0};
+        MemoryTiff mem;
+        {
+            ErrorCapture capture;
+            TiffPtr tif = adopt(mem.open("w", capture.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(setFields16(tif.get(), l));
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_YCBCRSUBSAMPLING, 1, 1),
+                      1);
+            ASSERT_NO_FATAL_FAILURE(writeOneStrip16(tif.get(), l));
+            EXPECT_TRUE(capture.errors().empty());
+        }
+        const JpegHeader16 h = parseJpegHeader16(rawStrip16(mem, 0));
+        EXPECT_FALSE(h.adobe);
+        EXPECT_FALSE(h.jfif);
+        EXPECT_EQ(h.huffmanTables, std::vector<uint8_t>{0x00});
+        EXPECT_EQ(h.scanDcTables, (std::vector<uint8_t>{0, 0, 0}));
+    }
+    {
+        const Layout16 l = {
+            8, 4, 1, PHOTOMETRIC_MINISBLACK, PLANARCONFIG_CONTIG, 4, 0, 0};
+        MemoryTiff mem;
+        ASSERT_NO_FATAL_FAILURE(writeJpeg16(mem, "w", l));
+        const JpegHeader16 h = parseJpegHeader16(rawStrip16(mem, 0));
+        EXPECT_FALSE(h.adobe);
+        EXPECT_FALSE(h.jfif);
+    }
 }
 
 TEST_F(Jpeg, Jpeg16BigEndianFileRoundTripsExactly)

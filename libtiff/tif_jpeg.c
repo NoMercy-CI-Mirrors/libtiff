@@ -4105,7 +4105,12 @@ static int JPEGSetupEncode(TIFF *tif)
      * https://github.com/libjpeg-turbo/libjpeg-turbo/issues/952).  Code
      * YCbCr and greyscale data with no colour space: one Huffman table,
      * and no JFIF marker in each strip or tile.  RGB keeps its own colour
-     * space (and Adobe marker) so that other decoders recognise it. */
+     * space (and Adobe marker) so that other decoders recognise it.
+     *
+     * jpeg_start_compress() applies jpeg_default_colorspace() after
+     * JPEGPreEncode(), so in lossless mode it also chooses the JFIF and
+     * Adobe markers, and resets the component ids and table numbers, that
+     * JPEGPreEncode() sets. */
     if (sp->cinfo.c.in_color_space == JCS_YCbCr ||
         sp->cinfo.c.in_color_space == JCS_GRAYSCALE)
     {
@@ -4468,14 +4473,22 @@ static int JPEGPreEncode(TIFF *tif, uint16_t s)
         }
         sp->cinfo.c.comp_info[0].component_id = s;
         /* jpeg_set_colorspace() set sampling factors to 1 */
+        /* Chroma planes use the second tables, except in lossless JPEG */
+        /* (16-bit), which codes each plane with its own optimised Huffman */
+        /* table and has no quantisation tables; libjpeg-turbo would also */
+        /* not select table 1 in the SOS marker (see JPEGSetupEncode()). */
+#if !defined(FROM_TIF_JPEG_16)
         if (sp->photometric == PHOTOMETRIC_YCBCR && s > 0)
         {
             sp->cinfo.c.comp_info[0].quant_tbl_no = 1;
             sp->cinfo.c.comp_info[0].dc_tbl_no = 1;
             sp->cinfo.c.comp_info[0].ac_tbl_no = 1;
         }
+#endif
     }
     /* ensure libjpeg won't write any extraneous markers */
+    /* (in lossless mode, jpeg_start_compress() chooses them from the */
+    /* colour space instead: see JPEGSetupEncode()) */
     sp->cinfo.c.write_JFIF_header = FALSE;
     sp->cinfo.c.write_Adobe_marker = FALSE;
     /* set up table handling correctly */
