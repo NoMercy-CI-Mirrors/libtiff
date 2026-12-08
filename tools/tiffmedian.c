@@ -859,7 +859,8 @@ static C_cell *create_colorcell(int red, int green, int blue)
         fprintf(stderr, "No space for color cell\n");
         exit(EXIT_FAILURE);
     }
-    *(ColorCells + ir * C_LEN * C_LEN + ig * C_LEN + ib) = ptr;
+    *(ColorCells + (ptrdiff_t)ir * C_LEN * C_LEN + (ptrdiff_t)ig * C_LEN + ib) =
+        ptr;
     ptr->num_ents = 0;
 
     /*

@@ -2361,7 +2361,7 @@ static void cpContigBufToSeparateBuf(uint8_t *out, uint8_t *in, uint32_t rows,
             {
                 *out++ = *in++;
             }
-            in += (spp - 1) * bytes_per_sample;
+            in += (ptrdiff_t)(spp - 1) * bytes_per_sample;
         }
         out += outskew;
         in += inskew;
@@ -2384,7 +2384,7 @@ static void cpSeparateBufToContigBuf(uint8_t *out, uint8_t *in, uint32_t rows,
             {
                 *out++ = *in++;
             }
-            out += (spp - 1) * bytes_per_sample;
+            out += (ptrdiff_t)(spp - 1) * bytes_per_sample;
         }
         out += outskew;
         in += inskew;

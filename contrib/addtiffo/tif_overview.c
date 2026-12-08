@@ -384,8 +384,8 @@ static void TIFF_GetSourceSamples(double *padfSamples, unsigned char *pabySrc,
         {
             unsigned char *pabyData;
 
-            pabyData = pabySrc + iYOff * (uint32_t)nLineOffset +
-                       iXOff * (uint32_t)nPixelOffset;
+            pabyData = pabySrc + (size_t)iYOff * (uint32_t)nLineOffset +
+                       (size_t)iXOff * (uint32_t)nPixelOffset;
 
             if (nSampleFormat == SAMPLEFORMAT_UINT && nPixelBytes == 1)
             {
