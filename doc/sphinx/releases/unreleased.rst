@@ -445,6 +445,10 @@ Documentation
 * TIFFReadBufferSetup(): document the effect of replacing the buffer while
   reading scanlines
 
+* Defining new tags, TIFFGetField: document that the values of IFD, IFD8 and
+  LONG8 tags are passed and returned as uint64_t in ClassicTIFF as well as in
+  BigTIFF (:issue:`745`)
+
 Tools changes
 -------------
 
