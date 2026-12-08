@@ -55,6 +55,8 @@ EXPORTS	TIFFAccessTagMethods
 	TIFFGetFieldDefaulted
 	TIFFGetMapFileProc
 	TIFFGetMaxCompressionRatio
+	TIFFRationalIsValid
+	TIFFSRationalIsValid
 	TIFFGetMode
 	TIFFGetReadProc
 	TIFFGetSeekProc

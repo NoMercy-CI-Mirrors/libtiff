@@ -370,6 +370,10 @@ static constexpr TIFFCodec *(*p_TIFFGetConfiguredCODECs)(void) =
     &TIFFGetConfiguredCODECs;
 static constexpr uint64_t (*p_TIFFGetMaxCompressionRatio)(TIFF *) =
     &TIFFGetMaxCompressionRatio;
+static constexpr int (*p_TIFFRationalIsValid)(TIFFRational) =
+    &TIFFRationalIsValid;
+static constexpr int (*p_TIFFSRationalIsValid)(TIFFSRational) =
+    &TIFFSRationalIsValid;
 static constexpr TIFFCodec *(*p_TIFFRegisterCODEC)(
     uint16_t, const char *, TIFFInitMethod) = &TIFFRegisterCODEC;
 static constexpr void (*p_TIFFUnRegisterCODEC)(TIFFCodec *) =
@@ -661,6 +665,8 @@ const PinEntry kPins[] = {
     PIN(TIFFFindCODEC),
     PIN(TIFFGetConfiguredCODECs),
     PIN(TIFFGetMaxCompressionRatio),
+    PIN(TIFFRationalIsValid),
+    PIN(TIFFSRationalIsValid),
     PIN(TIFFRegisterCODEC),
     PIN(TIFFUnRegisterCODEC),
     PIN(TIFFIsCODECConfigured),
@@ -704,12 +710,12 @@ const PinEntry kPins[] = {
 
 #undef PIN
 
-/* All of libtiff.map (206 symbols), less TIFFOpenW and TIFFOpenWExt, which
+/* All of libtiff.map (208 symbols), less TIFFOpenW and TIFFOpenWExt, which
  * are only declared and exported on Windows. */
 #ifdef _WIN32
-constexpr std::size_t kExpectedPins = 206;
+constexpr std::size_t kExpectedPins = 208;
 #else
-constexpr std::size_t kExpectedPins = 204;
+constexpr std::size_t kExpectedPins = 206;
 #endif
 
 } // namespace

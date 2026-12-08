@@ -234,3 +234,8 @@ LIBTIFF_4.7.2 {
     _TIFFMultiplySSize;
     TIFFGetMaxCompressionRatio;
 } LIBTIFF_4.7.1;
+
+LIBTIFF_4.8.0 {
+    TIFFRationalIsValid;
+    TIFFSRationalIsValid;
+} LIBTIFF_4.7.2;

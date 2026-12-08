@@ -707,14 +707,18 @@ typedef struct
     TIFFInitMethod init;
 } TIFFCodec;
 
+#ifndef TIFF_DISABLE_DEPRECATED
 /**
  * @brief Represent an unsigned TIFF rational as numerator and denominator.
  * @ingroup libtiff_public_data
  *
  * Contains inline integer values, not a floating-point approximation. The type
  * does not allocate storage or validate division by zero.
+ *
+ * @deprecated Use TIFFRational, which has the same layout with the fields
+ * numerator and denominator. Not defined when TIFF_DISABLE_DEPRECATED is.
  */
-typedef struct
+typedef TIFF_MSC_DEPRECATED_MSG("use TIFFRational") struct
 {
     /** @brief Unsigned 32-bit numerator. */
     uint32_t uNum;
@@ -723,7 +727,75 @@ typedef struct
      * validation.
      */
     uint32_t uDenom;
-} TIFFRational_t;
+} TIFFRational_t TIFF_GCC_DEPRECATED_MSG("use TIFFRational");
+#endif
+
+/**
+ * @brief Represent a TIFF RATIONAL value exactly.
+ * @ingroup libtiff_public_rational
+ *
+ * Holds the unsigned 32-bit numerator and denominator of a TIFF RATIONAL
+ * (type 5) value as stored in the file. Every bit pattern is a legal value of
+ * the type, including a zero denominator; the rational functions give values
+ * their meaning, and none of them normalises a value unless it says so.
+ */
+typedef struct
+{
+    /** @brief Unsigned 32-bit numerator. */
+    uint32_t numerator;
+    /** @brief Unsigned 32-bit denominator; zero makes the value undefined. */
+    uint32_t denominator;
+} TIFFRational;
+
+/**
+ * @brief Represent a TIFF SRATIONAL value exactly.
+ * @ingroup libtiff_public_rational
+ *
+ * Holds the signed 32-bit numerator and denominator of a TIFF SRATIONAL
+ * (type 10) value as stored in the file. Every bit pattern is a legal value of
+ * the type, including a zero or negative denominator; the rational functions
+ * give values their meaning, and none of them normalises a value unless it
+ * says so.
+ */
+typedef struct
+{
+    /** @brief Signed 32-bit numerator. */
+    int32_t numerator;
+    /**
+     * @brief Signed 32-bit denominator; zero makes the value undefined, and a
+     * negative denominator negates the value.
+     */
+    int32_t denominator;
+} TIFFSRational;
+
+/**
+ * @brief Report the outcome of a rational value function.
+ * @ingroup libtiff_public_rational
+ *
+ * Each rational function writes its output only when it returns
+ * TIFF_RATIONAL_EXACT or TIFF_RATIONAL_ROUNDED, and otherwise leaves the
+ * output unchanged. When several outcomes apply, the first of
+ * TIFF_RATIONAL_INVALID_ARGUMENT, TIFF_RATIONAL_UNDEFINED and
+ * TIFF_RATIONAL_RANGE is reported. The enumerator values are fixed. These
+ * status values are specific to the rational functions, and may be aligned
+ * with a library-wide error-code scheme in future.
+ */
+typedef enum
+{
+    /** @brief The output was written and equals the input value exactly. */
+    TIFF_RATIONAL_EXACT = 0,
+    /** @brief The output was written and is the nearest representable value. */
+    TIFF_RATIONAL_ROUNDED = 1,
+    /** @brief The value is outside the target range; no output was written. */
+    TIFF_RATIONAL_RANGE = 2,
+    /**
+     * @brief The value is undefined (zero denominator or NaN); no output was
+     * written.
+     */
+    TIFF_RATIONAL_UNDEFINED = 3,
+    /** @brief An output pointer was NULL; no output was written. */
+    TIFF_RATIONAL_INVALID_ARGUMENT = 4
+} TIFFRationalStatus;
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -4847,6 +4919,27 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      */
     extern int TIFFDataWidth(
         TIFFDataType type); /* table of tag datatype widths within TIFF file. */
+    /**
+     * @brief Test whether an unsigned rational has a defined value.
+     * @ingroup libtiff_public_rational
+     *
+     * Pure function: no handle, state or diagnostics.
+     *
+     * @param[in] r Value to test.
+     * @return 1 if the denominator is nonzero, otherwise 0.
+     */
+    extern int TIFFRationalIsValid(TIFFRational r);
+    /**
+     * @brief Test whether a signed rational has a defined value.
+     * @ingroup libtiff_public_rational
+     *
+     * A negative denominator is valid. Pure function: no handle, state or
+     * diagnostics.
+     *
+     * @param[in] r Value to test.
+     * @return 1 if the denominator is nonzero, otherwise 0.
+     */
+    extern int TIFFSRationalIsValid(TIFFSRational r);
     /**
      * @brief Change the cached next payload write offset.
      * @ingroup libtiff_public_image_writing
