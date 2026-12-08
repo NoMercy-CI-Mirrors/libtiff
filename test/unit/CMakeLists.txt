@@ -176,6 +176,11 @@ endif()
 if(HAVE_JPEGTURBO_LOSSLESS_16)
   target_compile_definitions(unit_codec_jpeg PRIVATE TIFFTEST_HAVE_JPEG16)
 endif()
+# 13- to 15-bit data precision in 16-bit lossless JPEG: libjpeg-turbo >= 3.1
+if(HAVE_JPEGTURBO_LOSSLESS_16_ANY_PRECISION)
+  target_compile_definitions(unit_codec_jpeg PRIVATE
+    TIFFTEST_HAVE_JPEG16_ANY_PRECISION)
+endif()
 tiff_public_test(codec_lerc)
 if(JBIG_SUPPORT)
   tiff_unit_test(codec_jbig)

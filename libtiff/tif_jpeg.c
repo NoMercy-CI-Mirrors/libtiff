@@ -2949,8 +2949,10 @@ static int JPEGPreDecode(TIFF *tif, uint16_t s)
     sp->cinfo.d.data_precision = td->td_bitspersample;
     sp->cinfo.d.bits_in_jsample = td->td_bitspersample;
 #elif defined(FROM_TIF_JPEG_16)
-    /* The J16 interface decodes 13- to 16-bit lossless data.  DNG writers
-     * may store fewer significant bits than BitsPerSample. */
+    /* DNG writers may store fewer significant bits than BitsPerSample.
+     * The J16 interface decodes 13- to 16-bit lossless data in
+     * libjpeg-turbo 3.1 and later; 3.0 accepts only 16 bits, and
+     * rejects other precisions itself when reading the header. */
     if (td->td_bitspersample != BITS_IN_JSAMPLE ||
         sp->cinfo.d.data_precision < 13 ||
         sp->cinfo.d.data_precision > BITS_IN_JSAMPLE)

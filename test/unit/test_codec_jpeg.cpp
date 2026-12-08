@@ -1973,9 +1973,11 @@ TEST_F(Jpeg, Jpeg16StripsAreLosslessWithoutJpegTables)
     EXPECT_FALSE(hasMarker(raw, 0xe0)) << "unexpected JFIF APP0";
 }
 
-TEST_F(Jpeg, Jpeg16FourteenBitStreamDecodes)
+TEST_F(Jpeg, Jpeg16FourteenBitStream)
 {
-    /* DNG writers may code fewer significant bits than BitsPerSample */
+    /* DNG writers may code fewer significant bits than BitsPerSample.
+     * libjpeg-turbo 3.1 decodes 13- to 15-bit data with the 16-bit
+     * interface; 3.0 rejects it when reading the JPEG header. */
     const std::vector<uint8_t> strip = vec(kLossless14);
     MemoryTiff mem;
     buildJpegFile(mem, strip, 8, 4, 1, PHOTOMETRIC_MINISBLACK,
@@ -1987,9 +1989,15 @@ TEST_F(Jpeg, Jpeg16FourteenBitStreamDecodes)
     std::vector<uint16_t> out(expected.size());
     const tmsize_t size = static_cast<tmsize_t>(out.size()) *
                           static_cast<tmsize_t>(sizeof(uint16_t));
+#ifdef TIFFTEST_HAVE_JPEG16_ANY_PRECISION
     ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), size), size);
     EXPECT_EQ(out, expected);
     EXPECT_TRUE(capture.errors().empty());
+#else
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), size),
+              static_cast<tmsize_t>(-1));
+    EXPECT_TRUE(capture.errorsContain("precision"));
+#endif
 }
 
 TEST_F(Jpeg, Jpeg16TwelveBitStreamIsRejected)

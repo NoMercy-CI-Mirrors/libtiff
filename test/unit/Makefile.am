@@ -248,6 +248,10 @@ endif
 if HAVE_JPEGTURBO_LOSSLESS_16
 unit_codec_jpeg_CPPFLAGS += -DTIFFTEST_HAVE_JPEG16
 endif
+# 13- to 15-bit data precision in 16-bit lossless JPEG: libjpeg-turbo >= 3.1
+if HAVE_JPEGTURBO_LOSSLESS_16_ANY_PRECISION
+unit_codec_jpeg_CPPFLAGS += -DTIFFTEST_HAVE_JPEG16_ANY_PRECISION
+endif
 endif
 
 unit_codec_lerc_SOURCES = test_codec_lerc.cpp

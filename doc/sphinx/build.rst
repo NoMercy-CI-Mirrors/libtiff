@@ -147,7 +147,8 @@ JPEG
     later, which handles 8-bit and 12-bit data in one library, or with
     an older libjpeg by building a second, 12-bit copy of the library
     and enabling the ``jpeg12`` option.  16-bit lossless JPEG data is
-    supported only with libjpeg-turbo 3.0 or later.
+    supported only with libjpeg-turbo 3.0 or later, and reading 16-bit
+    images coded with 13 to 15 bits of precision needs 3.1 or later.
 
 LERC
     LERC (Limited Error Raster Compression) needs zlib, because LERC
