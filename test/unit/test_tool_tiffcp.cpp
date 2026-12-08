@@ -41,6 +41,7 @@
 #include <vector>
 
 #include <fstream>
+#include <iterator>
 
 #include <memory>
 
@@ -1936,16 +1937,39 @@ TEST(TiffcpCli, OneOperandShowsUsageAndFails)
         tifftest::Stream::Err, kCliUsage));
 }
 
-TEST(TiffcpCli, MissingInputFailsAndLeavesOutput)
+TEST(TiffcpCli, MissingInputFailsWithoutOutput)
 {
-    /* Characterisation: the output is created before the input is
-     * opened and is left behind when the input cannot be opened. */
     tifftest::ScratchFiles scratch;
     const std::string out = scratch.add("tool_tiffcp_cli_missing_out.tif");
     EXPECT_TRUE(tifftest::failsWith(
         runTool("tiffcp", {"tool_tiffcp_cli_no_such.tif", out}), 1,
         "tool_tiffcp_cli_no_such.tif"));
-    EXPECT_TRUE(tifftest::fileExists(out));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
+TEST(TiffcpCli, AppendWithMissingInputKeepsOutput)
+{
+    /* With -a the output is the user's existing file: a failed run must
+     * leave it as it was, not remove it. */
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiffcp_cli_append_out.tif");
+    {
+        const ToolResult copy =
+            runTool("tiffcp", {imagePath("minisblack-1c-8b.tiff"), out});
+        ASSERT_EQ(copy.exitCode, 0) << copy.errors;
+    }
+    const auto readAll = [](const std::string &path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in),
+                           std::istreambuf_iterator<char>());
+    };
+    const std::string before = readAll(out);
+    ASSERT_FALSE(before.empty());
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("tiffcp", {"-a", "tool_tiffcp_cli_no_such.tif", out}), 1,
+        "tool_tiffcp_cli_no_such.tif"));
+    EXPECT_EQ(readAll(out), before);
 }
 
 TEST(TiffcpCli, NonTiffInputFails)

@@ -96,6 +96,7 @@ static int defpreset = -1;
 static int subcodec = -1;
 
 static int tiffcp(TIFF *, TIFF *);
+static void AbandonOutput(TIFF *out, const char *name, int appending);
 static int cpWriteDirectory(TIFF *, TIFF *);
 static int cpExif(TIFF *, TIFF *, tdir_t);
 static int cpExifTagCopyable(TIFF *, uint32_t, int);
@@ -214,6 +215,20 @@ static TIFF *openSrcImage(char **imageSpec)
     }
     TIFFOpenOptionsFree(opts);
     return tif;
+}
+
+/*
+ * Close the output of a failed run.  Unless it was opened for appending
+ * (-a), it was created or truncated by this run, so remove it rather than
+ * leave a partial file behind; an appended file is left in place.
+ */
+static void AbandonOutput(TIFF *out, const char *name, int appending)
+{
+    TIFFClose(out);
+    if (!appending)
+    {
+        (void)remove(name);
+    }
 }
 
 int main(int argc, char *argv[])
@@ -423,7 +438,7 @@ int main(int argc, char *argv[])
         in = openSrcImage(&imageCursor);
         if (in == NULL)
         {
-            TIFFClose(out);
+            AbandonOutput(out, argv[argc - 1], mode[0] == 'a');
             return (EXIT_FAILURE);
         }
         if (diroff != 0 && !TIFFSetSubDirectory(in, diroff))
@@ -431,7 +446,7 @@ int main(int argc, char *argv[])
             TIFFError(TIFFFileName(in),
                       "Error, setting subdirectory at %" PRIu64, diroff);
             TIFFClose(in);
-            TIFFClose(out);
+            AbandonOutput(out, argv[argc - 1], mode[0] == 'a');
             return (EXIT_FAILURE);
         }
         for (;;)
@@ -448,7 +463,7 @@ int main(int argc, char *argv[])
             if (!tiffcp(in, out) || !cpWriteDirectory(in, out))
             {
                 TIFFClose(in);
-                TIFFClose(out);
+                AbandonOutput(out, argv[argc - 1], mode[0] == 'a');
                 return (EXIT_FAILURE);
             }
             if (imageCursor)

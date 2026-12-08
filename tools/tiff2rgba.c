@@ -167,20 +167,26 @@ int main(int argc, char *argv[])
     for (; optind < argc - 1; optind++)
     {
         in = TIFFOpenExt(argv[optind], "r", opts);
-        if (in != NULL)
+        if (in == NULL)
         {
-            do
-            {
-                if (!tiffcvt(in, out) || !TIFFWriteDirectory(out))
-                {
-                    TIFFClose(out);
-                    TIFFClose(in);
-                    TIFFOpenOptionsFree(opts);
-                    return (1);
-                }
-            } while (TIFFReadDirectory(in));
-            TIFFClose(in);
+            /* TIFFOpenExt() has reported the error. */
+            TIFFClose(out);
+            (void)remove(argv[argc - 1]);
+            TIFFOpenOptionsFree(opts);
+            return (EXIT_FAILURE);
         }
+        do
+        {
+            if (!tiffcvt(in, out) || !TIFFWriteDirectory(out))
+            {
+                TIFFClose(out);
+                TIFFClose(in);
+                (void)remove(argv[argc - 1]);
+                TIFFOpenOptionsFree(opts);
+                return (EXIT_FAILURE);
+            }
+        } while (TIFFReadDirectory(in));
+        TIFFClose(in);
     }
     TIFFOpenOptionsFree(opts);
     TIFFClose(out);

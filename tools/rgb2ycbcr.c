@@ -155,19 +155,24 @@ int main(int argc, char *argv[])
     for (; optind < argc - 1; optind++)
     {
         in = TIFFOpen(argv[optind], "r");
-        if (in != NULL)
+        if (in == NULL)
         {
-            do
-            {
-                if (!tiffcvt(in, out) || !TIFFWriteDirectory(out))
-                {
-                    TIFFClose(out);
-                    TIFFClose(in);
-                    return (1);
-                }
-            } while (TIFFReadDirectory(in));
-            TIFFClose(in);
+            /* TIFFOpen() has reported the error. */
+            TIFFClose(out);
+            (void)remove(argv[argc - 1]);
+            return (EXIT_FAILURE);
         }
+        do
+        {
+            if (!tiffcvt(in, out) || !TIFFWriteDirectory(out))
+            {
+                TIFFClose(out);
+                TIFFClose(in);
+                (void)remove(argv[argc - 1]);
+                return (EXIT_FAILURE);
+            }
+        } while (TIFFReadDirectory(in));
+        TIFFClose(in);
     }
     TIFFClose(out);
     return (EXIT_SUCCESS);
