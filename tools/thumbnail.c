@@ -90,7 +90,7 @@ int main(int argc, char *argv[])
         {
             case 'w':
                 v = strtol(optarg, NULL, 0);
-                if (v < 0)
+                if (v <= 0)
                 {
                     usage(EXIT_FAILURE);
                 }
@@ -98,21 +98,45 @@ int main(int argc, char *argv[])
                 break;
             case 'h':
                 v = strtol(optarg, NULL, 0);
-                if (v < 0)
+                if (v <= 0)
                 {
                     usage(EXIT_FAILURE);
                 }
                 tnh = (uint32_t)v;
                 break;
             case 'c':
-                contrast = streq(optarg, "exp50")    ? EXP50
-                           : streq(optarg, "exp60")  ? EXP60
-                           : streq(optarg, "exp70")  ? EXP70
-                           : streq(optarg, "exp80")  ? EXP80
-                           : streq(optarg, "exp90")  ? EXP90
-                           : streq(optarg, "exp")    ? EXP
-                           : streq(optarg, "linear") ? LINEAR
-                                                     : EXP;
+                if (streq(optarg, "exp50"))
+                {
+                    contrast = EXP50;
+                }
+                else if (streq(optarg, "exp60"))
+                {
+                    contrast = EXP60;
+                }
+                else if (streq(optarg, "exp70"))
+                {
+                    contrast = EXP70;
+                }
+                else if (streq(optarg, "exp80"))
+                {
+                    contrast = EXP80;
+                }
+                else if (streq(optarg, "exp90"))
+                {
+                    contrast = EXP90;
+                }
+                else if (streq(optarg, "exp"))
+                {
+                    contrast = EXP;
+                }
+                else if (streq(optarg, "linear"))
+                {
+                    contrast = LINEAR;
+                }
+                else
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             default:
                 usage(EXIT_FAILURE);
@@ -123,25 +147,23 @@ int main(int argc, char *argv[])
         usage(EXIT_FAILURE);
     }
 
-    out = TIFFOpen(argv[optind + 1], "w");
-    if (out == NULL)
+    uint32_t thumbsize =
+        _TIFFMultiply32(NULL, tnw, tnh, "allocating thumbnail buffer");
+    if (thumbsize == 0)
     {
-        return 2;
+        /* _TIFFMultiply32() has reported the overflow. */
+        return EXIT_FAILURE;
     }
+
     in = TIFFOpen(argv[optind], "r");
     if (in == NULL)
     {
-        TIFFClose(out);
-        return 2;
+        return EXIT_FAILURE;
     }
-
-    uint32_t thumbsize =
-        _TIFFMultiply32(NULL, tnw, tnh, "allocating thumbnail buffer");
-
-    if (thumbsize == 0)
+    out = TIFFOpen(argv[optind + 1], "w");
+    if (out == NULL)
     {
         TIFFClose(in);
-        TIFFClose(out);
         return EXIT_FAILURE;
     }
 
@@ -152,6 +174,7 @@ int main(int argc, char *argv[])
                   "Can't allocate space for thumbnail buffer.");
         TIFFClose(in);
         TIFFClose(out);
+        (void)remove(argv[optind + 1]);
         return EXIT_FAILURE;
     }
 
@@ -177,6 +200,7 @@ int main(int argc, char *argv[])
 bad:
     TIFFClose(in);
     TIFFClose(out);
+    (void)remove(argv[optind + 1]);
     _TIFFfree(thumbnail);
     return EXIT_FAILURE;
 }
@@ -695,7 +719,7 @@ static void setrow(uint8_t *row, uint32_t nrows, const uint8_t *rows[])
     {
         uint32_t mask0 = src0[x];
         uint32_t fw = src1[x];
-        uint32_t mask1 = src1[x];
+        uint32_t mask1 = src2[x];
         uint32_t off = rowoff[x];
         uint32_t acc = 0;
         uint32_t y, i;
@@ -734,15 +758,9 @@ static void setrow(uint8_t *row, uint32_t nrows, const uint8_t *rows[])
             /* NOLINTEND(bugprone-branch-clone) */
             acc += bits[*src & mask1];
         }
-        if (255 * acc / area < 256)
-        {
-            *row++ = cmap[(255 * acc) / area];
-        }
-        else
-        {
-            fprintf(stderr, "acc=%u, area=%u\n", acc, area);
-            *row++ = cmap[0];
-        }
+        /* acc cannot exceed area, but clamp to the darkest level. */
+        uint32_t level = 255 * acc / area;
+        *row++ = cmap[level > 255 ? 255 : level];
     }
 }
 
@@ -773,8 +791,6 @@ static void setImage1(const uint8_t *br, uint32_t rw, uint32_t rh)
                       "Integer overflow detected while calculating row offset");
             exit(EXIT_FAILURE);
         }
-        fprintf(stderr, "bpr=%d, sy=%d, bpr*sy=%" TIFF_SSIZE_FORMAT "\n", bpr,
-                sy, row_offset);
         rows[0] = br + row_offset;
         err += step;
         while (err >= limit)
@@ -845,6 +861,10 @@ static int generateThumbnail(TIFF *in, TIFF *out)
     TIFFGetFieldDefaulted(in, TIFFTAG_ROWSPERSTRIP, &rps);
     if (spp != 1 || bps != 1)
     {
+        TIFFError(TIFFFileName(in),
+                  "Not a bilevel image (%" PRIu16 " samples of %" PRIu16
+                  " bits): only 1-bit images with one sample are supported",
+                  spp, bps);
         return 0;
     }
     rowsize = TIFFScanlineSize(in);
@@ -854,7 +874,6 @@ static int generateThumbnail(TIFF *in, TIFF *out)
         TIFFError(TIFFFileName(in), "Image is too large to fit in memory");
         return 0;
     }
-    fprintf(stderr, "rastersize=%u\n", (unsigned int)rastersize);
     /* +3 : add a few guard bytes since setrow() can read a bit */
     /* outside buffer */
     raster = (unsigned char *)_TIFFmalloc(rastersize + 3);
