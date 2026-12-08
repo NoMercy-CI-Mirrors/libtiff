@@ -226,39 +226,42 @@ TEST(ThumbnailCli, SuccessIsQuiet)
 
 /* --------------------------- thumbnail convert --------------------------- */
 
-TEST(ThumbnailConvert, SolidBlackIsUniform)
+namespace
 {
-    /* 1080 = 5 x 216, so each filter window is exactly five pixels wide
-     * and most windows straddle a byte boundary: every thumbnail pixel
-     * must be fully black (255 in the min-is-white output). */
-    constexpr uint32_t kWidth = 1080;
-    constexpr uint32_t kLength = 300;
+
+/* A thumbnail of an all-black bilevel page of @p width x @p length must be
+ * fully black (255 in the min-is-white output) everywhere, whatever the
+ * width of each filter window. */
+void expectSolidBlackIsUniform(uint32_t width, uint32_t length,
+                               uint32_t thumbWidth, uint32_t thumbLength)
+{
     ScratchFiles scratch;
     const std::string in = scratch.add("tool_thumbnail_black_in.tif");
     const std::string out = scratch.add("tool_thumbnail_black_out.tif");
     {
         TIFF *tif = TIFFOpen(in.c_str(), "w");
         ASSERT_NE(tif, nullptr);
-        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kWidth);
-        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kLength);
+        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
+        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length);
         TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1);
         TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
         TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE);
         TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
-        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kLength);
-        std::vector<uint8_t> data(static_cast<size_t>(kWidth / 8) * kLength,
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, length);
+        std::vector<uint8_t> data(static_cast<size_t>((width + 7) / 8) * length,
                                   0xff);
         ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, data.data(),
                                         static_cast<tmsize_t>(data.size())),
                   static_cast<tmsize_t>(data.size()));
         TIFFClose(tif);
     }
-    runThumbnailOk({"-w", "216", "-h", "40", in, out});
+    runThumbnailOk({"-w", std::to_string(thumbWidth), "-h",
+                    std::to_string(thumbLength), in, out});
     TIFF *tif = TIFFOpen(out.c_str(), "r");
     ASSERT_NE(tif, nullptr);
     const std::vector<uint8_t> pixels = scanlines(tif);
     TIFFClose(tif);
-    ASSERT_EQ(pixels.size(), 216u * 40u);
+    ASSERT_EQ(pixels.size(), static_cast<size_t>(thumbWidth) * thumbLength);
     size_t notBlack = 0;
     for (const uint8_t value : pixels)
     {
@@ -267,7 +270,38 @@ TEST(ThumbnailConvert, SolidBlackIsUniform)
             notBlack++;
         }
     }
-    EXPECT_EQ(notBlack, 0u);
+    EXPECT_EQ(notBlack, 0u)
+        << width << "x" << length << " -> " << thumbWidth << "x" << thumbLength;
+}
+
+} // namespace
+
+TEST(ThumbnailConvert, SolidBlackIsUniform)
+{
+    /* 1080 = 5 x 216: every filter window is five pixels wide, and most
+     * straddle a byte boundary. */
+    expectSolidBlackIsUniform(1080, 300, 216, 40);
+}
+
+TEST(ThumbnailConvert, SolidBlackIsUniformForUnevenWindows)
+{
+    /* Widths that are not a multiple of the thumbnail width give windows
+     * of two different widths. */
+    expectSolidBlackIsUniform(1081, 300, 216, 40);
+    expectSolidBlackIsUniform(2000, 300, 216, 40);
+    expectSolidBlackIsUniform(2480, 100, 216, 40);
+}
+
+TEST(ThumbnailConvert, SolidBlackIsUniformWhenEnlarged)
+{
+    /* A page narrower than the thumbnail: windows of less than a pixel. */
+    expectSolidBlackIsUniform(100, 300, 216, 40);
+}
+
+TEST(ThumbnailConvert, SolidBlackIsUniformForWideWindows)
+{
+    /* One window covering more than 255 whole bytes. */
+    expectSolidBlackIsUniform(3000, 50, 1, 10);
 }
 
 TEST(ThumbnailConvert, DefaultThumbnailIs216By274Grey)

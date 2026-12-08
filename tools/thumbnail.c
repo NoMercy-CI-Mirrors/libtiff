@@ -521,13 +521,13 @@ static int cpIFD(TIFF *in, TIFF *out)
 }
 
 static uint16_t photometric;  /* current photometric of raster */
-static uint16_t filterWidth;  /* filter width in pixels */
 static uint32_t stepSrcWidth; /* src image stepping width */
 static uint32_t stepDstWidth; /* dest stepping width */
 static uint8_t *src0;         /* horizontal bit stepping (start) */
-static uint8_t *src1;         /* horizontal bit stepping (middle) */
+static uint16_t *src1;        /* horizontal bit stepping (middle) */
 static uint8_t *src2;         /* horizontal bit stepping (end) */
 static uint32_t *rowoff;      /* row offset for stepping */
+static uint32_t *winwidth;    /* filter window width in pixels */
 static uint8_t cmap[256];     /* colormap indexes */
 static uint8_t bits[256];     /* count of bits set */
 
@@ -653,18 +653,20 @@ static void initScale(void)
 {
     src0 =
         (uint8_t *)_TIFFCheckMalloc(NULL, tnw, sizeof(uint8_t), "scale table");
-    src1 =
-        (uint8_t *)_TIFFCheckMalloc(NULL, tnw, sizeof(uint8_t), "scale table");
+    src1 = (uint16_t *)_TIFFCheckMalloc(NULL, tnw, sizeof(uint16_t),
+                                        "scale table");
     src2 =
         (uint8_t *)_TIFFCheckMalloc(NULL, tnw, sizeof(uint8_t), "scale table");
     rowoff = (uint32_t *)_TIFFCheckMalloc(NULL, tnw, sizeof(uint32_t),
                                           "scale table");
-    if (src0 == NULL || src1 == NULL || src2 == NULL || rowoff == NULL)
+    winwidth = (uint32_t *)_TIFFCheckMalloc(NULL, tnw, sizeof(uint32_t),
+                                            "scale table");
+    if (src0 == NULL || src1 == NULL || src2 == NULL || rowoff == NULL ||
+        winwidth == NULL)
     {
         TIFFError("thumbnail", "Can't allocate space for scale tables");
         exit(EXIT_FAILURE);
     }
-    filterWidth = 0;
     stepDstWidth = stepSrcWidth = 0;
     setupBitsTables();
 }
@@ -695,6 +697,13 @@ static void setupStepTables(uint32_t sw)
             }
             rowoff[x] = sx0 >> 3;
             fw = (int)(sx - sx0); /* width */
+            if (fw == 0)
+            {
+                /* Enlarging: sample the source pixel the window starts
+                 * in (sx0 is always inside the row). */
+                fw = 1;
+            }
+            winwidth[x] = (uint32_t)fw;
             b = (fw < 8) ? (uint8_t)(0xff << (8 - fw)) : (uint8_t)0xff;
             src0[x] = (uint8_t)(b >> (sx0 & 7));
             fw -= (int)(8 - (sx0 & 7));
@@ -702,7 +711,7 @@ static void setupStepTables(uint32_t sw)
             {
                 fw = 0;
             }
-            src1[x] = (uint8_t)(fw >> 3);
+            src1[x] = (uint16_t)(fw >> 3);
             fw -= (fw >> 3) << 3;
             src2[x] = (uint8_t)(0xff << (8 - fw));
         }
@@ -714,9 +723,11 @@ static void setupStepTables(uint32_t sw)
 static void setrow(uint8_t *row, uint32_t nrows, const uint8_t *rows[])
 {
     uint32_t x;
-    uint32_t area = nrows * filterWidth;
     for (x = 0; x < tnw; x++)
     {
+        /* Normalise by this window's own width: the windows are not all
+         * the same width when the widths do not divide evenly. */
+        uint32_t area = nrows * winwidth[x];
         uint32_t mask0 = src0[x];
         uint32_t fw = src1[x];
         uint32_t mask1 = src2[x];
@@ -832,13 +843,13 @@ static int setImage(const uint8_t *br, uint32_t rw, uint32_t rh)
         TIFFError("thumbnail", "Invalid thumbnail width");
         return 0;
     }
+    /* The widest filter window, whose byte count src1[] holds. */
     requiredWidth = ((uint64_t)rw + tnw - 1) / tnw;
     if (requiredWidth == 0 || requiredWidth > UINT16_MAX)
     {
         TIFFError("thumbnail", "Image width exceeds the scaling limit");
         return 0;
     }
-    filterWidth = (uint16_t)requiredWidth;
     setupStepTables(rw);
     setImage1(br, rw, rh);
     return 1;
