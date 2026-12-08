@@ -39,6 +39,7 @@
 #include "libport.h"
 #include "tif_config.h"
 
+#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,6 +98,7 @@ static int subcodec = -1;
 
 static int tiffcp(TIFF *, TIFF *);
 static void AbandonOutput(TIFF *out, const char *name, int appending);
+static int ParseOffset(const char *arg, uint64_t *value);
 static int cpWriteDirectory(TIFF *, TIFF *);
 static int cpExif(TIFF *, TIFF *, tdir_t);
 static int cpExifTagCopyable(TIFF *, uint32_t, int);
@@ -218,6 +220,34 @@ static TIFF *openSrcImage(char **imageSpec)
 }
 
 /*
+ * Parse a file offset for -o: a whole number in C syntax (decimal, 0x hex
+ * or 0 octal) with nothing after it.  Returns 1 and sets @p value on
+ * success, 0 for an empty, negative, malformed or out-of-range value.
+ */
+static int ParseOffset(const char *arg, uint64_t *value)
+{
+    char *end = NULL;
+    unsigned long long v;
+
+    while (isspace((unsigned char)*arg))
+    {
+        arg++;
+    }
+    if (*arg == '\0' || *arg == '-' || *arg == '+')
+    {
+        return 0;
+    }
+    errno = 0;
+    v = strtoull(arg, &end, 0);
+    if (errno != 0 || end == arg || *end != '\0')
+    {
+        return 0;
+    }
+    *value = (uint64_t)v;
+    return 1;
+}
+
+/*
  * Close the output of a failed run.  Unless it was opened for appending
  * (-a), it was created or truncated by this run, so remove it rather than
  * leave a partial file behind; an appended file is left in place.
@@ -244,7 +274,6 @@ int main(int argc, char *argv[])
     char mode[10];
     char *mp = mode;
     int c;
-    long v;
 #if !HAVE_DECL_OPTARG
     extern int optind;
     extern char *optarg;
@@ -328,12 +357,10 @@ int main(int argc, char *argv[])
                 deftilelength = (uint32_t)atoi(optarg);
                 break;
             case 'o': /* initial directory offset */
-                v = strtol(optarg, NULL, 0);
-                if (v < 0)
+                if (!ParseOffset(optarg, &diroff))
                 {
                     usage(EXIT_FAILURE);
                 }
-                diroff = (uint64_t)v;
                 break;
             case 'p': /* planar configuration */
                 if (streq(optarg, "separate"))

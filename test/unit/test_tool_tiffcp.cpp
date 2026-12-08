@@ -1917,17 +1917,38 @@ TEST(TiffcpCli, InvalidOptionValuesShowUsageAndFail)
     }
 }
 
-TEST(TiffcpCli, NonNumericDirectoryOffsetIsAccepted)
+TEST(TiffcpCli, NonNumericDirectoryOffsetShowsUsage)
 {
-    /* Characterisation: "-o bogus" parses as offset 0, which means
-     * "no offset", and the copy runs normally. */
     tifftest::ScratchFiles scratch;
     const std::string out = scratch.add("tool_tiffcp_cli_offset_out.tif");
-    const ToolResult result = runTool(
-        "tiffcp", {"-o", "bogus", imagePath("minisblack-1c-8b.tiff"), out});
-    EXPECT_EQ(result.exitCode, 0) << result.errors;
-    EXPECT_FALSE(result.signalled);
-    EXPECT_TRUE(tifftest::fileExists(out));
+    EXPECT_TRUE(tifftest::showsUsage(
+        runTool("tiffcp",
+                {"-o", "bogus", imagePath("minisblack-1c-8b.tiff"), out}),
+        1, tifftest::Stream::Err, kCliUsage));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
+TEST(TiffcpCli, TrailingJunkInDirectoryOffsetShowsUsage)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiffcp_cli_offset8x_out.tif");
+    EXPECT_TRUE(tifftest::showsUsage(
+        runTool("tiffcp",
+                {"-o", "8x", imagePath("minisblack-1c-8b.tiff"), out}),
+        1, tifftest::Stream::Err, kCliUsage));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
+TEST(TiffcpCli, LargeDirectoryOffsetIsParsed)
+{
+    /* 2^32 does not fit in a 32-bit long: it must reach
+     * TIFFSetSubDirectory() intact, which then fails for this file. */
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiffcp_cli_offset_big_out.tif");
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("tiffcp",
+                {"-o", "0x100000000", imagePath("minisblack-1c-8b.tiff"), out}),
+        1, "4294967296"));
 }
 
 TEST(TiffcpCli, OneOperandShowsUsageAndFails)
