@@ -2846,7 +2846,9 @@ static int JPEGPreDecode(TIFF *tif, uint16_t s)
     JPEGState *sp = JState(tif);
     TIFFDirectory *td = &tif->tif_dir;
     static const char module[] = "JPEGPreDecode";
+#if defined(JPEG_HAVE_RAW_DATA)
     int downsampled_output;
+#endif
     int ci;
 
     assert(sp != NULL);
@@ -3073,26 +3075,31 @@ static int JPEGPreDecode(TIFF *tif, uint16_t s)
             return (0);
         }
     }
-    downsampled_output = FALSE;
 #if defined(FROM_TIF_JPEG_16)
     /* Lossless JPEG has no colour conversion or subsampling, and */
     /* libjpeg-turbo has no 16-bit raw (downsampled) data interface. */
-    if (td->td_planarconfig == PLANARCONFIG_CONTIG &&
-        sp->photometric == PHOTOMETRIC_YCBCR &&
-        sp->otherSettings.jpegcolormode == JPEGCOLORMODE_RGB)
+    if (td->td_planarconfig == PLANARCONFIG_CONTIG)
     {
-        TIFFErrorExtR(tif, module,
-                      "YCbCr to RGB conversion is not supported for 16-bit "
-                      "JPEG");
-        return (0);
+        if (sp->photometric == PHOTOMETRIC_YCBCR &&
+            sp->otherSettings.jpegcolormode == JPEGCOLORMODE_RGB)
+        {
+            TIFFErrorExtR(tif, module,
+                          "YCbCr to RGB conversion is not supported for "
+                          "16-bit JPEG");
+            return (0);
+        }
+        if (sp->h_sampling != 1 || sp->v_sampling != 1)
+        {
+            TIFFErrorExtR(tif, module,
+                          "Subsampled 16-bit JPEG is not supported");
+            return (0);
+        }
     }
-    if (td->td_planarconfig == PLANARCONFIG_CONTIG &&
-        (sp->h_sampling != 1 || sp->v_sampling != 1))
-    {
-        TIFFErrorExtR(tif, module, "Subsampled 16-bit JPEG is not supported");
-        return (0);
-    }
-#endif
+    /* Suppress colorspace handling */
+    sp->cinfo.d.jpeg_color_space = JCS_UNKNOWN;
+    sp->cinfo.d.out_color_space = JCS_UNKNOWN;
+#else
+    downsampled_output = FALSE;
     if (td->td_planarconfig == PLANARCONFIG_CONTIG &&
         sp->photometric == PHOTOMETRIC_YCBCR &&
         sp->otherSettings.jpegcolormode == JPEGCOLORMODE_RGB)
@@ -3113,9 +3120,8 @@ static int JPEGPreDecode(TIFF *tif, uint16_t s)
         }
         /* XXX what about up-sampling? */
     }
-#if !defined(JPEG_HAVE_RAW_DATA)
-    (void)downsampled_output; /* always FALSE without the raw interface */
-#else
+#endif /* defined(FROM_TIF_JPEG_16) */
+#if defined(JPEG_HAVE_RAW_DATA)
     if (downsampled_output)
     {
         /* Need to use raw-data interface to libjpeg */
@@ -4355,7 +4361,9 @@ static int JPEGPreEncode(TIFF *tif, uint16_t s)
     JPEGState *sp = JState(tif);
     TIFFDirectory *td = &tif->tif_dir;
     static const char module[] = "JPEGPreEncode";
-    int downsampled_input;
+#if defined(JPEG_HAVE_RAW_DATA)
+    int downsampled_input = FALSE;
+#endif
 
     assert(sp != NULL);
 
@@ -4381,7 +4389,6 @@ static int JPEGPreEncode(TIFF *tif, uint16_t s)
     }
     sp->cinfo.c.image_width = sp->strile_width;
     sp->cinfo.c.image_height = sp->strile_height;
-    downsampled_input = FALSE;
     if (td->td_planarconfig == PLANARCONFIG_CONTIG)
     {
         sp->cinfo.c.input_components = td->td_samplesperpixel;
@@ -4489,6 +4496,10 @@ static int JPEGPreEncode(TIFF *tif, uint16_t s)
     {
         return (0);
     }
+    /* libjpeg-turbo 3.0 to 3.2 also force this in lossless mode, in */
+    /* code that it marks as a temporary hack.  Set it here anyway: the */
+    /* default Huffman tables do not cover 16-bit differences, and no */
+    /* JPEGTables are written to supply other tables. */
     sp->cinfo.c.optimize_coding = TRUE;
 #else
     if (!TIFFjpeg_set_quality(sp, sp->otherSettings.jpegquality, FALSE))
@@ -4527,9 +4538,7 @@ static int JPEGPreEncode(TIFF *tif, uint16_t s)
         sp->cinfo.c.optimize_coding = TRUE;
     }
 #endif /* defined(FROM_TIF_JPEG_16) */
-#if !defined(JPEG_HAVE_RAW_DATA)
-    (void)downsampled_input; /* always FALSE without the raw interface */
-#else
+#if defined(JPEG_HAVE_RAW_DATA)
     if (downsampled_input)
     {
         /* Need to use raw-data interface to libjpeg */
