@@ -322,6 +322,10 @@ unit_tools_SOURCES += test_tool_tiffgt.cpp
 endif
 unit_tools_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
+# 16-bit lossless JPEG: libjpeg-turbo >= 3.0
+if HAVE_JPEGTURBO_LOSSLESS_16
+unit_tools_CPPFLAGS += -DTIFFTEST_HAVE_JPEG16
+endif
 unit_tools_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 

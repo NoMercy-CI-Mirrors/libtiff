@@ -234,6 +234,10 @@ if(tiff-tools)
   # also drive tiffcp.
   target_compile_definitions(unit_tools PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcp>")
+  # 16-bit lossless JPEG: libjpeg-turbo >= 3.0
+  if(HAVE_JPEGTURBO_LOSSLESS_16)
+    target_compile_definitions(unit_tools PRIVATE TIFFTEST_HAVE_JPEG16)
+  endif()
   add_dependencies(unit_tools ${tiff_tool_suites})
 
   # The suite names come from the TEST, TEST_F and TEST_P definitions in

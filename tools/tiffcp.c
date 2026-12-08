@@ -1525,7 +1525,9 @@ static int tiffcp(TIFF *in, TIFF *out)
         return FALSE;
     }
     TIFFGetFieldDefaulted(in, TIFFTAG_PHOTOMETRIC, &input_photometric);
-    if (input_compression == COMPRESSION_JPEG)
+    /* 16-bit JPEG is lossless JPEG, which has no colour conversion or
+     * subsampling: copy its samples unchanged. */
+    if (input_compression == COMPRESSION_JPEG && bitspersample != 16)
     {
         /* Force conversion to RGB */
         TIFFSetField(in, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
@@ -1547,8 +1549,9 @@ static int tiffcp(TIFF *in, TIFF *out)
     }
     if (compression == COMPRESSION_JPEG)
     {
-        if (input_photometric == PHOTOMETRIC_RGB ||
-            input_photometric == PHOTOMETRIC_YCBCR)
+        if ((input_photometric == PHOTOMETRIC_RGB ||
+             input_photometric == PHOTOMETRIC_YCBCR) &&
+            bitspersample != 16)
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, jpeg_photometric);
             if (jpeg_photometric == PHOTOMETRIC_YCBCR)
@@ -1678,8 +1681,12 @@ static int tiffcp(TIFF *in, TIFF *out)
         case COMPRESSION_JPEG:
             TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
             /* For 3 sample images, the input data provided to libtiff is
-             * always RGB, not YCbCr subsampled. */
-            TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
+             * always RGB, not YCbCr subsampled.  16-bit (lossless) JPEG
+             * keeps the input photometric, without conversion. */
+            if (bitspersample != 16)
+            {
+                TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
+            }
             break;
         case COMPRESSION_JBIG:
             CopyTag(TIFFTAG_FAXRECVPARAMS, 1, TIFF_LONG);

@@ -531,6 +531,59 @@ TEST(TiffcpConvert, Jpeg32bpp)
     (void)std::remove(out.c_str());
 }
 
+#ifdef TIFFTEST_HAVE_JPEG16
+/* 16-bit JPEG is lossless (#635), with no colour conversion: an RGB image
+ * stays RGB, is not subsampled, and copies back exactly. */
+TEST(TiffcpConvert, Jpeg16bppRgbIsLossless)
+{
+    const std::string source = "tool_tiffcp_jpeg16_in.tif";
+    const std::string jpeg = "tool_tiffcp_jpeg16.tif";
+    const std::string back = "tool_tiffcp_jpeg16_back.tif";
+    constexpr uint32_t kWidth = 37;
+    constexpr uint32_t kLength = 23;
+    {
+        TIFF *tif = TIFFOpen(source.c_str(), "w");
+        ASSERT_NE(tif, nullptr);
+        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kWidth);
+        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kLength);
+        TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 16);
+        TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+        TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+        TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 8);
+        std::vector<uint16_t> row(static_cast<size_t>(kWidth) * 3);
+        for (uint32_t y = 0; y < kLength; y++)
+        {
+            for (uint32_t i = 0; i < row.size(); i++)
+            {
+                row[i] =
+                    static_cast<uint16_t>((i * 40503U) ^ (y * 2654435761U));
+            }
+            ASSERT_EQ(TIFFWriteScanline(tif, row.data(), y, 0), 1);
+        }
+        TIFFClose(tif);
+    }
+
+    runTiffcpOk({"-c", "jpeg", source, jpeg});
+    EXPECT_EQ(readTag16(jpeg, TIFFTAG_COMPRESSION), COMPRESSION_JPEG);
+    EXPECT_EQ(readTag16(jpeg, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_RGB);
+    EXPECT_EQ(readTag16(jpeg, TIFFTAG_BITSPERSAMPLE), 16);
+    runTiffcpOk({"-c", "none", jpeg, back});
+
+    std::vector<uint8_t> expected, actual;
+    uint32_t width = 0, length = 0;
+    ASSERT_TRUE(readScanlines(source, expected, width, length));
+    ASSERT_TRUE(readScanlines(jpeg, actual, width, length));
+    EXPECT_EQ(actual, expected);
+    ASSERT_TRUE(readScanlines(back, actual, width, length));
+    EXPECT_EQ(actual, expected);
+
+    (void)std::remove(source.c_str());
+    (void)std::remove(jpeg.c_str());
+    (void)std::remove(back.c_str());
+}
+#endif
+
 /* ------------------------ split / join pipeline ---------------------- */
 
 /* The seven uncompressed images conjoined by tiffcp-split{,-join}.sh and

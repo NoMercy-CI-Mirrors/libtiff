@@ -67,6 +67,10 @@ Options
   The CCITT Group 3 and Group 4 compression algorithms can only
   be used with bilevel data.
 
+  Images with 16 bits per sample are JPEG-compressed losslessly, keeping
+  their photometric interpretation, if libtiff was built with
+  libjpeg-turbo 3.0 or later.
+
   Group 3 compression can be specified together with several
   T.4-specific options:
 
