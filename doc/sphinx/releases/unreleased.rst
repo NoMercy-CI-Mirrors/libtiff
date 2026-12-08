@@ -458,6 +458,10 @@ None
 
 Bug fixes:
 
+* tiffset: pass the values of an IFD tag as 64-bit values when the library
+  stores them so, as it does for tags registered with TIFFMergeFieldInfo() and
+  for unknown tags, rather than always as 32-bit values (:issue:`745`)
+
 * tiffgt: check the TIFFReadDirectory() return value (:issue:`883`)
 
 * tiffgt: accept the documented -c and -r options, and document them and -f as
