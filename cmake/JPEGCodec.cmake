@@ -128,6 +128,18 @@ if (JPEG_SUPPORT)
         set(HAVE_JPEGTURBO_DUAL_MODE_8_12 ON)
     endif()
 
+    # libjpeg-turbo 3.0 also adds lossless JPEG and the jpeg16_* functions
+    # for 13- to 16-bit lossless data.  libjpeg-turbo 2.x has neither.
+    set(HAVE_JPEGTURBO_LOSSLESS_16 OFF)
+    if (HAVE_JPEGTURBO_DUAL_MODE_8_12)
+        check_symbol_exists(jpeg16_read_scanlines "stdio.h;jpeglib.h" HAVE_JPEGTURBO_16_READ)
+        check_symbol_exists(jpeg16_write_scanlines "stdio.h;jpeglib.h" HAVE_JPEGTURBO_16_WRITE)
+        check_symbol_exists(jpeg_enable_lossless "stdio.h;jpeglib.h" HAVE_JPEGTURBO_LOSSLESS)
+        if (HAVE_JPEGTURBO_16_READ AND HAVE_JPEGTURBO_16_WRITE AND HAVE_JPEGTURBO_LOSSLESS)
+            set(HAVE_JPEGTURBO_LOSSLESS_16 ON)
+        endif()
+    endif()
+
     cmake_pop_check_state()
 endif()
 

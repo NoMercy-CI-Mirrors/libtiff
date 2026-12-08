@@ -302,6 +302,9 @@ installation. If it fails to find library, JPEG support will be
 automatically disabled. If you want specify the exact paths to
 library binary and headers, use above options for that.
 
+With libjpeg-turbo 3.0 or later, 12-bit JPEG and 16-bit lossless JPEG
+are also supported; this is detected automatically.
+
 ZIP Support
 ...........
 
@@ -642,6 +645,9 @@ installation. If it fails to find library, JPEG support will be
 automatically disabled. If you want specify the exact paths to
 library binary and headers, use above switches for that.
 
+With libjpeg-turbo 3.0 or later, 12-bit JPEG and 16-bit lossless JPEG
+are also supported; this is detected automatically.
+
 ZIP Support
 ...........
 
@@ -805,6 +811,8 @@ The following files make up the core library:
       - JPEG codec (interface to the IJG distribution)
     * - :file:`libtiff/tif_jpeg_12.c`
       - 12-bit JPEG codec (interface to the IJG distribution)
+    * - :file:`libtiff/tif_jpeg_16.c`
+      - 16-bit lossless JPEG codec (interface to libjpeg-turbo)
     * - :file:`libtiff/tif_lerc.c`
       - LERC codec
     * - :file:`libtiff/tif_luv.c`

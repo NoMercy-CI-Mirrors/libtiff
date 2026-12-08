@@ -591,6 +591,7 @@ dnl ---------------------------------------------------------------------------
 
 HAVE_JPEG=no
 HAVE_JPEGTURBO_DUAL_MODE_8_12=no
+HAVE_JPEGTURBO_LOSSLESS_16=no
 
 AC_ARG_ENABLE(jpeg,
 	      AS_HELP_STRING([--disable-jpeg],
@@ -626,6 +627,14 @@ if test "x$enable_jpeg" != "xno" ; then
     dnl Check for jpeg12_read_scanlines which has been added in libjpeg-turbo 3.0
     dnl for dual 8/12 bit mode.
     AC_CHECK_LIB(jpeg, jpeg12_read_scanlines, [HAVE_JPEGTURBO_DUAL_MODE_8_12=yes], [HAVE_JPEGTURBO_DUAL_MODE_8_12=no],)
+    dnl libjpeg-turbo 3.0 also adds lossless JPEG and the jpeg16_* functions
+    dnl for 13- to 16-bit lossless data.  libjpeg-turbo 2.x has neither.
+    if test "$HAVE_JPEGTURBO_DUAL_MODE_8_12" = "yes"; then
+      AC_CHECK_LIB(jpeg, jpeg16_read_scanlines,
+        [AC_CHECK_LIB(jpeg, jpeg16_write_scanlines,
+          [AC_CHECK_LIB(jpeg, jpeg_enable_lossless,
+            [HAVE_JPEGTURBO_LOSSLESS_16=yes],,)],,)],,)
+    fi
     HAVE_JPEG=yes
   fi
 
@@ -648,10 +657,14 @@ if test "$HAVE_JPEG" = "yes" ; then
   if test "$HAVE_JPEGTURBO_DUAL_MODE_8_12" = "yes"; then
       AC_DEFINE(HAVE_JPEGTURBO_DUAL_MODE_8_12,1,[libjpeg-turbo >= 3.0 dual mode enabled])
   fi
+  if test "$HAVE_JPEGTURBO_LOSSLESS_16" = "yes"; then
+      AC_DEFINE(HAVE_JPEGTURBO_LOSSLESS_16,1,[libjpeg-turbo >= 3.0 16-bit lossless mode enabled])
+  fi
 fi
 
 AM_CONDITIONAL(HAVE_JPEG, test "$HAVE_JPEG" = 'yes')
 AM_CONDITIONAL(HAVE_JPEGTURBO_DUAL_MODE_8_12, test "$HAVE_JPEGTURBO_DUAL_MODE_8_12" = 'yes')
+AM_CONDITIONAL(HAVE_JPEGTURBO_LOSSLESS_16, test "$HAVE_JPEGTURBO_LOSSLESS_16" = 'yes')
 
 dnl ---------------------------------------------------------------------------
 dnl Check for Old JPEG.
@@ -1541,6 +1554,11 @@ if test "$HAVE_JPEGTURBO_DUAL_MODE_8_12" = "yes"; then
     LOC_MSG([  JPEG 8/12 bit dual mode:            ${HAVE_JPEGTURBO_DUAL_MODE_8_12} (libjpeg turbo >= 3.0 dual mode)])
 else
     LOC_MSG([  JPEG 8/12 bit dual mode:            ${HAVE_JPEG12}])
+fi
+if test "$HAVE_JPEGTURBO_LOSSLESS_16" = "yes"; then
+    LOC_MSG([  JPEG 16 bit lossless:               yes (libjpeg turbo >= 3.0)])
+else
+    LOC_MSG([  JPEG 16 bit lossless:               no (requires libjpeg turbo >= 3.0)])
 fi
 LOC_MSG([  ISO JBIG support:                   ${HAVE_JBIG}])
 LOC_MSG([  LERC support:                       ${HAVE_LERC}])

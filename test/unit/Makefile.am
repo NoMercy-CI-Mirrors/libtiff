@@ -244,6 +244,10 @@ if HAVE_JPEG12
 unit_codec_jpeg_CPPFLAGS += -DTIFFTEST_HAVE_JPEG12
 endif
 endif
+# 16-bit lossless JPEG: libjpeg-turbo >= 3.0
+if HAVE_JPEGTURBO_LOSSLESS_16
+unit_codec_jpeg_CPPFLAGS += -DTIFFTEST_HAVE_JPEG16
+endif
 endif
 
 unit_codec_lerc_SOURCES = test_codec_lerc.cpp
