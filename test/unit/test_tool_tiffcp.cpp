@@ -1968,6 +1968,47 @@ TEST(TiffcpCli, MissingInputFailsWithoutOutput)
     EXPECT_FALSE(tifftest::fileExists(out));
 }
 
+TEST(TiffcpCli, MissingInputRemovesAnExistingOutputFile)
+{
+    /* Opening the output truncated it, so a failed run removes it rather
+     * than leave an empty TIFF behind. */
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiffcp_cli_existing_out.tif");
+    ASSERT_TRUE(tifftest::writeTextFile(out, "old contents"));
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("tiffcp", {"tool_tiffcp_cli_no_such.tif", out}), 1,
+        "tool_tiffcp_cli_no_such.tif"));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
+TEST(TiffcpCli, MissingInputKeepsAFifoOutput)
+{
+    /* An output that is not a regular file, such as /dev/null, is
+     * never removed. */
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiffcp_cli_fifo_out");
+    if (!tifftest::makeFifo(out))
+    {
+        GTEST_SKIP() << "cannot create a FIFO";
+    }
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("tiffcp", {"tool_tiffcp_cli_no_such.tif", out}), 1,
+        "tool_tiffcp_cli_no_such.tif"));
+    EXPECT_TRUE(tifftest::isFifo(out));
+}
+
+TEST(TiffcpCli, AppendToNewOutputWithMissingInputCreatesNothing)
+{
+    /* -a with an output that did not exist: the run created it, so it
+     * is removed. */
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiffcp_cli_append_new_out.tif");
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("tiffcp", {"-a", "tool_tiffcp_cli_no_such.tif", out}), 1,
+        "tool_tiffcp_cli_no_such.tif"));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
 TEST(TiffcpCli, AppendWithMissingInputKeepsOutput)
 {
     /* With -a the output is the user's existing file: a failed run must

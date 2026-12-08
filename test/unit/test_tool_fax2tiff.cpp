@@ -147,6 +147,20 @@ TEST(Fax2TiffCli, MissingInputFailsWithoutOutput)
     EXPECT_FALSE(tifftest::fileExists(out));
 }
 
+TEST(Fax2TiffCli, MissingInputKeepsAFifoOutput)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_fax2tiff_cli_fifo_out");
+    if (!tifftest::makeFifo(out))
+    {
+        GTEST_SKIP() << "cannot create a FIFO";
+    }
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("fax2tiff", {"-o", out, "tool_fax2tiff_cli_no_such.g3"}), 1,
+        "tool_fax2tiff_cli_no_such.g3: Can not open"));
+    EXPECT_TRUE(tifftest::isFifo(out));
+}
+
 TEST(Fax2TiffCli, UsageErrorAfterOutputOptionCreatesNothing)
 {
     tifftest::ScratchFiles scratch;

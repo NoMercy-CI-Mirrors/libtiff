@@ -262,6 +262,20 @@ TEST(Tiff2RgbaCli, OneOperandShowsUsageAndFails)
                                      tifftest::Stream::Err, kCliUsage));
 }
 
+TEST(Tiff2RgbaCli, MissingInputKeepsAFifoOutput)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiff2rgba_cli_fifo_out");
+    if (!tifftest::makeFifo(out))
+    {
+        GTEST_SKIP() << "cannot create a FIFO";
+    }
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("tiff2rgba", {"tool_tiff2rgba_cli_no_such.tif", out}), 1,
+        "tool_tiff2rgba_cli_no_such.tif"));
+    EXPECT_TRUE(tifftest::isFifo(out));
+}
+
 TEST(Tiff2RgbaCli, NonTiffInputFails)
 {
     tifftest::ScratchFiles scratch;

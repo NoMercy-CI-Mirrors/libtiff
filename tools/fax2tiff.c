@@ -43,6 +43,7 @@
 #include <io.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffiop.h"
 
 #ifndef EXIT_SUCCESS
@@ -84,6 +85,7 @@ int main(int argc, char *argv[])
     FILE *in;
     TIFF *out = NULL;
     const char *outname = "fax.tif";
+    int outremovable;
     FAX_Client_Data client_data;
     TIFFErrorHandler whandler = NULL;
     compression_in = COMPRESSION_CCITTFAX3;
@@ -252,6 +254,7 @@ int main(int argc, char *argv[])
         return (EXIT_FAILURE);
     }
 
+    outremovable = TIFFToolsOutputRemovable(outname, 0);
     out = TIFFOpen(outname, "w");
     if (out == NULL)
     {
@@ -271,7 +274,10 @@ int main(int argc, char *argv[])
     {
         fprintf(stderr, "%s: Can not create fake input file\n", argv[0]);
         TIFFClose(out);
-        (void)remove(outname);
+        if (outremovable)
+        {
+            (void)remove(outname);
+        }
         _TIFFfree(rowbuf);
         _TIFFfree(refbuf);
         return (EXIT_FAILURE);
@@ -409,7 +415,10 @@ fail:
     /* As above; then remove the incomplete output. */
     TIFFCleanup(faxTIFF);
     TIFFClose(out);
-    (void)remove(outname);
+    if (outremovable)
+    {
+        (void)remove(outname);
+    }
     _TIFFfree(rowbuf);
     _TIFFfree(refbuf);
     return (EXIT_FAILURE);

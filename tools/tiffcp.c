@@ -97,7 +97,7 @@ static int defpreset = -1;
 static int subcodec = -1;
 
 static int tiffcp(TIFF *, TIFF *);
-static void AbandonOutput(TIFF *out, const char *name, int appending);
+static void AbandonOutput(TIFF *out, const char *name, int removable);
 static int ParseOffset(const char *arg, uint64_t *value);
 static int cpWriteDirectory(TIFF *, TIFF *);
 static int cpExif(TIFF *, TIFF *, tdir_t);
@@ -248,14 +248,13 @@ static int ParseOffset(const char *arg, uint64_t *value)
 }
 
 /*
- * Close the output of a failed run.  Unless it was opened for appending
- * (-a), it was created or truncated by this run, so remove it rather than
- * leave a partial file behind; an appended file is left in place.
+ * Close the output of a failed run, and remove it, rather than leave a
+ * partial file behind, when TIFFToolsOutputRemovable() allowed that.
  */
-static void AbandonOutput(TIFF *out, const char *name, int appending)
+static void AbandonOutput(TIFF *out, const char *name, int removable)
 {
     TIFFClose(out);
-    if (!appending)
+    if (removable)
     {
         (void)remove(name);
     }
@@ -264,6 +263,7 @@ static void AbandonOutput(TIFF *out, const char *name, int appending)
 int main(int argc, char *argv[])
 {
     uint16_t defconfig = (uint16_t)-1;
+    int outremovable;
     uint16_t deffillorder = 0;
     uint32_t deftilewidth = (uint32_t)-1;
     uint32_t deftilelength = (uint32_t)-1;
@@ -449,6 +449,7 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
     TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
+    outremovable = TIFFToolsOutputRemovable(argv[argc - 1], mode[0] == 'a');
     out = TIFFOpenExt(argv[argc - 1], mode, opts);
     TIFFOpenOptionsFree(opts);
     if (out == NULL)
@@ -465,7 +466,7 @@ int main(int argc, char *argv[])
         in = openSrcImage(&imageCursor);
         if (in == NULL)
         {
-            AbandonOutput(out, argv[argc - 1], mode[0] == 'a');
+            AbandonOutput(out, argv[argc - 1], outremovable);
             return (EXIT_FAILURE);
         }
         if (diroff != 0 && !TIFFSetSubDirectory(in, diroff))
@@ -473,7 +474,7 @@ int main(int argc, char *argv[])
             TIFFError(TIFFFileName(in),
                       "Error, setting subdirectory at %" PRIu64, diroff);
             TIFFClose(in);
-            AbandonOutput(out, argv[argc - 1], mode[0] == 'a');
+            AbandonOutput(out, argv[argc - 1], outremovable);
             return (EXIT_FAILURE);
         }
         for (;;)
@@ -490,7 +491,7 @@ int main(int argc, char *argv[])
             if (!tiffcp(in, out) || !cpWriteDirectory(in, out))
             {
                 TIFFClose(in);
-                AbandonOutput(out, argv[argc - 1], mode[0] == 'a');
+                AbandonOutput(out, argv[argc - 1], outremovable);
                 return (EXIT_FAILURE);
             }
             if (imageCursor)

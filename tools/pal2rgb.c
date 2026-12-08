@@ -34,6 +34,7 @@
 #include <unistd.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffio.h"
 
 #ifndef EXIT_SUCCESS
@@ -71,6 +72,7 @@ static int processCompressOptions(char *);
 int main(int argc, char *argv[])
 {
     uint16_t bitspersample, shortv;
+    int outremovable;
     uint32_t imagewidth, imagelength;
     uint16_t config = PLANARCONFIG_CONTIG;
     uint32_t rowsperstrip = (uint32_t)-1;
@@ -159,6 +161,7 @@ int main(int argc, char *argv[])
         TIFFClose(in);
         return (EXIT_FAILURE);
     }
+    outremovable = TIFFToolsOutputRemovable(argv[optind + 1], 0);
     out = TIFFOpen(argv[optind + 1], "w");
     if (out == NULL)
     {
@@ -251,7 +254,10 @@ int main(int argc, char *argv[])
                             "output. Exiting.\n");
             TIFFClose(in);
             TIFFClose(out);
-            (void)remove(argv[optind + 1]);
+            if (outremovable)
+            {
+                (void)remove(argv[optind + 1]);
+            }
             return EXIT_FAILURE;
         }
         ibuf = (unsigned char *)_TIFFmalloc(tss_in);
@@ -263,7 +269,10 @@ int main(int argc, char *argv[])
             _TIFFfree(obuf);
             TIFFClose(in);
             TIFFClose(out);
-            (void)remove(argv[optind + 1]);
+            if (outremovable)
+            {
+                (void)remove(argv[optind + 1]);
+            }
             return EXIT_FAILURE;
         }
         switch (config)
@@ -328,7 +337,10 @@ int main(int argc, char *argv[])
         if (!ok)
         {
             TIFFClose(out);
-            (void)remove(argv[optind + 1]);
+            if (outremovable)
+            {
+                (void)remove(argv[optind + 1]);
+            }
             return EXIT_FAILURE;
         }
     }

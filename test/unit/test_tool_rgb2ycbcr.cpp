@@ -162,6 +162,20 @@ TEST(Rgb2YCbCrCli, MissingInputFailsWithoutOutput)
     EXPECT_FALSE(tifftest::fileExists(out));
 }
 
+TEST(Rgb2YCbCrCli, MissingInputKeepsAFifoOutput)
+{
+    ScratchFiles scratch;
+    const std::string out = scratch.add("tool_rgb2ycbcr_fifo_out");
+    if (!tifftest::makeFifo(out))
+    {
+        GTEST_SKIP() << "cannot create a FIFO";
+    }
+    EXPECT_TRUE(
+        failsWith(runTool("rgb2ycbcr", {"tool_rgb2ycbcr_no_such.tif", out}), 1,
+                  "tool_rgb2ycbcr_no_such.tif"));
+    EXPECT_TRUE(tifftest::isFifo(out));
+}
+
 TEST(Rgb2YCbCrCli, MissingSecondInputFailsWithoutOutput)
 {
     ScratchFiles scratch;

@@ -33,6 +33,7 @@
 #include <unistd.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffio.h"
 #include "tiffiop.h"
 
@@ -71,6 +72,7 @@ static void setupLumaTables(void);
 int main(int argc, char *argv[])
 {
     TIFF *in, *out;
+    int outremovable;
     int c;
 #if !HAVE_DECL_OPTARG
     extern int optind;
@@ -146,6 +148,7 @@ int main(int argc, char *argv[])
     {
         usage(EXIT_FAILURE);
     }
+    outremovable = TIFFToolsOutputRemovable(argv[argc - 1], 0);
     out = TIFFOpen(argv[argc - 1], "w");
     if (out == NULL)
     {
@@ -159,7 +162,10 @@ int main(int argc, char *argv[])
         {
             /* TIFFOpen() has reported the error. */
             TIFFClose(out);
-            (void)remove(argv[argc - 1]);
+            if (outremovable)
+            {
+                (void)remove(argv[argc - 1]);
+            }
             return (EXIT_FAILURE);
         }
         do
@@ -168,7 +174,10 @@ int main(int argc, char *argv[])
             {
                 TIFFClose(out);
                 TIFFClose(in);
-                (void)remove(argv[argc - 1]);
+                if (outremovable)
+                {
+                    (void)remove(argv[argc - 1]);
+                }
                 return (EXIT_FAILURE);
             }
         } while (TIFFReadDirectory(in));

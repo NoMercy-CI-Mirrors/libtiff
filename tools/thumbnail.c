@@ -34,6 +34,7 @@
 #include <unistd.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffio.h"
 #include "tiffiop.h"
 
@@ -81,6 +82,7 @@ int main(int argc, char *argv[])
 {
     TIFF *in;
     TIFF *out;
+    int outremovable;
     int c;
     long v;
 
@@ -160,6 +162,7 @@ int main(int argc, char *argv[])
     {
         return EXIT_FAILURE;
     }
+    outremovable = TIFFToolsOutputRemovable(argv[optind + 1], 0);
     out = TIFFOpen(argv[optind + 1], "w");
     if (out == NULL)
     {
@@ -174,7 +177,10 @@ int main(int argc, char *argv[])
                   "Can't allocate space for thumbnail buffer.");
         TIFFClose(in);
         TIFFClose(out);
-        (void)remove(argv[optind + 1]);
+        if (outremovable)
+        {
+            (void)remove(argv[optind + 1]);
+        }
         return EXIT_FAILURE;
     }
 
@@ -200,7 +206,10 @@ int main(int argc, char *argv[])
 bad:
     TIFFClose(in);
     TIFFClose(out);
-    (void)remove(argv[optind + 1]);
+    if (outremovable)
+    {
+        (void)remove(argv[optind + 1]);
+    }
     _TIFFfree(thumbnail);
     return EXIT_FAILURE;
 }
