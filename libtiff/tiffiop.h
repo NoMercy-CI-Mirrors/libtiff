@@ -1493,10 +1493,17 @@ typedef size_t TIFFIOSize_t;
 
 /*
  * clang 12 added the unsigned-shift-base check; older versions warn about
- * an unknown sanitizer name.
+ * an unknown sanitizer name.  Apple clang numbers its versions
+ * differently: Apple clang 12 is based on clang 10 or 11, and Apple clang
+ * 13 on clang 12.
  */
 #if defined(__has_attribute) && defined(__clang__)
-#if __has_attribute(no_sanitize) && __clang_major__ >= 12
+#if defined(__apple_build_version__)
+#define TIFF_CLANG_HAS_UNSIGNED_SHIFT_BASE (__clang_major__ >= 13)
+#else
+#define TIFF_CLANG_HAS_UNSIGNED_SHIFT_BASE (__clang_major__ >= 12)
+#endif
+#if __has_attribute(no_sanitize) && TIFF_CLANG_HAS_UNSIGNED_SHIFT_BASE
 /**
  * @brief Suppress unsigned left-shift instrumentation on supported Clang
  * functions, for bit accumulators that discard their high bits.
@@ -1512,6 +1519,7 @@ typedef size_t TIFFIOSize_t;
  */
 #define TIFF_NOSANITIZE_UNSIGNED_SHIFT_BASE
 #endif
+#undef TIFF_CLANG_HAS_UNSIGNED_SHIFT_BASE
 #else
 /**
  * @brief Suppress unsigned left-shift instrumentation on supported Clang
