@@ -143,9 +143,9 @@ void expectStrile(TIFF *tif, const Directory &directory, std::istream &values)
         int expected = 0;
         int tolerance = 0;
         ASSERT_TRUE(values >> byteOffset >> expected >> tolerance);
-        const auto sampleBytes = static_cast<size_t>(directory.bits / 8);
         if constexpr (std::endian::native == std::endian::big)
         {
+            const auto sampleBytes = static_cast<size_t>(directory.bits / 8);
             if (directory.bits % 8 == 0 && sampleBytes > 1)
             {
                 const size_t withinSample = byteOffset % sampleBytes;

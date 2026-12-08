@@ -19,7 +19,10 @@ for reference in "$TIFF_CORPUS_OPENSLIDE_REFERENCE" "$TIFF_CORPUS_PICS_REFERENCE
 done
 
 # LFS object IDs pin the archive bytes and detect unhydrated pointer files.
-while IFS= read -r entry; do
+have_checksum=false
+while IFS= read -r entry || [ -n "$entry" ]; do
+    [ -n "$entry" ] || continue
+    have_checksum=true
     expected=${entry%%  *}
     filename=${entry#*  }
     if ! actual=$(cd "$TIFF_CORPUS_PICS_DIR" && cmake -E sha256sum "$filename") ||
@@ -28,6 +31,10 @@ while IFS= read -r entry; do
         exit 1
     fi
 done < "$pics_checksums"
+if ! "$have_checksum"; then
+    echo "No libtiff-pics checksums in $pics_checksums" >&2
+    exit 1
+fi
 
 extracted=
 cleanup()
