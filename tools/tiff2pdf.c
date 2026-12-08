@@ -6484,6 +6484,9 @@ tsize_t t2p_write_pdf_xobject_stream_dict(ttile_t tile, T2P *t2p, TIFF *output)
  * This function writes a PDF Image XObject Colorspace name to output.
  */
 
+/* Recursion: an indexed colour space calls this again for its base colour
+ * space, with T2P_CS_PALETTE cleared, so the recursion is one level deep.
+ * NOLINTNEXTLINE(misc-no-recursion) */
 tsize_t t2p_write_pdf_xobject_cs(T2P *t2p, TIFF *output)
 {
 

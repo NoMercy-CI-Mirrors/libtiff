@@ -292,6 +292,10 @@ static int TIFFLinkDirectory(TIFF *);
  * handle overwriting a directory with auxiliary
  * storage that's been changed.
  */
+/* Recursion: TIFFRewriteDirectorySec() calls this only for an unwritten
+ * directory (tif_diroff == 0), which is never rewritten, so the recursion
+ * is at most one level deep.
+ * NOLINTNEXTLINE(misc-no-recursion) */
 int TIFFWriteDirectory(TIFF *tif)
 {
     return TIFFWriteDirectorySec(tif, TRUE, TRUE, NULL);
@@ -414,6 +418,9 @@ int TIFFWriteCustomDirectory(TIFF *tif, uint64_t *pdiroff)
  * @return One on downstream write completion, zero on detected
  * traversal/IFD-loop/write failure; not transactional.
  */
+/* Recursion: it writes the directory again only after setting tif_diroff
+ * to 0, so that it is not rewritten again.
+ * NOLINTNEXTLINE(misc-no-recursion) */
 static int TIFFRewriteDirectorySec(TIFF *tif, int isimage, int imagedone,
                                    uint64_t *pdiroff)
 {
@@ -647,6 +654,9 @@ int TIFFRewriteDirectory(TIFF *tif)
  * detected encoding/size/allocation/I/O failure; nested failures are not
  * uniformly propagated.
  */
+/* Recursion: it rewrites only a directory already written
+ * (tif_diroff != 0); see TIFFRewriteDirectorySec().
+ * NOLINTNEXTLINE(misc-no-recursion) */
 static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
                                  uint64_t *pdiroff)
 {
