@@ -1276,6 +1276,13 @@ static void cl_hash(LZWCodecState *);
  * LZW Encoding.
  */
 
+/*
+ * GCC's static analyser reports the table as leaked as soon as it is
+ * stored in the codec state, which LZWCleanup() releases it from.  The
+ * report comes from the TIFF_ATTRIBUTE_DEALLOC attribute of
+ * _TIFFmallocExt(), and goes away without it.
+ */
+TIFF_ANALYZER_IGNORE("-Wanalyzer-malloc-leak")
 /**
  * @brief Allocate the LZW encoder hash table.
  * @ingroup libtiff_private_lzw
@@ -1302,6 +1309,7 @@ static int LZWSetupEncode(TIFF *tif)
     }
     return (1);
 }
+TIFF_ANALYZER_IGNORE_END
 
 /*
  * Reset encoding state at the start of a strip.

@@ -1701,6 +1701,13 @@ TIFFReadDirEntryIfd8(TIFF *tif, TIFFDirEntry *direntry, uint64_t *value)
      INITIAL_THRESHOLD)
 #endif
 
+/*
+ * _TIFFreallocExt() releases or reuses the buffer that it is given, but
+ * GCC's static analyser takes each call as a new allocation, from its
+ * TIFF_ATTRIBUTE_DEALLOC attribute, and reports the previous buffer as
+ * leaked when *pdest is replaced.
+ */
+TIFF_ANALYZER_IGNORE("-Wanalyzer-malloc-leak")
 /**
  * @brief Grow an owned buffer while reading an external value.
  * @ingroup libtiff_private_ifd_reading
@@ -1792,6 +1799,7 @@ static enum TIFFReadDirEntryErr TIFFReadDirEntryDataAndRealloc(TIFF *tif,
     }
     return TIFFReadDirEntryErrOk;
 }
+TIFF_ANALYZER_IGNORE_END
 
 /* Caution: if raising that value, make sure int32 / uint32 overflows can't
  * occur elsewhere */
