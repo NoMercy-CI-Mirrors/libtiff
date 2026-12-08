@@ -18,6 +18,8 @@ EXTRA_DIST = \
 	CMakeLists.txt \
 	check_api_pins.cmake \
 	check_api_pins.sh \
+	gen_rational_golden.py \
+	rational_golden.h \
 	raw_tiff.h \
 	tiff_image_compare.h \
 	tiff_test_support.h \

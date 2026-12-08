@@ -57,6 +57,10 @@ EXPORTS	TIFFAccessTagMethods
 	TIFFGetMaxCompressionRatio
 	TIFFRationalIsValid
 	TIFFSRationalIsValid
+	TIFFRationalToDouble
+	TIFFSRationalToDouble
+	TIFFRationalToFloat
+	TIFFSRationalToFloat
 	TIFFGetMode
 	TIFFGetReadProc
 	TIFFGetSeekProc

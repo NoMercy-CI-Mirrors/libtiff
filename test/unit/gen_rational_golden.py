@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Generate rational_golden.h, the reference values for test_rational.cpp.
+
+The values are computed with exact rational arithmetic (fractions.Fraction)
+and integer rounding, independently of the C implementation in
+libtiff/tif_rational.c.  The output is deterministic: the random cases come
+from SplitMix64 below, not from the random module, and every value that needs
+rounding is rounded with integer arithmetic by exact_float(), never by the
+host's floating-point evaluation.  It requires Python 3.9 or later (for
+math.nextafter) with IEEE 754 binary64 floats.  Run this script by hand after
+changing it, and commit the regenerated header:
+
+    python3 test/unit/gen_rational_golden.py
+"""
+
+import math
+import os
+import struct
+import sys
+from fractions import Fraction
+
+if sys.version_info < (3, 9):
+    sys.exit("gen_rational_golden.py requires Python 3.9 or later")
+
+UINT32_MAX = 2**32 - 1
+INT32_MAX = 2**31 - 1
+INT32_MIN = -(2**31)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUTPUT = os.path.join(HERE, "rational_golden.h")
+
+
+class SplitMix64:
+    """Seeded pseudo-random numbers, fully defined by this code.
+
+    The random module guarantees the same sequence across Python versions
+    only for random(), so its integer and choice methods are not used.
+    """
+
+    MASK = 2**64 - 1
+
+    def __init__(self, seed):
+        self.state = seed & self.MASK
+
+    def next64(self):
+        self.state = (self.state + 0x9E3779B97F4A7C15) & self.MASK
+        z = self.state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & self.MASK
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & self.MASK
+        return z ^ (z >> 31)
+
+    def random(self):
+        """Uniform in [0, 1), with 53 random bits."""
+        return (self.next64() >> 11) * 2.0**-53
+
+    def randint(self, a, b):
+        """Uniform integer in [a, b], by rejection sampling."""
+        span = b - a + 1
+        bits = span.bit_length()
+        assert 0 < span and bits <= 64
+        while True:
+            r = self.next64() >> (64 - bits)
+            if r < span:
+                return a + r
+
+    def choice(self, seq):
+        return seq[self.randint(0, len(seq) - 1)]
+
+    def uniform(self, a, b):
+        """a + (b - a) * random(), computed exactly and rounded once."""
+        r = Fraction(self.random())
+        return exact_float(Fraction(a) + (Fraction(b) - Fraction(a)) * r)
+
+
+def double_bits(x):
+    return struct.unpack("<Q", struct.pack("<d", x))[0]
+
+
+def float_bits(x):
+    return struct.unpack("<I", struct.pack("<f", x))[0]
+
+
+def round_to_bits(q, bits):
+    """Round the positive exact value q to bits significant bits.
+
+    Uses integer arithmetic only: q is scaled so that its integer part has
+    exactly bits bits, and the remainder decides the rounding (to nearest,
+    ties to even).  Returns the rounded value as a Fraction.
+    """
+    _, e = frexp_fraction(q)  # 2**(e-1) <= q < 2**e
+    scale = Fraction(2) ** (bits - e)
+    m, rem = divmod(q * scale, 1)
+    if rem > Fraction(1, 2) or (rem == Fraction(1, 2) and m % 2 == 1):
+        m += 1
+    return m / scale
+
+
+def exact_float(q):
+    """Round the exact value q to the nearest double (ties to even).
+
+    The rounding is done by round_to_bits(); the conversion of its result to
+    float divides by a power of two and is exact.  Assumes q is zero or in
+    the normal range.
+    """
+    if q == 0:
+        return 0.0
+    v = float(round_to_bits(abs(q), 53))
+    assert Fraction(v) == round_to_bits(abs(q), 53)
+    return -v if q < 0 else v
+
+
+def float_neighbours(value):
+    """Return the float values adjacent to the positive float value."""
+    bits = float_bits(value)
+    down = struct.unpack("<f", struct.pack("<I", bits - 1))[0]
+    up = struct.unpack("<f", struct.pack("<I", bits + 1))[0]
+    return down, up
+
+
+def check_nearest(q, value, value_bits, neighbours):
+    """Check that value (bit pattern value_bits) is q correctly rounded.
+
+    q must be no farther from value than from either adjacent representable
+    value, and an exact tie must go to the even significand.  This is
+    independent of how value was computed.
+    """
+    v = Fraction(value)
+    for nb in neighbours:
+        dist_v, dist_nb = abs(v - q), abs(Fraction(nb) - q)
+        assert dist_v <= dist_nb, (q, value, nb)
+        if dist_v == dist_nb:
+            assert v != Fraction(nb)
+            assert value_bits % 2 == 0, (q, value)
+
+
+def frexp_fraction(v):
+    """Return (m, e) with v = m * 2**e and 1/2 <= m < 1, for v > 0."""
+    e = 0
+    while v >= 1:
+        v /= 2
+        e += 1
+    while v < Fraction(1, 2):
+        v *= 2
+        e -= 1
+    return v, e
+
+
+def to_real_row(n, d):
+    """Reference ToDouble/ToFloat results for the magnitude n/d (d != 0)."""
+    q = Fraction(n, d)
+    if q == 0:
+        return 0.0, True, 0.0, True
+    sign = -1 if q < 0 else 1
+    mag = abs(q)
+    dq = round_to_bits(mag, 53)
+    fq = round_to_bits(mag, 24)
+    dv = float(dq)  # exact: dq has 53 significant bits
+    fv = struct.unpack("<f", struct.pack("<f", float(fq)))[0]  # exact
+    assert Fraction(dv) == dq and Fraction(fv) == fq
+    check_nearest(mag, dv, double_bits(dv),
+                  (math.nextafter(dv, 0.0), math.nextafter(dv, math.inf)))
+    check_nearest(mag, fv, float_bits(fv), float_neighbours(fv))
+    return (sign * dv, dq == mag, sign * fv, fq == mag)
+
+
+def status_name(exact):
+    return "TIFF_RATIONAL_EXACT" if exact else "TIFF_RATIONAL_ROUNDED"
+
+
+def to_real_unsigned_cases(rng):
+    cases = [
+        (1, 2), (1, 3), (2, 3), (6, 4), (0, 5), (UINT32_MAX, 1),
+        (1, UINT32_MAX), (UINT32_MAX, UINT32_MAX), (UINT32_MAX, 2),
+        (16777217, 1), (16777219, 1), (33554433, 2), (33554435, 2),
+        (2**31, 1), (1, 2**31), (3, 2**31), (2**32 - 3, 7),
+        # Double rounding through double gives the wrong float for these.
+        (694836526, 1760628318), (570425326, 570425343),
+    ]
+    for _ in range(200):
+        cases.append((rng.randint(0, UINT32_MAX), rng.randint(1, UINT32_MAX)))
+    for _ in range(80):
+        # Numerators near powers of two hit float ties and carries.
+        k = rng.randint(24, 31)
+        cases.append(((1 << k) + rng.randint(-3, 3), rng.choice([1, 2, 4])))
+    return cases
+
+
+def to_real_signed_cases(rng):
+    cases = [
+        (INT32_MIN, 1), (INT32_MIN, -1), (1, INT32_MIN), (-1, INT32_MIN),
+        (INT32_MIN, INT32_MIN), (INT32_MAX, INT32_MIN), (-1, -2), (1, -3),
+        (0, -5), (INT32_MAX, 1), (-INT32_MAX, 3), (-16777217, 1),
+        (16777219, -1),
+    ]
+    for _ in range(200):
+        d = 0
+        while d == 0:
+            d = rng.randint(INT32_MIN, INT32_MAX)
+        cases.append((rng.randint(INT32_MIN, INT32_MAX), d))
+    for _ in range(80):
+        k = rng.randint(24, 30)
+        n = (1 << k) + rng.randint(-3, 3)
+        cases.append((rng.choice([n, -n]), rng.choice([1, -1, 2, -4])))
+    return cases
+
+
+def emit_to_real(out, name, ctype, cases):
+    out.append(f"static const ToRealRow<{ctype}> {name}[] = {{")
+    for n, d in cases:
+        dv, dexact, fv, fexact = to_real_row(n, d)
+        out.append(
+            f"    {{{n}, {d}, 0x{double_bits(dv):016x}u, {status_name(dexact)}, "
+            f"0x{float_bits(fv):08x}u, {status_name(fexact)}}},"
+        )
+    out.append("};")
+    out.append("")
+
+
+def main():
+    rng = SplitMix64(1112)
+    out = [
+        "// Generated by gen_rational_golden.py; do not edit.",
+        "// clang-format off",
+        "",
+        "#ifndef TIFF_TEST_RATIONAL_GOLDEN_H",
+        "#define TIFF_TEST_RATIONAL_GOLDEN_H",
+        "",
+        "#include \"tiffio.h\"",
+        "",
+        "#include <cstdint>",
+        "",
+        "// ToDouble/ToFloat: {numerator, denominator, double bits, status,",
+        "// float bits, status}.",
+        "template <typename T> struct ToRealRow",
+        "{",
+        "    T numerator;",
+        "    T denominator;",
+        "    uint64_t double_bits;",
+        "    TIFFRationalStatus double_status;",
+        "    uint32_t float_bits;",
+        "    TIFFRationalStatus float_status;",
+        "};",
+        "",
+    ]
+    emit_to_real(out, "kToRealUnsigned", "uint32_t",
+                 to_real_unsigned_cases(rng))
+    signed_cases = to_real_signed_cases(rng)
+    # INT32_MIN cannot be written as a literal of type int32_t.
+    out.append("#define GOLDEN_INT32_MIN (-2147483647 - 1)")
+    start = len(out)
+    emit_to_real(out, "kToRealSigned", "int32_t", signed_cases)
+    for i in range(start, len(out)):
+        out[i] = out[i].replace(str(INT32_MIN), "GOLDEN_INT32_MIN")
+    out.append("#endif")
+    with open(OUTPUT, "w", newline="\n") as f:
+        f.write("\n".join(out) + "\n")
+
+
+if __name__ == "__main__":
+    main()

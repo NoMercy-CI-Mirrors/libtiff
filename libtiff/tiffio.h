@@ -4941,6 +4941,80 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      */
     extern int TIFFSRationalIsValid(TIFFSRational r);
     /**
+     * @brief Convert an unsigned rational to the nearest double.
+     * @ingroup libtiff_public_rational
+     *
+     * Computes the exact quotient correctly rounded to double
+     * (round-to-nearest, ties-to-even), independently of the host's
+     * floating-point evaluation. Overflow and underflow cannot occur. Zero
+     * converts to +0.0. Pure function: no handle, state or diagnostics.
+     *
+     * @param[in] r Value to convert.
+     * @param[out] value Receives the result when the status is
+     * TIFF_RATIONAL_EXACT or TIFF_RATIONAL_ROUNDED; otherwise unchanged.
+     * @return TIFF_RATIONAL_EXACT if the result equals the value,
+     * TIFF_RATIONAL_ROUNDED if it was rounded, TIFF_RATIONAL_UNDEFINED for a
+     * zero denominator, or TIFF_RATIONAL_INVALID_ARGUMENT if value is NULL.
+     */
+    extern TIFFRationalStatus TIFFRationalToDouble(TIFFRational r,
+                                                   double *value);
+    /**
+     * @brief Convert a signed rational to the nearest double.
+     * @ingroup libtiff_public_rational
+     *
+     * Computes the exact quotient correctly rounded to double
+     * (round-to-nearest, ties-to-even), independently of the host's
+     * floating-point evaluation. Accepts negative denominators and INT32_MIN
+     * components. Overflow and underflow cannot occur. Zero converts to +0.0,
+     * whatever the signs. Pure function: no handle, state or diagnostics.
+     *
+     * @param[in] r Value to convert.
+     * @param[out] value Receives the result when the status is
+     * TIFF_RATIONAL_EXACT or TIFF_RATIONAL_ROUNDED; otherwise unchanged.
+     * @return TIFF_RATIONAL_EXACT if the result equals the value,
+     * TIFF_RATIONAL_ROUNDED if it was rounded, TIFF_RATIONAL_UNDEFINED for a
+     * zero denominator, or TIFF_RATIONAL_INVALID_ARGUMENT if value is NULL.
+     */
+    extern TIFFRationalStatus TIFFSRationalToDouble(TIFFSRational r,
+                                                    double *value);
+    /**
+     * @brief Convert an unsigned rational to the nearest float.
+     * @ingroup libtiff_public_rational
+     *
+     * Computes the exact quotient correctly rounded to float
+     * (round-to-nearest, ties-to-even), independently of the host's
+     * floating-point evaluation. Overflow and underflow cannot occur. Zero
+     * converts to +0.0f. Pure function: no handle, state or diagnostics.
+     *
+     * @param[in] r Value to convert.
+     * @param[out] value Receives the result when the status is
+     * TIFF_RATIONAL_EXACT or TIFF_RATIONAL_ROUNDED; otherwise unchanged.
+     * @return TIFF_RATIONAL_EXACT if the result equals the value,
+     * TIFF_RATIONAL_ROUNDED if it was rounded, TIFF_RATIONAL_UNDEFINED for a
+     * zero denominator, or TIFF_RATIONAL_INVALID_ARGUMENT if value is NULL.
+     */
+    extern TIFFRationalStatus TIFFRationalToFloat(TIFFRational r, float *value);
+    /**
+     * @brief Convert a signed rational to the nearest float.
+     * @ingroup libtiff_public_rational
+     *
+     * Computes the exact quotient correctly rounded to float
+     * (round-to-nearest, ties-to-even), independently of the host's
+     * floating-point evaluation. Accepts negative denominators and INT32_MIN
+     * components. Overflow and underflow cannot occur. Zero converts to
+     * +0.0f, whatever the signs. Pure function: no handle, state or
+     * diagnostics.
+     *
+     * @param[in] r Value to convert.
+     * @param[out] value Receives the result when the status is
+     * TIFF_RATIONAL_EXACT or TIFF_RATIONAL_ROUNDED; otherwise unchanged.
+     * @return TIFF_RATIONAL_EXACT if the result equals the value,
+     * TIFF_RATIONAL_ROUNDED if it was rounded, TIFF_RATIONAL_UNDEFINED for a
+     * zero denominator, or TIFF_RATIONAL_INVALID_ARGUMENT if value is NULL.
+     */
+    extern TIFFRationalStatus TIFFSRationalToFloat(TIFFSRational r,
+                                                   float *value);
+    /**
      * @brief Change the cached next payload write offset.
      * @ingroup libtiff_public_image_writing
      *

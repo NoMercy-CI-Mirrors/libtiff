@@ -238,4 +238,8 @@ LIBTIFF_4.7.2 {
 LIBTIFF_4.8.0 {
     TIFFRationalIsValid;
     TIFFSRationalIsValid;
+    TIFFRationalToDouble;
+    TIFFSRationalToDouble;
+    TIFFRationalToFloat;
+    TIFFSRationalToFloat;
 } LIBTIFF_4.7.2;
