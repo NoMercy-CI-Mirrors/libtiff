@@ -458,6 +458,10 @@ None
 
 Bug fixes:
 
+* tiffcp: copy YCbCr images that are not JPEG-compressed as YCbCr, with their
+  sampling and colour tags.  Their unconverted samples were labelled RGB, or,
+  with JPEG output, converted again as if they were RGB
+
 * tiffset: pass the values of an IFD tag as 64-bit values when the library
   stores them so, as it does for tags registered with TIFFMergeFieldInfo() and
   for unknown tags, rather than always as 32-bit values (:issue:`745`)

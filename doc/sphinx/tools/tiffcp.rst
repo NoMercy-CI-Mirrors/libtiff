@@ -71,6 +71,13 @@ Options
   their photometric interpretation, if libtiff was built with
   libjpeg-turbo 3.0 or later.
 
+  YCbCr images compressed with 8- or 12-bit JPEG are converted to RGB
+  when they are read, like RGB images, so their output is RGB, unless
+  it is JPEG-compressed as YCbCr.  Other YCbCr images (uncompressed, or
+  compressed with another scheme or with 16-bit JPEG) are copied without
+  colour conversion and stay YCbCr, with any output compression.  They
+  must not be subsampled.
+
   Group 3 compression can be specified together with several
   T.4-specific options:
 

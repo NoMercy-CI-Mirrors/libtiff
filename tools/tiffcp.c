@@ -1493,12 +1493,35 @@ typedef int (*copyFunc)(TIFF *in, TIFF *out, uint32_t l, uint32_t w,
                         uint16_t samplesperpixel);
 static copyFunc pickCopyFunc(TIFF *, TIFF *, uint16_t, uint16_t);
 
+/*
+ * Copy the tags describing YCbCr samples that are copied without colour
+ * conversion.  tiffcp() only copies such samples when they are not
+ * subsampled.
+ */
+static void cpYCbCrTags(TIFF *in, TIFF *out)
+{
+    float *coefficients = NULL;
+    float *refBW = NULL;
+
+    TIFFSetField(out, TIFFTAG_YCBCRSUBSAMPLING, 1, 1);
+    if (TIFFGetField(in, TIFFTAG_YCBCRCOEFFICIENTS, &coefficients))
+    {
+        TIFFSetField(out, TIFFTAG_YCBCRCOEFFICIENTS, coefficients);
+    }
+    CopyTag(TIFFTAG_YCBCRPOSITIONING, 1, TIFF_SHORT);
+    if (TIFFGetField(in, TIFFTAG_REFERENCEBLACKWHITE, &refBW))
+    {
+        TIFFSetField(out, TIFFTAG_REFERENCEBLACKWHITE, refBW);
+    }
+}
+
 /* PODD */
 
 static int tiffcp(TIFF *in, TIFF *out)
 {
     uint16_t bitspersample = 1, samplesperpixel = 1;
     uint16_t input_compression, input_photometric = PHOTOMETRIC_MINISBLACK;
+    int ycbcr_samples = FALSE; /* YCbCr samples are copied unconverted */
     copyFunc cf;
     uint32_t width, length;
     const struct cpTag *p;
@@ -1546,11 +1569,16 @@ static int tiffcp(TIFF *in, TIFF *out)
                     TIFFFileName(in));
             return FALSE;
         }
+        /* The YCbCr samples are copied unchanged, and stay YCbCr */
+        ycbcr_samples = TRUE;
     }
     if (compression == COMPRESSION_JPEG)
     {
+        /* RGB samples, including YCbCr converted to RGB when reading, are
+         * compressed as jpeg_photometric.  16-bit (lossless) JPEG has no
+         * colour conversion. */
         if ((input_photometric == PHOTOMETRIC_RGB ||
-             input_photometric == PHOTOMETRIC_YCBCR) &&
+             (input_photometric == PHOTOMETRIC_YCBCR && !ycbcr_samples)) &&
             bitspersample != 16)
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, jpeg_photometric);
@@ -1576,6 +1604,10 @@ static int tiffcp(TIFF *in, TIFF *out)
         else
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, input_photometric);
+            if (ycbcr_samples)
+            {
+                cpYCbCrTags(in, out);
+            }
         }
     }
     else if (compression == COMPRESSION_SGILOG ||
@@ -1587,13 +1619,18 @@ static int tiffcp(TIFF *in, TIFF *out)
     }
     else
     {
-        if (input_photometric == PHOTOMETRIC_YCBCR)
+        if (input_photometric == PHOTOMETRIC_YCBCR && !ycbcr_samples)
         {
+            /* Converted to RGB when reading */
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
         }
         else
         {
             CopyTag(TIFFTAG_PHOTOMETRIC, 1, TIFF_SHORT);
+            if (ycbcr_samples)
+            {
+                cpYCbCrTags(in, out);
+            }
         }
     }
     if (fillorder != 0)
@@ -1681,9 +1718,10 @@ static int tiffcp(TIFF *in, TIFF *out)
         case COMPRESSION_JPEG:
             TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
             /* For 3 sample images, the input data provided to libtiff is
-             * always RGB, not YCbCr subsampled.  16-bit (lossless) JPEG
-             * keeps the input photometric, without conversion. */
-            if (bitspersample != 16)
+             * RGB, not YCbCr subsampled, unless YCbCr samples are copied
+             * unconverted.  16-bit (lossless) JPEG keeps the input
+             * photometric, without conversion. */
+            if (bitspersample != 16 && !ycbcr_samples)
             {
                 TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
             }
