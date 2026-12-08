@@ -117,10 +117,10 @@ static void usage(int);
 static int processCompressOptions(char *);
 
 #define CopyField(tag, v)                                                      \
-    if (TIFFGetField(in, tag, &v))                                             \
+    if (TIFFGetField(in, tag, &(v)))                                           \
     TIFFSetField(out, tag, v)
 #define CopyFieldFloat(tag, v)                                                 \
-    if (TIFFGetField(in, tag, &v))                                             \
+    if (TIFFGetField(in, tag, &(v)))                                           \
     TIFFSetField(out, tag, (double)(v))
 
 int main(int argc, char *argv[])
@@ -1060,15 +1060,15 @@ static void quant(TIFF *local_in, TIFF *local_out)
     {                                                                          \
         type p;                                                                \
         p = a;                                                                 \
-        a = b;                                                                 \
-        b = p;                                                                 \
+        (a) = b;                                                               \
+        (b) = p;                                                               \
     }
 
 #define GetInputLine(tif, row, bad)                                            \
     do                                                                         \
     {                                                                          \
         if (TIFFReadScanline(tif, inputline, row, 0) <= 0)                     \
-            bad;                                                               \
+            bad; /* NOLINT(bugprone-macro-parentheses): a statement */         \
         inptr = inputline;                                                     \
         nextptr = nextline;                                                    \
         for (j = 0; j < imagewidth; ++j)                                       \
@@ -1082,13 +1082,13 @@ static void quant(TIFF *local_in, TIFF *local_out)
 #define GetComponent(raw, cshift, c)                                           \
     do                                                                         \
     {                                                                          \
-        cshift = raw;                                                          \
-        if (cshift < 0)                                                        \
-            cshift = 0;                                                        \
-        else if (cshift >= MAX_COLOR)                                          \
-            cshift = MAX_COLOR - 1;                                            \
-        c = cshift;                                                            \
-        cshift >>= COLOR_SHIFT;                                                \
+        (cshift) = raw;                                                        \
+        if ((cshift) < 0)                                                      \
+            (cshift) = 0;                                                      \
+        else if ((cshift) >= MAX_COLOR)                                        \
+            (cshift) = MAX_COLOR - 1;                                          \
+        (c) = cshift;                                                          \
+        (cshift) >>= COLOR_SHIFT;                                              \
     } while (0);
 
 static void quant_fsdither(TIFF *local_in, TIFF *local_out)

@@ -397,13 +397,14 @@ static int PredictorSetupEncode(TIFF *tif)
 }
 
 #define REPEAT4(n, op)                                                         \
-    /* NOLINTBEGIN(bugprone-branch-clone): unrolled fallthrough cases */       \
+    /* NOLINTBEGIN(bugprone-branch-clone, bugprone-macro-parentheses):         \
+     unrolled fallthrough cases of op, a statement */                          \
     switch (n)                                                                 \
     {                                                                          \
         default:                                                               \
         {                                                                      \
             tmsize_t i;                                                        \
-            for (i = n - 4; i > 0; i--)                                        \
+            for (i = (n) - 4; i > 0; i--)                                      \
             {                                                                  \
                 op;                                                            \
             }                                                                  \
@@ -418,7 +419,7 @@ static int PredictorSetupEncode(TIFF *tif)
             op; /*-fallthrough*/                                               \
         case 0:;                                                               \
     }                                                                          \
-    /* NOLINTEND(bugprone-branch-clone) */
+    /* NOLINTEND(bugprone-branch-clone, bugprone-macro-parentheses) */
 
 /* Remarks related to C standard compliance in all below functions : */
 /* - to avoid any undefined behavior, we only operate on unsigned types */

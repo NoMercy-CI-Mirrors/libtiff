@@ -45,10 +45,10 @@
 
 #define streq(a, b) (strcmp(a, b) == 0)
 #define CopyField(tag, v)                                                      \
-    if (TIFFGetField(in, tag, &v))                                             \
+    if (TIFFGetField(in, tag, &(v)))                                           \
     TIFFSetField(out, tag, v)
 #define CopyFieldFloat(tag, v)                                                 \
-    if (TIFFGetField(in, tag, &v))                                             \
+    if (TIFFGetField(in, tag, &(v)))                                           \
     TIFFSetField(out, tag, (double)(v))
 
 #define LumaRed ycbcrCoeffs[0]

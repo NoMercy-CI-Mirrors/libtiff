@@ -406,7 +406,7 @@ tsize_t t2p_write_pdf_trailer(T2P *, TIFF *);
     do                                                                         \
     {                                                                          \
         if ((rv) < 0)                                                          \
-            rv = 0;                                                            \
+            (rv) = 0;                                                          \
         else if ((rv) >= (int)sizeof(buf))                                     \
             (rv) = sizeof(buf) - 1;                                            \
         else                                                                   \
@@ -428,7 +428,7 @@ tsize_t t2p_write_pdf_trailer(T2P *, TIFF *);
         }                                                                      \
         else                                                                   \
         {                                                                      \
-            addwrittento += retwritevalue;                                     \
+            (addwrittento) += retwritevalue;                                   \
         }                                                                      \
     } while (0)
 
@@ -444,7 +444,7 @@ tsize_t t2p_write_pdf_trailer(T2P *, TIFF *);
         }                                                                      \
         else                                                                   \
         {                                                                      \
-            addwrittento += retwritevalue;                                     \
+            (addwrittento) += retwritevalue;                                   \
         }                                                                      \
     } while (0)
 
@@ -6474,9 +6474,9 @@ tsize_t t2p_write_pdf_xobject_stream_dict(ttile_t tile, T2P *t2p, TIFF *output)
     {                                                                          \
         if (!TIFF_FLOAT_EQ(y, 0.0f))                                           \
         {                                                                      \
-            x /= y;                                                            \
-            z /= y;                                                            \
-            y = 1.0f;                                                          \
+            (x) /= (y);                                                        \
+            (z) /= (y);                                                        \
+            (y) = 1.0f;                                                        \
         }                                                                      \
     } while (0)
 
