@@ -105,7 +105,7 @@ std::vector<uint8_t> zlibStored(const std::vector<uint8_t> &payload)
     {
         const size_t n = std::min<size_t>(payload.size() - pos, 65535);
         const bool final = pos + n == payload.size();
-        out.push_back(final ? 0x01 : 0x00);          /* BFINAL, BTYPE=00 */
+        out.push_back(final ? 0x01 : 0x00);            /* BFINAL, BTYPE=00 */
         out.push_back(static_cast<uint8_t>(n & 0xFF)); /* LEN, LE */
         out.push_back(static_cast<uint8_t>((n >> 8) & 0xFF));
         out.push_back(static_cast<uint8_t>(~n & 0xFF)); /* NLEN */
