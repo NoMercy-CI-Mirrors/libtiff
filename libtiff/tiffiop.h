@@ -1492,6 +1492,36 @@ typedef size_t TIFFIOSize_t;
 #endif
 
 /*
+ * clang 12 added the unsigned-shift-base check; older versions warn about
+ * an unknown sanitizer name.
+ */
+#if defined(__has_attribute) && defined(__clang__)
+#if __has_attribute(no_sanitize) && __clang_major__ >= 12
+/**
+ * @brief Suppress unsigned left-shift instrumentation on supported Clang
+ * functions, for bit accumulators that discard their high bits.
+ * @ingroup libtiff_private_state
+ */
+#define TIFF_NOSANITIZE_UNSIGNED_SHIFT_BASE                                    \
+    __attribute__((no_sanitize("unsigned-shift-base")))
+#else
+/**
+ * @brief Suppress unsigned left-shift instrumentation on supported Clang
+ * functions, for bit accumulators that discard their high bits.
+ * @ingroup libtiff_private_state
+ */
+#define TIFF_NOSANITIZE_UNSIGNED_SHIFT_BASE
+#endif
+#else
+/**
+ * @brief Suppress unsigned left-shift instrumentation on supported Clang
+ * functions, for bit accumulators that discard their high bits.
+ * @ingroup libtiff_private_state
+ */
+#define TIFF_NOSANITIZE_UNSIGNED_SHIFT_BASE
+#endif
+
+/*
  * Mark a deliberate fall-through to the next case label, for
  * -Wimplicit-fallthrough.  Clang does not accept a comment for this.
  */
