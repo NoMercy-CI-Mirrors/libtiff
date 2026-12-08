@@ -773,6 +773,55 @@ TEST(TiffcpConvert, Jpeg16bppYCbCrIsLossless)
 }
 #endif
 
+/* The JPEG r option (RGB output) cannot be honoured for YCbCr samples
+ * that are copied unconverted: tiffcp rejects them instead of writing
+ * YCbCr data, or YCbCr data labelled RGB. */
+TEST(TiffcpConvert, JpegRgbOptionRejectsUnconvertedYCbCr)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    for (const uint16_t bps : {uint16_t{8}, uint16_t{16}})
+    {
+        SCOPED_TRACE(std::to_string(bps) + "-bit");
+        const std::string source = "tool_tiffcp_yccr_in.tif";
+        const std::string out = "tool_tiffcp_yccr_out.tif";
+        writeYCbCr(source, bps);
+        const ToolResult result = runTiffcp({"-c", "jpeg:r", source, out});
+        EXPECT_NE(result.exitCode, 0);
+        EXPECT_NE(result.errors.find("Can't convert YCbCr image to RGB"),
+                  std::string::npos)
+            << result.errors;
+        (void)std::remove(source.c_str());
+        (void)std::remove(out.c_str());
+    }
+}
+
+/* 8-bit JPEG YCbCr input is converted to RGB when it is read, so the r
+ * option still gives RGB JPEG output. */
+TEST(TiffcpConvert, JpegRgbOptionConvertsJpegYCbCr)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    const std::string source = "tool_tiffcp_yccr8_in.tif";
+    const std::string jpeg = "tool_tiffcp_yccr8.tif";
+    const std::string rgb = "tool_tiffcp_yccr8_rgb.tif";
+    writeYCbCr(source, 8);
+    runTiffcpOk({"-c", "jpeg:95", source, jpeg});
+    ASSERT_EQ(readTag16(jpeg, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_YCBCR);
+
+    runTiffcpOk({"-c", "jpeg:r:95", jpeg, rgb});
+    EXPECT_EQ(readTag16(rgb, TIFFTAG_COMPRESSION), COMPRESSION_JPEG);
+    EXPECT_EQ(readTag16(rgb, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_RGB);
+    std::string error;
+    std::optional<DecodedImage> jpegImage = decodeRGBA(jpeg, 0, &error);
+    ASSERT_TRUE(jpegImage.has_value()) << error;
+    std::optional<DecodedImage> rgbImage = decodeRGBA(rgb, 0, &error);
+    ASSERT_TRUE(rgbImage.has_value()) << error;
+    EXPECT_TRUE(imagesClose(*jpegImage, *rgbImage, 4));
+
+    (void)std::remove(source.c_str());
+    (void)std::remove(jpeg.c_str());
+    (void)std::remove(rgb.c_str());
+}
+
 /* ------------------------ split / join pipeline ---------------------- */
 
 /* The seven uncompressed images conjoined by tiffcp-split{,-join}.sh and

@@ -1574,6 +1574,15 @@ static int tiffcp(TIFF *in, TIFF *out)
     }
     if (compression == COMPRESSION_JPEG)
     {
+        /* Only JPEG input is converted to RGB, when reading it */
+        if (ycbcr_samples && jpeg_photometric == PHOTOMETRIC_RGB)
+        {
+            fprintf(stderr,
+                    "tiffcp: %s: Can't convert YCbCr image to RGB for JPEG "
+                    "output.\n",
+                    TIFFFileName(in));
+            return FALSE;
+        }
         /* RGB samples, including YCbCr converted to RGB when reading, are
          * compressed as jpeg_photometric.  16-bit (lossless) JPEG has no
          * colour conversion. */
