@@ -1004,10 +1004,10 @@ static int fpAcc(TIFF *tif, uint8_t *cp0, tmsize_t cc)
             __m128i tmp2_1 = _mm_unpackhi_epi16(tmp0, tmp2);
             __m128i tmp2_2 = _mm_unpacklo_epi16(tmp1, tmp3);
             __m128i tmp2_3 = _mm_unpackhi_epi16(tmp1, tmp3);
-            _mm_storeu_si128((__m128i *)(cp + 4 * count + 0 * 16), tmp2_0);
-            _mm_storeu_si128((__m128i *)(cp + 4 * count + 1 * 16), tmp2_1);
-            _mm_storeu_si128((__m128i *)(cp + 4 * count + 2 * 16), tmp2_2);
-            _mm_storeu_si128((__m128i *)(cp + 4 * count + 3 * 16), tmp2_3);
+            _mm_storeu_si128((__m128i *)(cp + 4 * count), tmp2_0);
+            _mm_storeu_si128((__m128i *)(cp + 4 * count + 16), tmp2_1);
+            _mm_storeu_si128((__m128i *)(cp + 4 * count + 32), tmp2_2);
+            _mm_storeu_si128((__m128i *)(cp + 4 * count + 48), tmp2_3);
         }
     }
 #endif

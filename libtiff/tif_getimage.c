@@ -534,9 +534,9 @@ int TIFFRGBAImageBegin(TIFFRGBAImage *img, TIFF *tif, int stop,
                 goto fail_return;
             }
 
-            _TIFFmemcpy(img->redcmap, red_orig, n_color * 2);
-            _TIFFmemcpy(img->greencmap, green_orig, n_color * 2);
-            _TIFFmemcpy(img->bluecmap, blue_orig, n_color * 2);
+            _TIFFmemcpy(img->redcmap, red_orig, (tmsize_t)n_color * 2);
+            _TIFFmemcpy(img->greencmap, green_orig, (tmsize_t)n_color * 2);
+            _TIFFmemcpy(img->bluecmap, blue_orig, (tmsize_t)n_color * 2);
 
             /* fall through... */
         case PHOTOMETRIC_MINISWHITE:
@@ -2685,7 +2685,7 @@ DECLAREContigPutFunc(put16bitbwtile)
             /* use high order byte of 16bit value */
 
             *cp++ = BWmap[*wp >> 8][0];
-            pp += 2 * samplesperpixel;
+            pp += 2 * (ptrdiff_t)samplesperpixel;
             wp += samplesperpixel;
         }
         cp += toskew;
