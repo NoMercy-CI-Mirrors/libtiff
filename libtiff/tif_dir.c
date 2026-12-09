@@ -1686,7 +1686,7 @@ badvalueifd8long8:
 {
     /* Error message issued already above. */
     TIFFTagValue *tv2 = NULL;
-    int iCustom2, iC2;
+    int iCustom2;
     /* Find the existing entry for this custom value. */
     for (iCustom2 = 0; iCustom2 < td->td_customValueCount; iCustom2++)
     {
@@ -1706,11 +1706,7 @@ badvalueifd8long8:
         }
         /* Shorten list and close gap in customValues list.
          * Re-allocation of td_customValues not necessary here. */
-        td->td_customValueCount--;
-        for (iC2 = iCustom2; iC2 < td->td_customValueCount; iC2++)
-        {
-            td->td_customValues[iC2] = td->td_customValues[iC2 + 1];
-        }
+        removeCustomValue(td, iCustom2);
     }
     else
     {
