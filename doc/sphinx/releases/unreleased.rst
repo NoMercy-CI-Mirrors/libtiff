@@ -182,6 +182,10 @@ Bug fixes:
 * TIFFWriteBufferSetup(): refuse raw data buffer sizes of zero or less, and LZW:
   refuse raw data buffers smaller than five bytes
 
+* TIFFWriteBufferSetup(): refuse to replace the raw data buffer while a strip is
+  open, instead of freeing a buffer that the encoder may still use or that holds
+  unwritten data (:issue:`1110`)
+
 * PackBits: refuse encoding into a raw data buffer that is too small
 
 * SGILog: do not overrun a small raw data buffer in the encoders

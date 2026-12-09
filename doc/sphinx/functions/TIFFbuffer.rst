@@ -40,7 +40,11 @@ hold a complete tile or strip, or at least 8 kilobytes, whichever is greater. If
 the specified *buffer* is :c:macro:`NULL` (zero), then a buffer of the appropriate
 size is dynamically allocated.
 :c:func:`TIFFWriteBufferSetup` returns a non-zero value if the setup was successful
-and zero otherwise.
+and zero otherwise. While a strip is open, the call returns zero and keeps the
+current buffer, so the image is unchanged. A strip is open from the write of its
+first row until the first row of the next strip is written, or until the directory
+is written. To replace the buffer, call TIFFWriteBufferSetup() before the first row
+of the image, or after TIFFWriteDirectory() has written the directory.
 
 Diagnostics
 -----------

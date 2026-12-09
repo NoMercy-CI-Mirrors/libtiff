@@ -3419,3 +3419,124 @@ TEST(StripRead, OversizedRawBufferRoundupRejected)
 }
 
 } // namespace
+
+/* ===================================================================
+ * TIFFWriteBufferSetup while a strip is open (libtiff issue 1110)
+ * =================================================================== */
+
+/*
+ * While a strip is open the encoder can keep pointers into the raw data
+ * buffer, and some bytes may not have reached the file.  A replacement
+ * buffer is then refused with an error, and the image written afterwards must
+ * be identical to one written without the call.
+ */
+namespace
+{
+
+class WriteBufferMidStrip : public ::testing::TestWithParam<uint16_t>
+{
+};
+
+constexpr uint32_t kMidWidth = 64;
+constexpr uint32_t kMidRows = 8;
+
+uint8_t midPixel(uint32_t row, uint32_t col)
+{
+    return static_cast<uint8_t>(row * 31u + col * 7u + 3u);
+}
+
+void setMidImage(TIFF *t, uint16_t compression)
+{
+    TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kMidWidth);
+    TIFFSetField(t, TIFFTAG_IMAGELENGTH, kMidRows);
+    TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, (uint16_t)8);
+    TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, (uint16_t)1);
+    TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+    TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kMidRows);
+    TIFFSetField(t, TIFFTAG_COMPRESSION, compression);
+}
+
+bool writeMidRow(TIFF *t, uint32_t row)
+{
+    std::vector<uint8_t> line(kMidWidth);
+    for (uint32_t c = 0; c < kMidWidth; c++)
+    {
+        line[c] = midPixel(row, c);
+    }
+    return TIFFWriteScanline(t, line.data(), row, 0) == 1;
+}
+
+} // namespace
+
+TEST_P(WriteBufferMidStrip, RefusedReplacementLeavesImageUnchanged)
+{
+    const uint16_t compression = GetParam();
+    if (!TIFFIsCODECConfigured(compression))
+    {
+        GTEST_SKIP() << "codec not configured";
+    }
+
+    /* Reference: the image written with no buffer call at all. */
+    std::vector<uint8_t> reference;
+    {
+        MemoryTiff mt;
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        setMidImage(tif.get(), compression);
+        for (uint32_t r = 0; r < kMidRows; r++)
+        {
+            ASSERT_TRUE(writeMidRow(tif.get(), r)) << "row " << r;
+        }
+        tif.reset();
+        EXPECT_TRUE(cap.errors().empty());
+        reference = mt.data();
+    }
+
+    /* The same image, with the buffer replaced while the strip is open. */
+    std::vector<uint8_t> interrupted;
+    {
+        MemoryTiff mt;
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        setMidImage(tif.get(), compression);
+        for (uint32_t r = 0; r < kMidRows / 2; r++)
+        {
+            ASSERT_TRUE(writeMidRow(tif.get(), r)) << "row " << r;
+        }
+        EXPECT_EQ(TIFFWriteBufferSetup(tif.get(), nullptr, 8192), 0);
+        EXPECT_TRUE(cap.errorsContain("is open"));
+        for (uint32_t r = kMidRows / 2; r < kMidRows; r++)
+        {
+            ASSERT_TRUE(writeMidRow(tif.get(), r)) << "row " << r;
+        }
+        tif.reset();
+        interrupted = mt.data();
+    }
+    EXPECT_EQ(interrupted, reference);
+
+    /* The file reads back exactly. */
+    MemoryTiff mt;
+    mt.data() = interrupted;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> line(kMidWidth);
+    for (uint32_t r = 0; r < kMidRows; r++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), r, 0), 1)
+            << "row " << r;
+        for (uint32_t c = 0; c < kMidWidth; c++)
+        {
+            ASSERT_EQ(line[c], midPixel(r, c)) << "row " << r << " col " << c;
+        }
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(StripIO, WriteBufferMidStrip,
+                         ::testing::Values<uint16_t>(COMPRESSION_NONE,
+                                                     COMPRESSION_LZW,
+                                                     COMPRESSION_ADOBE_DEFLATE,
+                                                     COMPRESSION_PACKBITS));

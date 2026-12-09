@@ -997,6 +997,21 @@ int TIFFWriteBufferSetup(TIFF *tif, void *bp, tmsize_t size)
         return (0);
     }
 
+    /*
+     * While a strip is open, the encoder can hold pointers into the raw
+     * buffer, and some of its bytes may not have reached the file.  Replacing
+     * the buffer then leaves those pointers dangling or loses data.  Refuse
+     * instead and keep the current buffer, so the image is unchanged.
+     */
+    if (tif->tif_rawdata && (tif->tif_flags & TIFF_BUF4WRITE) &&
+        ((tif->tif_flags & TIFF_POSTENCODE) || tif->tif_rawcc > 0))
+    {
+        TIFFErrorExtR(tif, module,
+                      "Cannot replace the raw data buffer while a strip is "
+                      "open");
+        return (0);
+    }
+
     if (tif->tif_rawdata)
     {
         if (tif->tif_flags & TIFF_MYBUFFER)
