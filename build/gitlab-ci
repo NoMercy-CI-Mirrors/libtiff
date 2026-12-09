@@ -177,11 +177,15 @@ cmake_build()
         # the codecs that need external libraries are turned off, and the
         # C++ code is built against the instrumented libc++ and GoogleTest
         # in MSAN_PREFIX (default /opt/msan, as in the CI image).
-        # Automatic variables are left uninitialised, which MSan checks.
+        # The run-time hardening flags are turned off: initialising
+        # automatic variables would hide the reads MSan checks for, and
+        # with _FORTIFY_SOURCE, glibc's checking functions (such as
+        # __memcpy_chk and __read_chk), which MSan does not intercept,
+        # write memory that MSan then sees as uninitialised.
         msan_prefix=${MSAN_PREFIX:-/opt/msan}
-        opts2="-DCMAKE_PREFIX_PATH=$msan_prefix -Djpeg=OFF -Dold-jpeg=OFF -Dzlib=OFF -Dlibdeflate=OFF -Dpixarlog=OFF -Dlzma=OFF -Dzstd=OFF -Dwebp=OFF -Djbig=OFF -Dlerc=OFF"
+        opts2="-Dhardening=OFF -DCMAKE_PREFIX_PATH=$msan_prefix -Djpeg=OFF -Dold-jpeg=OFF -Dzlib=OFF -Dlibdeflate=OFF -Dpixarlog=OFF -Dlzma=OFF -Dzstd=OFF -Dwebp=OFF -Djbig=OFF -Dlerc=OFF"
         auto_var_init=""
-        msan="-fsanitize=memory -fsanitize-memory-track-origins -fno-omit-frame-pointer"
+        msan="-fsanitize=memory -fsanitize-memory-track-origins -fno-omit-frame-pointer -U_FORTIFY_SOURCE"
         CFLAGS="$msan ${CFLAGS:-}"
         CXXFLAGS="$msan -nostdinc++ -isystem $msan_prefix/include/c++/v1 ${CXXFLAGS:-}"
         LDFLAGS="-fsanitize=memory -stdlib=libc++ -L$msan_prefix/lib -Wl,-rpath,$msan_prefix/lib -lc++abi ${LDFLAGS:-}"
