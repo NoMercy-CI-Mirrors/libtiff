@@ -882,7 +882,8 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
 {
     const char *sep = "";
 
-    /* data is the allocated copy of the values, so it is aligned. */
+    /* data is always an allocated copy of the values, so it is aligned:
+     * ReadDirectory() copies values stored in the entry into it too. */
 
     switch (type)
     {
