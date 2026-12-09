@@ -1534,6 +1534,35 @@ typedef size_t TIFFIOSize_t;
 #define TIFF_NOSANITIZE_UNSIGNED_SHIFT_BASE
 #endif
 
+/**
+ * @brief Convert a byte pointer to a pointer to a wider type, where the
+ * address is known to be suitably aligned.
+ * @ingroup libtiff_private_state
+ *
+ * Use this only where the alignment holds by construction: the pointer is
+ * the start of an allocation from _TIFFmallocExt(), _TIFFcallocExt() or
+ * _TIFFreallocExt(), which is aligned for any type, an offset into one by a
+ * multiple of the element size, or a position the code has explicitly
+ * aligned. Converting a misaligned pointer is undefined behaviour; copy
+ * bytes with memcpy() instead where the alignment is not known.
+ *
+ * Converting through @c void * states the requirement where the conversion
+ * is made, and avoids the -Wcast-align warning.
+ *
+ * @param[in] type Target pointer type, such as @c uint16_t *.
+ * @param[in] ptr Pointer to convert; evaluated once.
+ */
+#define TIFF_ALIGNED_CAST(type, ptr) ((type)(void *)(ptr))
+
+/**
+ * @brief Const-qualified form of TIFF_ALIGNED_CAST().
+ * @ingroup libtiff_private_state
+ *
+ * @param[in] type Target pointer type, such as @c const uint16_t *.
+ * @param[in] ptr Pointer to convert; evaluated once.
+ */
+#define TIFF_ALIGNED_CONST_CAST(type, ptr) ((type)(const void *)(ptr))
+
 /*
  * Mark a deliberate fall-through to the next case label, for
  * -Wimplicit-fallthrough.  Clang does not accept a comment for this.

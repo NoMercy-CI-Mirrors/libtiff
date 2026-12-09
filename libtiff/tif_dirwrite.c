@@ -5873,6 +5873,7 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
     /*      Prepare buffer of actual data to write.  This includes          */
     /*      swabbing as needed.                                             */
     /* -------------------------------------------------------------------- */
+    /* Allocated, so aligned for the TIFF_ALIGNED_CAST() conversions below. */
     buf_to_write = (uint8_t *)_TIFFCheckMalloc(
         tif, count, TIFFDataWidth(datatype), "for field buffer.");
     if (!buf_to_write)
@@ -5891,8 +5892,10 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
 
         for (i = 0; i < count; i++)
         {
-            ((int32_t *)buf_to_write)[i] = (int32_t)((int64_t *)data)[i];
-            if ((int64_t)((int32_t *)buf_to_write)[i] != ((int64_t *)data)[i])
+            TIFF_ALIGNED_CAST(int32_t *, buf_to_write)
+            [i] = (int32_t)((int64_t *)data)[i];
+            if ((int64_t)TIFF_ALIGNED_CAST(int32_t *, buf_to_write)[i] !=
+                ((int64_t *)data)[i])
             {
                 _TIFFfreeExt(tif, buf_to_write);
                 TIFFErrorExtR(tif, module,
@@ -5908,8 +5911,9 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
 
         for (i = 0; i < count; i++)
         {
-            ((uint32_t *)buf_to_write)[i] = (uint32_t)((uint64_t *)data)[i];
-            if ((uint64_t)((uint32_t *)buf_to_write)[i] !=
+            TIFF_ALIGNED_CAST(uint32_t *, buf_to_write)
+            [i] = (uint32_t)((uint64_t *)data)[i];
+            if ((uint64_t)TIFF_ALIGNED_CAST(uint32_t *, buf_to_write)[i] !=
                 ((uint64_t *)data)[i])
             {
                 _TIFFfreeExt(tif, buf_to_write);
@@ -5925,8 +5929,9 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
 
         for (i = 0; i < count; i++)
         {
-            ((uint16_t *)buf_to_write)[i] = (uint16_t)((uint64_t *)data)[i];
-            if ((uint64_t)((uint16_t *)buf_to_write)[i] !=
+            TIFF_ALIGNED_CAST(uint16_t *, buf_to_write)
+            [i] = (uint16_t)((uint64_t *)data)[i];
+            if ((uint64_t)TIFF_ALIGNED_CAST(uint16_t *, buf_to_write)[i] !=
                 ((uint64_t *)data)[i])
             {
                 _TIFFfreeExt(tif, buf_to_write);
@@ -5946,15 +5951,18 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
     {
         if (TIFFDataWidth(datatype) == 2)
         {
-            TIFFSwabArrayOfShort((uint16_t *)buf_to_write, count);
+            TIFFSwabArrayOfShort(TIFF_ALIGNED_CAST(uint16_t *, buf_to_write),
+                                 count);
         }
         else if (TIFFDataWidth(datatype) == 4)
         {
-            TIFFSwabArrayOfLong((uint32_t *)buf_to_write, count);
+            TIFFSwabArrayOfLong(TIFF_ALIGNED_CAST(uint32_t *, buf_to_write),
+                                count);
         }
         else if (TIFFDataWidth(datatype) == 8)
         {
-            TIFFSwabArrayOfLong8((uint64_t *)buf_to_write, count);
+            TIFFSwabArrayOfLong8(TIFF_ALIGNED_CAST(uint64_t *, buf_to_write),
+                                 count);
         }
     }
 

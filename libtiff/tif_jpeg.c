@@ -4714,7 +4714,9 @@ static int JPEGEncode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                 bufptr[0] = (TIFF_JSAMPROW)(void *)buf;
             }
 #else
-            bufptr[0] = (TIFF_JSAMPROW)buf;
+            /* Only 8-bit data reaches here: 12-bit data is unpacked into
+             * line16 above, so TIFF_JSAMPROW is a byte pointer. */
+            bufptr[0] = (TIFF_JSAMPROW)(void *)buf;
 #endif
         }
         if (TIFFjpeg_write_scanlines(sp, bufptr, 1) != 1)
