@@ -1731,37 +1731,43 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
     }
     if (!(tif->tif_flags & TIFF_BIGTIFF))
     {
+        /* Entries are packed: the 4-byte fields are not 4-byte aligned in
+         * dirmem, so values are swapped in locals and then copied. */
         uint8_t *n;
+        uint16_t sTmp;
         uint32_t nTmp;
         TIFFDirEntry *o;
         n = (uint8_t *)dirmem;
-        *(uint16_t *)n = (uint16_t)ndir;
+        sTmp = (uint16_t)ndir;
         if (tif->tif_flags & TIFF_SWAB)
         {
-            TIFFSwabShort((uint16_t *)n);
+            TIFFSwabShort(&sTmp);
         }
+        _TIFFmemcpy(n, &sTmp, 2);
         n += 2;
         o = dir;
         for (m = 0; m < ndir; m++)
         {
-            *(uint16_t *)n = o->tdir_tag;
+            sTmp = o->tdir_tag;
             if (tif->tif_flags & TIFF_SWAB)
             {
-                TIFFSwabShort((uint16_t *)n);
+                TIFFSwabShort(&sTmp);
             }
+            _TIFFmemcpy(n, &sTmp, 2);
             n += 2;
-            *(uint16_t *)n = o->tdir_type;
+            sTmp = o->tdir_type;
             if (tif->tif_flags & TIFF_SWAB)
             {
-                TIFFSwabShort((uint16_t *)n);
+                TIFFSwabShort(&sTmp);
             }
+            _TIFFmemcpy(n, &sTmp, 2);
             n += 2;
             nTmp = (uint32_t)o->tdir_count;
-            _TIFFmemcpy(n, &nTmp, 4);
             if (tif->tif_flags & TIFF_SWAB)
             {
-                TIFFSwabLong((uint32_t *)n);
+                TIFFSwabLong(&nTmp);
             }
+            _TIFFmemcpy(n, &nTmp, 4);
             n += 4;
             /* This is correct. The data has been */
             /* swabbed previously in TIFFWriteDirectoryTagData */
@@ -1778,45 +1784,54 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
     }
     else
     {
+        /* Entries are packed: the 8-byte fields are not 8-byte aligned in
+         * dirmem, so values are swapped in locals and then copied. */
         uint8_t *n;
+        uint16_t sTmp;
+        uint64_t nTmp;
         TIFFDirEntry *o;
         n = (uint8_t *)dirmem;
-        *(uint64_t *)n = ndir;
+        nTmp = ndir;
         if (tif->tif_flags & TIFF_SWAB)
         {
-            TIFFSwabLong8((uint64_t *)n);
+            TIFFSwabLong8(&nTmp);
         }
+        _TIFFmemcpy(n, &nTmp, 8);
         n += 8;
         o = dir;
         for (m = 0; m < ndir; m++)
         {
-            *(uint16_t *)n = o->tdir_tag;
+            sTmp = o->tdir_tag;
             if (tif->tif_flags & TIFF_SWAB)
             {
-                TIFFSwabShort((uint16_t *)n);
+                TIFFSwabShort(&sTmp);
             }
+            _TIFFmemcpy(n, &sTmp, 2);
             n += 2;
-            *(uint16_t *)n = o->tdir_type;
+            sTmp = o->tdir_type;
             if (tif->tif_flags & TIFF_SWAB)
             {
-                TIFFSwabShort((uint16_t *)n);
+                TIFFSwabShort(&sTmp);
             }
+            _TIFFmemcpy(n, &sTmp, 2);
             n += 2;
-            _TIFFmemcpy(n, &o->tdir_count, 8);
+            nTmp = o->tdir_count;
             if (tif->tif_flags & TIFF_SWAB)
             {
-                TIFFSwabLong8((uint64_t *)n);
+                TIFFSwabLong8(&nTmp);
             }
+            _TIFFmemcpy(n, &nTmp, 8);
             n += 8;
             _TIFFmemcpy(n, &o->tdir_offset, 8);
             n += 8;
             o++;
         }
-        _TIFFmemcpy(n, &tif->tif_nextdiroff, 8);
+        nTmp = tif->tif_nextdiroff;
         if (tif->tif_flags & TIFF_SWAB)
         {
-            TIFFSwabLong8((uint64_t *)n);
+            TIFFSwabLong8(&nTmp);
         }
+        _TIFFmemcpy(n, &nTmp, 8);
     }
     _TIFFfreeExt(tif, dir);
     dir = NULL;
@@ -6045,10 +6060,15 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
     /* -------------------------------------------------------------------- */
     entry_type = (uint16_t)datatype;
     entry_count = (uint64_t)count;
-    memcpy(direntry_raw + 2, &entry_type, sizeof(uint16_t));
-    if (tif->tif_flags & TIFF_SWAB)
+    /* direntry_raw is a byte array, so values are swapped before they are
+     * copied into it. */
     {
-        TIFFSwabShort((uint16_t *)(direntry_raw + 2));
+        uint16_t type_value = entry_type;
+        if (tif->tif_flags & TIFF_SWAB)
+        {
+            TIFFSwabShort(&type_value);
+        }
+        memcpy(direntry_raw + 2, &type_value, sizeof(uint16_t));
     }
 
     if (!(tif->tif_flags & TIFF_BIGTIFF))
@@ -6056,32 +6076,36 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
         uint32_t value;
 
         value = (uint32_t)entry_count;
-        memcpy(direntry_raw + 4, &value, sizeof(uint32_t));
         if (tif->tif_flags & TIFF_SWAB)
         {
-            TIFFSwabLong((uint32_t *)(direntry_raw + 4));
+            TIFFSwabLong(&value);
         }
+        memcpy(direntry_raw + 4, &value, sizeof(uint32_t));
 
         value = (uint32_t)entry_offset;
-        memcpy(direntry_raw + 8, &value, sizeof(uint32_t));
         if (tif->tif_flags & TIFF_SWAB)
         {
-            TIFFSwabLong((uint32_t *)(direntry_raw + 8));
+            TIFFSwabLong(&value);
         }
+        memcpy(direntry_raw + 8, &value, sizeof(uint32_t));
     }
     else
     {
-        memcpy(direntry_raw + 4, &entry_count, sizeof(uint64_t));
-        if (tif->tif_flags & TIFF_SWAB)
-        {
-            TIFFSwabLong8((uint64_t *)(direntry_raw + 4));
-        }
+        uint64_t value;
 
-        memcpy(direntry_raw + 12, &entry_offset, sizeof(uint64_t));
+        value = entry_count;
         if (tif->tif_flags & TIFF_SWAB)
         {
-            TIFFSwabLong8((uint64_t *)(direntry_raw + 12));
+            TIFFSwabLong8(&value);
         }
+        memcpy(direntry_raw + 4, &value, sizeof(uint64_t));
+
+        value = entry_offset;
+        if (tif->tif_flags & TIFF_SWAB)
+        {
+            TIFFSwabLong8(&value);
+        }
+        memcpy(direntry_raw + 12, &value, sizeof(uint64_t));
     }
 
     /* -------------------------------------------------------------------- */

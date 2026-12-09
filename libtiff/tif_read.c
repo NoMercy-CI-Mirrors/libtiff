@@ -2450,6 +2450,33 @@ void _TIFFNoPostDecode(TIFF *tif, uint8_t *buf, tmsize_t cc)
     (void)cc;
 }
 
+/**
+ * @brief Reverse the byte order of each element of a byte buffer.
+ * @ingroup libtiff_private_image_transfers
+ *
+ * Works on bytes, so @p buf need not be aligned for the element type. The
+ * post-decode hooks below use it because they receive the caller's buffer,
+ * whose alignment is not known.
+ *
+ * @param[in,out] buf Buffer holding @p n elements.
+ * @param[in] n Number of elements.
+ * @param[in] width Element size in bytes.
+ */
+static void TIFFSwabBytesUnaligned(uint8_t *buf, tmsize_t n, size_t width)
+{
+    for (; n > 0; n--, buf += width)
+    {
+        size_t i = 0;
+        size_t j = width - 1;
+        for (; i < j; i++, j--)
+        {
+            uint8_t t = buf[i];
+            buf[i] = buf[j];
+            buf[j] = t;
+        }
+    }
+}
+
 void _TIFFSwab16BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 {
     if ((cc & 1) != 0)
@@ -2459,7 +2486,7 @@ void _TIFFSwab16BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
                         " is odd. Result might be incorrect",
                         cc);
     }
-    TIFFSwabArrayOfShort((uint16_t *)buf, cc / 2);
+    TIFFSwabBytesUnaligned(buf, cc / 2, 2);
 }
 
 void _TIFFSwab24BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
@@ -2483,7 +2510,7 @@ void _TIFFSwab32BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
                         " is not a multiple of 4. Result might be incorrect",
                         cc);
     }
-    TIFFSwabArrayOfLong((uint32_t *)buf, cc / 4);
+    TIFFSwabBytesUnaligned(buf, cc / 4, 4);
 }
 
 void _TIFFSwab64BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
@@ -2495,7 +2522,7 @@ void _TIFFSwab64BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
                         " is not a multiple of 8. Result might be incorrect",
                         cc);
     }
-    TIFFSwabArrayOfDouble((double *)buf, cc / 8);
+    TIFFSwabBytesUnaligned(buf, cc / 8, 8);
 }
 
 /* Checks that the byte count passed to a byte-swapping postdecode function
