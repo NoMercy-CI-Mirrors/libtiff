@@ -456,13 +456,13 @@ tsize_t t2p_write_pdf_trailer(T2P *, TIFF *);
 
 static void t2p_disable(TIFF *tif)
 {
-    T2P *t2p = (T2P *)TIFFClientdata(tif);
+    T2P *t2p = TIFF_ALIGNED_CAST(T2P *, TIFFClientdata(tif));
     t2p->outputdisable = 1;
 }
 
 static void t2p_enable(TIFF *tif)
 {
-    T2P *t2p = (T2P *)TIFFClientdata(tif);
+    T2P *t2p = TIFF_ALIGNED_CAST(T2P *, TIFFClientdata(tif));
     t2p->outputdisable = 0;
 }
 
@@ -513,7 +513,7 @@ static tmsize_t t2p_readproc(thandle_t handle, tdata_t data, tmsize_t size)
 
 static tmsize_t t2p_writeproc(thandle_t handle, tdata_t data, tmsize_t size)
 {
-    T2P *t2p = (T2P *)handle;
+    T2P *t2p = TIFF_ALIGNED_CAST(T2P *, handle);
     if (t2p->outputdisable <= 0 && t2p->outputfile)
     {
         tsize_t written =
@@ -526,7 +526,7 @@ static tmsize_t t2p_writeproc(thandle_t handle, tdata_t data, tmsize_t size)
 
 static uint64_t t2p_seekproc(thandle_t handle, uint64_t offset, int whence)
 {
-    T2P *t2p = (T2P *)handle;
+    T2P *t2p = TIFF_ALIGNED_CAST(T2P *, handle);
     if (t2p->outputdisable <= 0 && t2p->outputfile != stdout && t2p->outputfile)
     {
         return (uint64_t)_TIFF_fseek_f(t2p->outputfile, (_TIFF_off_t)offset,
@@ -537,7 +537,7 @@ static uint64_t t2p_seekproc(thandle_t handle, uint64_t offset, int whence)
 
 static int t2p_closeproc(thandle_t handle)
 {
-    T2P *t2p = (T2P *)handle;
+    T2P *t2p = TIFF_ALIGNED_CAST(T2P *, handle);
     return fclose(t2p->outputfile);
 }
 

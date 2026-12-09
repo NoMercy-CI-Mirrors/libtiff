@@ -1543,9 +1543,11 @@ typedef size_t TIFFIOSize_t;
  * the start of an allocation from _TIFFmallocExt(), _TIFFcallocExt() or
  * _TIFFreallocExt(), which is aligned for any type, an offset into one by a
  * multiple of the element size, a pointer to the first member of an
- * allocated structure being converted to the structure, or a position the
- * code has explicitly aligned. Converting a misaligned pointer is undefined
- * behaviour; copy bytes with memcpy() instead where the alignment is not known.
+ * allocated structure being converted to the structure, a client data
+ * handle (thandle_t) holding the pointer that was given to TIFFClientOpen(),
+ * or a position the code has explicitly aligned. Converting a misaligned
+ * pointer is undefined behaviour; copy bytes with memcpy() instead where the
+ * alignment is not known.
  *
  * Converting through @c void * states the requirement where the conversion
  * is made, and avoids the -Wcast-align warning.
