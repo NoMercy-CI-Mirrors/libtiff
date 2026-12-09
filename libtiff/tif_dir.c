@@ -2372,6 +2372,15 @@ void _TIFFResetTifDirAndInitStrileCounters(TIFFDirectory *td)
     td->td_tilesize = (tmsize_t)-1; /* invalidate tilezize */
 }
 
+void _TIFFSetStrileArrayCapacity(TIFFDirectory *td, const uint64_t *other,
+                                 uint32_t n)
+{
+    if (other == NULL || td->td_stripoffsetbyteallocsize > n)
+    {
+        td->td_stripoffsetbyteallocsize = n;
+    }
+}
+
 /*
  * Release storage associated with a directory.
  */
@@ -2426,6 +2435,7 @@ void TIFFFreeDirectory(TIFF *tif)
         _TIFFfreeExt(tif, tif->tif_dir.td_dirdatasize_offsets);
         tif->tif_dir.td_dirdatasize_offsets = NULL;
         tif->tif_dir.td_dirdatasize_Noffsets = 0;
+        tif->tif_dir.td_dirdatasize_Nalloc = 0;
     }
     tif->tif_dir.td_iswrittentofile = FALSE;
     /* Note: tif->tif_dir structure is set to zero in TIFFDefaultDirectory() */
