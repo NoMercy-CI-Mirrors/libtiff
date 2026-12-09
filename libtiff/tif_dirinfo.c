@@ -1001,7 +1001,7 @@ const TIFFField *TIFFFindField(TIFF *tif, uint32_t tag, TIFFDataType dt)
 {
     TIFFField key = {0, 0, 0, TIFF_NOTYPE, 0,   TIFF_SETGET_UNDEFINED,
                      0, 0, 0, NULL,        NULL};
-    TIFFField *pkey = &key;
+    const TIFFField *pkey = &key;
     const TIFFField **ret;
     if (tif->tif_foundfield && tif->tif_foundfield->field_tag == tag &&
         (dt == TIFF_ANY || dt == tif->tif_foundfield->field_type))
@@ -1047,7 +1047,7 @@ static const TIFFField *_TIFFFindFieldByName(TIFF *tif, const char *field_name,
 {
     TIFFField key = {0, 0, 0, TIFF_NOTYPE, 0,   TIFF_SETGET_UNDEFINED,
                      0, 0, 0, NULL,        NULL};
-    TIFFField *pkey = &key;
+    const TIFFField *pkey = &key;
     const TIFFField *const *ret;
     if (tif->tif_foundfield &&
         streq(tif->tif_foundfield->field_name, field_name) &&
