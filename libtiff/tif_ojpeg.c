@@ -1078,7 +1078,7 @@ int TIFFInitOJPEG(TIFF *tif, int scheme)
     tif->tif_encodestrip = OJPEGEncode;
     tif->tif_encodetile = OJPEGEncode;
     tif->tif_cleanup = OJPEGCleanup;
-    tif->tif_data = (uint8_t *)sp;
+    tif->tif_data = sp;
     /* tif tag methods */
     sp->vgetparent = tif->tif_tagmethods.vgetfield;
     tif->tif_tagmethods.vgetfield = OJPEGVGetField;

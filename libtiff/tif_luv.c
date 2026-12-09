@@ -3243,7 +3243,7 @@ int TIFFInitSGILog(TIFF *tif, int scheme)
     /*
      * Allocate state block so tag methods have storage to record values.
      */
-    tif->tif_data = (uint8_t *)_TIFFmallocExt(tif, sizeof(LogLuvState));
+    tif->tif_data = _TIFFmallocExt(tif, sizeof(LogLuvState));
     if (tif->tif_data == NULL)
     {
         goto bad;

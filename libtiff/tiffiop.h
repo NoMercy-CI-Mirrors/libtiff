@@ -678,8 +678,13 @@ struct tiff
     /**
      * @brief Codec-private storage; allocation and cleanup follow the selected
      * codec.
+     *
+     * Holds the codec's state structure, allocated with _TIFFmallocExt() or
+     * _TIFFcallocExt() and so aligned for any type. Declared @c void * so
+     * that codecs can convert it to their state type without a cast that
+     * increases the required alignment.
      */
-    uint8_t *tif_data;
+    void *tif_data;
     /* input/output buffering */
     /**
      * @brief Raw buffer; ownership/mapping follow TIFF_MYBUFFER and

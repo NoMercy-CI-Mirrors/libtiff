@@ -5540,7 +5540,7 @@ int TIFFInitJPEG(TIFF *tif, int scheme)
     /*
      * Allocate state block so tag methods have storage to record values.
      */
-    tif->tif_data = (uint8_t *)_TIFFmallocExt(tif, sizeof(JPEGState));
+    tif->tif_data = _TIFFmallocExt(tif, sizeof(JPEGState));
 
     if (tif->tif_data == NULL)
     {
