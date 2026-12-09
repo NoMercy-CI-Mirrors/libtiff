@@ -476,7 +476,10 @@ static int LZWPreDecode(TIFF *tif, uint16_t s)
 #define GetNextData(nextdata, bp) memcpy(&nextdata, bp, sizeof(nextdata))
 #elif SIZEOF_WORDTYPE == 8
 #if defined(_M_X64)
-#define GetNextData(nextdata, bp) nextdata = _byteswap_uint64(*(uint64_t *)(bp))
+/* bp can be at any byte of the input, so copy rather than dereference. */
+#define GetNextData(nextdata, bp)                                              \
+    memcpy(&(nextdata), bp, sizeof(nextdata));                                 \
+    (nextdata) = _byteswap_uint64(nextdata)
 #elif defined(__GNUC__)
 #define GetNextData(nextdata, bp)                                              \
     memcpy(&(nextdata), bp, sizeof(nextdata));                                 \
@@ -490,8 +493,10 @@ static int LZWPreDecode(TIFF *tif, uint16_t s)
 #endif
 #elif SIZEOF_WORDTYPE == 4
 #if defined(_M_X86)
+/* bp can be at any byte of the input, so copy rather than dereference. */
 #define GetNextData(nextdata, bp)                                              \
-    nextdata = _byteswap_ulong(*(unsigned long *)(bp))
+    memcpy(&(nextdata), bp, sizeof(nextdata));                                 \
+    (nextdata) = _byteswap_ulong(nextdata)
 #elif defined(__GNUC__)
 #define GetNextData(nextdata, bp)                                              \
     memcpy(&nextdata, bp, sizeof(nextdata));                                   \

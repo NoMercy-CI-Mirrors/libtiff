@@ -1535,16 +1535,17 @@ typedef size_t TIFFIOSize_t;
 #endif
 
 /**
- * @brief Convert a byte pointer to a pointer to a wider type, where the
- * address is known to be suitably aligned.
+ * @brief Convert a pointer to a pointer to a type that needs more
+ * alignment, where the address is known to be suitably aligned.
  * @ingroup libtiff_private_state
  *
  * Use this only where the alignment holds by construction: the pointer is
  * the start of an allocation from _TIFFmallocExt(), _TIFFcallocExt() or
  * _TIFFreallocExt(), which is aligned for any type, an offset into one by a
- * multiple of the element size, or a position the code has explicitly
- * aligned. Converting a misaligned pointer is undefined behaviour; copy
- * bytes with memcpy() instead where the alignment is not known.
+ * multiple of the element size, a pointer to the first member of an
+ * allocated structure being converted to the structure, or a position the
+ * code has explicitly aligned. Converting a misaligned pointer is undefined
+ * behaviour; copy bytes with memcpy() instead where the alignment is not known.
  *
  * Converting through @c void * states the requirement where the conversion
  * is made, and avoids the -Wcast-align warning.
