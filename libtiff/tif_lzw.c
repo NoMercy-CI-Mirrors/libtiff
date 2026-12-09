@@ -2049,8 +2049,8 @@ bad:
  * without a bounds check; does not advance bp. The portable variants
  * evaluate bp once per byte, and the memcpy/bswap variants expand to two
  * statements, so bp must be free of side effects and the macro must be used
- * inside braces. The _M_X64/_M_X86 variants dereference bp through a
- * wider pointer type, i.e. an unaligned load.
+ * inside braces. bp need not be aligned: every variant reads it one byte at
+ * a time or with memcpy(), never through a wider pointer.
  *
  * @param[in,out] nextdata Unsigned WordType lvalue that receives the word.
  * @param[in] bp Byte pointer to at least SIZEOF_WORDTYPE readable bytes.
