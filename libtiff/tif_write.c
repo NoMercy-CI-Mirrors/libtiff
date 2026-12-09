@@ -880,7 +880,10 @@ int TIFFSetupStrips(TIFF *tif)
     if (td->td_stripoffset_p == NULL || td->td_stripbytecount_p == NULL)
     {
         /* The capacity of the array that was allocated, if any. */
-        td->td_stripoffsetbyteallocsize = td->td_nstrips;
+        td->td_stripoffsetbyteallocsize =
+            td->td_stripoffset_p == NULL && td->td_stripbytecount_p == NULL
+                ? 0
+                : td->td_nstrips;
         return (0);
     }
     td->td_stripoffsetbyteallocsize = td->td_nstrips;

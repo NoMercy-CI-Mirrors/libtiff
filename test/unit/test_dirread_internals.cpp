@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -154,8 +155,19 @@ TEST(StrileArrayCapacity, MatchesStripCountInEveryLoadingMode)
 
 TEST(StrileArrayCapacity, MatchesStripCountAfterChopping)
 {
+    /* A single strip of twice the configured strip size (at least two
+     * rows), which reading with chopping splits. */
+    constexpr uint32_t kWidth = 128;
+    constexpr uint64_t kMaxBytes = 64 * 1024 * 1024;
+    const uint64_t rows =
+        std::max<uint64_t>(2, 2 * (uint64_t)STRIP_SIZE_DEFAULT / kWidth);
+    if (rows * kWidth > kMaxBytes)
+    {
+        GTEST_SKIP() << "STRIP_SIZE_DEFAULT is too large for this test";
+    }
     tifftest::MemoryTiff mem;
-    ASSERT_NO_FATAL_FAILURE(writeStrips(mem, 128, 8192, 8192));
+    ASSERT_NO_FATAL_FAILURE(
+        writeStrips(mem, kWidth, (uint32_t)rows, (uint32_t)rows));
     TIFF *tif = mem.open("rC");
     ASSERT_NE(tif, nullptr);
     ASSERT_GT(tif->tif_dir.td_nstrips, 1u);
@@ -211,6 +223,31 @@ TEST(StrileArrayCapacity, FollowsStripsAddedWhileWriting)
     }
     EXPECT_EQ(tif->tif_dir.td_nstrips, 6u);
     EXPECT_EQ(tif->tif_dir.td_stripoffsetbyteallocsize, 6u);
+    TIFFClose(tif);
+}
+
+TEST(StrileArrayCapacity, IsZeroWhenNeitherArrayIsAllocated)
+{
+    /* Each strile array needs 8 * 1024 bytes, above the single allocation
+     * limit, so TIFFSetupStrips() allocates neither. */
+    tifftest::ErrorCapture cap;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(cap.options(), 4096);
+    tifftest::MemoryTiff mem;
+    TIFF *tif = mem.open("w", cap.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1u), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1024u), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, uint16_t{8}), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC,
+                           uint16_t{PHOTOMETRIC_MINISBLACK}),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1u), 1);
+    uint8_t row[1] = {0};
+    EXPECT_EQ(TIFFWriteScanline(tif, row, 0, 0), -1);
+    EXPECT_FALSE(cap.errors().empty());
+    EXPECT_EQ(tif->tif_dir.td_stripoffset_p, nullptr);
+    EXPECT_EQ(tif->tif_dir.td_stripbytecount_p, nullptr);
+    EXPECT_EQ(tif->tif_dir.td_stripoffsetbyteallocsize, 0u);
     TIFFClose(tif);
 }
 
@@ -291,10 +328,16 @@ TEST(IfdDataRanges, RecordsOnlyWhileThereIsRoom)
     EXPECT_EQ(ranges[0].offset, 1000u);
     EXPECT_EQ(ranges[0].length, 16u);
 
-    /* No room for a second range: rejected, and nothing is written. */
+    EXPECT_EQ(tif.tif_dir.td_dirdatasize_read, 16u);
+
+    /* No room for a second range: rejected, and nothing is changed. */
     tifftest::GlobalDiagnostics diags;
+    dp.tdir_offset.toff_long = 2000;
     EXPECT_FALSE(EvaluateIFDdatasizeReading(&tif, &dp));
     EXPECT_EQ(tif.tif_dir.td_dirdatasize_Noffsets, 1u);
+    EXPECT_EQ(tif.tif_dir.td_dirdatasize_read, 16u);
+    EXPECT_EQ(ranges[0].offset, 1000u);
+    EXPECT_EQ(ranges[0].length, 16u);
     EXPECT_TRUE(tifftest::GlobalDiagnostics::errorsContain(
         "Too many IFD entries with external data"));
 }

@@ -6426,7 +6426,6 @@ static bool EvaluateIFDdatasizeReading(TIFF *tif, TIFFDirEntry *dp)
                           "Too large IFD data size");
             return false;
         }
-        tif->tif_dir.td_dirdatasize_read += datalength;
         uint64_t offset;
         if (!(tif->tif_flags & TIFF_BIGTIFF))
         {
@@ -6454,6 +6453,7 @@ static bool EvaluateIFDdatasizeReading(TIFF *tif, TIFFDirEntry *dp)
                           "Too many IFD entries with external data");
             return false;
         }
+        tif->tif_dir.td_dirdatasize_read += datalength;
         tif->tif_dir
             .td_dirdatasize_offsets[tif->tif_dir.td_dirdatasize_Noffsets]
             .offset = offset;
