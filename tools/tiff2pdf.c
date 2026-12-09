@@ -3496,9 +3496,11 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
             {
                 buffer = samplebuffer;
             }
-            if (!TIFFReadRGBAImageOriented(input, t2p->tiff_width,
-                                           t2p->tiff_length, (uint32_t *)buffer,
-                                           ORIENTATION_TOPLEFT, 0))
+            if (!TIFFReadRGBAImageOriented(
+                    input, t2p->tiff_width, t2p->tiff_length,
+                    /* reallocated above */
+                    TIFF_ALIGNED_CAST(uint32_t *, buffer), ORIENTATION_TOPLEFT,
+                    0))
             {
                 TIFFError(TIFF2PDF_MODULE,
                           "Can't use TIFFReadRGBAImageOriented to extract RGB "
