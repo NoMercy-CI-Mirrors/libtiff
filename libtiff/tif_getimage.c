@@ -2213,7 +2213,8 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
  *
  * Copies w into a local counter and, for each group of up to 8 pixels,
  * runs op1 once followed by op2 once per pixel. w is evaluated once and is
- * not modified. Expands to a braced block declaring a local _x.
+ * not modified. Expands to a single do { } while (0) statement declaring a
+ * local _x.
  *
  * @param[in] w Pixel count for the row.
  * @param[in] op1 Statement run once before each group, or NOP.
@@ -2240,7 +2241,8 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
  *
  * Copies w into a local counter and, for each group of up to 4 pixels,
  * runs op1 once followed by op2 once per pixel. w is evaluated once and is
- * not modified. Expands to a braced block declaring a local _x.
+ * not modified. Expands to a single do { } while (0) statement declaring a
+ * local _x.
  *
  * @param[in] w Pixel count for the row.
  * @param[in] op1 Statement run once before each group, or NOP.
@@ -2267,7 +2269,8 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
  *
  * Copies w into a local counter and, for each group of up to 2 pixels,
  * runs op1 once followed by op2 once per pixel. w is evaluated once and is
- * not modified. Expands to a braced block declaring a local _x.
+ * not modified. Expands to a single do { } while (0) statement declaring a
+ * local _x.
  *
  * @param[in] w Pixel count for the row.
  * @param[in] op1 Statement run once before each group, or NOP.
@@ -3843,7 +3846,8 @@ DECLAREContigPutFunc(putcontig8bitCIELab16)
  *
  * Converts luma Y with the chroma values in the enclosing locals Cb and Cr
  * through img->ycbcr and assigns the packed result to dst. Expands to a
- * braced block declaring locals r, g and b; each operand is evaluated once.
+ * single do { } while (0) statement declaring locals r, g and b; each
+ * operand is evaluated once.
  *
  * @param[out] dst Lvalue receiving the packed output word.
  * @param[in] Y Luma sample value.
