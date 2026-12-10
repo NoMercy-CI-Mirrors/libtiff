@@ -516,7 +516,7 @@ static int TIFFSeek(TIFF *tif, uint32_t row, uint16_t sample)
      * Do we want to treat this strip as one whole chunk or
      * read it a few lines at a time?
      */
-#if defined(CHUNKY_STRIP_READ_SUPPORT)
+#ifdef CHUNKY_STRIP_READ_SUPPORT
     whole_strip = TIFFGetStrileByteCount(tif, strip) < 10 || isMapped(tif);
     if (td->td_compression == COMPRESSION_LERC ||
         td->td_compression == COMPRESSION_JBIG)
@@ -561,7 +561,7 @@ static int TIFFSeek(TIFF *tif, uint32_t row, uint16_t sample)
                 return (0);
             }
         }
-#if defined(CHUNKY_STRIP_READ_SUPPORT)
+#ifdef CHUNKY_STRIP_READ_SUPPORT
         else
         {
             if (!TIFFFillStripPartial(tif, strip, read_ahead, 1))
@@ -572,7 +572,7 @@ static int TIFFSeek(TIFF *tif, uint32_t row, uint16_t sample)
 #endif
     }
 
-#if defined(CHUNKY_STRIP_READ_SUPPORT)
+#ifdef CHUNKY_STRIP_READ_SUPPORT
     /*
     ** If we already have some data loaded, do we need to read some more?
     */

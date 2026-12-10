@@ -475,7 +475,7 @@ static int LZWPreDecode(TIFF *tif, uint16_t s)
 #if WORDS_BIGENDIAN
 #define GetNextData(nextdata, bp) memcpy(&nextdata, bp, sizeof(nextdata))
 #elif SIZEOF_WORDTYPE == 8
-#if defined(_M_X64)
+#ifdef _M_X64
 /* bp can be at any byte of the input, so copy rather than dereference. */
 #define GetNextData(nextdata, bp)                                              \
     memcpy(&(nextdata), bp, sizeof(nextdata));                                 \
@@ -492,7 +492,7 @@ static int LZWPreDecode(TIFF *tif, uint16_t s)
                (((uint64_t)bp[6]) << 8) | (((uint64_t)bp[7]))
 #endif
 #elif SIZEOF_WORDTYPE == 4
-#if defined(_M_X86)
+#ifdef _M_X86
 /* bp can be at any byte of the input, so copy rather than dereference. */
 #define GetNextData(nextdata, bp)                                              \
     memcpy(&(nextdata), bp, sizeof(nextdata));                                 \

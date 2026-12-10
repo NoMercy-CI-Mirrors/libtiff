@@ -1288,7 +1288,7 @@ struct TIFFOpenOptions
   Windows read/write APIs support only 'unsigned int' rather than 'size_t'.
   Windows off_t is only 32-bit, even in 64-bit builds.
 */
-#if defined(HAVE_FSEEKO)
+#ifdef HAVE_FSEEKO
 /*
   Use fseeko() and ftello() if they are available since they use
   'off_t' rather than 'long'.  It is wrong to use fseeko() and
@@ -1300,7 +1300,7 @@ struct TIFFOpenOptions
   does not distribute the CRT (it is supplied by Microsoft) so the correct CRT
   must be available on the target computer in order for the program to run.
 */
-#if defined(HAVE_FSEEKO)
+#ifdef HAVE_FSEEKO
 /**
  * @brief Map stream seeking to the available large-file stdio interface.
  * @ingroup libtiff_private_state
@@ -1503,7 +1503,7 @@ typedef size_t TIFFIOSize_t;
  * 13 on clang 12.
  */
 #if defined(__has_attribute) && defined(__clang__)
-#if defined(__apple_build_version__)
+#ifdef __apple_build_version__
 #define TIFF_CLANG_HAS_UNSIGNED_SHIFT_BASE (__clang_major__ >= 13)
 #else
 #define TIFF_CLANG_HAS_UNSIGNED_SHIFT_BASE (__clang_major__ >= 12)
@@ -1661,7 +1661,7 @@ typedef size_t TIFFIOSize_t;
 #define TIFF_ANALYZER_IGNORE_END
 #endif
 
-#if defined(__cplusplus)
+#ifdef __cplusplus
 extern "C"
 {
 #endif
@@ -3698,7 +3698,7 @@ extern "C"
     _TIFFReadDirEntryCheckedRational(TIFF *tif, TIFFDirEntry *direntry,
                                      double *value);
 
-#if defined(__cplusplus)
+#ifdef __cplusplus
 }
 #endif
 #endif /* _TIFFIOP_ */

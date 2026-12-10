@@ -241,7 +241,7 @@ int get_viewport(double, double, double, double, double *, double *, int);
 int exportMaskedImage(FILE *, double, double, double, double, int, int, double,
                       double, double, int, int);
 
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
 tsize_t Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
                            const uint8_t *raw_p, tsize_t raw_l);
 #endif
@@ -2756,7 +2756,7 @@ static int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     unsigned char *buf_data, *cp;
     tsize_t chunk_size, byte_count;
 
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
     tsize_t ascii85_l;      /* Length, in bytes, of ascii85_p[] data */
     uint8_t *ascii85_p = 0; /* Holds ASCII85 encoded data */
 #endif
@@ -2824,7 +2824,7 @@ static int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         return (FALSE);
     }
 
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
     if (ascii85)
     {
         tmsize_t ascii85_size;
@@ -2962,7 +2962,7 @@ static int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 
         if (ascii85)
         {
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
             ascii85_l = Ascii85EncodeBlock(ascii85_p, 1, buf_data, byte_count);
 
             if (ascii85_l > 0)
@@ -3000,7 +3000,7 @@ static int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             }
             putc('\n', fd);
         }
-#if !defined(EXP_ASCII85ENCODER)
+#ifndef EXP_ASCII85ENCODER
         else
         {
             Ascii85Flush(fd);
@@ -3008,7 +3008,7 @@ static int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 #endif
     }
 
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
     if (ascii85_p)
     {
         _TIFFfree(ascii85_p);
@@ -3420,7 +3420,7 @@ void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     tsize_t stripsize = TIFFStripSize(tif);
     tstrip_t s;
 
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
     tsize_t ascii85_l;      /* Length, in bytes, of ascii85_p[] data */
     uint8_t *ascii85_p = 0; /* Holds ASCII85 encoded data */
 #endif
@@ -3439,7 +3439,7 @@ void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     // FIXME
     memset(tf_buf, 0, (size_t)stripsize);
 
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
     if (ascii85)
     {
         tmsize_t ascii85_size;
@@ -3511,7 +3511,7 @@ void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         }
         if (ascii85)
         {
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
             if (alpha)
             {
                 int adjust, i;
@@ -3578,7 +3578,7 @@ void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             fputs(">\n", fd);
         }
     }
-#if !defined(EXP_ASCII85ENCODER)
+#ifndef EXP_ASCII85ENCODER
     else
     {
         Ascii85Flush(fd);
@@ -3605,7 +3605,7 @@ void PSRawDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     unsigned char *cp, c;
     tstrip_t s;
 
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
     tsize_t ascii85_l;      /* Length, in bytes, of ascii85_p[] data */
     uint8_t *ascii85_p = 0; /* Holds ASCII85 encoded data */
 #endif
@@ -3647,7 +3647,7 @@ void PSRawDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         return;
     }
 
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
     if (ascii85)
     {
         tmsize_t ascii85_size;
@@ -3713,7 +3713,7 @@ void PSRawDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         else
         {
             Ascii85Init();
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
             ascii85_l = Ascii85EncodeBlock(ascii85_p, 1, tf_buf, cc);
 
             if (ascii85_l > 0)
@@ -3731,7 +3731,7 @@ void PSRawDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     }
     _TIFFfree((char *)tf_buf);
 
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
     if (ascii85_p)
     {
         _TIFFfree(ascii85_p);
@@ -3818,7 +3818,7 @@ void Ascii85Flush(FILE *fd)
     }
     fputs("~>\n", fd);
 }
-#if defined(EXP_ASCII85ENCODER)
+#ifdef EXP_ASCII85ENCODER
 
 #define A85BREAKCNTR ascii85breaklen
 #define A85BREAKLEN (2 * MAXLINE)
