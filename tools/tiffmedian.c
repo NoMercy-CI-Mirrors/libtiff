@@ -1054,12 +1054,13 @@ static void quant(TIFF *local_in, TIFF *local_out)
 }
 
 #define SWAP(type, a, b)                                                       \
+    do                                                                         \
     {                                                                          \
         type p;                                                                \
         p = a;                                                                 \
         (a) = b;                                                               \
         (b) = p;                                                               \
-    }
+    } while (0)
 
 #define GetInputLine(tif, row, bad)                                            \
     do                                                                         \
@@ -1075,7 +1076,7 @@ static void quant(TIFF *local_in, TIFF *local_out)
             *nextptr++ = *inptr++;                                             \
             inptr += samplesperpixel - 3;                                      \
         }                                                                      \
-    } while (0);
+    } while (0)
 #define GetComponent(raw, cshift, c)                                           \
     do                                                                         \
     {                                                                          \
@@ -1086,7 +1087,7 @@ static void quant(TIFF *local_in, TIFF *local_out)
             (cshift) = MAX_COLOR - 1;                                          \
         (c) = cshift;                                                          \
         (cshift) >>= COLOR_SHIFT;                                              \
-    } while (0);
+    } while (0)
 
 static void quant_fsdither(TIFF *local_in, TIFF *local_out)
 {

@@ -247,13 +247,16 @@ tsize_t Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
 #endif
 
 #define CHECK_DOUBLE_TO_INT32(functionName, paraString, val)                   \
-    if ((val) < INT32_MIN || (val) > INT32_MAX)                                \
+    do                                                                         \
     {                                                                          \
-        TIFFError("Error in " functionName,                                    \
-                  " %s = %f, which is out of int32_t range. Aborting",         \
-                  paraString, val);                                            \
-        return (-1);                                                           \
-    }
+        if ((val) < INT32_MIN || (val) > INT32_MAX)                            \
+        {                                                                      \
+            TIFFError("Error in " functionName,                                \
+                      " %s = %f, which is out of int32_t range. Aborting",     \
+                      paraString, val);                                        \
+            return (-1);                                                       \
+        }                                                                      \
+    } while (0)
 
 static void usage(int) TIFF_ATTRIBUTE((__noreturn__));
 
@@ -3165,11 +3168,14 @@ void PSColorSeparatePreamble(FILE *fd, uint32_t w, uint32_t h, int nc)
 }
 
 #define DOBREAK(len, howmany, fd)                                              \
-    if (((len) -= (howmany)) <= 0)                                             \
+    do                                                                         \
     {                                                                          \
-        putc('\n', fd);                                                        \
-        (len) = MAXLINE - (howmany);                                           \
-    }
+        if (((len) -= (howmany)) <= 0)                                         \
+        {                                                                      \
+            putc('\n', fd);                                                    \
+            (len) = MAXLINE - (howmany);                                       \
+        }                                                                      \
+    } while (0)
 
 static inline void puthex(unsigned int c, FILE *fd)
 {

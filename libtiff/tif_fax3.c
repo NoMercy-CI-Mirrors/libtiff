@@ -647,12 +647,13 @@ RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
 }
 
 #define SWAP(t, a, b)                                                          \
+    do                                                                         \
     {                                                                          \
         t x;                                                                   \
         x = (a);                                                               \
         (a) = (b);                                                             \
         (b) = x;                                                               \
-    }
+    } while (0)
 /*
  * Decode the requested amount of G3 2D-encoded data.
  */
@@ -772,18 +773,24 @@ RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
 #undef SWAP
 
 #define FILL(n, cp)                                                            \
-    for (int32_t ifill = 0; ifill < (n); ++ifill)                              \
+    do                                                                         \
     {                                                                          \
-        (cp)[ifill] = 0xff;                                                    \
-    }                                                                          \
-    (cp) += (n);
+        for (int32_t ifill = 0; ifill < (n); ++ifill)                          \
+        {                                                                      \
+            (cp)[ifill] = 0xff;                                                \
+        }                                                                      \
+        (cp) += (n);                                                           \
+    } while (0)
 
 #define ZERO(n, cp)                                                            \
-    for (int32_t izero = 0; izero < (n); ++izero)                              \
+    do                                                                         \
     {                                                                          \
-        (cp)[izero] = 0;                                                       \
-    }                                                                          \
-    (cp) += (n);
+        for (int32_t izero = 0; izero < (n); ++izero)                          \
+        {                                                                      \
+            (cp)[izero] = 0;                                                   \
+        }                                                                      \
+        (cp) += (n);                                                           \
+    } while (0)
 
 /*
  * Bit-fill a row according to the white/black
@@ -1108,6 +1115,7 @@ static int Fax3SetupState(TIFF *tif)
  */
 
 #define Fax3FlushBits(tif, sp)                                                 \
+    do                                                                         \
     {                                                                          \
         if ((tif)->tif_rawcc >= (tif)->tif_rawdatasize)                        \
         {                                                                      \
@@ -1117,7 +1125,7 @@ static int Fax3SetupState(TIFF *tif)
         *(tif)->tif_rawcp++ = (uint8_t)(sp)->data;                             \
         (tif)->tif_rawcc++;                                                    \
         (sp)->data = 0, (sp)->bit = 8;                                         \
-    }
+    } while (0)
 #define _FlushBits(tif)                                                        \
     {                                                                          \
         if ((tif)->tif_rawcc >= (tif)->tif_rawdatasize)                        \
@@ -1138,6 +1146,7 @@ static int Fax3SetupState(TIFF *tif)
 static const int _msbmask[9] = {0x00, 0x01, 0x03, 0x07, 0x0f,
                                 0x1f, 0x3f, 0x7f, 0xff};
 #define _PutBits(tif, bits, length)                                            \
+    do                                                                         \
     {                                                                          \
         while ((length) > bit)                                                 \
         {                                                                      \
@@ -1155,7 +1164,7 @@ static const int _msbmask[9] = {0x00, 0x01, 0x03, 0x07, 0x0f,
         bit -= (length);                                                       \
         if (bit == 0)                                                          \
             _FlushBits(tif);                                                   \
-    }
+    } while (0)
 
 /*
  * Write a variable-length bit-value to
@@ -2500,12 +2509,13 @@ int TIFFInitCCITTFax3(TIFF *tif, int scheme)
  */
 
 #define SWAP(t, a, b)                                                          \
+    do                                                                         \
     {                                                                          \
         t x;                                                                   \
         x = (a);                                                               \
         (a) = (b);                                                             \
         (b) = x;                                                               \
-    }
+    } while (0)
 /*
  * Decode the requested amount of G4-encoded data.
  */

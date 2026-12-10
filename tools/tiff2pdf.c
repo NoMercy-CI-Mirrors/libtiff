@@ -4479,7 +4479,6 @@ int t2p_process_ojpeg_tables(T2P *t2p, TIFF *input)
         {
             ojpegdata[t2p->pdf_ojpegdatalength] |=
                 (unsigned char)(h_samp << 4 & 0xf0);
-            ;
             ojpegdata[t2p->pdf_ojpegdatalength++] |=
                 (unsigned char)(v_samp & 0x0f);
         }

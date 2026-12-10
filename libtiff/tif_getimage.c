@@ -2220,6 +2220,7 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
  * @param[in] op2 Per-pixel statement; it may modify local cursors.
  */
 #define UNROLL8(w, op1, op2)                                                   \
+    do                                                                         \
     {                                                                          \
         uint32_t _x;                                                           \
         for (_x = w; _x >= 8; _x -= 8)                                         \
@@ -2232,7 +2233,7 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
             op1;                                                               \
             CASE8(_x, op2);                                                    \
         }                                                                      \
-    }
+    } while (0)
 /**
  * @brief Traverse complete four-pixel groups and their remainder.
  * @ingroup libtiff_private_rgba
@@ -2246,6 +2247,7 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
  * @param[in] op2 Per-pixel statement; it may modify local cursors.
  */
 #define UNROLL4(w, op1, op2)                                                   \
+    do                                                                         \
     {                                                                          \
         uint32_t _x;                                                           \
         for (_x = w; _x >= 4; _x -= 4)                                         \
@@ -2258,7 +2260,7 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
             op1;                                                               \
             CASE4(_x, op2);                                                    \
         }                                                                      \
-    }
+    } while (0)
 /**
  * @brief Traverse complete two-pixel groups and their remainder.
  * @ingroup libtiff_private_rgba
@@ -2272,6 +2274,7 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
  * @param[in] op2 Per-pixel statement; it may modify local cursors.
  */
 #define UNROLL2(w, op1, op2)                                                   \
+    do                                                                         \
     {                                                                          \
         uint32_t _x;                                                           \
         for (_x = w; _x >= 2; _x -= 2)                                         \
@@ -2284,7 +2287,7 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
             op1;                                                               \
             op2;                                                               \
         }                                                                      \
-    }
+    } while (0)
 
 /**
  * @brief Advance three plane pointers by a source skew.
@@ -2299,11 +2302,12 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
  * @param[in] skew Signed element offset added to each cursor.
  */
 #define SKEW(r, g, b, skew)                                                    \
+    do                                                                         \
     {                                                                          \
         (r) += (skew);                                                         \
         (g) += (skew);                                                         \
         (b) += (skew);                                                         \
-    }
+    } while (0)
 /**
  * @brief Advance four plane pointers by a source skew.
  * @ingroup libtiff_private_rgba
@@ -2318,12 +2322,13 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
  * @param[in] skew Signed element offset added to each cursor.
  */
 #define SKEW4(r, g, b, a, skew)                                                \
+    do                                                                         \
     {                                                                          \
         (r) += (skew);                                                         \
         (g) += (skew);                                                         \
         (b) += (skew);                                                         \
         (a) += (skew);                                                         \
-    }
+    } while (0)
 
 /**
  * @brief Set an opaque alpha byte in a packed word.
@@ -3844,11 +3849,12 @@ DECLAREContigPutFunc(putcontig8bitCIELab16)
  * @param[in] Y Luma sample value.
  */
 #define YCbCrtoRGB(dst, Y)                                                     \
+    do                                                                         \
     {                                                                          \
         uint32_t r, g, b;                                                      \
         TIFFYCbCrtoRGB(img->ycbcr, (Y), (int32_t)Cb, (int32_t)Cr, &r, &g, &b); \
         (dst) = PACK(r, g, b);                                                 \
-    }
+    } while (0)
 
 /*
  * 8-bit packed YCbCr samples w/ 4,4 subsampling => RGB
@@ -4806,8 +4812,11 @@ static int makebwmap(TIFFRGBAImage *img)
         switch (bitspersample)
         {
 #define GREY(x)                                                                \
-    c = Map[x];                                                                \
-    *p++ = PACK(c, c, c);
+    do                                                                         \
+    {                                                                          \
+        c = Map[x];                                                            \
+        *p++ = PACK(c, c, c);                                                  \
+    } while (0)
             case 1:
                 GREY(i >> 7);
                 GREY((i >> 6) & 1);
@@ -5021,8 +5030,11 @@ static int makecmap(TIFFRGBAImage *img)
         TIFFRGBValue c;
         img->PALmap[i] = p;
 #define CMAP(x)                                                                \
-    c = (TIFFRGBValue)(x);                                                     \
-    *p++ = PACK(r[c] & 0xff, g[c] & 0xff, b[c] & 0xff);
+    do                                                                         \
+    {                                                                          \
+        c = (TIFFRGBValue)(x);                                                 \
+        *p++ = PACK(r[c] & 0xff, g[c] & 0xff, b[c] & 0xff);                    \
+    } while (0)
         switch (bitspersample)
         {
             case 1:

@@ -2351,13 +2351,14 @@ int TIFFVGetField(TIFF *tif, uint32_t tag, va_list ap)
  * td_colormap[0].
  */
 #define CleanupField(member)                                                   \
+    do                                                                         \
     {                                                                          \
         if (td->member)                                                        \
         {                                                                      \
             _TIFFfreeExt(tif, td->member);                                     \
             td->member = 0;                                                    \
         }                                                                      \
-    }
+    } while (0)
 
 /*
  * Reset tif->tif_dir structure to zero and
