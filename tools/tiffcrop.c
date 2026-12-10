@@ -515,7 +515,7 @@ static int extractContigSamplesToBuffer(uint8_t *, uint8_t *, uint32_t,
                                         uint32_t, tsample_t, uint16_t, uint16_t,
                                         struct dump_opts *);
 static int processCompressOptions(char *);
-static void usage(int code);
+static void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 /* All other functions by Richard Nolde,  not found in tiffcp */
 static void initImageData(struct image_data *);
@@ -674,7 +674,8 @@ static int combineSeparateTileSamplesBytes(unsigned char *[], unsigned char *,
                                            uint32_t, tsample_t, uint16_t);
 
 /* Dump functions for debugging */
-static void dump_info(FILE *, int, const char *, const char *, ...);
+static void dump_info(FILE *, int, const char *, const char *, ...)
+    TIFF_ATTRIBUTE((__format__(__printf__, 4, 5)));
 static int dump_data(FILE *, int, const char *, unsigned char *, uint32_t);
 static int dump_byte(FILE *, int, const char *, unsigned char);
 static int dump_short(FILE *, int, const char *, uint16_t);
@@ -1638,12 +1639,11 @@ static int writeBufferToSeparateStrips(TIFF *out, uint8_t *buf, uint32_t length,
                               "might be wrong.",
                               (uint64_t)scanlinesize);
                 }
-                dump_info(
-                    dump->outfile, dump->format, "",
-                    "Sample %2d, Strip: %2d, bytes: %4zd, Row %4d, bytes: "
-                    "%4d, Input offset: %6zd",
-                    s + 1, strip + 1, stripsize, row + 1,
-                    (uint32_t)scanlinesize, src - buf);
+                dump_info(dump->outfile, dump->format, "",
+                          "Sample %2d, Strip: %2u, bytes: %4" PRId64
+                          ", Row %4u, bytes: %4u, Input offset: %6td",
+                          s + 1, strip + 1, (int64_t)stripsize, row + 1,
+                          (uint32_t)scanlinesize, src - buf);
                 dump_buffer(dump->outfile, dump->format, nrows,
                             (uint32_t)scanlinesize, row, (unsigned char *)obuf);
             }
@@ -3681,19 +3681,7 @@ static void dump_info(FILE *dumpfile, int format, const char *prefix,
         va_list ap;
         va_start(ap, msg);
         fprintf(dumpfile, "%s ", prefix);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wformat-nonliteral"
-#elif defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wformat-nonliteral"
-#endif
         vfprintf(dumpfile, msg, ap);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#elif defined(__clang__)
-#pragma clang diagnostic pop
-#endif
         fprintf(dumpfile, "\n");
         va_end(ap);
     }
@@ -5660,8 +5648,8 @@ static int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out,
             if ((dumpfile != NULL) && (level == 3))
             {
                 dump_info(dumpfile, format, "",
-                          "Row %3d, Col %3d, Src byte offset %3d  bit offset "
-                          "%2d  Dst offset %3zd",
+                          "Row %3u, Col %3u, Src byte offset %3u  bit offset "
+                          "%2u  Dst offset %3td",
                           row + 1, col + 1, src_byte, src_bit, dst - out);
                 dump_byte(dumpfile, format, "Final bits", bytebuff);
             }
@@ -5825,8 +5813,8 @@ static int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out,
         if ((dumpfile != NULL) && (level == 3))
         {
             dump_info(dumpfile, format, "",
-                      "Row %3d, Col %3d, Src byte offset %3d  bit offset %2d  "
-                      "Dst offset %3zd",
+                      "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
+                      "Dst offset %3td",
                       row + 1, col + 1, src_byte, src_bit, dst - out);
 
             dump_long(dumpfile, format, "Match bits ", matchbits);
@@ -5998,8 +5986,8 @@ static int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out,
         if ((dumpfile != NULL) && (level == 3))
         {
             dump_info(dumpfile, format, "",
-                      "Row %3d, Col %3d, Src byte offset %3d  bit offset %2d  "
-                      "Dst offset %3zd",
+                      "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
+                      "Dst offset %3td",
                       row + 1, col + 1, src_byte, src_bit, dst - out);
 
             dump_wide(dumpfile, format, "Match bits ", matchbits);
@@ -6234,8 +6222,8 @@ static int combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out,
             if ((dumpfile != NULL) && (level == 3))
             {
                 dump_info(dumpfile, format, "",
-                          "Row %3d, Col %3d, Src byte offset %3d  bit offset "
-                          "%2d  Dst offset %3zd",
+                          "Row %3u, Col %3u, Src byte offset %3u  bit offset "
+                          "%2u  Dst offset %3td",
                           row + 1, col + 1, src_byte, src_bit, dst - out);
                 dump_byte(dumpfile, format, "Final bits", buff1);
             }
@@ -6387,8 +6375,8 @@ static int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out,
             if ((dumpfile != NULL) && (level == 3))
             {
                 dump_info(dumpfile, format, "",
-                          "Row %3d, Col %3d, Src byte offset %3d  bit offset "
-                          "%2d  Dst offset %3zd",
+                          "Row %3u, Col %3u, Src byte offset %3u  bit offset "
+                          "%2u  Dst offset %3td",
                           row + 1, col + 1, src_byte, src_bit, dst - out);
                 dump_byte(dumpfile, format, "Final bits", bytebuff);
             }
@@ -6551,8 +6539,8 @@ static int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out,
         if ((dumpfile != NULL) && (level == 3))
         {
             dump_info(dumpfile, format, "",
-                      "Row %3d, Col %3d, Src byte offset %3d  bit offset %2d  "
-                      "Dst offset %3zd",
+                      "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
+                      "Dst offset %3td",
                       row + 1, col + 1, src_byte, src_bit, dst - out);
 
             dump_long(dumpfile, format, "Match bits ", matchbits);
@@ -6724,8 +6712,8 @@ static int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out,
         if ((dumpfile != NULL) && (level == 3))
         {
             dump_info(dumpfile, format, "",
-                      "Row %3d, Col %3d, Src byte offset %3d  bit offset %2d  "
-                      "Dst offset %3zd",
+                      "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
+                      "Dst offset %3td",
                       row + 1, col + 1, src_byte, src_bit, dst - out);
 
             dump_wide(dumpfile, format, "Match bits ", matchbits);

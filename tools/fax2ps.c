@@ -399,7 +399,7 @@ static int pcompar(const void *va, const void *vb)
     return ((int32_t)*pa - (int32_t)*pb);
 }
 
-static void usage(int code);
+static void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 int main(int argc, char **argv)
 {

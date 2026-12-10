@@ -104,6 +104,8 @@ extern int optind;
 extern char *optarg;
 #endif
 
+static void usage(void) TIFF_ATTRIBUTE((__noreturn__));
+
 static void usage(void)
 {
     fprintf(stderr, "\nDisplay directory information from TIFF files\n\n");
@@ -177,9 +179,11 @@ int main(int argc, char *argv[])
 }
 
 static uint64_t ReadDirectory(int, unsigned, uint64_t);
-static void ReadError(const char *);
-static void Error(const char *, ...);
-static void Fatal(const char *, ...) TIFF_ATTRIBUTE((__noreturn__));
+static void ReadError(const char *) TIFF_ATTRIBUTE((__noreturn__));
+static void Error(const char *, ...)
+    TIFF_ATTRIBUTE((__format__(__printf__, 1, 2)));
+static void Fatal(const char *, ...) TIFF_ATTRIBUTE((__noreturn__))
+    TIFF_ATTRIBUTE((__format__(__printf__, 1, 2)));
 
 static void dump(int fd, uint64_t diroff)
 {
@@ -381,7 +385,6 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
         if (read(fd, (char *)&dircount, sizeof(uint16_t)) != sizeof(uint16_t))
         {
             ReadError("directory count");
-            goto done;
         }
         if (swabflag)
         {
@@ -395,7 +398,6 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
         if (read(fd, (char *)&dircount64, sizeof(uint64_t)) != sizeof(uint64_t))
         {
             ReadError("directory count");
-            goto done;
         }
         if (swabflag)
         {
@@ -1104,21 +1106,12 @@ static void ReadError(const char *what)
 #include <stdarg.h>
 
 static void vError(FILE *fd, const char *fmt, va_list ap)
+    TIFF_ATTRIBUTE((__format__(__printf__, 2, 0)));
+
+static void vError(FILE *fd, const char *fmt, va_list ap)
 {
     fprintf(fd, "%s: ", curfile);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wformat-nonliteral"
-#elif defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wformat-nonliteral"
-#endif
     vfprintf(fd, fmt, ap);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#elif defined(__clang__)
-#pragma clang diagnostic pop
-#endif
     fprintf(fd, ".\n");
 }
 

@@ -61,7 +61,7 @@ static int quality = 75; /* JPEG quality */
 static int jpegcolormode = JPEGCOLORMODE_RGB;
 static uint32_t g3opts;
 
-static void usage(int code);
+static void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 static int processCompressOptions(char *);
 
 static void pack_none(unsigned char *buf, unsigned int smpls, uint16_t bps)

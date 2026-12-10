@@ -68,7 +68,7 @@ static uint32_t badfaxlines;
 static int compression_in;
 
 int copyFaxFile(TIFF *tifin, TIFF *tifout);
-static void usage(int code);
+static void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 /*
   Struct to carry client data.  Note that it does not appear that the client

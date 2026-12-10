@@ -71,7 +71,7 @@ static uint8_t *thumbnail;
 static int cpIFD(TIFF *, TIFF *);
 static int generateThumbnail(TIFF *, TIFF *);
 static void initScale(void);
-static void usage(int code);
+static void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 #if !HAVE_DECL_OPTARG
 extern char *optarg;

@@ -35,7 +35,7 @@
 #define HEIGHT 512
 #define TIFF_GAMMA 2.2
 
-void Usage(void);
+void Usage(void) TIFF_ATTRIBUTE((__noreturn__));
 static char *programName;
 
 int main(int argc, char **argv)

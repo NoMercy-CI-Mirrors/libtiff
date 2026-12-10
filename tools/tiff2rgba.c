@@ -64,7 +64,7 @@ static int bigtiff_output = 0;
 static tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
 
 static int tiffcvt(TIFF *in, TIFF *out);
-static void usage(int code);
+static void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 int main(int argc, char *argv[])
 {

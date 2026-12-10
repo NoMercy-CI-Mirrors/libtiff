@@ -54,7 +54,7 @@ static uint32_t imagelength;
 static int differences;   /* a difference has been reported */
 static int comparefailed; /* the files could not be compared */
 
-static void usage(int code);
+static void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 static int tiffcmp(TIFF *, TIFF *);
 static int cmptags(TIFF *, TIFF *);
 static int ContigCompare(int, uint32_t, unsigned char *, unsigned char *,

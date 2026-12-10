@@ -255,7 +255,7 @@ tsize_t Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
         return (-1);                                                           \
     }
 
-static void usage(int);
+static void usage(int) TIFF_ATTRIBUTE((__noreturn__));
 
 /**
  * This custom malloc function enforce a maximum allocation size

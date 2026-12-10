@@ -34,7 +34,7 @@
 #define HEIGHT WIDTH
 
 static char *programName;
-void Usage(void);
+void Usage(void) TIFF_ATTRIBUTE((__noreturn__));
 
 int main(int argc, char **argv)
 {

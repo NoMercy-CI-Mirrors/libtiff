@@ -57,7 +57,7 @@ static uint32_t imagewidth;
 static uint32_t imagelength;
 static int threshold = 128;
 
-static void usage(int code);
+static void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 /*
  * Floyd-Steinberg error propragation with threshold.

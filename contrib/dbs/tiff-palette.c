@@ -33,7 +33,7 @@
 #define SCALE(x) ((x) * 257L)
 
 static char *programName;
-void Usage(void);
+void Usage(void) TIFF_ATTRIBUTE((__noreturn__));
 
 int main(int argc, char **argv)
 {

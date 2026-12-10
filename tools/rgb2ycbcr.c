@@ -66,7 +66,7 @@ static float ycbcrCoeffs[3] = {.299f, .587f, .114f};
 static float refBlackWhite[6] = {0.f, 255.f, 128.f, 255.f, 128.f, 255.f};
 
 static int tiffcvt(TIFF *in, TIFF *out);
-static void usage(int code);
+static void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 static void setupLumaTables(void);
 
 int main(int argc, char *argv[])

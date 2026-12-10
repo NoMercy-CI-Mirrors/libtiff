@@ -50,7 +50,7 @@ static int RED = PCT(30);   /* 30% */
 static int GREEN = PCT(59); /* 59% */
 static int BLUE = PCT(11);  /* 11% */
 
-static void usage(int code);
+static void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 static int processCompressOptions(char *);
 
 static void compresscontig(unsigned char *out, unsigned char *rgb, uint32_t n)

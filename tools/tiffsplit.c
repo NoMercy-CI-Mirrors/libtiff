@@ -69,7 +69,7 @@ static void newfilename(void);
 static int cpStrips(TIFF *, TIFF *);
 static int cpTiles(TIFF *, TIFF *);
 
-static void usage(int);
+static void usage(int) TIFF_ATTRIBUTE((__noreturn__));
 
 #define MAXFILES 9999999U
 

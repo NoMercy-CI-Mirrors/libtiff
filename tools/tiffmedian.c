@@ -113,7 +113,7 @@ static void quant(TIFF *, TIFF *);
 static void quant_fsdither(TIFF *, TIFF *);
 static Colorbox *largest_box(void);
 
-static void usage(int);
+static void usage(int) TIFF_ATTRIBUTE((__noreturn__));
 static int processCompressOptions(char *);
 
 #define CopyField(tag, v)                                                      \
