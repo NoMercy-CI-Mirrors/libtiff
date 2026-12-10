@@ -342,14 +342,11 @@ static int _TIFFReserveLargeEnoughWriteBuffer(TIFF *tif, uint32_t strip_or_tile)
         /* The +4 is because the LZW encoder flushes 4 bytes before the limit */
         uint64_t safe_buffer_size =
             (uint64_t)(td->td_stripbytecount_p[strip_or_tile] + 1 + 4);
-        if (tif->tif_rawdatasize <= (tmsize_t)safe_buffer_size)
+        if (tif->tif_rawdatasize <= (tmsize_t)safe_buffer_size &&
+            !(TIFFWriteBufferSetup(
+                tif, NULL, (tmsize_t)TIFFroundup_64(safe_buffer_size, 1024))))
         {
-            if (!(TIFFWriteBufferSetup(
-                    tif, NULL,
-                    (tmsize_t)TIFFroundup_64(safe_buffer_size, 1024))))
-            {
-                return 0;
-            }
+            return 0;
         }
     }
     return 1;
@@ -974,14 +971,12 @@ int TIFFWriteCheck(TIFF *tif, int tiles, const char *module)
         tif->tif_dir.td_stripbytecount_entry.tdir_count == 0 &&
         tif->tif_dir.td_stripbytecount_entry.tdir_type == 0 &&
         tif->tif_dir.td_stripbytecount_entry.tdir_offset.toff_long8 == 0 &&
-        !(tif->tif_flags & TIFF_DIRTYDIRECT))
+        !(tif->tif_flags & TIFF_DIRTYDIRECT) &&
+        !TIFFForceStrileArrayWriting(tif))
     {
-        if (!TIFFForceStrileArrayWriting(tif))
-        {
-            /* Write macros skip TIFFWriteCheck() while this flag is set */
-            tif->tif_flags &= ~TIFF_BEENWRITING;
-            return (0);
-        }
+        /* Write macros skip TIFFWriteCheck() while this flag is set */
+        tif->tif_flags &= ~TIFF_BEENWRITING;
+        return (0);
     }
 
     return (1);

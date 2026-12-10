@@ -1081,13 +1081,10 @@ static const TIFFField *_TIFFFindFieldByName(TIFF *tif, const char *field_name,
 const TIFFField *TIFFFieldWithTag(TIFF *tif, uint32_t tag)
 {
     const TIFFField *fip = TIFFFindField(tif, tag, TIFF_ANY);
-    if (!fip)
+    if (!fip && tif->tif_warn_about_unknown_tags)
     {
-        if (tif->tif_warn_about_unknown_tags)
-        {
-            TIFFWarningExtR(tif, "TIFFFieldWithTag",
-                            "Warning, unknown tag 0x%x", (unsigned int)tag);
-        }
+        TIFFWarningExtR(tif, "TIFFFieldWithTag", "Warning, unknown tag 0x%x",
+                        (unsigned int)tag);
     }
     return (fip);
 }
@@ -1095,13 +1092,10 @@ const TIFFField *TIFFFieldWithTag(TIFF *tif, uint32_t tag)
 const TIFFField *TIFFFieldWithName(TIFF *tif, const char *field_name)
 {
     const TIFFField *fip = _TIFFFindFieldByName(tif, field_name, TIFF_ANY);
-    if (!fip)
+    if (!fip && tif->tif_warn_about_unknown_tags)
     {
-        if (tif->tif_warn_about_unknown_tags)
-        {
-            TIFFWarningExtR(tif, "TIFFFieldWithName", "Warning, unknown tag %s",
-                            field_name);
-        }
+        TIFFWarningExtR(tif, "TIFFFieldWithName", "Warning, unknown tag %s",
+                        field_name);
     }
     return (fip);
 }

@@ -1418,12 +1418,9 @@ void t2p_read_tiff_init(T2P *t2p, TIFF *input)
                  xuint16 == COMPRESSION_ADOBE_DEFLATE) &&
                 ((t2p->tiff_pages[i].page_tilecount != 0) ||
                  TIFFNumberOfStrips(input) == 1) &&
-                (t2p->pdf_nopassthrough == 0))
+                (t2p->pdf_nopassthrough == 0) && t2p->pdf_minorversion < 2)
             {
-                if (t2p->pdf_minorversion < 2)
-                {
-                    t2p->pdf_minorversion = 2;
-                }
+                t2p->pdf_minorversion = 2;
             }
         }
 #endif
@@ -1447,15 +1444,13 @@ void t2p_read_tiff_init(T2P *t2p, TIFF *input)
             tiff_transferfunctioncount = 0;
         }
 
-        if (i > 0)
+        if (i > 0 &&
+            tiff_transferfunctioncount != t2p->tiff_transferfunctioncount)
         {
-            if (tiff_transferfunctioncount != t2p->tiff_transferfunctioncount)
-            {
-                TIFFError(TIFF2PDF_MODULE,
-                          "Different transfer function on page %u", i);
-                t2p->t2p_error = T2P_ERR_ERROR;
-                return;
-            }
+            TIFFError(TIFF2PDF_MODULE, "Different transfer function on page %u",
+                      i);
+            t2p->t2p_error = T2P_ERR_ERROR;
+            return;
         }
 
         t2p->tiff_transferfunctioncount = tiff_transferfunctioncount;
@@ -1735,12 +1730,9 @@ void t2p_read_tiff_data(T2P *t2p, TIFF *input)
             {
                 break;
             }
-            if (TIFFGetField(input, TIFFTAG_INDEXED, &xuint16))
+            if (TIFFGetField(input, TIFFTAG_INDEXED, &xuint16) && xuint16 == 1)
             {
-                if (xuint16 == 1)
-                {
-                    goto photometric_palette;
-                }
+                goto photometric_palette;
             }
             if (t2p->tiff_samplesperpixel > 3)
             {
@@ -1885,12 +1877,9 @@ void t2p_read_tiff_data(T2P *t2p, TIFF *input)
             t2p->pdf_palettesize = (uint16_t)(t2p->pdf_palettesize * 3);
             break;
         case PHOTOMETRIC_SEPARATED:
-            if (TIFFGetField(input, TIFFTAG_INDEXED, &xuint16))
+            if (TIFFGetField(input, TIFFTAG_INDEXED, &xuint16) && xuint16 == 1)
             {
-                if (xuint16 == 1)
-                {
-                    goto photometric_palette_cmyk;
-                }
+                goto photometric_palette_cmyk;
             }
             if (TIFFGetField(input, TIFFTAG_INKSET, &xuint16))
             {
@@ -2243,16 +2232,13 @@ void t2p_read_tiff_data(T2P *t2p, TIFF *input)
     }
 
 #ifdef JPEG_SUPPORT
-    if (t2p->pdf_defaultcompression == T2P_COMPRESS_JPEG)
+    if (t2p->pdf_defaultcompression == T2P_COMPRESS_JPEG &&
+        (t2p->pdf_colorspace & T2P_CS_PALETTE))
     {
-        if (t2p->pdf_colorspace & T2P_CS_PALETTE)
-        {
-            t2p->pdf_sample =
-                (t2p_sample_t)(t2p->pdf_sample | T2P_SAMPLE_REALIZE_PALETTE);
-            t2p->pdf_colorspace =
-                (t2p_cs_t)(t2p->pdf_colorspace ^ T2P_CS_PALETTE);
-            t2p->tiff_pages[t2p->pdf_page].page_extra--;
-        }
+        t2p->pdf_sample =
+            (t2p_sample_t)(t2p->pdf_sample | T2P_SAMPLE_REALIZE_PALETTE);
+        t2p->pdf_colorspace = (t2p_cs_t)(t2p->pdf_colorspace ^ T2P_CS_PALETTE);
+        t2p->tiff_pages[t2p->pdf_page].page_extra--;
     }
     if (t2p->tiff_compression == COMPRESSION_JPEG)
     {
@@ -2513,40 +2499,37 @@ void t2p_read_tiff_size(T2P *t2p, TIFF *input)
                 k = checkAdd64(k, sbc[i], t2p);
             }
             if (TIFFGetField(input, TIFFTAG_JPEGIFOFFSET,
-                             &(t2p->tiff_dataoffset)))
+                             &(t2p->tiff_dataoffset)) &&
+                t2p->tiff_dataoffset != 0)
             {
-                if (t2p->tiff_dataoffset != 0)
+                if (TIFFGetField(input, TIFFTAG_JPEGIFBYTECOUNT,
+                                 &(t2p->tiff_datasize)) != 0)
                 {
-                    if (TIFFGetField(input, TIFFTAG_JPEGIFBYTECOUNT,
-                                     &(t2p->tiff_datasize)) != 0)
+                    if ((uint64_t)t2p->tiff_datasize < k)
                     {
-                        if ((uint64_t)t2p->tiff_datasize < k)
-                        {
-                            TIFFWarning(TIFF2PDF_MODULE,
-                                        "Input file %s has short JPEG "
-                                        "interchange file byte count",
-                                        TIFFFileName(input));
-                            t2p->pdf_ojpegiflength = _TIFFCastSSizeToUInt32(
-                                t2p->tiff_datasize, "t2p_read_tiff_size");
-                            k = checkAdd64(k, (uint64_t)t2p->tiff_datasize,
-                                           t2p);
-                            k = checkAdd64(k, 6, t2p);
-                            k = checkAdd64(k, stripcount, t2p);
-                            k = checkAdd64(k, stripcount, t2p);
-                            t2p_set_tiff_datasize(t2p, k);
-                            return;
-                        }
+                        TIFFWarning(TIFF2PDF_MODULE,
+                                    "Input file %s has short JPEG "
+                                    "interchange file byte count",
+                                    TIFFFileName(input));
+                        t2p->pdf_ojpegiflength = _TIFFCastSSizeToUInt32(
+                            t2p->tiff_datasize, "t2p_read_tiff_size");
+                        k = checkAdd64(k, (uint64_t)t2p->tiff_datasize, t2p);
+                        k = checkAdd64(k, 6, t2p);
+                        k = checkAdd64(k, stripcount, t2p);
+                        k = checkAdd64(k, stripcount, t2p);
+                        t2p_set_tiff_datasize(t2p, k);
                         return;
                     }
-                    else
-                    {
-                        TIFFError(TIFF2PDF_MODULE,
-                                  "Input file %s missing field: "
-                                  "TIFFTAG_JPEGIFBYTECOUNT",
-                                  TIFFFileName(input));
-                        t2p->t2p_error = T2P_ERR_ERROR;
-                        return;
-                    }
+                    return;
+                }
+                else
+                {
+                    TIFFError(TIFF2PDF_MODULE,
+                              "Input file %s missing field: "
+                              "TIFFTAG_JPEGIFBYTECOUNT",
+                              TIFFFileName(input));
+                    t2p->t2p_error = T2P_ERR_ERROR;
+                    return;
                 }
             }
             k = checkAdd64(k, stripcount, t2p);
@@ -2564,18 +2547,16 @@ void t2p_read_tiff_size(T2P *t2p, TIFF *input)
             /* SOI marker */
             k = checkAdd64(k, 2, t2p);
 
-            if (TIFFGetField(input, TIFFTAG_JPEGTABLES, &count, &jpt) != 0)
+            if (TIFFGetField(input, TIFFTAG_JPEGTABLES, &count, &jpt) != 0 &&
+                count > 4)
             {
-                if (count > 4)
+                /* count > 4, so dropping the markers cannot wrap. */
+                uint32_t used = count - 2; /* don't use EOI of header */
+                if (jpt[0] == 0xff && jpt[1] == 0xd8)
                 {
-                    /* count > 4, so dropping the markers cannot wrap. */
-                    uint32_t used = count - 2; /* don't use EOI of header */
-                    if (jpt[0] == 0xff && jpt[1] == 0xd8)
-                    {
-                        used -= 2; /* don't use SOI of header */
-                    }
-                    k = checkAdd64(k, used, t2p);
+                    used -= 2; /* don't use SOI of header */
                 }
+                k = checkAdd64(k, used, t2p);
             }
 
             /* APP14 marker */
@@ -2702,13 +2683,12 @@ void t2p_read_tiff_size_tile(T2P *t2p, TIFF *input, ttile_t tile)
             if (t2p->tiff_compression == COMPRESSION_JPEG)
             {
                 uint32_t count = 0;
-                if (TIFFGetField(input, TIFFTAG_JPEGTABLES, &count, &jpt) != 0)
+                if (TIFFGetField(input, TIFFTAG_JPEGTABLES, &count, &jpt) !=
+                        0 &&
+                    count > 4)
                 {
-                    if (count > 4)
-                    {
-                        /* don't use EOI of header or SOI of tile */
-                        k = checkAdd64(k, count - 2, t2p);
-                    }
+                    /* don't use EOI of header or SOI of tile */
+                    k = checkAdd64(k, count - 2, t2p);
                 }
             }
 #endif
@@ -3133,24 +3113,21 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                 }
             }
 
-            if (TIFFGetField(input, TIFFTAG_JPEGTABLES, &count, &jpt) != 0)
+            if (TIFFGetField(input, TIFFTAG_JPEGTABLES, &count, &jpt) != 0 &&
+                count > 4)
             {
-                if (count > 4)
+                /* Check for SOI marker in JPEG tables */
+                if (jpt[0] == 0xff && jpt[1] == 0xd8)
                 {
-                    /* Check for SOI marker in JPEG tables */
-                    if (jpt[0] == 0xff && jpt[1] == 0xd8)
-                    {
-                        /* Copy without SOI and EOI marker */
-                        _TIFFmemcpy(&(buffer[bufferoffset]), &(jpt[2]),
-                                    count - 4);
-                        bufferoffset += count - 4;
-                    }
-                    else
-                    {
-                        /* Copy without EOI marker */
-                        _TIFFmemcpy(&(buffer[bufferoffset]), jpt, count - 2);
-                        bufferoffset += count - 2;
-                    }
+                    /* Copy without SOI and EOI marker */
+                    _TIFFmemcpy(&(buffer[bufferoffset]), &(jpt[2]), count - 4);
+                    bufferoffset += count - 4;
+                }
+                else
+                {
+                    /* Copy without EOI marker */
+                    _TIFFmemcpy(&(buffer[bufferoffset]), jpt, count - 2);
+                    bufferoffset += count - 2;
                 }
             }
 
@@ -3549,13 +3526,10 @@ dataready:
             {
                 uint16_t hor = 0, ver = 0;
                 if (TIFFGetField(input, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver) !=
-                    0)
+                        0 &&
+                    hor != 0 && ver != 0)
                 {
-                    if (hor != 0 && ver != 0)
-                    {
-                        TIFFSetField(output, TIFFTAG_YCBCRSUBSAMPLING, hor,
-                                     ver);
-                    }
+                    TIFFSetField(output, TIFFTAG_YCBCRSUBSAMPLING, hor, ver);
                 }
                 if (TIFFGetField(input, TIFFTAG_REFERENCEBLACKWHITE,
                                  &xfloatp) != 0)
@@ -3876,35 +3850,32 @@ tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
                 return (0);
             }
             memset(buffer, 0, (size_t)t2p->tiff_datasize);
-            if (TIFFGetField(input, TIFFTAG_JPEGTABLES, &count, &jpt) != 0)
+            if (TIFFGetField(input, TIFFTAG_JPEGTABLES, &count, &jpt) != 0 &&
+                count > 4)
             {
-                if (count > 4)
+                tsize_t retTIFFReadRawTile;
+                /* Ignore EOI marker of JpegTables */
+                _TIFFmemcpy(buffer, jpt, count - 2);
+                bufferoffset += count - 2;
+                /* Store last 2 bytes of the JpegTables */
+                table_end[0] = buffer[bufferoffset - 2];
+                table_end[1] = buffer[bufferoffset - 1];
+                xint = bufferoffset;
+                bufferoffset -= 2;
+                retTIFFReadRawTile = TIFFReadRawTile(
+                    input, tile,
+                    (tdata_t) & (((unsigned char *)buffer)[bufferoffset]), -1);
+                if (retTIFFReadRawTile < 0)
                 {
-                    tsize_t retTIFFReadRawTile;
-                    /* Ignore EOI marker of JpegTables */
-                    _TIFFmemcpy(buffer, jpt, count - 2);
-                    bufferoffset += count - 2;
-                    /* Store last 2 bytes of the JpegTables */
-                    table_end[0] = buffer[bufferoffset - 2];
-                    table_end[1] = buffer[bufferoffset - 1];
-                    xint = bufferoffset;
-                    bufferoffset -= 2;
-                    retTIFFReadRawTile = TIFFReadRawTile(
-                        input, tile,
-                        (tdata_t) & (((unsigned char *)buffer)[bufferoffset]),
-                        -1);
-                    if (retTIFFReadRawTile < 0)
-                    {
-                        _TIFFfree(buffer);
-                        t2p->t2p_error = T2P_ERR_ERROR;
-                        return (0);
-                    }
-                    bufferoffset += retTIFFReadRawTile;
-                    /* Overwrite SOI marker of image scan with previously */
-                    /* saved end of JpegTables */
-                    buffer[xint - 2] = table_end[0];
-                    buffer[xint - 1] = table_end[1];
+                    _TIFFfree(buffer);
+                    t2p->t2p_error = T2P_ERR_ERROR;
+                    return (0);
                 }
+                bufferoffset += retTIFFReadRawTile;
+                /* Overwrite SOI marker of image scan with previously */
+                /* saved end of JpegTables */
+                buffer[xint - 2] = table_end[0];
+                buffer[xint - 1] = table_end[1];
             }
             add_t2pWriteFile_check(output, buffer, bufferoffset, mod, tsdummy);
             _TIFFfree(buffer);
@@ -4193,13 +4164,10 @@ tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
             {
                 uint16_t hor = 0, ver = 0;
                 if (TIFFGetField(input, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver) !=
-                    0)
+                        0 &&
+                    hor != 0 && ver != 0)
                 {
-                    if (hor != 0 && ver != 0)
-                    {
-                        TIFFSetField(output, TIFFTAG_YCBCRSUBSAMPLING, hor,
-                                     ver);
-                    }
+                    TIFFSetField(output, TIFFTAG_YCBCRSUBSAMPLING, hor, ver);
                 }
                 if (TIFFGetField(input, TIFFTAG_REFERENCEBLACKWHITE,
                                  &xfloatp) != 0)
@@ -5624,13 +5592,11 @@ tsize_t t2p_write_pdf_info(T2P *t2p, TIFF *input, TIFF *output)
              TIFFLIB_VERSION);
     written += t2p_write_pdf_string(buffer, output);
     add_t2pWriteFile_check(output, "\n", 1, mod, written);
-    if (!t2p->pdf_creator_set)
+    if (!t2p->pdf_creator_set &&
+        TIFFGetField(input, TIFFTAG_SOFTWARE, &info) != 0 && info)
     {
-        if (TIFFGetField(input, TIFFTAG_SOFTWARE, &info) != 0 && info)
-        {
-            strncpy(t2p->pdf_creator, info, sizeof(t2p->pdf_creator) - 1);
-            t2p->pdf_creator[sizeof(t2p->pdf_creator) - 1] = '\0';
-        }
+        strncpy(t2p->pdf_creator, info, sizeof(t2p->pdf_creator) - 1);
+        t2p->pdf_creator[sizeof(t2p->pdf_creator) - 1] = '\0';
     }
     if (t2p->pdf_creator[0] != '\0')
     {
@@ -5638,15 +5604,13 @@ tsize_t t2p_write_pdf_info(T2P *t2p, TIFF *input, TIFF *output)
         written += t2p_write_pdf_string(t2p->pdf_creator, output);
         add_t2pWriteFile_check(output, "\n", 1, mod, written);
     }
-    if (!t2p->pdf_author_set)
+    if (!t2p->pdf_author_set &&
+        (TIFFGetField(input, TIFFTAG_ARTIST, &info) != 0 ||
+         TIFFGetField(input, TIFFTAG_COPYRIGHT, &info) != 0) &&
+        info)
     {
-        if ((TIFFGetField(input, TIFFTAG_ARTIST, &info) != 0 ||
-             TIFFGetField(input, TIFFTAG_COPYRIGHT, &info) != 0) &&
-            info)
-        {
-            strncpy(t2p->pdf_author, info, sizeof(t2p->pdf_author) - 1);
-            t2p->pdf_author[sizeof(t2p->pdf_author) - 1] = '\0';
-        }
+        strncpy(t2p->pdf_author, info, sizeof(t2p->pdf_author) - 1);
+        t2p->pdf_author[sizeof(t2p->pdf_author) - 1] = '\0';
     }
     if (t2p->pdf_author[0] != '\0')
     {
@@ -5654,13 +5618,11 @@ tsize_t t2p_write_pdf_info(T2P *t2p, TIFF *input, TIFF *output)
         written += t2p_write_pdf_string(t2p->pdf_author, output);
         add_t2pWriteFile_check(output, "\n", 1, mod, written);
     }
-    if (!t2p->pdf_title_set)
+    if (!t2p->pdf_title_set &&
+        TIFFGetField(input, TIFFTAG_DOCUMENTNAME, &info) != 0 && info)
     {
-        if (TIFFGetField(input, TIFFTAG_DOCUMENTNAME, &info) != 0 && info)
-        {
-            strncpy(t2p->pdf_title, info, sizeof(t2p->pdf_title) - 1);
-            t2p->pdf_title[sizeof(t2p->pdf_title) - 1] = '\0';
-        }
+        strncpy(t2p->pdf_title, info, sizeof(t2p->pdf_title) - 1);
+        t2p->pdf_title[sizeof(t2p->pdf_title) - 1] = '\0';
     }
     if (t2p->pdf_title[0] != '\0')
     {
@@ -5668,13 +5630,11 @@ tsize_t t2p_write_pdf_info(T2P *t2p, TIFF *input, TIFF *output)
         written += t2p_write_pdf_string(t2p->pdf_title, output);
         add_t2pWriteFile_check(output, "\n", 1, mod, written);
     }
-    if (!t2p->pdf_subject_set)
+    if (!t2p->pdf_subject_set &&
+        TIFFGetField(input, TIFFTAG_IMAGEDESCRIPTION, &info) != 0 && info)
     {
-        if (TIFFGetField(input, TIFFTAG_IMAGEDESCRIPTION, &info) != 0 && info)
-        {
-            strncpy(t2p->pdf_subject, info, sizeof(t2p->pdf_subject) - 1);
-            t2p->pdf_subject[sizeof(t2p->pdf_subject) - 1] = '\0';
-        }
+        strncpy(t2p->pdf_subject, info, sizeof(t2p->pdf_subject) - 1);
+        t2p->pdf_subject[sizeof(t2p->pdf_subject) - 1] = '\0';
     }
     if (t2p->pdf_subject[0] != '\0')
     {

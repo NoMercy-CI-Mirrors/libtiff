@@ -7307,17 +7307,16 @@ int TIFFReadDirectory(TIFF *tif)
                     goto bad;
                 }
             }
-            else if ((tif->tif_dir.td_photometric == PHOTOMETRIC_MINISWHITE) ||
-                     (tif->tif_dir.td_photometric == PHOTOMETRIC_MINISBLACK))
+            /*
+             * SamplesPerPixel tag is missing, but is not required
+             * by spec.  Assume correct SamplesPerPixel value of 1.
+             */
+            else if (((tif->tif_dir.td_photometric == PHOTOMETRIC_MINISWHITE) ||
+                      (tif->tif_dir.td_photometric ==
+                       PHOTOMETRIC_MINISBLACK)) &&
+                     !TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1))
             {
-                /*
-                 * SamplesPerPixel tag is missing, but is not required
-                 * by spec.  Assume correct SamplesPerPixel value of 1.
-                 */
-                if (!TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1))
-                {
-                    goto bad;
-                }
+                goto bad;
             }
         }
     }
@@ -9299,12 +9298,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntryByte(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -9314,12 +9311,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntrySbyte(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -9329,12 +9324,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntryShort(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -9344,12 +9337,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntrySshort(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -9359,12 +9350,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntryLong(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -9374,12 +9363,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntrySlong(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -11786,15 +11773,13 @@ static int _TIFFFetchStrileValue(TIFF *tif, uint32_t strile,
         return 0;
     }
 
-    if (~((*parray)[strile]) == 0)
+    /* On failure the ~0 "not loaded" marker is left in place, so that
+     * a later call retries the read rather than returning a cached 0
+     * as if the file stored it. */
+    if (~((*parray)[strile]) == 0 &&
+        !_TIFFPartialReadStripArray(tif, dirent, (int)strile, *parray))
     {
-        /* On failure the ~0 "not loaded" marker is left in place, so that
-         * a later call retries the read rather than returning a cached 0
-         * as if the file stored it. */
-        if (!_TIFFPartialReadStripArray(tif, dirent, (int)strile, *parray))
-        {
-            return 0;
-        }
+        return 0;
     }
 
     return 1;
@@ -11868,16 +11853,13 @@ static uint64_t _TIFFGetStrileOffsetOrByteCountValue(TIFF *tif, uint32_t strile,
             /* then use _TIFFFillStriles to simplify _TIFFFetchStrileValue */
             dirent->tdir_count <= 4)
         {
-            if (!_TIFFFillStriles(tif))
+            if (!_TIFFFillStriles(tif) && pbErr)
             {
-                if (pbErr)
-                {
-                    *pbErr = 1;
-                }
-                /* Do not return, as we want this function to always */
-                /* return the same value if called several times with */
-                /* the same arguments */
+                *pbErr = 1;
             }
+            /* Do not return, as we want this function to always */
+            /* return the same value if called several times with */
+            /* the same arguments */
         }
         else
         {

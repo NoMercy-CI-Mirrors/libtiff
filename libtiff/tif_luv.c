@@ -3145,23 +3145,20 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
              * pixel_size, tfunc and tbuf depend on the data format: redo
              * the codec setup if it has already been done.
              */
+            /*
+             * pixel_size, tfunc and tbuf belong to the old data format.
+             * Redo the decoder setup before the next row is decoded.
+             * If that fails, drop the setup and invalidate the current
+             * strip and tile so the next read retries setup instead of
+             * using the half-updated state.
+             */
             if (sp->user_datafmt != old_datafmt &&
-                (tif->tif_flags & TIFF_CODERSETUP))
+                (tif->tif_flags & TIFF_CODERSETUP) && !LogLuvSetupDecode(tif))
             {
-                /*
-                 * pixel_size, tfunc and tbuf belong to the old data format.
-                 * Redo the decoder setup before the next row is decoded.
-                 * If that fails, drop the setup and invalidate the current
-                 * strip and tile so the next read retries setup instead of
-                 * using the half-updated state.
-                 */
-                if (!LogLuvSetupDecode(tif))
-                {
-                    tif->tif_flags &= ~TIFF_CODERSETUP;
-                    tif->tif_dir.td_curstrip = NOSTRIP;
-                    tif->tif_dir.td_curtile = NOTILE;
-                    return (0);
-                }
+                tif->tif_flags &= ~TIFF_CODERSETUP;
+                tif->tif_dir.td_curstrip = NOSTRIP;
+                tif->tif_dir.td_curtile = NOTILE;
+                return (0);
             }
             return (1);
         case TIFFTAG_SGILOGENCODE:

@@ -1945,12 +1945,9 @@ static int Fax3Encode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     }
     while (cc > 0)
     {
-        if ((sp->b.mode & FAXMODE_NOEOL) == 0)
+        if ((sp->b.mode & FAXMODE_NOEOL) == 0 && !Fax3PutEOL(tif))
         {
-            if (!Fax3PutEOL(tif))
-            {
-                return 0;
-            }
+            return 0;
         }
         if (is2DEncoding(sp))
         {

@@ -742,12 +742,11 @@ static void setupPageState(TIFF *tif, uint32_t *pw, uint32_t *ph, double *pprw,
 
     TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, pw);
     TIFFGetField(tif, TIFFTAG_IMAGELENGTH, ph);
-    if (res_unit == 0) /* Not specified as command line option */
+    /* Not specified as command line option */
+    if (res_unit == 0 &&
+        !TIFFGetFieldDefaulted(tif, TIFFTAG_RESOLUTIONUNIT, &res_unit))
     {
-        if (!TIFFGetFieldDefaulted(tif, TIFFTAG_RESOLUTIONUNIT, &res_unit))
-        {
-            res_unit = RESUNIT_INCH;
-        }
+        res_unit = RESUNIT_INCH;
     }
     /*
      * Calculate printable area.
@@ -1105,17 +1104,14 @@ int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
                 }
             }
 
-            if (imagewidth <= pagewidth)
+            /* Intra2net: Crop page at the bottom instead of the top (->
+               output starts at the top). Only do this in non-page-split
+               mode */
+            if (imagewidth <= pagewidth && imageheight <= splitheight)
             {
-                /* Intra2net: Crop page at the bottom instead of the top (->
-                   output starts at the top). Only do this in non-page-split
-                   mode */
-                if (imageheight <= splitheight)
-                {
-                    ytran = pageheight -
-                            imageheight; /* Note: Will be negative for images
-                                            longer than page size */
-                }
+                ytran =
+                    pageheight - imageheight; /* Note: Will be negative for
+                                                 images longer than page size */
             }
             bott_offset += ytran / (center ? 2 : 1);
             left_offset += xtran / (center ? 2 : 1);
@@ -1606,13 +1602,11 @@ int psMaskImage(FILE *fd, TIFF *tif, int rotation, int center, int *npages,
             fprintf(fd, "%%%%Page: %d %d\n", pages, pages);
 
             /* Write out the PageSize info for non EPS files */
-            if (!generateEPSF && (level2 || level3))
+            if (!generateEPSF && (level2 || level3) &&
+                psPageSize(fd, rotation, pgwidth, pgheight, view_width,
+                           view_height, pswidth, psheight))
             {
-                if (psPageSize(fd, rotation, pgwidth, pgheight, view_width,
-                               view_height, pswidth, psheight))
-                {
-                    return (-1);
-                }
+                return (-1);
             }
             fprintf(fd, "gsave\n");
             fprintf(fd, "100 dict begin\n");
@@ -2086,15 +2080,13 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
                         npages++;
                         fprintf(fd, "%%%%Page: %d %d\n", npages, npages);
 
-                        if (!generateEPSF && (level2 || level3))
+                        /* Write out the PageSize info for non EPS files */
+                        if (!generateEPSF && (level2 || level3) &&
+                            psPageSize(fd, rotation_g, pgwidth, pgheight,
+                                       view_width, view_height, pswidth,
+                                       psheight))
                         {
-                            /* Write out the PageSize info for non EPS files */
-                            if (psPageSize(fd, rotation_g, pgwidth, pgheight,
-                                           view_width, view_height, pswidth,
-                                           psheight))
-                            {
-                                return (-1);
-                            }
+                            return (-1);
                         }
                         fprintf(fd, "gsave\n");
                         fprintf(fd, "100 dict begin\n");
@@ -2117,14 +2109,12 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
                 npages++;
                 fprintf(fd, "%%%%Page: %d %d\n", npages, npages);
 
-                if (!generateEPSF && (level2 || level3))
+                /* Write out the PageSize info for non EPS files */
+                if (!generateEPSF && (level2 || level3) &&
+                    psPageSize(fd, rotation_g, pgwidth, pgheight, view_width,
+                               view_height, pswidth, psheight))
                 {
-                    /* Write out the PageSize info for non EPS files */
-                    if (psPageSize(fd, rotation_g, pgwidth, pgheight,
-                                   view_width, view_height, pswidth, psheight))
-                    {
-                        return (-1);
-                    }
+                    return (-1);
                 }
                 fprintf(fd, "gsave\n");
                 fprintf(fd, "100 dict begin\n");
@@ -2701,17 +2691,14 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                 fputs(" } if\n", fd);
             }
         }
-        if (tile_height < h)
+        if (tile_height < h && tile_width >= w)
         {
-            if (tile_width >= w)
+            fprintf(fd, " /im_y im_y %" PRIu32 " add def\n", tile_height);
+            if (!TIFFIsTiled(tif))
             {
-                fprintf(fd, " /im_y im_y %" PRIu32 " add def\n", tile_height);
-                if (!TIFFIsTiled(tif))
-                {
-                    fprintf(fd, " /im_h %" PRIu32 " im_y sub", h);
-                    fprintf(fd, " dup %" PRIu32 " gt { pop", tile_height);
-                    fprintf(fd, " %" PRIu32 " } if def\n", tile_height);
-                }
+                fprintf(fd, " /im_h %" PRIu32 " im_y sub", h);
+                fprintf(fd, " dup %" PRIu32 " gt { pop", tile_height);
+                fprintf(fd, " %" PRIu32 " } if def\n", tile_height);
             }
         }
         fputs("} repeat\n", fd);

@@ -1416,19 +1416,13 @@ static int OJPEGPreDecode(TIFF *tif, uint16_t s)
     {
         OJPEGSubsamplingCorrect(tif);
     }
-    if (sp->readheader_done == 0)
+    if (sp->readheader_done == 0 && OJPEGReadHeaderInfo(tif) == 0)
     {
-        if (OJPEGReadHeaderInfo(tif) == 0)
-        {
-            return (0);
-        }
+        return (0);
     }
-    if (sp->sos_end[s].log == 0)
+    if (sp->sos_end[s].log == 0 && OJPEGReadSecondarySos(tif, s) == 0)
     {
-        if (OJPEGReadSecondarySos(tif, s) == 0)
-        {
-            return (0);
-        }
+        return (0);
     }
     if (isTiled(tif))
     {
@@ -1752,23 +1746,20 @@ static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
     n = cc;
     do
     {
-        if (sp->subsampling_convert_state == 0)
+        if (sp->subsampling_convert_state == 0 &&
+            jpeg_read_raw_data_encap(sp, &(sp->libjpeg_jpeg_decompress_struct),
+                                     (void *)sp->subsampling_convert_ycbcrimage,
+                                     (uint32_t)sp->subsampling_ver * 8) == 0)
         {
-            if (jpeg_read_raw_data_encap(
-                    sp, &(sp->libjpeg_jpeg_decompress_struct),
-                    (void *)sp->subsampling_convert_ycbcrimage,
-                    (uint32_t)sp->subsampling_ver * 8) == 0)
+            if (row < sp->image_length)
             {
-                if (row < sp->image_length)
-                {
-                    sp->error_in_raw_data_decoding = 1;
-                    return (0);
-                }
-                /* The JPEG frame ends inside this last tile or strip.
-                 * The remaining lines are padding and have no JPEG data. */
-                _TIFFmemset(m, 0, n);
-                return (1);
+                sp->error_in_raw_data_decoding = 1;
+                return (0);
             }
+            /* The JPEG frame ends inside this last tile or strip.
+             * The remaining lines are padding and have no JPEG data. */
+            _TIFFmemset(m, 0, n);
+            return (1);
         }
         oy = sp->subsampling_convert_ybuf +
              (size_t)sp->subsampling_convert_state * sp->subsampling_ver *
@@ -2189,15 +2180,13 @@ static void OJPEGSubsamplingCorrect(TIFF *tif)
                     mh, mv);
             }
         }
-        if (sp->subsampling_force_desubsampling_inside_decompression == 0)
+        if (sp->subsampling_force_desubsampling_inside_decompression == 0 &&
+            sp->subsampling_hor < sp->subsampling_ver)
         {
-            if (sp->subsampling_hor < sp->subsampling_ver)
-            {
-                TIFFWarningExtR(tif, module,
-                                "Subsampling values [%" PRIu8 ",%" PRIu8
-                                "] are not allowed in TIFF",
-                                sp->subsampling_hor, sp->subsampling_ver);
-            }
+            TIFFWarningExtR(tif, module,
+                            "Subsampling values [%" PRIu8 ",%" PRIu8
+                            "] are not allowed in TIFF",
+                            sp->subsampling_hor, sp->subsampling_ver);
         }
     }
     sp->subsamplingcorrect_done = 1;
@@ -3170,15 +3159,12 @@ static int OJPEGReadHeaderInfoSecStreamSof(TIFF *tif, uint8_t marker_id)
         return (0);
     }
     n = m / 3;
-    if (sp->subsamplingcorrect == 0)
+    if (sp->subsamplingcorrect == 0 && n != sp->samples_per_pixel)
     {
-        if (n != sp->samples_per_pixel)
-        {
-            TIFFErrorExtR(
-                tif, module,
-                "JPEG compressed data indicates unexpected number of samples");
-            return (0);
-        }
+        TIFFErrorExtR(
+            tif, module,
+            "JPEG compressed data indicates unexpected number of samples");
+        return (0);
     }
     /* P: Sample precision */
     if (OJPEGReadByte(sp, &o) == 0)

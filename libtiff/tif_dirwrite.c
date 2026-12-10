@@ -698,14 +698,12 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
          * in the previous steps as the "rawcc" data may well be
          * a previously read tile/strip in mixed read/write mode.
          */
-        if (tif->tif_rawcc > 0 && (tif->tif_flags & TIFF_BEENWRITING) != 0)
+        if (tif->tif_rawcc > 0 && (tif->tif_flags & TIFF_BEENWRITING) != 0 &&
+            !TIFFFlushData1(tif))
         {
-            if (!TIFFFlushData1(tif))
-            {
-                TIFFErrorExtR(tif, module,
-                              "Error flushing data before directory write");
-                return (0);
-            }
+            TIFFErrorExtR(tif, module,
+                          "Error flushing data before directory write");
+            return (0);
         }
         if ((tif->tif_flags & TIFF_MYBUFFER) && tif->tif_rawdata)
         {
@@ -3566,15 +3564,13 @@ static int TIFFWriteDirectoryTagTransferfunction(TIFF *tif, uint32_t *ndir,
      * write a 3-column tag if there are 2 samples/pixel and
      * a single column of data won't suffice--hmm.
      */
-    if (n == 3)
+    if (n == 3 &&
+        !_TIFFmemcmp(tif->tif_dir.td_transferfunction[0],
+                     tif->tif_dir.td_transferfunction[2], plane_bytes) &&
+        !_TIFFmemcmp(tif->tif_dir.td_transferfunction[0],
+                     tif->tif_dir.td_transferfunction[1], plane_bytes))
     {
-        if (!_TIFFmemcmp(tif->tif_dir.td_transferfunction[0],
-                         tif->tif_dir.td_transferfunction[2], plane_bytes) &&
-            !_TIFFmemcmp(tif->tif_dir.td_transferfunction[0],
-                         tif->tif_dir.td_transferfunction[1], plane_bytes))
-        {
-            n = 1;
-        }
+        n = 1;
     }
     count64 = _TIFFMultiply64(tif, n, m, module);
     if (count64 == 0)

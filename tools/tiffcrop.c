@@ -3283,12 +3283,10 @@ int main(int argc, char *argv[])
 
             /* Correct the image orientation if it was not ORIENTATION_TOPLEFT.
              */
-            if (image.adjustments != 0)
+            if (image.adjustments != 0 &&
+                correct_orientation(&image, &read_buff))
             {
-                if (correct_orientation(&image, &read_buff))
-                {
-                    TIFFError("main", "Unable to correct image orientation");
-                }
+                TIFFError("main", "Unable to correct image orientation");
             }
 
             if (getCropOffsets(&image, &crop, &dump))

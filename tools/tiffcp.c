@@ -1782,20 +1782,15 @@ static int tiffcp(TIFF *in, TIFF *out)
             CopyTag(TIFFTAG_FAXDCS, 1, TIFF_ASCII);
             break;
         case COMPRESSION_LERC:
-            if (max_z_error > 0)
+            if (max_z_error > 0 &&
+                TIFFSetField(out, TIFFTAG_LERC_MAXZERROR, max_z_error) != 1)
             {
-                if (TIFFSetField(out, TIFFTAG_LERC_MAXZERROR, max_z_error) != 1)
-                {
-                    return FALSE;
-                }
+                return FALSE;
             }
-            if (subcodec != -1)
+            if (subcodec != -1 &&
+                TIFFSetField(out, TIFFTAG_LERC_ADD_COMPRESSION, subcodec) != 1)
             {
-                if (TIFFSetField(out, TIFFTAG_LERC_ADD_COMPRESSION, subcodec) !=
-                    1)
-                {
-                    return FALSE;
-                }
+                return FALSE;
             }
             if (preset != -1)
             {
@@ -1838,13 +1833,10 @@ static int tiffcp(TIFF *in, TIFF *out)
             if (compression == COMPRESSION_ADOBE_DEFLATE ||
                 compression == COMPRESSION_DEFLATE)
             {
-                if (subcodec != -1)
+                if (subcodec != -1 &&
+                    TIFFSetField(out, TIFFTAG_DEFLATE_SUBCODEC, subcodec) != 1)
                 {
-                    if (TIFFSetField(out, TIFFTAG_DEFLATE_SUBCODEC, subcodec) !=
-                        1)
-                    {
-                        return FALSE;
-                    }
+                    return FALSE;
                 }
             }
             if (preset != -1)

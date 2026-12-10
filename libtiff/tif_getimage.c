@@ -2013,16 +2013,14 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
             ret = 0;
             break;
         }
-        if (alpha)
+        if (alpha &&
+            TIFFReadEncodedStrip(
+                tif, TIFFComputeStrip(tif, offset_row, colorchannels), pa,
+                temp * scanline) == (tmsize_t)(-1) &&
+            img->stoponerr)
         {
-            if (TIFFReadEncodedStrip(
-                    tif, TIFFComputeStrip(tif, offset_row, colorchannels), pa,
-                    temp * scanline) == (tmsize_t)(-1) &&
-                img->stoponerr)
-            {
-                ret = 0;
-                break;
-            }
+            ret = 0;
+            break;
         }
 
         /* For SEPARATE the pos-offset is per sample and should not be
@@ -5332,12 +5330,10 @@ static int PickContigCase(TIFFRGBAImage *img)
                             img->put.contig = putRGBUAcontig16bittile;
                         }
                     }
-                    else if (img->samplesperpixel >= 3)
+                    else if (img->samplesperpixel >= 3 &&
+                             BuildMapBitdepth16To8(img))
                     {
-                        if (BuildMapBitdepth16To8(img))
-                        {
-                            img->put.contig = putRGBcontig16bittile;
-                        }
+                        img->put.contig = putRGBcontig16bittile;
                     }
                     break;
                 default:
@@ -5345,18 +5341,16 @@ static int PickContigCase(TIFFRGBAImage *img)
             }
             break;
         case PHOTOMETRIC_SEPARATED:
-            if (img->samplesperpixel >= 4 && buildMap(img))
+            if (img->samplesperpixel >= 4 && buildMap(img) &&
+                img->bitspersample == 8)
             {
-                if (img->bitspersample == 8)
+                if (!img->Map)
                 {
-                    if (!img->Map)
-                    {
-                        img->put.contig = putRGBcontig8bitCMYKtile;
-                    }
-                    else
-                    {
-                        img->put.contig = putRGBcontig8bitCMYKMaptile;
-                    }
+                    img->put.contig = putRGBcontig8bitCMYKtile;
+                }
+                else
+                {
+                    img->put.contig = putRGBcontig8bitCMYKMaptile;
                 }
             }
             break;
@@ -5416,33 +5410,29 @@ static int PickContigCase(TIFFRGBAImage *img)
             }
             break;
         case PHOTOMETRIC_YCBCR:
-            if ((img->bitspersample == 8) && (img->samplesperpixel == 3))
+            if ((img->bitspersample == 8) && (img->samplesperpixel == 3) &&
+                initYCbCrConversion(img) != 0)
             {
-                if (initYCbCrConversion(img) != 0)
+                uint16_t SubsamplingHor;
+                uint16_t SubsamplingVer;
+                TIFFGetFieldDefaulted(img->tif, TIFFTAG_YCBCRSUBSAMPLING,
+                                      &SubsamplingHor, &SubsamplingVer);
+                /* Validate that the image dimensions are compatible with
+                the subsampling block. All putcontig8bitYCbCrXYtile routines
+                assume width >= X and height >= Y. checkYCbCrSupport()
+                has already rejected such images via TIFFRGBAImageOK();
+                this check is retained as a safeguard. */
+                if (img->width < SubsamplingHor || img->height < SubsamplingVer)
                 {
-                    uint16_t SubsamplingHor;
-                    uint16_t SubsamplingVer;
-                    TIFFGetFieldDefaulted(img->tif, TIFFTAG_YCBCRSUBSAMPLING,
-                                          &SubsamplingHor, &SubsamplingVer);
-                    /* Validate that the image dimensions are compatible with
-                    the subsampling block. All putcontig8bitYCbCrXYtile routines
-                    assume width >= X and height >= Y. checkYCbCrSupport()
-                    has already rejected such images via TIFFRGBAImageOK();
-                    this check is retained as a safeguard. */
-                    if (img->width < SubsamplingHor ||
-                        img->height < SubsamplingVer)
-                    {
-                        TIFFErrorExtR(
-                            img->tif, module,
-                            "%s: YCbCr subsampling (%u,%u) incompatible "
-                            "with image size %ux%u",
-                            TIFFFileName(img->tif), SubsamplingHor,
-                            SubsamplingVer, img->width, img->height);
-                        return 0;
-                    }
-                    img->put.contig =
-                        ycbcrContigPutRoutine(SubsamplingHor, SubsamplingVer);
+                    TIFFErrorExtR(img->tif, module,
+                                  "%s: YCbCr subsampling (%u,%u) incompatible "
+                                  "with image size %ux%u",
+                                  TIFFFileName(img->tif), SubsamplingHor,
+                                  SubsamplingVer, img->width, img->height);
+                    return 0;
                 }
+                img->put.contig =
+                    ycbcrContigPutRoutine(SubsamplingHor, SubsamplingVer);
             }
             break;
         case PHOTOMETRIC_CIELAB:
@@ -5547,15 +5537,13 @@ static int PickSeparateCase(TIFFRGBAImage *img)
             }
             break;
         case PHOTOMETRIC_YCBCR:
-            if ((img->bitspersample == 8) && (img->samplesperpixel == 3))
+            if ((img->bitspersample == 8) && (img->samplesperpixel == 3) &&
+                initYCbCrConversion(img) != 0)
             {
-                if (initYCbCrConversion(img) != 0)
-                {
-                    uint16_t hs, vs;
-                    TIFFGetFieldDefaulted(img->tif, TIFFTAG_YCBCRSUBSAMPLING,
-                                          &hs, &vs);
-                    img->put.separate = ycbcrSeparatePutRoutine(hs, vs);
-                }
+                uint16_t hs, vs;
+                TIFFGetFieldDefaulted(img->tif, TIFFTAG_YCBCRSUBSAMPLING, &hs,
+                                      &vs);
+                img->put.separate = ycbcrSeparatePutRoutine(hs, vs);
             }
             break;
         default:
