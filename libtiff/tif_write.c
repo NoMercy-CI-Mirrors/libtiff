@@ -341,7 +341,7 @@ static int _TIFFReserveLargeEnoughWriteBuffer(TIFF *tif, uint32_t strip_or_tile)
         /* The +1 is to ensure at least one extra bytes */
         /* The +4 is because the LZW encoder flushes 4 bytes before the limit */
         uint64_t safe_buffer_size =
-            (uint64_t)(td->td_stripbytecount_p[strip_or_tile] + 1 + 4);
+            td->td_stripbytecount_p[strip_or_tile] + 1 + 4;
         if (tif->tif_rawdatasize <= (tmsize_t)safe_buffer_size &&
             !(TIFFWriteBufferSetup(
                 tif, NULL, (tmsize_t)TIFFroundup_64(safe_buffer_size, 1024))))
@@ -772,7 +772,7 @@ tmsize_t TIFFWriteEncodedTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
     if (!isFillOrder(tif, td->td_fillorder) &&
         (tif->tif_flags & TIFF_NOBITREV) == 0)
     {
-        TIFFReverseBits((uint8_t *)tif->tif_rawdata, tif->tif_rawcc);
+        TIFFReverseBits(tif->tif_rawdata, tif->tif_rawcc);
     }
     if (tif->tif_rawcc > 0 &&
         !TIFFAppendToStrip(tif, tile, tif->tif_rawdata, tif->tif_rawcc))
@@ -1432,7 +1432,7 @@ int TIFFFlushData1(TIFF *tif)
         if (!isFillOrder(tif, tif->tif_dir.td_fillorder) &&
             (tif->tif_flags & TIFF_NOBITREV) == 0)
         {
-            TIFFReverseBits((uint8_t *)tif->tif_rawdata, tif->tif_rawcc);
+            TIFFReverseBits(tif->tif_rawdata, tif->tif_rawcc);
         }
         if (!TIFFAppendToStrip(tif,
                                isTiled(tif) ? tif->tif_dir.td_curtile

@@ -318,7 +318,7 @@ static int Fax3PreDecode(TIFF *tif, uint16_t s)
         }
         /* init reference line to white */
         sp->refruns = sp->runs + sp->nruns;
-        sp->refruns[0] = (uint32_t)sp->b.rowpixels;
+        sp->refruns[0] = sp->b.rowpixels;
         sp->refruns[1] = 0;
     }
     sp->line = 0;
@@ -822,7 +822,7 @@ void _TIFFFax3fillruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
         run = runs[0];
         if (x + run > lastx || run > lastx)
         {
-            run = runs[0] = (uint32_t)(lastx - x);
+            run = runs[0] = (lastx - x);
         }
         if (run)
         {

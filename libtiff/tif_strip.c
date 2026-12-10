@@ -213,7 +213,7 @@ uint64_t TIFFRawStripSize64(TIFF *tif, uint32_t strip)
     {
         TIFFErrorExtR(tif, module,
                       "%" PRIu64 ": Invalid strip byte count, strip %lu",
-                      (uint64_t)bytecount, (unsigned long)strip);
+                      bytecount, (unsigned long)strip);
         bytecount = (uint64_t)-1;
     }
 

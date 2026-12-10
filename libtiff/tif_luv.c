@@ -1596,7 +1596,7 @@ static void L16toY(LogLuvState *sp, uint8_t *op, tmsize_t n)
 static void L16toGry(LogLuvState *sp, uint8_t *op, tmsize_t n)
 {
     int16_t *l16 = (int16_t *)sp->tbuf;
-    uint8_t *gp = (uint8_t *)op;
+    uint8_t *gp = op;
 
     while (n-- > 0)
     {
@@ -1796,22 +1796,22 @@ static
         v = V_NEU;
     }
 
-    if ((double)v < (double)UV_VSTART)
+    if (v < (double)UV_VSTART)
     {
         return oog_encode(u, v);
     }
     vi = (unsigned int)tiff_itrunc(
-        ((double)v - (double)UV_VSTART) * (1. / (double)UV_SQSIZ), em);
+        (v - (double)UV_VSTART) * (1. / (double)UV_SQSIZ), em);
     if (vi >= UV_NVS)
     {
         return oog_encode(u, v);
     }
-    if ((double)u < (double)uv_row[vi].ustart)
+    if (u < (double)uv_row[vi].ustart)
     {
         return oog_encode(u, v);
     }
-    ui = tiff_itrunc(
-        ((double)u - (double)uv_row[vi].ustart) * (1. / (double)UV_SQSIZ), em);
+    ui = tiff_itrunc((u - (double)uv_row[vi].ustart) * (1. / (double)UV_SQSIZ),
+                     em);
     if (ui >= uv_row[vi].nus)
     {
         return oog_encode(u, v);
@@ -2016,7 +2016,7 @@ static void Luv24toLuv48(LogLuvState *sp, uint8_t *op, tmsize_t n)
 static void Luv24toRGB(LogLuvState *sp, uint8_t *op, tmsize_t n)
 {
     uint32_t *luv = (uint32_t *)sp->tbuf;
-    uint8_t *rgb = (uint8_t *)op;
+    uint8_t *rgb = op;
 
     while (n-- > 0)
     {
@@ -2300,7 +2300,7 @@ static void Luv32toLuv48(LogLuvState *sp, uint8_t *op, tmsize_t n)
 static void Luv32toRGB(LogLuvState *sp, uint8_t *op, tmsize_t n)
 {
     uint32_t *luv = (uint32_t *)sp->tbuf;
-    uint8_t *rgb = (uint8_t *)op;
+    uint8_t *rgb = op;
 
     while (n-- > 0)
     {

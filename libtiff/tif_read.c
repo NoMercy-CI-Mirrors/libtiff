@@ -2542,7 +2542,7 @@ void _TIFFSwab24BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
                         " is not a multiple of 3. Result might be incorrect",
                         cc);
     }
-    TIFFSwabArrayOfTriples((uint8_t *)buf, cc / 3);
+    TIFFSwabArrayOfTriples(buf, cc / 3);
 }
 
 void _TIFFSwab32BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)

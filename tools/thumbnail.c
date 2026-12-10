@@ -939,8 +939,8 @@ static int generateThumbnail(TIFF *in, TIFF *out)
     _TIFFfree(raster);
 
     TIFFSetField(out, TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE);
-    TIFFSetField(out, TIFFTAG_IMAGEWIDTH, (uint32_t)tnw);
-    TIFFSetField(out, TIFFTAG_IMAGELENGTH, (uint32_t)tnh);
+    TIFFSetField(out, TIFFTAG_IMAGEWIDTH, tnw);
+    TIFFSetField(out, TIFFTAG_IMAGELENGTH, tnh);
     TIFFSetField(out, TIFFTAG_BITSPERSAMPLE, (uint16_t)8);
     TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, (uint16_t)1);
     TIFFSetField(out, TIFFTAG_COMPRESSION, COMPRESSION_PACKBITS);

@@ -586,7 +586,7 @@ static int LZWDecode(TIFF *tif, uint8_t *op0, tmsize_t occ0, uint16_t s)
 {
     static const char module[] = "LZWDecode";
     LZWCodecState *sp = LZWDecoderState(tif);
-    uint8_t *op = (uint8_t *)op0;
+    uint8_t *op = op0;
     tmsize_t occ = occ0;
     uint8_t *bp;
     long nbits, nextbits, nbitsmask;
@@ -654,7 +654,7 @@ static int LZWDecode(TIFF *tif, uint8_t *op0, tmsize_t occ0, uint16_t s)
         sp->dec_restart = 0;
     }
 
-    bp = (uint8_t *)tif->tif_rawcp;
+    bp = tif->tif_rawcp;
     sp->dec_bitsleft +=
         (((uint64_t)tif->tif_rawcc - (uint64_t)sp->old_tif_rawcc) << 3);
     uint64_t dec_bitsleft = sp->dec_bitsleft;
@@ -927,8 +927,8 @@ too_short_buffer:
 }
 
 after_loop:
-    tif->tif_rawcc -= (tmsize_t)((uint8_t *)bp - tif->tif_rawcp);
-    tif->tif_rawcp = (uint8_t *)bp;
+    tif->tif_rawcc -= (tmsize_t)(bp - tif->tif_rawcp);
+    tif->tif_rawcp = bp;
     sp->old_tif_rawcc = tif->tif_rawcc;
     sp->dec_bitsleft = dec_bitsleft;
     sp->lzw_nbits = (unsigned short)nbits;
@@ -1037,7 +1037,7 @@ static int LZWDecodeCompat(TIFF *tif, uint8_t *op0, tmsize_t occ0, uint16_t s)
 {
     static const char module[] = "LZWDecodeCompat";
     LZWCodecState *sp = LZWDecoderState(tif);
-    uint8_t *op = (uint8_t *)op0;
+    uint8_t *op = op0;
     tmsize_t occ = occ0;
     uint8_t *tp;
     uint8_t *bp;
@@ -1104,7 +1104,7 @@ static int LZWDecodeCompat(TIFF *tif, uint8_t *op0, tmsize_t occ0, uint16_t s)
         sp->dec_restart = 0;
     }
 
-    bp = (uint8_t *)tif->tif_rawcp;
+    bp = tif->tif_rawcp;
 
     sp->dec_bitsleft +=
         (((uint64_t)tif->tif_rawcc - (uint64_t)sp->old_tif_rawcc) << 3);
@@ -1253,8 +1253,8 @@ static int LZWDecodeCompat(TIFF *tif, uint8_t *op0, tmsize_t occ0, uint16_t s)
         }
     }
 
-    tif->tif_rawcc -= (tmsize_t)((uint8_t *)bp - tif->tif_rawcp);
-    tif->tif_rawcp = (uint8_t *)bp;
+    tif->tif_rawcc -= (tmsize_t)(bp - tif->tif_rawcp);
+    tif->tif_rawcp = bp;
 
     sp->old_tif_rawcc = tif->tif_rawcc;
     sp->dec_bitsleft = dec_bitsleft;

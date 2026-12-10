@@ -1877,7 +1877,7 @@ TIFFReadDirEntryArrayWithLimit(TIFF *tif, TIFFDirEntry *direntry,
     }
 
     *count = (uint32_t)target_count64;
-    datasize = (uint32_t)(*count) * (unsigned int)typesize;
+    datasize = (*count) * (unsigned int)typesize;
     assert((tmsize_t)datasize > 0);
 
     if (datasize > 100 * 1024 * 1024)
@@ -1966,12 +1966,12 @@ TIFFReadDirEntryArrayWithLimit(TIFF *tif, TIFFDirEntry *direntry,
             }
             if (isMapped(tif))
             {
-                err = TIFFReadDirEntryData(tif, (uint64_t)offset,
-                                           (tmsize_t)datasize, data);
+                err =
+                    TIFFReadDirEntryData(tif, offset, (tmsize_t)datasize, data);
             }
             else
             {
-                err = TIFFReadDirEntryDataAndRealloc(tif, (uint64_t)offset,
+                err = TIFFReadDirEntryDataAndRealloc(tif, offset,
                                                      (tmsize_t)datasize, &data);
             }
             if (err != TIFFReadDirEntryErrOk)
@@ -3246,7 +3246,7 @@ TIFFReadDirEntrySlongArray(TIFF *tif, TIFFDirEntry *direntry, int32_t **value)
             {
                 if (tif->tif_flags & TIFF_SWAB)
                 {
-                    TIFFSwabLong((uint32_t *)m);
+                    TIFFSwabLong(m);
                 }
                 err = TIFFReadDirEntryCheckRangeSlongLong(*m);
                 if (err != TIFFReadDirEntryErrOk)
@@ -10506,7 +10506,7 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
                         TIFFSwabArrayOfLong((uint32_t *)origdata, count);
                     }
                     data = (uint8_t *)origdata;
-                    count = (uint32_t)(count * 4);
+                    count = (count * 4);
                 }
             }
             else

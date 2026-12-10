@@ -1125,11 +1125,10 @@ static int OJPEGVGetField(TIFF *tif, uint32_t tag, va_list ap)
     switch (tag)
     {
         case TIFFTAG_JPEGIFOFFSET:
-            *va_arg(ap, uint64_t *) = (uint64_t)sp->jpeg_interchange_format;
+            *va_arg(ap, uint64_t *) = sp->jpeg_interchange_format;
             break;
         case TIFFTAG_JPEGIFBYTECOUNT:
-            *va_arg(ap, uint64_t *) =
-                (uint64_t)sp->jpeg_interchange_format_length;
+            *va_arg(ap, uint64_t *) = sp->jpeg_interchange_format_length;
             break;
         case TIFFTAG_YCBCRSUBSAMPLING:
             if (sp->subsamplingcorrect_done == 0)
@@ -1303,19 +1302,19 @@ static void OJPEGPrintDir(TIFF *tif, FILE *fd, long flags)
     if (TIFFFieldSet(tif, FIELD_OJPEG_JPEGINTERCHANGEFORMAT))
     {
         fprintf(fd, "  JpegInterchangeFormat: %" PRIu64 "\n",
-                (uint64_t)sp->jpeg_interchange_format);
+                sp->jpeg_interchange_format);
     }
     if (TIFFFieldSet(tif, FIELD_OJPEG_JPEGINTERCHANGEFORMATLENGTH))
     {
         fprintf(fd, "  JpegInterchangeFormatLength: %" PRIu64 "\n",
-                (uint64_t)sp->jpeg_interchange_format_length);
+                sp->jpeg_interchange_format_length);
     }
     if (TIFFFieldSet(tif, FIELD_OJPEG_JPEGQTABLES))
     {
         fprintf(fd, "  JpegQTables:");
         for (m = 0; m < sp->qtable_offset_count; m++)
         {
-            fprintf(fd, " %" PRIu64, (uint64_t)sp->qtable_offset[m]);
+            fprintf(fd, " %" PRIu64, sp->qtable_offset[m]);
         }
         fprintf(fd, "\n");
     }
@@ -1324,7 +1323,7 @@ static void OJPEGPrintDir(TIFF *tif, FILE *fd, long flags)
         fprintf(fd, "  JpegDcTables:");
         for (m = 0; m < sp->dctable_offset_count; m++)
         {
-            fprintf(fd, " %" PRIu64, (uint64_t)sp->dctable_offset[m]);
+            fprintf(fd, " %" PRIu64, sp->dctable_offset[m]);
         }
         fprintf(fd, "\n");
     }
@@ -1333,7 +1332,7 @@ static void OJPEGPrintDir(TIFF *tif, FILE *fd, long flags)
         fprintf(fd, "  JpegAcTables:");
         for (m = 0; m < sp->actable_offset_count; m++)
         {
-            fprintf(fd, " %" PRIu64, (uint64_t)sp->actable_offset[m]);
+            fprintf(fd, " %" PRIu64, sp->actable_offset[m]);
         }
         fprintf(fd, "\n");
     }
@@ -2844,7 +2843,7 @@ static int OJPEGReadHeaderInfoSec(TIFF *tif)
         sp->sof_marker_id = JPEG_MARKER_SOF0;
         for (o = 0; o < sp->samples_per_pixel; o++)
         {
-            sp->sof_c[o] = (uint8_t)o;
+            sp->sof_c[o] = o;
         }
         sp->sof_hv[0] =
             (uint8_t)((sp->subsampling_hor << 4) | sp->subsampling_ver);

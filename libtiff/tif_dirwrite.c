@@ -4514,7 +4514,7 @@ TIFFWriteDirectoryTagCheckedRationalDoubleArray(TIFF *tif, uint32_t *ndir,
     }
     for (na = value, nb = m, nc = 0; nc < count; na++, nb += 2, nc++)
     {
-        DoubleToRational((double)*na, &nb[0], &nb[1]);
+        DoubleToRational(*na, &nb[0], &nb[1]);
     }
     if (tif->tif_flags & TIFF_SWAB)
     {
@@ -4585,7 +4585,7 @@ static int TIFFWriteDirectoryTagCheckedSrationalDoubleArray(
     }
     for (na = value, nb = m, nc = 0; nc < count; na++, nb += 2, nc++)
     {
-        DoubleToSrational((double)*na, &nb[0], &nb[1]);
+        DoubleToSrational(*na, &nb[0], &nb[1]);
     }
     if (tif->tif_flags & TIFF_SWAB)
     {

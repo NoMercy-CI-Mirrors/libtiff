@@ -1671,7 +1671,7 @@ static boolean tables_empty_output_buffer(j_compress_ptr cinfo)
 
     /* the entire buffer has been filled; enlarge it by 1000 bytes */
     newbuf =
-        _TIFFreallocExt(sp->tif, (void *)sp->otherSettings.jpegtables,
+        _TIFFreallocExt(sp->tif, sp->otherSettings.jpegtables,
                         (tmsize_t)sp->otherSettings.jpegtables_length + 1000);
     if (newbuf == NULL)
     {
@@ -1732,8 +1732,8 @@ static int TIFFjpeg_tables_dest(JPEGState *sp, TIFF *tif)
         _TIFFfreeExt(tif, sp->otherSettings.jpegtables);
     }
     sp->otherSettings.jpegtables_length = 1000;
-    sp->otherSettings.jpegtables = (void *)_TIFFmallocExt(
-        tif, (tmsize_t)sp->otherSettings.jpegtables_length);
+    sp->otherSettings.jpegtables =
+        _TIFFmallocExt(tif, (tmsize_t)sp->otherSettings.jpegtables_length);
     if (sp->otherSettings.jpegtables == NULL)
     {
         sp->otherSettings.jpegtables_length = 0;
@@ -1977,6 +1977,8 @@ static int alloc_downsampled_buffers(TIFF *tif, jpeg_component_info *comp_info,
     for (ci = 0, compptr = comp_info; ci < num_components; ci++, compptr++)
     {
         samples_per_clump += compptr->h_samp_factor * compptr->v_samp_factor;
+        /* Needed in the 12-bit build, where the types differ. */
+        /* NOLINTNEXTLINE(readability-redundant-casting) */
         buf = (TIFF_JSAMPARRAY)TIFFjpeg_alloc_sarray(
             sp, JPOOL_IMAGE, compptr->width_in_blocks * DCTSIZE,
             (JDIMENSION)(compptr->v_samp_factor * DCTSIZE));
@@ -3467,7 +3469,7 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                     }
                     if ((value_count & 1) != 0)
                     {
-                        JPEGWritePacked12Sample((uint8_t *)buf, value_count - 1,
+                        JPEGWritePacked12Sample(buf, value_count - 1,
                                                 line_work_buf[value_count - 1]);
                     }
                     row_bytes = (value_count * 3 + 1) / 2;
@@ -3696,10 +3698,10 @@ static int JPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                     TIFF_JSAMPLE *outptr = (TIFF_JSAMPLE *)tmpbuf + clumpoffset;
 #else
                     uint8_t *outptr = buf + clumpoffset;
-                    if (cc < (tmsize_t)(clumpoffset +
-                                        (tmsize_t)samples_per_clump *
-                                            (clumps_per_line - 1) +
-                                        hsamp))
+                    if (cc <
+                        (clumpoffset +
+                         (tmsize_t)samples_per_clump * (clumps_per_line - 1) +
+                         hsamp))
                     {
                         TIFFErrorExtR(
                             tif, "JPEGDecodeRaw",
@@ -3714,7 +3716,7 @@ static int JPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                         /* fast path for at least Cb and Cr */
                         for (nclump = clumps_per_line; nclump > 0; nclump--)
                         {
-                            outptr[0] = (TIFF_JSAMPLE)*inptr++;
+                            outptr[0] = *inptr++;
                             outptr += samples_per_clump;
                         }
                     }
@@ -3727,7 +3729,7 @@ static int JPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                         {
                             for (xpos = 0; xpos < hsamp; xpos++)
                             {
-                                outptr[xpos] = (TIFF_JSAMPLE)*inptr++;
+                                outptr[xpos] = *inptr++;
                             }
                             outptr += samples_per_clump;
                         }
@@ -3767,7 +3769,7 @@ static int JPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                     if ((samplesperclumpline & 1) != 0)
                     {
                         JPEGWritePacked12Sample(
-                            (uint8_t *)buf, samplesperclumpline - 1,
+                            buf, samplesperclumpline - 1,
                             (TIFF_JSAMPLE)tmpbuf[samplesperclumpline - 1]);
                     }
                 }
@@ -4832,9 +4834,8 @@ static int JPEGEncodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
         {
             int hsamp = compptr->h_samp_factor;
             int vsamp = compptr->v_samp_factor;
-            int padding =
-                (int)(compptr->width_in_blocks * DCTSIZE -
-                      (JDIMENSION)clumps_per_line * (JDIMENSION)hsamp);
+            int padding = (int)(compptr->width_in_blocks * DCTSIZE -
+                                clumps_per_line * (JDIMENSION)hsamp);
             for (ypos = 0; ypos < vsamp; ypos++)
             {
                 outptr = sp->ds_buffer[ci][sp->scancount * vsamp + ypos];
@@ -5595,7 +5596,7 @@ int TIFFInitJPEG(TIFF *tif, int scheme)
         */
         sp->otherSettings.jpegtables_length = SIZE_OF_JPEGTABLES;
         sp->otherSettings.jpegtables =
-            (void *)_TIFFmallocExt(tif, sp->otherSettings.jpegtables_length);
+            _TIFFmallocExt(tif, sp->otherSettings.jpegtables_length);
         if (sp->otherSettings.jpegtables)
         {
             _TIFFmemset(sp->otherSettings.jpegtables, 0, SIZE_OF_JPEGTABLES);

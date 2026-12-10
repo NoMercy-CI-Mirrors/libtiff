@@ -1041,9 +1041,9 @@ int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
     double overlap = 0;     /* Repeated edge width in points */
     double subimage_height = 0.0;
 
-    splitheight = (double)maxPageHeight * (double)PS_UNIT_SIZE;
-    splitwidth = (double)maxPageWidth * (double)PS_UNIT_SIZE;
-    overlap = (double)splitOverlap * (double)PS_UNIT_SIZE;
+    splitheight = maxPageHeight * (double)PS_UNIT_SIZE;
+    splitwidth = maxPageWidth * (double)PS_UNIT_SIZE;
+    overlap = splitOverlap * (double)PS_UNIT_SIZE;
     xscale = scale * imagewidth;
     yscale = scale * imageheight;
 
@@ -1342,8 +1342,8 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
     double new_width;
     double new_height;
 
-    splitheight = (double)maxPageHeight * (double)PS_UNIT_SIZE;
-    splitwidth = (double)maxPageWidth * (double)PS_UNIT_SIZE;
+    splitheight = maxPageHeight * (double)PS_UNIT_SIZE;
+    splitwidth = maxPageWidth * (double)PS_UNIT_SIZE;
 
     switch (rotation)
     {
@@ -1645,11 +1645,11 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
     double page_width = 0.0, page_height = 0.0;
 
     /* Splitheight and splitwidth are in inches */
-    splitheight = (double)maxPageHeight * (double)PS_UNIT_SIZE;
-    splitwidth = (double)maxPageWidth * (double)PS_UNIT_SIZE;
+    splitheight = maxPageHeight * (double)PS_UNIT_SIZE;
+    splitwidth = maxPageWidth * (double)PS_UNIT_SIZE;
 
-    page_width = (double)pgwidth * (double)PS_UNIT_SIZE;
-    page_height = (double)pgheight * (double)PS_UNIT_SIZE;
+    page_width = pgwidth * (double)PS_UNIT_SIZE;
+    page_height = pgheight * (double)PS_UNIT_SIZE;
 
     /* If user has specified a page width and height and requested the
      * image to be auto-rotated to fit on that media, we match the
@@ -1863,11 +1863,11 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
     {
         if (!TIFF_DOUBLE_EQ(pgheight, 0.0) && pgheight < maxPageHeight)
         {
-            *view_height = (double)pgheight * (double)PS_UNIT_SIZE;
+            *view_height = pgheight * (double)PS_UNIT_SIZE;
         }
         else
         {
-            *view_height = (double)maxPageHeight * (double)PS_UNIT_SIZE;
+            *view_height = maxPageHeight * (double)PS_UNIT_SIZE;
         }
         /*
          * if (res_unit == RESUNIT_CENTIMETER)
@@ -1879,8 +1879,8 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
         if (!TIFF_DOUBLE_EQ(pgheight,
                             0.0)) /* User has set PageHeight with -h flag */
         {
-            *view_height = (double)pgheight *
-                           (double)PS_UNIT_SIZE; /* Postscript size for Page
+            *view_height =
+                pgheight * (double)PS_UNIT_SIZE; /* Postscript size for Page
                                                     Height in inches */
             /* if (res_unit == RESUNIT_CENTIMETER)
              *  *view_height /= 2.54f;
@@ -1910,11 +1910,11 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
     {
         if (!TIFF_DOUBLE_EQ(pgwidth, 0.0) && pgwidth < maxPageWidth)
         {
-            *view_width = (double)pgwidth * (double)PS_UNIT_SIZE;
+            *view_width = pgwidth * (double)PS_UNIT_SIZE;
         }
         else
         {
-            *view_width = (double)maxPageWidth * (double)PS_UNIT_SIZE;
+            *view_width = maxPageWidth * (double)PS_UNIT_SIZE;
         }
         /* if (res_unit == RESUNIT_CENTIMETER)
          *  *view_width /= 2.54f;
@@ -1926,7 +1926,7 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
                             0.0)) /* User has set PageWidth with -w flag */
         {
             *view_width =
-                (double)pgwidth *
+                pgwidth *
                 (double)
                     PS_UNIT_SIZE; /* Postscript size for Page Width in inches */
             /* if (res_unit == RESUNIT_CENTIMETER)
@@ -1970,8 +1970,8 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
         psheight; /* Original raw image width and height in points */
     double view_width, view_height; /* Viewport width and height in points */
     double scale = 1.0;
-    double left_offset = (double)lm * (double)PS_UNIT_SIZE;
-    double bottom_offset = (double)bm * (double)PS_UNIT_SIZE;
+    double left_offset = lm * (double)PS_UNIT_SIZE;
+    double bottom_offset = bm * (double)PS_UNIT_SIZE;
     uint32_t subfiletype;
     uint16_t *sampleinfo;
     static int npages = 0;

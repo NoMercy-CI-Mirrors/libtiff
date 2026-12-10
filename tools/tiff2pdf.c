@@ -1229,7 +1229,7 @@ void t2p_free(T2P *t2p)
 #ifdef OJPEG_SUPPORT
         if (t2p->pdf_ojpegdata != NULL)
         {
-            _TIFFfree((tdata_t)t2p->pdf_ojpegdata);
+            _TIFFfree(t2p->pdf_ojpegdata);
         }
 #endif
         _TIFFfree((tdata_t)t2p);
@@ -2962,10 +2962,7 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                             buffer[bufferoffset++] = (0xd0 | ((i - 1) % 8));
                         }
                         retTIFFReadRawStrip = TIFFReadRawStrip(
-                            input, i,
-                            (tdata_t) &
-                                (((unsigned char *)buffer)[bufferoffset]),
-                            -1);
+                            input, i, (tdata_t) & ((buffer)[bufferoffset]), -1);
                         if (retTIFFReadRawStrip < 0)
                         {
                             TIFFError(TIFF2PDF_MODULE, "TIFFReadRawStrip()");
@@ -3016,9 +3013,7 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                         buffer[bufferoffset++] = (0xd0 | ((i - 1) % 8));
                     }
                     retTIFFReadRawStrip = TIFFReadRawStrip(
-                        input, i,
-                        (tdata_t) & (((unsigned char *)buffer)[bufferoffset]),
-                        -1);
+                        input, i, (tdata_t) & ((buffer)[bufferoffset]), -1);
                     if (retTIFFReadRawStrip < 0)
                     {
                         TIFFError(TIFF2PDF_MODULE, "TIFFReadRawStrip()");
@@ -3816,8 +3811,7 @@ tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
             }
             bufferoffset = t2p->pdf_ojpegdatalength;
             retTIFFReadRawTile = TIFFReadRawTile(
-                input, tile,
-                (tdata_t) & (((unsigned char *)buffer)[bufferoffset]), -1);
+                input, tile, (tdata_t) & ((buffer)[bufferoffset]), -1);
             if (retTIFFReadRawTile < 0)
             {
                 TIFFError(TIFF2PDF_MODULE, "TIFFReadRawTile() failed");
@@ -3863,8 +3857,7 @@ tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
                 xint = bufferoffset;
                 bufferoffset -= 2;
                 retTIFFReadRawTile = TIFFReadRawTile(
-                    input, tile,
-                    (tdata_t) & (((unsigned char *)buffer)[bufferoffset]), -1);
+                    input, tile, (tdata_t) & ((buffer)[bufferoffset]), -1);
                 if (retTIFFReadRawTile < 0)
                 {
                     _TIFFfree(buffer);
@@ -4375,7 +4368,7 @@ int t2p_process_ojpeg_tables(T2P *t2p, TIFF *input)
     }
     _TIFFmemset(t2p->pdf_ojpegdata, 0x00, 2048);
     t2p->pdf_ojpegdatalength = 0;
-    table_count = (uint16_t)t2p->tiff_samplesperpixel;
+    table_count = t2p->tiff_samplesperpixel;
     if (proc == JPEGPROC_BASELINE)
     {
         if (table_count > 2)
@@ -6014,65 +6007,60 @@ void t2p_compose_pdf_page(T2P *t2p)
             for (i = 0; i < tilecountx - 1; i++)
             {
                 boxp = &(tiles[i2 * tilecountx + i].tile_box);
-                boxp->x1 = t2p->pdf_imagebox.x1 +
-                           ((float)(t2p->pdf_imagewidth * (float)i *
-                                    (float)tilewidth) /
-                            (float)t2p->tiff_width);
-                boxp->x2 = t2p->pdf_imagebox.x1 +
-                           ((float)(t2p->pdf_imagewidth * (float)(i + 1) *
-                                    (float)tilewidth) /
-                            (float)t2p->tiff_width);
+                boxp->x1 =
+                    t2p->pdf_imagebox.x1 +
+                    ((t2p->pdf_imagewidth * (float)i * (float)tilewidth) /
+                     (float)t2p->tiff_width);
+                boxp->x2 =
+                    t2p->pdf_imagebox.x1 +
+                    ((t2p->pdf_imagewidth * (float)(i + 1) * (float)tilewidth) /
+                     (float)t2p->tiff_width);
                 boxp->y1 = t2p->pdf_imagebox.y2 -
-                           ((float)(t2p->pdf_imagelength * (float)(i2 + 1) *
-                                    (float)tilelength) /
+                           ((t2p->pdf_imagelength * (float)(i2 + 1) *
+                             (float)tilelength) /
                             (float)t2p->tiff_length);
-                boxp->y2 = t2p->pdf_imagebox.y2 -
-                           ((float)(t2p->pdf_imagelength * (float)i2 *
-                                    (float)tilelength) /
-                            (float)t2p->tiff_length);
+                boxp->y2 =
+                    t2p->pdf_imagebox.y2 -
+                    ((t2p->pdf_imagelength * (float)i2 * (float)tilelength) /
+                     (float)t2p->tiff_length);
             }
             boxp = &(tiles[i2 * tilecountx + i].tile_box);
-            boxp->x1 =
-                t2p->pdf_imagebox.x1 +
-                ((float)(t2p->pdf_imagewidth * (float)i * (float)tilewidth) /
-                 (float)t2p->tiff_width);
+            boxp->x1 = t2p->pdf_imagebox.x1 +
+                       ((t2p->pdf_imagewidth * (float)i * (float)tilewidth) /
+                        (float)t2p->tiff_width);
             boxp->x2 = t2p->pdf_imagebox.x2;
-            boxp->y1 = t2p->pdf_imagebox.y2 -
-                       ((float)(t2p->pdf_imagelength * (float)(i2 + 1) *
-                                (float)tilelength) /
-                        (float)t2p->tiff_length);
-            boxp->y2 =
+            boxp->y1 =
                 t2p->pdf_imagebox.y2 -
-                ((float)(t2p->pdf_imagelength * (float)i2 * (float)tilelength) /
+                ((t2p->pdf_imagelength * (float)(i2 + 1) * (float)tilelength) /
                  (float)t2p->tiff_length);
+            boxp->y2 = t2p->pdf_imagebox.y2 -
+                       ((t2p->pdf_imagelength * (float)i2 * (float)tilelength) /
+                        (float)t2p->tiff_length);
         }
         for (i = 0; i < tilecountx - 1; i++)
         {
             boxp = &(tiles[i2 * tilecountx + i].tile_box);
-            boxp->x1 =
-                t2p->pdf_imagebox.x1 +
-                ((float)(t2p->pdf_imagewidth * (float)i * (float)tilewidth) /
-                 (float)t2p->tiff_width);
-            boxp->x2 = t2p->pdf_imagebox.x1 +
-                       ((float)(t2p->pdf_imagewidth * (float)(i + 1) *
-                                (float)tilewidth) /
+            boxp->x1 = t2p->pdf_imagebox.x1 +
+                       ((t2p->pdf_imagewidth * (float)i * (float)tilewidth) /
                         (float)t2p->tiff_width);
+            boxp->x2 =
+                t2p->pdf_imagebox.x1 +
+                ((t2p->pdf_imagewidth * (float)(i + 1) * (float)tilewidth) /
+                 (float)t2p->tiff_width);
             boxp->y1 = t2p->pdf_imagebox.y1;
-            boxp->y2 =
-                t2p->pdf_imagebox.y2 -
-                ((float)(t2p->pdf_imagelength * (float)i2 * (float)tilelength) /
-                 (float)t2p->tiff_length);
+            boxp->y2 = t2p->pdf_imagebox.y2 -
+                       ((t2p->pdf_imagelength * (float)i2 * (float)tilelength) /
+                        (float)t2p->tiff_length);
         }
         boxp = &(tiles[i2 * tilecountx + i].tile_box);
         boxp->x1 = t2p->pdf_imagebox.x1 +
-                   ((float)(t2p->pdf_imagewidth * (float)i * (float)tilewidth) /
+                   ((t2p->pdf_imagewidth * (float)i * (float)tilewidth) /
                     (float)t2p->tiff_width);
         boxp->x2 = t2p->pdf_imagebox.x2;
         boxp->y1 = t2p->pdf_imagebox.y1;
-        boxp->y2 =
-            t2p->pdf_imagebox.y2 -
-            ((float)(t2p->pdf_imagelength * (float)i2 * (float)tilelength) /
-             (float)t2p->tiff_length);
+        boxp->y2 = t2p->pdf_imagebox.y2 -
+                   ((t2p->pdf_imagelength * (float)i2 * (float)tilelength) /
+                    (float)t2p->tiff_length);
     }
     if (t2p->tiff_orientation == 0 || t2p->tiff_orientation == 1)
     {
@@ -6766,9 +6754,8 @@ tsize_t t2p_write_pdf_xobject_icccs_stream(T2P *t2p, TIFF *output)
 
     tsize_t written = 0;
 
-    written +=
-        t2p_write_pdf_stream((tdata_t)t2p->tiff_iccprofile,
-                             (tsize_t)t2p->tiff_iccprofilelength, output);
+    written += t2p_write_pdf_stream(
+        t2p->tiff_iccprofile, (tsize_t)t2p->tiff_iccprofilelength, output);
 
     return (written);
 }

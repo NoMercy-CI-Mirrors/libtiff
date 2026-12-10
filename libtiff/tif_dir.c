@@ -94,7 +94,7 @@ static void setByteArray(TIFF *tif, void **vpp, const void *vp, size_t nmemb,
                                             (tmsize_t)elem_size, NULL);
         if (bytes)
         {
-            *vpp = (void *)_TIFFmallocExt(tif, bytes);
+            *vpp = _TIFFmallocExt(tif, bytes);
         }
         if (*vpp)
         {
@@ -229,7 +229,7 @@ static void setDoubleArrayOneValue(TIFF *tif, double **vpp, double value,
         while (nmemb > 0)
         {
             nmemb--;
-            ((double *)*vpp)[nmemb] = value;
+            (*vpp)[nmemb] = value;
         }
     }
 }
