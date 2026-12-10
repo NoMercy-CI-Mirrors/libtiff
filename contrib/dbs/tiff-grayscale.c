@@ -33,7 +33,7 @@
 #define WIDTH 512
 #define HEIGHT WIDTH
 
-char *programName;
+static char *programName;
 void Usage(void);
 
 int main(int argc, char **argv)

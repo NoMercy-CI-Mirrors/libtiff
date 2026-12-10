@@ -53,9 +53,9 @@
     if (TIFFGetField(in, tag, &(v)))                                           \
     TIFFSetField(out, tag, (double)(v))
 
-uint32_t imagewidth;
-uint32_t imagelength;
-int threshold = 128;
+static uint32_t imagewidth;
+static uint32_t imagelength;
+static int threshold = 128;
 
 static void usage(int code);
 

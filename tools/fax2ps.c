@@ -52,18 +52,18 @@
 #define EXIT_FAILURE 1
 #endif
 
-float defxres = 204.0f; /* default x resolution (pixels/inch) */
-float defyres = 98.0f;  /* default y resolution (lines/inch) */
-const float half = 0.5f;
-const float points = 72.0f;
-float pageWidth = 0;              /* image page width (inches) */
-float pageHeight = 0;             /* image page length (inches) */
-int scaleToPage = 0;              /* if true, scale raster to page dimensions */
-int totalPages = 0;               /* total # pages printed */
+static float defxres = 204.0f; /* default x resolution (pixels/inch) */
+static float defyres = 98.0f;  /* default y resolution (lines/inch) */
+static const float half = 0.5f;
+static const float points = 72.0f;
+static float pageWidth = 0;       /* image page width (inches) */
+static float pageHeight = 0;      /* image page length (inches) */
+static int scaleToPage = 0;       /* if true, scale raster to page dimensions */
+static int totalPages = 0;        /* total # pages printed */
 static int headerDone = 0;        /* the document header is written */
 static int status = EXIT_SUCCESS; /* the exit status */
-int row;                          /* current output row */
-int maxline = 512;                /* max output line of PostScript */
+static int row;                   /* current output row */
+static int maxline = 512;         /* max output line of PostScript */
 
 /*
  * Turn a bit-mapped scanline into the appropriate sequence

@@ -46,9 +46,9 @@
 
 /* x% weighting -> fraction of full color */
 #define PCT(x) (((x) * 256 + 50) / 100)
-int RED = PCT(30);   /* 30% */
-int GREEN = PCT(59); /* 59% */
-int BLUE = PCT(11);  /* 11% */
+static int RED = PCT(30);   /* 30% */
+static int GREEN = PCT(59); /* 59% */
+static int BLUE = PCT(11);  /* 11% */
 
 static void usage(int code);
 static int processCompressOptions(char *);

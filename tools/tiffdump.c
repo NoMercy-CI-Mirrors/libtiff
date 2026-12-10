@@ -95,7 +95,7 @@ static const char srationalfmt[] = "%s%g";     /* SRATIONAL */
 static const char floatfmt[] = "%s%g";         /* FLOAT */
 static const char doublefmt[] = "%s%g";        /* DOUBLE */
 
-unsigned int hex_mode;
+static unsigned int hex_mode;
 
 static void dump(int, uint64_t);
 

@@ -32,7 +32,7 @@
 #define HEIGHT WIDTH
 #define SCALE(x) ((x) * 257L)
 
-char *programName;
+static char *programName;
 void Usage(void);
 
 int main(int argc, char **argv)

@@ -36,7 +36,7 @@
 #define TIFF_GAMMA 2.2
 
 void Usage(void);
-char *programName;
+static char *programName;
 
 int main(int argc, char **argv)
 {

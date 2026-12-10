@@ -184,36 +184,36 @@
  * disabled when set to 0 */
 static tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
 
-int ascii85_g = FALSE;      /* use ASCII85 encoding */
-int interpolate = TRUE;     /* interpolate level2 image */
-int level2 = FALSE;         /* generate PostScript level 2 */
-int level3 = FALSE;         /* generate PostScript level 3 */
-int printAll = FALSE;       /* print all images in file */
-int generateEPSF = TRUE;    /* generate Encapsulated PostScript */
-int PSduplex = FALSE;       /* enable duplex printing */
-int PStumble = FALSE;       /* enable top edge binding */
-int PSavoiddeadzone = TRUE; /* enable avoiding printer deadzone */
-double maxPageHeight =
+static int ascii85_g = FALSE;      /* use ASCII85 encoding */
+static int interpolate = TRUE;     /* interpolate level2 image */
+static int level2 = FALSE;         /* generate PostScript level 2 */
+static int level3 = FALSE;         /* generate PostScript level 3 */
+static int printAll = FALSE;       /* print all images in file */
+static int generateEPSF = TRUE;    /* generate Encapsulated PostScript */
+static int PSduplex = FALSE;       /* enable duplex printing */
+static int PStumble = FALSE;       /* enable top edge binding */
+static int PSavoiddeadzone = TRUE; /* enable avoiding printer deadzone */
+static double maxPageHeight =
     0; /* maximum height to select from image and print per page */
-double maxPageWidth =
+static double maxPageWidth =
     0; /* maximum width  to select from image and print per page */
-double splitOverlap = 0;  /* amount for split pages to overlag */
-int rotation_g = 0;       /* optional value for rotation angle */
-int auto_rotate_g = 0;    /* rotate image for best fit on the page */
-char *filename = NULL;    /* input filename */
-char *title = NULL;       /* optional document title string */
-char *creator = NULL;     /* optional document creator string */
-char pageOrientation[12]; /* set optional PageOrientation DSC to Landscape or
-                             Portrait */
-int useImagemask = FALSE; /* Use imagemask instead of image operator */
-uint16_t res_unit = 0;    /* Resolution units: 2 - inches, 3 - cm */
+static double splitOverlap = 0;  /* amount for split pages to overlag */
+static int rotation_g = 0;       /* optional value for rotation angle */
+static int auto_rotate_g = 0;    /* rotate image for best fit on the page */
+static char *filename = NULL;    /* input filename */
+static char *title = NULL;       /* optional document title string */
+static char *creator = NULL;     /* optional document creator string */
+static char pageOrientation[12]; /* set optional PageOrientation DSC to
+                             Landscape or Portrait */
+static int useImagemask = FALSE; /* Use imagemask instead of image operator */
+static uint16_t res_unit = 0;    /* Resolution units: 2 - inches, 3 - cm */
 
 /*
  * ASCII85 Encoding Support.
  */
-unsigned char ascii85buf[10];
-int ascii85count;
-int ascii85breaklen;
+static unsigned char ascii85buf[10];
+static int ascii85count;
+static int ascii85breaklen;
 
 int TIFF2PS(FILE *, TIFF *, double, double, double, double, int);
 void PSpage(FILE *, TIFF *, uint32_t, uint32_t);
