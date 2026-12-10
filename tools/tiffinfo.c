@@ -210,15 +210,11 @@ int main(int argc, char *argv[])
                 break;
             case 'h':
                 usage(EXIT_SUCCESS);
-                /*NOTREACHED*/
-                break;
             case 'W':
                 warn_about_unknown_tags = TRUE;
                 break;
             case '?':
                 usage(EXIT_FAILURE);
-                /*NOTREACHED*/
-                break;
             default:
                 break;
         }

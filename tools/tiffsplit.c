@@ -125,7 +125,6 @@ int main(int argc, char *argv[])
         {
             case 'h':
                 usage(EXIT_SUCCESS);
-                break;
             case 'M':
                 if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
                 {
@@ -134,7 +133,6 @@ int main(int argc, char *argv[])
                 break;
             case '?':
                 usage(EXIT_FAILURE);
-                break;
             default:
                 break;
         }

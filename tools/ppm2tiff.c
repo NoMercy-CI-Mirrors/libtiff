@@ -228,11 +228,8 @@ int main(int argc, char *argv[])
                 break;
             case 'h':
                 usage(EXIT_SUCCESS);
-                break;
             case '?':
                 usage(EXIT_FAILURE);
-                /*NOTREACHED*/
-                break;
             default:
                 break;
         }

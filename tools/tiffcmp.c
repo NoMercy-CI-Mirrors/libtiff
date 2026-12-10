@@ -114,11 +114,8 @@ int main(int argc, char *argv[])
                 break;
             case 'h':
                 usage(EXIT_SUCCESS);
-                break;
             case '?':
                 usage(2);
-                /*NOTREACHED*/
-                break;
             default:
                 break;
         }
@@ -874,13 +871,15 @@ static int CheckShortArrayTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
             sep = "";
             for (i = 0; i < n1; i++)
             {
-                printf("%s%" PRIu16, sep, a1[i]), sep = ",";
+                printf("%s%" PRIu16, sep, a1[i]);
+                sep = ",";
             }
             printf("> and <%" PRIu16 ": ", n2);
             sep = "";
             for (i = 0; i < n2; i++)
             {
-                printf("%s%" PRIu16, sep, a2[i]), sep = ",";
+                printf("%s%" PRIu16, sep, a2[i]);
+                sep = ",";
             }
             printf(">\n");
             NoteTagDifference();

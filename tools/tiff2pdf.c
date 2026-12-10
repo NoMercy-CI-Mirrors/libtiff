@@ -1694,7 +1694,6 @@ void t2p_read_tiff_data(T2P *t2p, TIFF *input)
                           TIFFFileName(input), xuint16);
                 t2p->t2p_error = T2P_ERR_ERROR;
                 return;
-                break;
         }
     }
 

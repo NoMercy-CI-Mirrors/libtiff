@@ -893,21 +893,24 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
             while (count > 0)
             {
                 count--;
-                fprintf(fd, bytefmt, sep, *data++), sep = " ";
+                fprintf(fd, bytefmt, sep, *data++);
+                sep = " ";
             }
             break;
         case TIFF_SBYTE:
             while (count > 0)
             {
                 count--;
-                fprintf(fd, sbytefmt, sep, *(char *)data++), sep = " ";
+                fprintf(fd, sbytefmt, sep, *(char *)data++);
+                sep = " ";
             }
             break;
         case TIFF_UNDEFINED:
             while (count > 0)
             {
                 count--;
-                fprintf(fd, bytefmt, sep, *data++), sep = " ";
+                fprintf(fd, bytefmt, sep, *data++);
+                sep = " ";
             }
             break;
         case TIFF_ASCII:
@@ -919,8 +922,8 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
             while (count > 0)
             {
                 count--;
-                fprintf(fd, hex_mode ? shortfmth : shortfmtd, sep, *wp++),
-                    sep = " ";
+                fprintf(fd, hex_mode ? shortfmth : shortfmtd, sep, *wp++);
+                sep = " ";
             }
             break;
         }
@@ -1057,7 +1060,8 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
             while (count > 0)
             {
                 count--;
-                fprintf(fd, floatfmt, sep, (double)*fp++), sep = " ";
+                fprintf(fd, floatfmt, sep, (double)*fp++);
+                sep = " ";
             }
             break;
         }
@@ -1067,7 +1071,8 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
             while (count > 0)
             {
                 count--;
-                fprintf(fd, doublefmt, sep, *dp++), sep = " ";
+                fprintf(fd, doublefmt, sep, *dp++);
+                sep = " ";
             }
             break;
         }

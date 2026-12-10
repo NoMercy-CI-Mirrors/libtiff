@@ -463,7 +463,6 @@ int main(int argc, char *argv[])
                 break;
             case '?':
                 usage(EXIT_FAILURE);
-                break;
             default:
                 break;
         }
@@ -763,7 +762,8 @@ static void setupPageState(TIFF *tif, uint32_t *pw, uint32_t *ph, double *pprw,
     switch (res_unit)
     {
         case RESUNIT_CENTIMETER:
-            xres *= 2.54f, yres *= 2.54f;
+            xres *= 2.54f;
+            yres *= 2.54f;
             break;
         case RESUNIT_INCH:
             break;
@@ -3549,7 +3549,8 @@ void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                     adjust = 255 - cp[1];
                     c = (unsigned char)(*cp++ + adjust);
                     puthex(c, fd);
-                    cp++, cc--;
+                    cp++;
+                    cc--;
                 }
             }
             else
@@ -3768,7 +3769,8 @@ static char *Ascii85Encode(unsigned char *raw)
     }
     else
     {
-        encoded[0] = 'z', encoded[1] = '\0';
+        encoded[0] = 'z';
+        encoded[1] = '\0';
     }
     return (encoded);
 }

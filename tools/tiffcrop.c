@@ -2308,7 +2308,6 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 break;
             case 'h':
                 usage(EXIT_SUCCESS);
-                break;
             case 'i':
                 ignore = TRUE; /* ignore errors */
                 break;
@@ -2355,7 +2354,6 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 printf("Tiffcrop additions: Copyright (c) 2007-2010 Richard "
                        "Nolde\n");
                 exit(EXIT_SUCCESS);
-                break;
             case 'w': /* tile width */
                 outtiled = TRUE;
                 *deftilewidth = (uint32_t)atoi(optarg);
@@ -2644,7 +2642,6 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                           "%s", optarg);
                 TIFFError("For valid options type", "tiffcrop -h");
                 exit(EXIT_FAILURE);
-                break;
             case 'J': /* horizontal margin for sectioned output pages */
                 page->hmargin = atof(optarg);
                 page->mode |= PAGE_MODE_MARGINS;
@@ -8862,7 +8859,6 @@ static int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
         default:
             TIFFError("loadImage", "Unsupported image file format");
             return (-1);
-            break;
     }
     if ((dump->infile != NULL) && (dump->level == 2))
     {
@@ -13037,7 +13033,6 @@ static int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror,
         default:
             TIFFError("mirrorImage", "Invalid mirror axis %" PRIu16, mirror);
             return (-1);
-            break;
     }
 
     return (0);

@@ -130,7 +130,8 @@ static void printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
                     putchar('\n');
                     n = maxline;
                 }
-                putchar(colormode ? WBarr[l].black : WBarr[l].white), n--;
+                putchar(colormode ? WBarr[l].black : WBarr[l].white);
+                n--;
                 runlength -= WBarr[l].width;
             }
             else
@@ -182,7 +183,8 @@ static void printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
                 putchar('\n');
                 n = maxline;
             }
-            putchar(svalue[t]), n--;
+            putchar(svalue[t]);
+            n--;
         }
     }
     printf(")s\n");
@@ -454,11 +456,9 @@ int main(int argc, char **argv)
             case 'h':
                 free(pages);
                 usage(EXIT_SUCCESS);
-                break;
             case '?':
                 free(pages);
                 usage(EXIT_FAILURE);
-                break;
             default:
                 break;
         }
