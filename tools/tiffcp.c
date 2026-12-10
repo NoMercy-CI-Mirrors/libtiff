@@ -511,7 +511,8 @@ int main(int argc, char *argv[])
 
 static void processZIPOptions(char *cp)
 {
-    if ((cp = strchr(cp, ':')))
+    cp = strchr(cp, ':');
+    if (cp)
     {
         do
         {
@@ -538,7 +539,8 @@ static void processZIPOptions(char *cp)
 
 static void processLERCOptions(char *cp)
 {
-    if ((cp = strchr(cp, ':')))
+    cp = strchr(cp, ':');
+    if (cp)
     {
         do
         {
@@ -565,7 +567,8 @@ static void processLERCOptions(char *cp)
 
 static void processG3Options(char *cp)
 {
-    if ((cp = strchr(cp, ':')))
+    cp = strchr(cp, ':');
+    if (cp)
     {
         if (defg3opts == (uint32_t)-1)
         {

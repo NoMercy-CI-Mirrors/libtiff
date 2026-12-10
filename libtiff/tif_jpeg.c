@@ -3823,7 +3823,8 @@ static void unsuppress_quant_table(JPEGState *sp, int tblno)
 {
     JQUANT_TBL *qtbl;
 
-    if ((qtbl = sp->cinfo.c.quant_tbl_ptrs[tblno]) != NULL)
+    qtbl = sp->cinfo.c.quant_tbl_ptrs[tblno];
+    if (qtbl != NULL)
     {
         qtbl->sent_table = FALSE;
     }
@@ -3845,7 +3846,8 @@ static void suppress_quant_table(JPEGState *sp, int tblno)
 {
     JQUANT_TBL *qtbl;
 
-    if ((qtbl = sp->cinfo.c.quant_tbl_ptrs[tblno]) != NULL)
+    qtbl = sp->cinfo.c.quant_tbl_ptrs[tblno];
+    if (qtbl != NULL)
     {
         qtbl->sent_table = TRUE;
     }
@@ -3868,11 +3870,13 @@ static void unsuppress_huff_table(JPEGState *sp, int tblno)
 {
     JHUFF_TBL *htbl;
 
-    if ((htbl = sp->cinfo.c.dc_huff_tbl_ptrs[tblno]) != NULL)
+    htbl = sp->cinfo.c.dc_huff_tbl_ptrs[tblno];
+    if (htbl != NULL)
     {
         htbl->sent_table = FALSE;
     }
-    if ((htbl = sp->cinfo.c.ac_huff_tbl_ptrs[tblno]) != NULL)
+    htbl = sp->cinfo.c.ac_huff_tbl_ptrs[tblno];
+    if (htbl != NULL)
     {
         htbl->sent_table = FALSE;
     }
@@ -3895,11 +3899,13 @@ static void suppress_huff_table(JPEGState *sp, int tblno)
 {
     JHUFF_TBL *htbl;
 
-    if ((htbl = sp->cinfo.c.dc_huff_tbl_ptrs[tblno]) != NULL)
+    htbl = sp->cinfo.c.dc_huff_tbl_ptrs[tblno];
+    if (htbl != NULL)
     {
         htbl->sent_table = TRUE;
     }
-    if ((htbl = sp->cinfo.c.ac_huff_tbl_ptrs[tblno]) != NULL)
+    htbl = sp->cinfo.c.ac_huff_tbl_ptrs[tblno];
+    if (htbl != NULL)
     {
         htbl->sent_table = TRUE;
     }
@@ -5146,7 +5152,8 @@ static int JPEGVSetField(TIFF *tif, uint32_t tag, va_list ap)
             return (*sp->otherSettings.vsetparent)(tif, tag, ap);
     }
 
-    if ((fip = TIFFFieldWithTag(tif, tag)) != NULL)
+    fip = TIFFFieldWithTag(tif, tag);
+    if (fip != NULL)
     {
         TIFFSetFieldBit(tif, fip->field_bit);
     }

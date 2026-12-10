@@ -3157,7 +3157,8 @@ void PSColorSeparatePreamble(FILE *fd, uint32_t w, uint32_t h, int nc)
 #define DOBREAK(len, howmany, fd)                                              \
     do                                                                         \
     {                                                                          \
-        if (((len) -= (howmany)) <= 0)                                         \
+        (len) -= (howmany);                                                    \
+        if ((len) <= 0)                                                        \
         {                                                                      \
             putc('\n', fd);                                                    \
             (len) = MAXLINE - (howmany);                                       \
@@ -3896,7 +3897,8 @@ tsize_t Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
 
             ascii85_l += rc;
 
-            if ((A85BREAKCNTR -= rc) <= 0)
+            A85BREAKCNTR -= rc;
+            if (A85BREAKCNTR <= 0)
             {
                 ascii85_p[ascii85_l] = '\n';
                 ++ascii85_l;

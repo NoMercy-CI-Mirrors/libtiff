@@ -850,7 +850,8 @@ static int LogL16Encode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
             }
             while (i < beg)
             { /* write out non-run */
-                if ((j = beg - i) > 127)
+                j = beg - i;
+                if (j > 127)
                 {
                     j = 127;
                 }
@@ -1082,7 +1083,8 @@ static int LogLuvEncode32(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
             }
             while (i < beg)
             { /* write out non-run */
-                if ((j = beg - i) > 127)
+                j = beg - i;
+                if (j > 127)
                 {
                     j = 127;
                 }
@@ -2558,9 +2560,11 @@ static int LogL16InitState(TIFF *tif)
     }
     _TIFFfreeExt(tif, sp->tbuf);
     sp->tbuf = NULL;
-    if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(int16_t)) == 0 ||
-        (sp->tbuf = _TIFFmallocExt(tif, sp->tbuflen *
-                                            (tmsize_t)sizeof(int16_t))) == NULL)
+    if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(int16_t)) != 0)
+    {
+        sp->tbuf = _TIFFmallocExt(tif, sp->tbuflen * (tmsize_t)sizeof(int16_t));
+    }
+    if (sp->tbuf == NULL)
     {
         TIFFErrorExtR(tif, module, "No space for SGILog translation buffer");
         return (0);
@@ -2715,10 +2719,12 @@ static int LogLuvInitState(TIFF *tif)
     }
     _TIFFfreeExt(tif, sp->tbuf);
     sp->tbuf = NULL;
-    if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(uint32_t)) ==
-            0 ||
-        (sp->tbuf = _TIFFmallocExt(
-             tif, sp->tbuflen * (tmsize_t)sizeof(uint32_t))) == NULL)
+    if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(uint32_t)) != 0)
+    {
+        sp->tbuf =
+            _TIFFmallocExt(tif, sp->tbuflen * (tmsize_t)sizeof(uint32_t));
+    }
+    if (sp->tbuf == NULL)
     {
         TIFFErrorExtR(tif, module, "No space for SGILog translation buffer");
         return (0);

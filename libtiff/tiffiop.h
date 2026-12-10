@@ -1178,38 +1178,6 @@ struct TIFFOpenOptions
          ? (t)(((t)(v)) * ((t)(m)))                                            \
          : (t)0)
 
-/*
- * Overflow-safe computation of uint32_t parameters: (index % count) *
- * dimension. Sets `result` to the product, or 0 when either operand is 0.
- * Evaluates to 0 on success, nonzero on overflow.
- */
-/**
- * @brief Compute (index modulo count) times dimension with a checked product.
- * @ingroup libtiff_private_state
- *
- * If dimension is zero or index % count is zero, sets result to zero and
- * returns zero without calling _TIFFMultiply32(); count must be nonzero unless
- * dimension is zero. index and count may be evaluated twice. On overflow
- * _TIFFMultiply32() emits an error and result becomes zero. Does not allocate
- * or transfer storage ownership.
- * Use side-effect-free macro arguments.
- *
- * @param[in,out] tif Handle used by _TIFFMultiply32() for error reporting.
- * @param[in] module Non-NULL diagnostic module name.
- * @param[in] index Unsigned 32-bit index.
- * @param[in] count Positive unsigned divisor unless dimension is zero.
- * @param[in] dimension Unsigned 32-bit multiplier.
- * @param[out] result Assignable uint32_t lvalue receiving the product or
- * zero.
- * @return Zero on success; nonzero if the checked nonzero product
- * overflows.
- */
-#define TIFFSafeModMul32(tif, module, index, count, dimension, result)         \
-    ((dimension) == 0 || ((index) % (count) == 0)                              \
-         ? ((result) = 0, 0)                                                   \
-         : (((result) = _TIFFMultiply32((tif), (index) % (count), (dimension), \
-                                        (module))) == 0))
-
 /**
  * @brief Select the first operand if it is greater, otherwise the second.
  * @ingroup libtiff_private_state
@@ -3701,4 +3669,35 @@ extern "C"
 #ifdef __cplusplus
 }
 #endif
+
+/**
+ * @brief Compute (index modulo count) times dimension with a checked product.
+ * @ingroup libtiff_private_state
+ *
+ * If dimension is zero or index % count is zero, sets *result to zero and
+ * returns zero without calling _TIFFMultiply32(); count must be nonzero unless
+ * dimension is zero. On overflow _TIFFMultiply32() emits an error and *result
+ * becomes zero. Does not allocate or transfer storage ownership.
+ *
+ * @param[in,out] tif Handle used by _TIFFMultiply32() for error reporting.
+ * @param[in] module Non-NULL diagnostic module name.
+ * @param[in] index Unsigned 32-bit index.
+ * @param[in] count Positive unsigned divisor unless dimension is zero.
+ * @param[in] dimension Unsigned 32-bit multiplier.
+ * @param[out] result Non-NULL pointer receiving the product or zero.
+ * @return Zero on success; nonzero if the checked nonzero product
+ * overflows.
+ */
+static inline int TIFFSafeModMul32(TIFF *tif, const char *module,
+                                   uint32_t index, uint32_t count,
+                                   uint32_t dimension, uint32_t *result)
+{
+    if (dimension == 0 || index % count == 0)
+    {
+        *result = 0;
+        return 0;
+    }
+    *result = _TIFFMultiply32(tif, index % count, dimension, module);
+    return *result == 0;
+}
 #endif /* _TIFFIOP_ */

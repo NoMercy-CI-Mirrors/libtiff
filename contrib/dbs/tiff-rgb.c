@@ -91,7 +91,8 @@ int main(int argc, char **argv)
     refblackwhite[4] = 0.0f;
     refblackwhite[5] = 255.0f;
 
-    if ((tif = TIFFOpen(input_file, "w")) == NULL)
+    tif = TIFFOpen(input_file, "w");
+    if (tif == NULL)
     {
         fprintf(stderr, "can't open %s as a TIFF file\n", input_file);
         exit(0);

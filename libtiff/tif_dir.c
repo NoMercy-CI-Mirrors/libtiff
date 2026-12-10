@@ -775,7 +775,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
             /*
              * Setup new compression routine state.
              */
-            if ((status = TIFFSetCompressionScheme(tif, (int)v)) != 0)
+            status = TIFFSetCompressionScheme(tif, (int)v);
+            if (status != 0)
             {
                 td->td_compression = (uint16_t)v;
             }

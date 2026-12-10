@@ -835,7 +835,8 @@ void _TIFFFax3fillruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
                     *cp++ &= (unsigned char)(0xff << (8 - bx));
                     run -= 8 - bx;
                 }
-                if ((n = (int32_t)(run >> 3)) != 0)
+                n = (int32_t)(run >> 3);
+                if (n != 0)
                 { /* multiple bytes to fill */
                     if (((size_t)n / sizeof(int64_t)) > 1)
                     {
@@ -885,7 +886,8 @@ void _TIFFFax3fillruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
                     *cp++ |= (unsigned char)(0xff >> bx);
                     run -= 8 - bx;
                 }
-                if ((n = (int32_t)(run >> 3)) != 0)
+                n = (int32_t)(run >> 3);
+                if (n != 0)
                 { /* multiple bytes to fill */
                     if (((size_t)n / sizeof(int64_t)) > 1)
                     {
@@ -1520,7 +1522,8 @@ static inline int32_t find0span(unsigned char *bp, int32_t bs, int32_t be)
     /*
      * Check partial byte on lhs.
      */
-    if (bits > 0 && (n = (bs & 7)) != 0)
+    n = bs & 7;
+    if (bits > 0 && n != 0)
     {
         span = zeroruns[(*bp << n) & 0xff];
         if (span > 8 - n) /* table value too generous */
@@ -1614,7 +1617,8 @@ static inline int32_t find1span(unsigned char *bp, int32_t bs, int32_t be)
     /*
      * Check partial byte on lhs.
      */
-    if (bits > 0 && (n = (bs & 7)) != 0)
+    n = bs & 7;
+    if (bits > 0 && n != 0)
     {
         span = oneruns[(*bp << n) & 0xff];
         if (span > 8 - n) /* table value too generous */
@@ -2212,7 +2216,8 @@ static int Fax3VSetField(TIFF *tif, uint32_t tag, va_list ap)
             return (*sp->vsetparent)(tif, tag, ap);
     }
 
-    if ((fip = TIFFFieldWithTag(tif, tag)) != NULL)
+    fip = TIFFFieldWithTag(tif, tag);
+    if (fip != NULL)
     {
         TIFFSetFieldBit(tif, fip->field_bit);
     }

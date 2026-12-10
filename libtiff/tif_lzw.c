@@ -1529,7 +1529,8 @@ static int LZWEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
                  * Avoid pointer arithmetic because of
                  * wraparound problems with segments.
                  */
-                if ((h -= (int)disp) < 0)
+                h -= (int)disp;
+                if (h < 0)
                 {
                     h += HSIZE;
                 }

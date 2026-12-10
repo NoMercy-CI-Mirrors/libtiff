@@ -262,7 +262,8 @@ extern const TIFFFaxTabEnt TIFFFaxBlackTable[];
             else                                                               \
             {                                                                  \
                 BitAcc |= ((uint32_t)bitmap[*cp++]) << BitsAvail;              \
-                if ((BitsAvail += 8) < (n))                                    \
+                BitsAvail += 8;                                                \
+                if (BitsAvail < (n))                                           \
                 {                                                              \
                     if (EndOfData())                                           \
                     {                                                          \

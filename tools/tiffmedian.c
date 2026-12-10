@@ -911,18 +911,30 @@ static C_cell *create_colorcell(int red, int green, int blue)
             continue;
         }
         dist = 0;
-        if ((tmp = red - rm[i]) > 0 ||
-            (tmp = rm[i] - (red + MAX_COLOR / C_LEN - 1)) > 0)
+        tmp = red - rm[i];
+        if (tmp <= 0)
+        {
+            tmp = rm[i] - (red + MAX_COLOR / C_LEN - 1);
+        }
+        if (tmp > 0)
         {
             dist += tmp * tmp;
         }
-        if ((tmp = green - gm[i]) > 0 ||
-            (tmp = gm[i] - (green + MAX_COLOR / C_LEN - 1)) > 0)
+        tmp = green - gm[i];
+        if (tmp <= 0)
+        {
+            tmp = gm[i] - (green + MAX_COLOR / C_LEN - 1);
+        }
+        if (tmp > 0)
         {
             dist += tmp * tmp;
         }
-        if ((tmp = blue - bm[i]) > 0 ||
-            (tmp = bm[i] - (blue + MAX_COLOR / C_LEN - 1)) > 0)
+        tmp = blue - bm[i];
+        if (tmp <= 0)
+        {
+            tmp = bm[i] - (blue + MAX_COLOR / C_LEN - 1);
+        }
+        if (tmp > 0)
         {
             dist += tmp * tmp;
         }

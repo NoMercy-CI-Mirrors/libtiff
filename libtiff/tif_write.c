@@ -215,7 +215,7 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
             return (-1);
         }
         if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
-                             td->td_rowsperstrip, tif->tif_dir.td_row))
+                             td->td_rowsperstrip, &tif->tif_dir.td_row))
         {
             return (-1);
         }
@@ -260,7 +260,7 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
              */
             assert(td->td_stripsperimage != 0);
             if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
-                                 td->td_rowsperstrip, tif->tif_dir.td_row))
+                                 td->td_rowsperstrip, &tif->tif_dir.td_row))
             {
                 return (-1);
             }
@@ -434,7 +434,7 @@ tmsize_t TIFFWriteEncodedStrip(TIFF *tif, uint32_t strip, void *data,
     }
 
     if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
-                         td->td_rowsperstrip, tif->tif_dir.td_row))
+                         td->td_rowsperstrip, &tif->tif_dir.td_row))
     {
         return ((tmsize_t)-1);
     }
@@ -585,7 +585,7 @@ tmsize_t TIFFWriteRawStrip(TIFF *tif, uint32_t strip, void *data, tmsize_t cc)
         return ((tmsize_t)-1);
     }
     if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
-                         td->td_rowsperstrip, tif->tif_dir.td_row))
+                         td->td_rowsperstrip, &tif->tif_dir.td_row))
     {
         return ((tmsize_t)-1);
     }
@@ -688,7 +688,7 @@ tmsize_t TIFFWriteEncodedTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
         return ((tmsize_t)(-1));
     }
     if (TIFFSafeModMul32(tif, module, tile, howmany32, td->td_tilelength,
-                         tif->tif_dir.td_row))
+                         &tif->tif_dir.td_row))
     {
         return ((tmsize_t)(-1));
     }
@@ -699,7 +699,7 @@ tmsize_t TIFFWriteEncodedTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
         return ((tmsize_t)(-1));
     }
     if (TIFFSafeModMul32(tif, module, tile, howmany32, td->td_tilewidth,
-                         tif->tif_dir.td_col))
+                         &tif->tif_dir.td_col))
     {
         return ((tmsize_t)(-1));
     }

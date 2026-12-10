@@ -1952,7 +1952,8 @@ static int writeBufferToSeparateTiles(TIFF *out, uint8_t *buf,
 
 static void processG3Options(char *cp)
 {
-    if ((cp = strchr(cp, ':')))
+    cp = strchr(cp, ':');
+    if (cp)
     {
         if (defg3opts == UINT32_MAX)
         {
@@ -3232,7 +3233,8 @@ int main(int argc, char *argv[])
                     snprintf(temp_filename, sizeof(temp_filename),
                              "%s-read-%03u.%s", dump.infilename, dump_images,
                              (dump.format == DUMP_TEXT) ? "txt" : "raw");
-                    if ((dump.infile = fopen(temp_filename, dump.mode)) == NULL)
+                    dump.infile = fopen(temp_filename, dump.mode);
+                    if (dump.infile == NULL)
                     {
                         TIFFError("Unable to open dump file for writing", "%s",
                                   temp_filename);
@@ -3255,8 +3257,8 @@ int main(int argc, char *argv[])
                     snprintf(temp_filename, sizeof(temp_filename),
                              "%s-write-%03u.%s", dump.outfilename, dump_images,
                              (dump.format == DUMP_TEXT) ? "txt" : "raw");
-                    if ((dump.outfile = fopen(temp_filename, dump.mode)) ==
-                        NULL)
+                    dump.outfile = fopen(temp_filename, dump.mode);
+                    if (dump.outfile == NULL)
                     {
                         TIFFError("Unable to open dump file for writing", "%s",
                                   temp_filename);
@@ -12088,7 +12090,8 @@ static int rotateImage(uint16_t rotation, struct image_data *image,
     }
 
     /* Add 3 padding bytes for extractContigSamplesShifted32bits */
-    if (!(rbuff = (unsigned char *)limitMalloc(allocsize)))
+    rbuff = (unsigned char *)limitMalloc(allocsize);
+    if (!rbuff)
     {
         TIFFError("rotateImage",
                   "Unable to allocate rotation buffer of %" TIFF_SSIZE_FORMAT
@@ -12952,7 +12955,8 @@ static int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror,
             }
             else
             { /* non 8 bit per sample  data */
-                if (!(line_buff = (unsigned char *)limitMalloc(padded_rowsize)))
+                line_buff = (unsigned char *)limitMalloc(padded_rowsize);
+                if (!line_buff)
                 {
                     TIFFError("mirrorImage",
                               "Unable to allocate mirror line buffer");
