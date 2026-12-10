@@ -3059,18 +3059,6 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                 }
                 _TIFFfree(buffer);
                 return (bufferoffset);
-#if 0
-                                /*
-                                  This hunk of code removed code is clearly
-                                  mis-placed and we are not sure where it
-                                  should be (if anywhere)
-                                */
-                               TIFFError(TIFF2PDF_MODULE,
-                                         "No support for OJPEG image %s with no JPEG File Interchange offset",
-                                         TIFFFileName(input));
-				t2p->t2p_error = T2P_ERR_ERROR;
-				return(0);
-#endif
             }
         }
 #endif /* ifdef OJPEG_SUPPORT */

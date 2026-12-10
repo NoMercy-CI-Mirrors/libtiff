@@ -194,6 +194,8 @@ static void TIFFReadDirEntryCheckedFloat(TIFF *tif, TIFFDirEntry *direntry,
                                          float *value);
 static enum TIFFReadDirEntryErr
 TIFFReadDirEntryCheckedDouble(TIFF *tif, TIFFDirEntry *direntry, double *value);
+/* Only used for TIFFTAG_EP_BATTERYLEVEL, disabled until #633. */
+/* NOLINTNEXTLINE(readability-avoid-unconditional-preprocessor-if) */
 #if 0
 static enum TIFFReadDirEntryErr
 TIFFReadDirEntryCheckedRationalDirect(TIFF *tif, TIFFDirEntry *direntry,
@@ -5006,6 +5008,8 @@ TIFFReadDirEntryCheckedSrational(TIFF *tif, TIFFDirEntry *direntry,
     return (TIFFReadDirEntryErrOk);
 }
 
+/* Only used for TIFFTAG_EP_BATTERYLEVEL, disabled until #633. */
+/* NOLINTNEXTLINE(readability-avoid-unconditional-preprocessor-if) */
 #if 0
 /**
  * @brief Read raw rational components.
@@ -7177,6 +7181,8 @@ int TIFFReadDirectory(TIFF *tif)
                 }
                 break;
                 /* END REV 4.0 COMPATIBILITY */
+/* Disabled until #633: these tags can break compatibility (#575). */
+/* NOLINTNEXTLINE(readability-avoid-unconditional-preprocessor-if) */
 #if 0
                 case TIFFTAG_EP_BATTERYLEVEL:
                     /* TIFFTAG_EP_BATTERYLEVEL can be RATIONAL or ASCII.
