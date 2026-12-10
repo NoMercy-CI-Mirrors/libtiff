@@ -324,6 +324,8 @@ static int _TIFFFillStrilesInternal(TIFF *tif, int loadStripByteCount);
  * Owns no separate storage; file-byte swapping is performed explicitly by
  * each consumer.
  */
+/* C has no namespaces; reported when a test compiles this file as C++. */
+/* NOLINTNEXTLINE(misc-use-internal-linkage) */
 typedef union _UInt64Aligned_t
 {
     /** @brief Native double view. */

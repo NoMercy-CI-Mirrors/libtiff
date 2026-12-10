@@ -357,9 +357,9 @@ static int formatIPTC(FILE *ifile, FILE *ofile)
     return (int)tagsfound;
 }
 
-int tokenizer(unsigned inflag, char *token, int tokmax, char *line,
-              const char *white, const char *brkchar, const char *quote,
-              char eschar, char *brkused, int *next, char *quoted);
+static int tokenizer(unsigned inflag, char *token, int tokmax, char *line,
+                     const char *white, const char *brkchar, const char *quote,
+                     char eschar, char *brkused, int *next, char *quoted);
 
 /* Close the files opened with -i and -o, if any. */
 static void closeFiles(FILE *ifile, FILE *ofile)
@@ -908,9 +908,9 @@ static void chstore(char *string, int max, char ch)
     }
 }
 
-int tokenizer(unsigned inflag, char *token, int tokmax, char *line,
-              const char *white, const char *brkchar, const char *quote,
-              char eschar, char *brkused, int *next, char *quoted)
+static int tokenizer(unsigned inflag, char *token, int tokmax, char *line,
+                     const char *white, const char *brkchar, const char *quote,
+                     char eschar, char *brkused, int *next, char *quoted)
 {
     int bp, qp;
     char c, nc;

@@ -313,7 +313,7 @@ static uint32_t _TIFFCastSSizeToUInt32(tmsize_t val, const char *module)
 /* These functions are called by main. */
 
 static void usage_info(int);
-int tiff2pdf_match_paper_size(float *, float *, char *);
+static int tiff2pdf_match_paper_size(float *, float *, char *);
 
 /* These functions are used to generate a PDF from a TIFF. */
 
@@ -322,80 +322,79 @@ extern "C"
 {
 #endif
 
-    T2P *t2p_init(void);
-    void t2p_validate(T2P *);
-    tsize_t t2p_write_pdf(T2P *, TIFF *, TIFF *);
-    void t2p_free(T2P *);
+    static T2P *t2p_init(void);
+    static void t2p_validate(T2P *);
+    static tsize_t t2p_write_pdf(T2P *, TIFF *, TIFF *);
+    static void t2p_free(T2P *);
 
 #ifdef __cplusplus
 }
 #endif
 
-void t2p_read_tiff_init(T2P *, TIFF *);
-int t2p_cmp_t2p_page(const void *, const void *);
-void t2p_read_tiff_data(T2P *, TIFF *);
-void t2p_read_tiff_size(T2P *, TIFF *);
-void t2p_read_tiff_size_tile(T2P *, TIFF *, ttile_t);
-int t2p_tile_is_right_edge(T2P_TILES, ttile_t);
-int t2p_tile_is_bottom_edge(T2P_TILES, ttile_t);
-int t2p_tile_is_edge(T2P_TILES, ttile_t);
-int t2p_tile_is_corner_edge(T2P_TILES, ttile_t);
-tsize_t t2p_readwrite_pdf_image(T2P *, TIFF *, TIFF *);
-tsize_t t2p_readwrite_pdf_image_tile(T2P *, TIFF *, TIFF *, ttile_t);
+static void t2p_read_tiff_init(T2P *, TIFF *);
+static int t2p_cmp_t2p_page(const void *, const void *);
+static void t2p_read_tiff_data(T2P *, TIFF *);
+static void t2p_read_tiff_size(T2P *, TIFF *);
+static void t2p_read_tiff_size_tile(T2P *, TIFF *, ttile_t);
+static int t2p_tile_is_right_edge(T2P_TILES, ttile_t);
+static int t2p_tile_is_bottom_edge(T2P_TILES, ttile_t);
+static tsize_t t2p_readwrite_pdf_image(T2P *, TIFF *, TIFF *);
+static tsize_t t2p_readwrite_pdf_image_tile(T2P *, TIFF *, TIFF *, ttile_t);
 #ifdef OJPEG_SUPPORT
-int t2p_process_ojpeg_tables(T2P *, TIFF *);
+static int t2p_process_ojpeg_tables(T2P *, TIFF *);
 #endif
 #ifdef JPEG_SUPPORT
-int t2p_process_jpeg_strip(unsigned char *, tsize_t *, unsigned char *, tsize_t,
-                           tsize_t *, tstrip_t, tstrip_t, uint32_t);
+static int t2p_process_jpeg_strip(unsigned char *, tsize_t *, unsigned char *,
+                                  tsize_t, tsize_t *, tstrip_t, tstrip_t,
+                                  uint32_t);
 #endif
-int t2p_tile_collapse_left(tdata_t, tsize_t, uint32_t, uint32_t, uint32_t);
-void t2p_write_advance_directory(T2P *, TIFF *);
-tsize_t t2p_sample_planar_separate_to_contig(T2P *, unsigned char *,
-                                             unsigned char *, tsize_t);
-tsize_t t2p_sample_realize_palette(T2P *, unsigned char *);
-tsize_t t2p_sample_abgr_to_rgb(tdata_t, uint32_t);
-tsize_t t2p_sample_rgba_to_rgb(tdata_t, uint32_t);
-tsize_t t2p_sample_rgbaa_to_rgb(tdata_t, uint32_t);
-tsize_t t2p_sample_lab_signed_to_unsigned(tdata_t, uint32_t);
-tsize_t t2p_write_pdf_header(T2P *, TIFF *);
-tsize_t t2p_write_pdf_obj_start(uint32_t, TIFF *);
-tsize_t t2p_write_pdf_obj_end(TIFF *);
-tsize_t t2p_write_pdf_name(const unsigned char *, TIFF *);
-tsize_t t2p_write_pdf_string(const char *, TIFF *);
-tsize_t t2p_write_pdf_stream(tdata_t, tsize_t, TIFF *);
-tsize_t t2p_write_pdf_stream_start(TIFF *);
-tsize_t t2p_write_pdf_stream_end(TIFF *);
-tsize_t t2p_write_pdf_stream_dict(tsize_t, uint32_t, TIFF *);
-tsize_t t2p_write_pdf_stream_dict_start(TIFF *);
-tsize_t t2p_write_pdf_stream_dict_end(TIFF *);
-tsize_t t2p_write_pdf_stream_length(tsize_t, TIFF *);
-tsize_t t2p_write_pdf_catalog(T2P *, TIFF *);
-tsize_t t2p_write_pdf_info(T2P *, TIFF *, TIFF *);
-void t2p_pdf_currenttime(T2P *);
-void t2p_pdf_tifftime(T2P *, TIFF *);
-tsize_t t2p_write_pdf_pages(T2P *, TIFF *);
-tsize_t t2p_write_pdf_page(uint32_t, T2P *, TIFF *);
-void t2p_compose_pdf_page(T2P *);
-void t2p_compose_pdf_page_orient(T2P_BOX *, uint16_t);
-void t2p_compose_pdf_page_orient_flip(T2P_BOX *, uint16_t);
+static int t2p_tile_collapse_left(tdata_t, tsize_t, uint32_t, uint32_t,
+                                  uint32_t);
+static void t2p_write_advance_directory(T2P *, TIFF *);
+static tsize_t t2p_sample_planar_separate_to_contig(T2P *, unsigned char *,
+                                                    unsigned char *, tsize_t);
+static tsize_t t2p_sample_realize_palette(T2P *, unsigned char *);
+static tsize_t t2p_sample_abgr_to_rgb(tdata_t, uint32_t);
+static tsize_t t2p_sample_rgba_to_rgb(tdata_t, uint32_t);
+static tsize_t t2p_sample_rgbaa_to_rgb(tdata_t, uint32_t);
+static tsize_t t2p_sample_lab_signed_to_unsigned(tdata_t, uint32_t);
+static tsize_t t2p_write_pdf_header(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_obj_start(uint32_t, TIFF *);
+static tsize_t t2p_write_pdf_obj_end(TIFF *);
+static tsize_t t2p_write_pdf_string(const char *, TIFF *);
+static tsize_t t2p_write_pdf_stream(tdata_t, tsize_t, TIFF *);
+static tsize_t t2p_write_pdf_stream_start(TIFF *);
+static tsize_t t2p_write_pdf_stream_end(TIFF *);
+static tsize_t t2p_write_pdf_stream_dict(tsize_t, uint32_t, TIFF *);
+static tsize_t t2p_write_pdf_stream_dict_start(TIFF *);
+static tsize_t t2p_write_pdf_stream_dict_end(TIFF *);
+static tsize_t t2p_write_pdf_stream_length(tsize_t, TIFF *);
+static tsize_t t2p_write_pdf_catalog(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_info(T2P *, TIFF *, TIFF *);
+static void t2p_pdf_currenttime(T2P *);
+static void t2p_pdf_tifftime(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_pages(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_page(uint32_t, T2P *, TIFF *);
+static void t2p_compose_pdf_page(T2P *);
+static void t2p_compose_pdf_page_orient(T2P_BOX *, uint16_t);
+static void t2p_compose_pdf_page_orient_flip(T2P_BOX *, uint16_t);
 tsize_t t2p_write_pdf_page_content(T2P *, TIFF *);
-tsize_t t2p_write_pdf_page_content_stream(T2P *, TIFF *);
-tsize_t t2p_write_pdf_xobject_stream_dict(ttile_t, T2P *, TIFF *);
-tsize_t t2p_write_pdf_xobject_cs(T2P *, TIFF *);
-tsize_t t2p_write_pdf_xobject_palettecs_stream(T2P *, TIFF *);
-tsize_t t2p_write_pdf_transfer(T2P *, TIFF *);
-tsize_t t2p_write_pdf_transfer_dict(T2P *, TIFF *, uint16_t);
-tsize_t t2p_write_pdf_transfer_stream(T2P *, TIFF *, uint16_t);
-tsize_t t2p_write_pdf_xobject_calcs(T2P *, TIFF *);
-tsize_t t2p_write_pdf_xobject_icccs(T2P *, TIFF *);
-tsize_t t2p_write_pdf_xobject_icccs_dict(T2P *, TIFF *);
-tsize_t t2p_write_pdf_xobject_icccs_stream(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_page_content_stream(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_xobject_stream_dict(ttile_t, T2P *, TIFF *);
+static tsize_t t2p_write_pdf_xobject_cs(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_xobject_palettecs_stream(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_transfer(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_transfer_dict(T2P *, TIFF *, uint16_t);
+static tsize_t t2p_write_pdf_transfer_stream(T2P *, TIFF *, uint16_t);
+static tsize_t t2p_write_pdf_xobject_calcs(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_xobject_icccs(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_xobject_icccs_dict(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_xobject_icccs_stream(T2P *, TIFF *);
 tsize_t t2p_write_pdf_xobject_cs_stream(T2P *, TIFF *);
-tsize_t t2p_write_pdf_xobject_decode(T2P *, TIFF *);
-tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t, T2P *, TIFF *);
-tsize_t t2p_write_pdf_xreftable(T2P *, TIFF *);
-tsize_t t2p_write_pdf_trailer(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_xobject_decode(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t, T2P *, TIFF *);
+static tsize_t t2p_write_pdf_xreftable(T2P *, TIFF *);
+static tsize_t t2p_write_pdf_trailer(T2P *, TIFF *);
 
 /* Suppress MSVC warning about constant conditional expression in do-while(0)
  * macros */
@@ -1109,7 +1108,8 @@ static void usage_info(int code)
     fprintf(out, "%s", lines);
 }
 
-int tiff2pdf_match_paper_size(float *width, float *length, char *papersize)
+static int tiff2pdf_match_paper_size(float *width, float *length,
+                                     char *papersize)
 {
 
     size_t i, len;
@@ -1168,7 +1168,7 @@ int tiff2pdf_match_paper_size(float *width, float *length, char *papersize)
  * This function allocates and initializes a T2P context struct pointer.
  */
 
-T2P *t2p_init(void)
+static T2P *t2p_init(void)
 {
     T2P *t2p = (T2P *)_TIFFmalloc(sizeof(T2P));
     if (t2p == NULL)
@@ -1197,7 +1197,7 @@ T2P *t2p_init(void)
  * fields of it.
  */
 
-void t2p_free(T2P *t2p)
+static void t2p_free(T2P *t2p)
 {
     unsigned int i = 0;
 
@@ -1241,7 +1241,7 @@ void t2p_free(T2P *t2p)
         before calling t2p_write_pdf with it.
 */
 
-void t2p_validate(T2P *t2p)
+static void t2p_validate(T2P *t2p)
 {
     (void)t2p;
 
@@ -1291,7 +1291,7 @@ void t2p_validate(T2P *t2p)
         with the output of the PDF document as a whole.
 */
 
-void t2p_read_tiff_init(T2P *t2p, TIFF *input)
+static void t2p_read_tiff_init(T2P *t2p, TIFF *input)
 {
 
     tdir_t directorycount = 0;
@@ -1553,7 +1553,7 @@ void t2p_read_tiff_init(T2P *t2p, TIFF *input)
  * directory numbers to preserve the order of the input file.
  */
 
-int t2p_cmp_t2p_page(const void *e1, const void *e2)
+static int t2p_cmp_t2p_page(const void *e1, const void *e2)
 {
 
     int d;
@@ -1579,7 +1579,7 @@ int t2p_cmp_t2p_page(const void *e1, const void *e2)
         requiring transcoding of the image data.
 */
 
-void t2p_read_tiff_data(T2P *t2p, TIFF *input)
+static void t2p_read_tiff_data(T2P *t2p, TIFF *input)
 {
 
     int i = 0;
@@ -2444,7 +2444,7 @@ static int t2p_jpeg_data_has_marker(const unsigned char *data, tsize_t len,
         This function returns the necessary size of a data buffer to contain the
    raw or uncompressed image data from the input TIFF for a page.
 */
-void t2p_read_tiff_size(T2P *t2p, TIFF *input)
+static void t2p_read_tiff_size(T2P *t2p, TIFF *input)
 {
 
     uint64_t *sbc = NULL;
@@ -2632,7 +2632,7 @@ void t2p_read_tiff_size(T2P *t2p, TIFF *input)
    raw or uncompressed image data from the input TIFF for a tile of a page.
 */
 
-void t2p_read_tiff_size_tile(T2P *t2p, TIFF *input, ttile_t tile)
+static void t2p_read_tiff_size_tile(T2P *t2p, TIFF *input, ttile_t tile)
 {
 
     uint64_t *tbc = NULL;
@@ -2715,7 +2715,7 @@ void t2p_read_tiff_size_tile(T2P *t2p, TIFF *input, ttile_t tile)
  * and does not have full imaged tile width.
  */
 
-int t2p_tile_is_right_edge(T2P_TILES tiles, ttile_t tile)
+static int t2p_tile_is_right_edge(T2P_TILES tiles, ttile_t tile)
 {
 
     if (((tile + 1) % tiles.tiles_tilecountx == 0) &&
@@ -2734,7 +2734,7 @@ int t2p_tile_is_right_edge(T2P_TILES tiles, ttile_t tile)
  * and does not have full imaged tile length.
  */
 
-int t2p_tile_is_bottom_edge(T2P_TILES tiles, ttile_t tile)
+static int t2p_tile_is_bottom_edge(T2P_TILES tiles, ttile_t tile)
 {
 
     if (((tile + 1) > (tiles.tiles_tilecount - tiles.tiles_tilecountx)) &&
@@ -2753,24 +2753,10 @@ int t2p_tile_is_bottom_edge(T2P_TILES tiles, ttile_t tile)
  * or a bottom edge tile.
  */
 
-int t2p_tile_is_edge(T2P_TILES tiles, ttile_t tile)
-{
-
-    return (t2p_tile_is_right_edge(tiles, tile) |
-            t2p_tile_is_bottom_edge(tiles, tile));
-}
-
 /*
         This function returns a non-zero value when the tile is a right edge
    tile and a bottom edge tile.
 */
-
-int t2p_tile_is_corner_edge(T2P_TILES tiles, ttile_t tile)
-{
-
-    return (t2p_tile_is_right_edge(tiles, tile) &
-            t2p_tile_is_bottom_edge(tiles, tile));
-}
 
 /*
         This function reads the raster image data from the input TIFF for an
@@ -2778,7 +2764,7 @@ int t2p_tile_is_corner_edge(T2P_TILES tiles, ttile_t tile)
    It returns the amount written or zero on error.
 */
 
-tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
+static tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -3648,8 +3634,8 @@ dataready:
  * for the tile.  It returns the amount written or zero on error.
  */
 
-tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
-                                     ttile_t tile)
+static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
+                                            ttile_t tile)
 {
 
     uint16_t edge = 0;
@@ -4253,7 +4239,7 @@ tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
 }
 
 #ifdef OJPEG_SUPPORT
-int t2p_process_ojpeg_tables(T2P *t2p, TIFF *input)
+static int t2p_process_ojpeg_tables(T2P *t2p, TIFF *input)
 {
     uint16_t proc = 0;
     void *q;
@@ -4557,10 +4543,10 @@ int t2p_process_ojpeg_tables(T2P *t2p, TIFF *input)
 #endif
 
 #ifdef JPEG_SUPPORT
-int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
-                           unsigned char *buffer, tsize_t buffersize,
-                           tsize_t *bufferoffset, tstrip_t no, tstrip_t stripes,
-                           uint32_t height)
+static int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
+                                  unsigned char *buffer, tsize_t buffersize,
+                                  tsize_t *bufferoffset, tstrip_t no,
+                                  tstrip_t stripes, uint32_t height)
 {
 
     tsize_t i = 0;
@@ -4850,9 +4836,9 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
         This functions converts a tilewidth x tilelength buffer of samples into
    an edgetilewidth x tilelength buffer of samples.
 */
-int t2p_tile_collapse_left(tdata_t buffer, tsize_t scanwidth,
-                           uint32_t tilewidth, uint32_t edgetilewidth,
-                           uint32_t tilelength)
+static int t2p_tile_collapse_left(tdata_t buffer, tsize_t scanwidth,
+                                  uint32_t tilewidth, uint32_t edgetilewidth,
+                                  uint32_t tilelength)
 {
 
     uint32_t i;
@@ -4914,7 +4900,7 @@ int t2p_tile_collapse_left(tdata_t buffer, tsize_t scanwidth,
  * The new handle is stored in t2p->output.
  */
 
-void t2p_write_advance_directory(T2P *t2p, TIFF *output)
+static void t2p_write_advance_directory(T2P *t2p, TIFF *output)
 {
     TIFF *fresh;
     t2p_disable(output);
@@ -4934,9 +4920,10 @@ void t2p_write_advance_directory(T2P *t2p, TIFF *output)
     t2p_enable(fresh);
 }
 
-tsize_t t2p_sample_planar_separate_to_contig(T2P *t2p, unsigned char *buffer,
-                                             unsigned char *samplebuffer,
-                                             tsize_t samplebuffersize)
+static tsize_t t2p_sample_planar_separate_to_contig(T2P *t2p,
+                                                    unsigned char *buffer,
+                                                    unsigned char *samplebuffer,
+                                                    tsize_t samplebuffersize)
 {
 
     tsize_t stride = 0;
@@ -4956,7 +4943,7 @@ tsize_t t2p_sample_planar_separate_to_contig(T2P *t2p, unsigned char *buffer,
     return (samplebuffersize);
 }
 
-tsize_t t2p_sample_realize_palette(T2P *t2p, unsigned char *buffer)
+static tsize_t t2p_sample_realize_palette(T2P *t2p, unsigned char *buffer)
 {
 
     uint32_t sample_count = 0;
@@ -5029,7 +5016,7 @@ tsize_t t2p_sample_realize_palette(T2P *t2p, unsigned char *buffer)
         into RGB interleaved data, discarding A.
 */
 
-tsize_t t2p_sample_abgr_to_rgb(tdata_t data, uint32_t samplecount)
+static tsize_t t2p_sample_abgr_to_rgb(tdata_t data, uint32_t samplecount)
 {
     tmsize_t i = 0;
     tmsize_t samplecount_s;
@@ -5057,7 +5044,7 @@ tsize_t t2p_sample_abgr_to_rgb(tdata_t data, uint32_t samplecount)
  * into RGB interleaved data, discarding A.
  */
 
-tsize_t t2p_sample_rgbaa_to_rgb(tdata_t data, uint32_t samplecount)
+static tsize_t t2p_sample_rgbaa_to_rgb(tdata_t data, uint32_t samplecount)
 {
     tmsize_t i;
     tmsize_t samplecount_s;
@@ -5089,7 +5076,7 @@ tsize_t t2p_sample_rgbaa_to_rgb(tdata_t data, uint32_t samplecount)
  * into RGB interleaved data, adding 255-A to each component sample.
  */
 
-tsize_t t2p_sample_rgba_to_rgb(tdata_t data, uint32_t samplecount)
+static tsize_t t2p_sample_rgba_to_rgb(tdata_t data, uint32_t samplecount)
 {
     tmsize_t i = 0;
     tmsize_t samplecount_s;
@@ -5121,7 +5108,8 @@ tsize_t t2p_sample_rgba_to_rgb(tdata_t data, uint32_t samplecount)
         to unsigned.
 */
 
-tsize_t t2p_sample_lab_signed_to_unsigned(tdata_t buffer, uint32_t samplecount)
+static tsize_t t2p_sample_lab_signed_to_unsigned(tdata_t buffer,
+                                                 uint32_t samplecount)
 {
 
     tmsize_t i = 0;
@@ -5161,7 +5149,7 @@ tsize_t t2p_sample_lab_signed_to_unsigned(tdata_t buffer, uint32_t samplecount)
         This function writes the PDF header to output.
 */
 
-tsize_t t2p_write_pdf_header(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_header(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -5183,7 +5171,7 @@ tsize_t t2p_write_pdf_header(T2P *t2p, TIFF *output)
         This function writes the beginning of a PDF object to output.
 */
 
-tsize_t t2p_write_pdf_obj_start(uint32_t number, TIFF *output)
+static tsize_t t2p_write_pdf_obj_start(uint32_t number, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -5210,7 +5198,7 @@ tsize_t t2p_write_pdf_obj_start(uint32_t number, TIFF *output)
         This function writes the end of a PDF object to output.
 */
 
-tsize_t t2p_write_pdf_obj_end(TIFF *output)
+static tsize_t t2p_write_pdf_obj_end(TIFF *output)
 {
 
     tsize_t written = 0;
@@ -5225,113 +5213,11 @@ tsize_t t2p_write_pdf_obj_end(TIFF *output)
         This function writes a PDF name object to output.
 */
 
-tsize_t t2p_write_pdf_name(const unsigned char *name, TIFF *output)
-{
-
-    tsize_t written = 0;
-    uint32_t i = 0;
-    char buffer[64];
-    uint16_t nextchar = 0;
-    size_t namelen = 0;
-    const char mod[] = "t2p_write_pdf_name()";
-
-    namelen = strlen((const char *)name);
-    if (namelen > 126)
-    {
-        namelen = 126;
-    }
-    add_t2pWriteFile_check_2(output, "/", 1, mod, written);
-    for (i = 0; i < namelen; i++)
-    {
-        if (((unsigned char)name[i]) < 0x21)
-        {
-            snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-            buffer[sizeof(buffer) - 1] = '\0';
-            add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-            nextchar = 1;
-        }
-        if (((unsigned char)name[i]) > 0x7E)
-        {
-            snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-            buffer[sizeof(buffer) - 1] = '\0';
-            add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-            nextchar = 1;
-        }
-        if (nextchar == 0)
-        {
-            switch (name[i])
-            {
-                case 0x23:
-                    snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-                    buffer[sizeof(buffer) - 1] = '\0';
-                    add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-                    break;
-                case 0x25:
-                    snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-                    buffer[sizeof(buffer) - 1] = '\0';
-                    add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-                    break;
-                case 0x28:
-                    snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-                    buffer[sizeof(buffer) - 1] = '\0';
-                    add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-                    break;
-                case 0x29:
-                    snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-                    buffer[sizeof(buffer) - 1] = '\0';
-                    add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-                    break;
-                case 0x2F:
-                    snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-                    buffer[sizeof(buffer) - 1] = '\0';
-                    add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-                    break;
-                case 0x3C:
-                    snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-                    buffer[sizeof(buffer) - 1] = '\0';
-                    add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-                    break;
-                case 0x3E:
-                    snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-                    buffer[sizeof(buffer) - 1] = '\0';
-                    add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-                    break;
-                case 0x5B:
-                    snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-                    buffer[sizeof(buffer) - 1] = '\0';
-                    add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-                    break;
-                case 0x5D:
-                    snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-                    buffer[sizeof(buffer) - 1] = '\0';
-                    add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-                    break;
-                case 0x7B:
-                    snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-                    buffer[sizeof(buffer) - 1] = '\0';
-                    add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-                    break;
-                case 0x7D:
-                    snprintf(buffer, sizeof(buffer), "#%.2X", name[i]);
-                    buffer[sizeof(buffer) - 1] = '\0';
-                    add_t2pWriteFile_check_2(output, buffer, 3, mod, written);
-                    break;
-                default:
-                    add_t2pWriteFile_check_2(output, &name[i], 1, mod, written);
-            }
-        }
-        nextchar = 0;
-    }
-    add_t2pWriteFile_check_2(output, " ", 1, mod, written);
-
-    return (written);
-}
-
 /*
  * This function writes a PDF string object to output.
  */
 
-tsize_t t2p_write_pdf_string(const char *pdfstr, TIFF *output)
+static tsize_t t2p_write_pdf_string(const char *pdfstr, TIFF *output)
 {
     tsize_t written = 0;
     uint32_t i = 0;
@@ -5394,7 +5280,7 @@ tsize_t t2p_write_pdf_string(const char *pdfstr, TIFF *output)
         This function writes a buffer of data to output.
 */
 
-tsize_t t2p_write_pdf_stream(tdata_t buffer, tsize_t len, TIFF *output)
+static tsize_t t2p_write_pdf_stream(tdata_t buffer, tsize_t len, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -5409,7 +5295,7 @@ tsize_t t2p_write_pdf_stream(tdata_t buffer, tsize_t len, TIFF *output)
         This functions writes the beginning of a PDF stream to output.
 */
 
-tsize_t t2p_write_pdf_stream_start(TIFF *output)
+static tsize_t t2p_write_pdf_stream_start(TIFF *output)
 {
 
     tsize_t written = 0;
@@ -5424,7 +5310,7 @@ tsize_t t2p_write_pdf_stream_start(TIFF *output)
         This function writes the end of a PDF stream to output.
 */
 
-tsize_t t2p_write_pdf_stream_end(TIFF *output)
+static tsize_t t2p_write_pdf_stream_end(TIFF *output)
 {
 
     tsize_t written = 0;
@@ -5439,7 +5325,8 @@ tsize_t t2p_write_pdf_stream_end(TIFF *output)
         This function writes a stream dictionary for a PDF stream to output.
 */
 
-tsize_t t2p_write_pdf_stream_dict(tsize_t len, uint32_t number, TIFF *output)
+static tsize_t t2p_write_pdf_stream_dict(tsize_t len, uint32_t number,
+                                         TIFF *output)
 {
 
     tsize_t written = 0;
@@ -5475,7 +5362,7 @@ tsize_t t2p_write_pdf_stream_dict(tsize_t len, uint32_t number, TIFF *output)
    output.
 */
 
-tsize_t t2p_write_pdf_stream_dict_start(TIFF *output)
+static tsize_t t2p_write_pdf_stream_dict_start(TIFF *output)
 {
 
     tsize_t written = 0;
@@ -5490,7 +5377,7 @@ tsize_t t2p_write_pdf_stream_dict_start(TIFF *output)
         This function writes the end of a PDF stream dictionary to output.
 */
 
-tsize_t t2p_write_pdf_stream_dict_end(TIFF *output)
+static tsize_t t2p_write_pdf_stream_dict_end(TIFF *output)
 {
 
     tsize_t written = 0;
@@ -5505,7 +5392,7 @@ tsize_t t2p_write_pdf_stream_dict_end(TIFF *output)
         This function writes a number to output.
 */
 
-tsize_t t2p_write_pdf_stream_length(tsize_t len, TIFF *output)
+static tsize_t t2p_write_pdf_stream_length(tsize_t len, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -5532,7 +5419,7 @@ tsize_t t2p_write_pdf_stream_length(tsize_t len, TIFF *output)
  * This function writes the PDF Catalog structure to output.
  */
 
-tsize_t t2p_write_pdf_catalog(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_catalog(T2P *t2p, TIFF *output)
 {
     tsize_t written = 0;
     char buffer[32];
@@ -5562,7 +5449,7 @@ tsize_t t2p_write_pdf_catalog(T2P *t2p, TIFF *output)
         This function writes the PDF Info structure to output.
 */
 
-tsize_t t2p_write_pdf_info(T2P *t2p, TIFF *input, TIFF *output)
+static tsize_t t2p_write_pdf_info(T2P *t2p, TIFF *input, TIFF *output)
 {
     tsize_t written = 0;
     const char *info;
@@ -5651,7 +5538,7 @@ tsize_t t2p_write_pdf_info(T2P *t2p, TIFF *input, TIFF *output)
  * date string, it is called by t2p_pdf_tifftime.
  */
 
-void t2p_pdf_currenttime(T2P *t2p)
+static void t2p_pdf_currenttime(T2P *t2p)
 {
     struct tm *currenttime;
     time_t timenow;
@@ -5679,7 +5566,7 @@ void t2p_pdf_currenttime(T2P *t2p)
  * TIFF file if it exists or the current time as a PDF date string.
  */
 
-void t2p_pdf_tifftime(T2P *t2p, TIFF *input)
+static void t2p_pdf_tifftime(T2P *t2p, TIFF *input)
 {
     char *datetime;
 
@@ -5713,7 +5600,7 @@ void t2p_pdf_tifftime(T2P *t2p, TIFF *input)
 /*
  * This function writes a PDF Pages Tree structure to output.
  */
-tsize_t t2p_write_pdf_pages(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_pages(T2P *t2p, TIFF *output)
 {
     tsize_t written = 0;
     tdir_t i = 0;
@@ -5759,7 +5646,7 @@ tsize_t t2p_write_pdf_pages(T2P *t2p, TIFF *output)
 /*
         This function writes a PDF Page structure to output.
 */
-tsize_t t2p_write_pdf_page(uint32_t object, T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_page(uint32_t object, T2P *t2p, TIFF *output)
 {
 
     unsigned int i = 0;
@@ -5880,7 +5767,7 @@ tsize_t t2p_write_pdf_page(uint32_t object, T2P *t2p, TIFF *output)
    page.
 */
 
-void t2p_compose_pdf_page(T2P *t2p)
+static void t2p_compose_pdf_page(T2P *t2p)
 {
 
     uint32_t i = 0;
@@ -6114,7 +6001,7 @@ void t2p_compose_pdf_page(T2P *t2p)
     }
 }
 
-void t2p_compose_pdf_page_orient(T2P_BOX *boxp, uint16_t orientation)
+static void t2p_compose_pdf_page_orient(T2P_BOX *boxp, uint16_t orientation)
 {
 
     float m1[9];
@@ -6193,7 +6080,8 @@ void t2p_compose_pdf_page_orient(T2P_BOX *boxp, uint16_t orientation)
     }
 }
 
-void t2p_compose_pdf_page_orient_flip(T2P_BOX *boxp, uint16_t orientation)
+static void t2p_compose_pdf_page_orient_flip(T2P_BOX *boxp,
+                                             uint16_t orientation)
 {
 
     float m1[9];
@@ -6259,7 +6147,7 @@ void t2p_compose_pdf_page_orient_flip(T2P_BOX *boxp, uint16_t orientation)
         This function writes a PDF Contents stream to output.
 */
 
-tsize_t t2p_write_pdf_page_content_stream(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_page_content_stream(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6306,7 +6194,8 @@ tsize_t t2p_write_pdf_page_content_stream(T2P *t2p, TIFF *output)
         This function writes a PDF Image XObject stream dictionary to output.
 */
 
-tsize_t t2p_write_pdf_xobject_stream_dict(ttile_t tile, T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_xobject_stream_dict(ttile_t tile, T2P *t2p,
+                                                 TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6417,7 +6306,7 @@ tsize_t t2p_write_pdf_xobject_stream_dict(ttile_t tile, T2P *t2p, TIFF *output)
 /* Recursion: an indexed colour space calls this again for its base colour
  * space, with T2P_CS_PALETTE cleared, so the recursion is one level deep.
  * NOLINTNEXTLINE(misc-no-recursion) */
-tsize_t t2p_write_pdf_xobject_cs(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_xobject_cs(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6506,7 +6395,7 @@ tsize_t t2p_write_pdf_xobject_cs(T2P *t2p, TIFF *output)
     return (written);
 }
 
-tsize_t t2p_write_pdf_transfer(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_transfer(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6550,7 +6439,7 @@ tsize_t t2p_write_pdf_transfer(T2P *t2p, TIFF *output)
     return (written);
 }
 
-tsize_t t2p_write_pdf_transfer_dict(T2P *t2p, TIFF *output, uint16_t i)
+static tsize_t t2p_write_pdf_transfer_dict(T2P *t2p, TIFF *output, uint16_t i)
 {
 
     tsize_t written = 0;
@@ -6579,7 +6468,7 @@ tsize_t t2p_write_pdf_transfer_dict(T2P *t2p, TIFF *output, uint16_t i)
     return (written);
 }
 
-tsize_t t2p_write_pdf_transfer_stream(T2P *t2p, TIFF *output, uint16_t i)
+static tsize_t t2p_write_pdf_transfer_stream(T2P *t2p, TIFF *output, uint16_t i)
 {
 
     tsize_t written = 0;
@@ -6602,7 +6491,7 @@ tsize_t t2p_write_pdf_transfer_stream(T2P *t2p, TIFF *output, uint16_t i)
         This function writes a PDF Image XObject Colorspace array to output.
 */
 
-tsize_t t2p_write_pdf_xobject_calcs(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_xobject_calcs(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6710,7 +6599,7 @@ tsize_t t2p_write_pdf_xobject_calcs(T2P *t2p, TIFF *output)
         This function writes a PDF Image XObject Colorspace array to output.
 */
 
-tsize_t t2p_write_pdf_xobject_icccs(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_xobject_icccs(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6727,7 +6616,7 @@ tsize_t t2p_write_pdf_xobject_icccs(T2P *t2p, TIFF *output)
     return (written);
 }
 
-tsize_t t2p_write_pdf_xobject_icccs_dict(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_xobject_icccs_dict(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6749,7 +6638,7 @@ tsize_t t2p_write_pdf_xobject_icccs_dict(T2P *t2p, TIFF *output)
     return (written);
 }
 
-tsize_t t2p_write_pdf_xobject_icccs_stream(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_xobject_icccs_stream(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6765,7 +6654,7 @@ tsize_t t2p_write_pdf_xobject_icccs_stream(T2P *t2p, TIFF *output)
    output.
 */
 
-tsize_t t2p_write_pdf_xobject_palettecs_stream(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_xobject_palettecs_stream(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6780,7 +6669,7 @@ tsize_t t2p_write_pdf_xobject_palettecs_stream(T2P *t2p, TIFF *output)
         This function writes a PDF Image XObject Decode array to output.
 */
 
-tsize_t t2p_write_pdf_xobject_decode(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_xobject_decode(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6802,8 +6691,8 @@ tsize_t t2p_write_pdf_xobject_decode(T2P *t2p, TIFF *output)
    parameters to output.
 */
 
-tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t tile, T2P *t2p,
-                                            TIFF *output)
+static tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t tile, T2P *t2p,
+                                                   TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6957,7 +6846,7 @@ tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t tile, T2P *t2p,
         This function writes a PDF xref table to output.
 */
 
-tsize_t t2p_write_pdf_xreftable(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_xreftable(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -6987,7 +6876,7 @@ tsize_t t2p_write_pdf_xreftable(T2P *t2p, TIFF *output)
  * This function writes a PDF trailer to output.
  */
 
-tsize_t t2p_write_pdf_trailer(T2P *t2p, TIFF *output)
+static tsize_t t2p_write_pdf_trailer(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -7073,7 +6962,7 @@ tsize_t t2p_write_pdf_trailer(T2P *t2p, TIFF *output)
   and TIFFClose on output.
 */
 
-tsize_t t2p_write_pdf(T2P *t2p, TIFF *input, TIFF *output)
+static tsize_t t2p_write_pdf(T2P *t2p, TIFF *input, TIFF *output)
 {
 
     tsize_t written = 0;

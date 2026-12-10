@@ -32,6 +32,7 @@
  * Allocation and stream exceptions are not caught by this adapter.
  */
 
+#include "tiffio.hxx"
 #include "tiffiop.h"
 #include <iostream>
 

@@ -3362,6 +3362,10 @@ extern "C"
      */
     extern int TIFFInitOJPEG(TIFF *tif, int scheme);
 #endif
+    /* Documented in tif_read.c. */
+    extern int TIFFFillStrip(TIFF *tif, uint32_t strip);
+    extern int TIFFFillTile(TIFF *tif, uint32_t tile);
+
 #ifdef JPEG_SUPPORT
     /**
      * @brief Allocate JPEG-in-TIFF codec state and install method chains.

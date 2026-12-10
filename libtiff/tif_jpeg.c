@@ -98,8 +98,6 @@ typedef struct
     int has_warned_about_progressive_mode;
 } JPEGOtherSettings;
 
-int TIFFFillStrip(TIFF *tif, uint32_t strip);
-int TIFFFillTile(TIFF *tif, uint32_t tile);
 /**
  * @brief Replace JPEG state with the twelve-bit ABI and restore saved options.
  * @ingroup libtiff_private_jpeg
@@ -121,6 +119,8 @@ int TIFFFillTile(TIFF *tif, uint32_t tile);
  * @param[in] is_encode Nonzero invokes encoder setup, zero decoder setup.
  * @return Setup status after replacement, or zero on outer realloc failure.
  */
+/* Defined in tif_jpeg_12.c; JPEGOtherSettings is private to this codec. */
+/* NOLINTNEXTLINE(misc-use-internal-linkage) */
 int TIFFReInitJPEG_12(TIFF *tif, const JPEGOtherSettings *otherSettings,
                       int scheme, int is_encode);
 /**
@@ -154,6 +154,8 @@ int TIFFJPEGIsFullStripRequired_12(TIFF *tif);
  * @param[in] is_encode Nonzero invokes encoder setup, zero decoder setup.
  * @return Setup status after replacement, or zero on outer realloc failure.
  */
+/* Defined in tif_jpeg_16.c; JPEGOtherSettings is private to this codec. */
+/* NOLINTNEXTLINE(misc-use-internal-linkage) */
 int TIFFReInitJPEG_16(TIFF *tif, const JPEGOtherSettings *otherSettings,
                       int scheme, int is_encode);
 /**

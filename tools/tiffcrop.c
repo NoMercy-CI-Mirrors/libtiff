@@ -525,10 +525,11 @@ static void initPageSetup(struct pagedef *, struct pageseg *,
 static void initDumpOptions(struct dump_opts *);
 
 /* Command line and file naming functions */
-void process_command_opts(int, char *[], char *, char *, uint32_t *, uint16_t *,
-                          uint16_t *, uint32_t *, uint32_t *, uint32_t *,
-                          struct crop_mask *, struct pagedef *,
-                          struct dump_opts *, unsigned int *, unsigned int *);
+static void process_command_opts(int, char *[], char *, char *, uint32_t *,
+                                 uint16_t *, uint16_t *, uint32_t *, uint32_t *,
+                                 uint32_t *, struct crop_mask *,
+                                 struct pagedef *, struct dump_opts *,
+                                 unsigned int *, unsigned int *);
 static int update_output_file(TIFF **, char *, int, char *, unsigned int *);
 
 /*  * High level functions for whole image manipulation */
@@ -2209,13 +2210,12 @@ static const struct cpTag
 #define CopyTag(tag, count, type) cpTag(in, out, tag, count, type)
 
 /* Functions written by Richard Nolde, with exceptions noted. */
-void process_command_opts(int argc, char *argv[], char *mp, char *mode,
-                          uint32_t *dirnum, uint16_t *defconfig,
-                          uint16_t *deffillorder, uint32_t *deftilewidth,
-                          uint32_t *deftilelength, uint32_t *defrowsperstrip,
-                          struct crop_mask *crop_data, struct pagedef *page,
-                          struct dump_opts *dump, unsigned int *imagelist,
-                          unsigned int *image_count)
+static void process_command_opts(
+    int argc, char *argv[], char *mp, char *mode, uint32_t *dirnum,
+    uint16_t *defconfig, uint16_t *deffillorder, uint32_t *deftilewidth,
+    uint32_t *deftilelength, uint32_t *defrowsperstrip,
+    struct crop_mask *crop_data, struct pagedef *page, struct dump_opts *dump,
+    unsigned int *imagelist, unsigned int *image_count)
 {
     int c;
     char *opt_offset = NULL; /* Position in string of value sought */

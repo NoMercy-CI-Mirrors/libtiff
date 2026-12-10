@@ -215,35 +215,36 @@ static unsigned char ascii85buf[10];
 static int ascii85count;
 static int ascii85breaklen;
 
-int TIFF2PS(FILE *, TIFF *, double, double, double, double, int);
-void PSpage(FILE *, TIFF *, uint32_t, uint32_t);
-void PSColorContigPreamble(FILE *, uint32_t, uint32_t, int);
-void PSColorSeparatePreamble(FILE *, uint32_t, uint32_t, int);
-void PSDataColorContig(FILE *, TIFF *, uint32_t, uint32_t, int);
-void PSDataColorSeparate(FILE *, TIFF *, uint32_t, uint32_t, int);
-void PSDataPalette(FILE *, TIFF *, uint32_t, uint32_t);
-void PSDataBW(FILE *, TIFF *, uint32_t, uint32_t);
-void PSRawDataBW(FILE *, TIFF *, uint32_t, uint32_t);
-void Ascii85Init(void);
-void Ascii85Put(unsigned char code, FILE *fd);
-void Ascii85Flush(FILE *fd);
-void PSHead(FILE *, double, double, double, double);
-void PSTail(FILE *, int);
-int psStart(FILE *, int, int, int *, double *, double, double, double, double,
-            double, double, double, double, double, double);
-int psPageSize(FILE *, int, double, double, double, double, double, double);
-int psRotateImage(FILE *, int, double, double, double, double);
-int psMaskImage(FILE *, TIFF *, int, int, int *, double, double, double, double,
-                double, double, double, double, double);
-int psScaleImage(FILE *, double, int, int, double, double, double, double,
-                 double, double);
-int get_viewport(double, double, double, double, double *, double *, int);
-int exportMaskedImage(FILE *, double, double, double, double, int, int, double,
-                      double, double, int, int);
+static int TIFF2PS(FILE *, TIFF *, double, double, double, double, int);
+static void PSpage(FILE *, TIFF *, uint32_t, uint32_t);
+static void PSColorContigPreamble(FILE *, uint32_t, uint32_t, int);
+static void PSColorSeparatePreamble(FILE *, uint32_t, uint32_t, int);
+static void PSDataColorContig(FILE *, TIFF *, uint32_t, uint32_t, int);
+static void PSDataColorSeparate(FILE *, TIFF *, uint32_t, uint32_t, int);
+static void PSDataPalette(FILE *, TIFF *, uint32_t, uint32_t);
+static void PSDataBW(FILE *, TIFF *, uint32_t, uint32_t);
+static void Ascii85Init(void);
+static void Ascii85Put(unsigned char code, FILE *fd);
+static void Ascii85Flush(FILE *fd);
+static void PSHead(FILE *, double, double, double, double);
+static void PSTail(FILE *, int);
+static int psStart(FILE *, int, int, int *, double *, double, double, double,
+                   double, double, double, double, double, double, double);
+static int psPageSize(FILE *, int, double, double, double, double, double,
+                      double);
+static int psRotateImage(FILE *, int, double, double, double, double);
+static int psMaskImage(FILE *, TIFF *, int, int, int *, double, double, double,
+                       double, double, double, double, double, double);
+static int psScaleImage(FILE *, double, int, int, double, double, double,
+                        double, double, double);
+static int get_viewport(double, double, double, double, double *, double *,
+                        int);
+static int exportMaskedImage(FILE *, double, double, double, double, int, int,
+                             double, double, double, int, int);
 
 #ifdef EXP_ASCII85ENCODER
-tsize_t Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
-                           const uint8_t *raw_p, tsize_t raw_l);
+static tsize_t Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
+                                  const uint8_t *raw_p, tsize_t raw_l);
 #endif
 
 #define CHECK_DOUBLE_TO_INT32(functionName, paraString, val)                   \
@@ -1025,10 +1026,10 @@ static int get_subimage_count(double pagewidth, double pageheight,
 /* New version of PlaceImage that handles only the translation and rotation
  * for a single output page.
  */
-int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
-                      double imagewidth, double imageheight, int row,
-                      int column, double left_offset, double bott_offset,
-                      double scale, int center, int rotation)
+static int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
+                             double imagewidth, double imageheight, int row,
+                             int column, double left_offset, double bott_offset,
+                             double scale, int center, int rotation)
 {
     double xtran = 0.0;
     double ytran = 0.0;
@@ -1203,8 +1204,9 @@ int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
 }
 
 /* Rotate an image without scaling or clipping */
-int psRotateImage(FILE *fd, int rotation, double pswidth, double psheight,
-                  double left_offset, double bottom_offset)
+static int psRotateImage(FILE *fd, int rotation, double pswidth,
+                         double psheight, double left_offset,
+                         double bottom_offset)
 {
     if ((!TIFF_DOUBLE_EQ(left_offset, 0.0)) ||
         (!TIFF_DOUBLE_EQ(bottom_offset, 0.0)))
@@ -1239,9 +1241,10 @@ int psRotateImage(FILE *fd, int rotation, double pswidth, double psheight,
 }
 
 /* Scale and rotate an image to a single output page. */
-int psScaleImage(FILE *fd, double scale, int rotation, int center,
-                 double reqwidth, double reqheight, double pswidth,
-                 double psheight, double left_offset, double bottom_offset)
+static int psScaleImage(FILE *fd, double scale, int rotation, int center,
+                        double reqwidth, double reqheight, double pswidth,
+                        double psheight, double left_offset,
+                        double bottom_offset)
 {
     double hcenter = 0.0, vcenter = 0.0;
 
@@ -1332,9 +1335,9 @@ int psScaleImage(FILE *fd, double scale, int rotation, int center,
 /* This controls the visible portion of the page which is displayed.
  * N.B. Setting maxPageHeight no longer sets pageheight if not set explicitly
  */
-int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
-               double reqwidth, double reqheight, double pswidth,
-               double psheight)
+static int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
+                      double reqwidth, double reqheight, double pswidth,
+                      double psheight)
 {
     double xscale = 1.0, yscale = 1.0, scale = 1.0;
     double splitheight;
@@ -1567,10 +1570,11 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
 /* Mask an image as a series of pages, each only showing a section defined
  * by the maxPageHeight or maxPageWidth options.
  */
-int psMaskImage(FILE *fd, TIFF *tif, int rotation, int center, int *npages,
-                double pixwidth, double pixheight, double left_margin,
-                double bottom_margin, double pgwidth, double pgheight,
-                double pswidth, double psheight, double scale)
+static int psMaskImage(FILE *fd, TIFF *tif, int rotation, int center,
+                       int *npages, double pixwidth, double pixheight,
+                       double left_margin, double bottom_margin, double pgwidth,
+                       double pgheight, double pswidth, double psheight,
+                       double scale)
 {
     int i, j;
     int ximages = 1, yimages = 1;
@@ -1631,10 +1635,11 @@ int psMaskImage(FILE *fd, TIFF *tif, int rotation, int center, int *npages,
 }
 
 /* Compute scale factor and write out file header */
-int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
-            double ox, double oy, double pgwidth, double pgheight,
-            double reqwidth, double reqheight, double pswidth, double psheight,
-            double left_offset, double bottom_offset)
+static int psStart(FILE *fd, int npages, int auto_rotate, int *rotation,
+                   double *scale, double ox, double oy, double pgwidth,
+                   double pgheight, double reqwidth, double reqheight,
+                   double pswidth, double psheight, double left_offset,
+                   double bottom_offset)
 {
     double maxsource = 0.0; /* Used for auto rotations */
     double maxtarget = 0.0;
@@ -1852,9 +1857,9 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
     return (0);
 }
 
-int get_viewport(double pgwidth, double pgheight, double pswidth,
-                 double psheight, double *view_width, double *view_height,
-                 int rotation)
+static int get_viewport(double pgwidth, double pgheight, double pswidth,
+                        double psheight, double *view_width,
+                        double *view_height, int rotation)
 {
     /* Only one of maxPageHeight or maxPageWidth can be specified */
     if (!TIFF_DOUBLE_EQ(
@@ -1961,8 +1966,8 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
  * image size returns the sequence number of the page processed or -1 on error
  */
 
-int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
-            double bm, int center)
+static int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight,
+                   double lm, double bm, int center)
 {
     uint32_t pixwidth = 0, pixheight = 0; /* Image width and height in pixels */
     double ox = 0.0, oy = 0.0; /* Offset from current Postscript origin */
@@ -2177,8 +2182,8 @@ gsave newpath clippath pathbbox grestore\n\
   dup 1 lt { dup scale } { pop } ifelse\n\
 ";
 
-void PSHead(FILE *fd, double pagewidth, double pageheight, double xoff,
-            double yoff)
+static void PSHead(FILE *fd, double pagewidth, double pageheight, double xoff,
+                   double yoff)
 {
     time_t t;
 
@@ -2225,7 +2230,7 @@ void PSHead(FILE *fd, double pagewidth, double pageheight, double xoff,
     }
 }
 
-void PSTail(FILE *fd, int npages)
+static void PSTail(FILE *fd, int npages)
 {
     fprintf(fd, "%%%%Trailer\n");
     if (generateEPSF == FALSE)
@@ -3009,7 +3014,7 @@ static int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     return (TRUE);
 }
 
-void PSpage(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
+static void PSpage(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 {
     const char *imageOp = "image";
 
@@ -3125,7 +3130,7 @@ void PSpage(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     putc('\n', fd);
 }
 
-void PSColorContigPreamble(FILE *fd, uint32_t w, uint32_t h, int nc)
+static void PSColorContigPreamble(FILE *fd, uint32_t w, uint32_t h, int nc)
 {
     ps_bytesperrow = nc * (tf_bytesperrow / samplesperpixel);
     PhotoshopBanner(fd, w, h, 1, nc, "false %d colorimage");
@@ -3136,7 +3141,7 @@ void PSColorContigPreamble(FILE *fd, uint32_t w, uint32_t h, int nc)
     fprintf(fd, "false %d colorimage\n", nc);
 }
 
-void PSColorSeparatePreamble(FILE *fd, uint32_t w, uint32_t h, int nc)
+static void PSColorSeparatePreamble(FILE *fd, uint32_t w, uint32_t h, int nc)
 {
     int i;
     PhotoshopBanner(fd, w, h, ps_bytesperrow, nc, "true %d colorimage");
@@ -3171,7 +3176,8 @@ static inline void puthex(unsigned int c, FILE *fd)
     putc(hex[(c) & 0xf], fd);
 }
 
-void PSDataColorContig(FILE *fd, TIFF *tif, uint32_t w, uint32_t h, int nc)
+static void PSDataColorContig(FILE *fd, TIFF *tif, uint32_t w, uint32_t h,
+                              int nc)
 {
     uint32_t row;
     int breaklen = MAXLINE, es = samplesperpixel - nc;
@@ -3254,7 +3260,8 @@ void PSDataColorContig(FILE *fd, TIFF *tif, uint32_t w, uint32_t h, int nc)
     _TIFFfree((char *)tf_buf);
 }
 
-void PSDataColorSeparate(FILE *fd, TIFF *tif, uint32_t w, uint32_t h, int nc)
+static void PSDataColorSeparate(FILE *fd, TIFF *tif, uint32_t w, uint32_t h,
+                                int nc)
 {
     uint32_t row;
     int breaklen = MAXLINE;
@@ -3296,7 +3303,7 @@ end_loop:
     puthex(gmap[c], fd);                                                       \
     puthex(bmap[c], fd)
 
-void PSDataPalette(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
+static void PSDataPalette(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 {
     uint16_t *rmap, *gmap, *bmap;
     uint32_t row;
@@ -3400,7 +3407,7 @@ end_loop:
     _TIFFfree((char *)tf_buf);
 }
 
-void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
+static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 {
     int breaklen = MAXLINE;
     unsigned char *tf_buf;
@@ -3581,153 +3588,7 @@ void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     _TIFFfree(tf_buf);
 }
 
-void PSRawDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
-{
-    uint64_t *bc;
-    uint64_t max_bytecount;
-    tmsize_t bufsize;
-    int breaklen = MAXLINE;
-    tmsize_t cc;
-    uint16_t fillorder;
-    unsigned char *tf_buf;
-    unsigned char *cp, c;
-    tstrip_t s;
-
-#ifdef EXP_ASCII85ENCODER
-    tsize_t ascii85_l;      /* Length, in bytes, of ascii85_p[] data */
-    uint8_t *ascii85_p = 0; /* Holds ASCII85 encoded data */
-#endif
-    /* A local copy, which the calls below cannot change. */
-    const int ascii85 = ascii85_g;
-
-    (void)w;
-    (void)h;
-    TIFFGetFieldDefaulted(tif, TIFFTAG_FILLORDER, &fillorder);
-    if (!TIFFGetField(tif, TIFFTAG_STRIPBYTECOUNTS, &bc))
-    {
-        TIFFError(filename, "Can't read bytecounts of strips at PSRawDataBW()");
-        return;
-    }
-
-    /*
-     * Find largest strip:
-     */
-
-    max_bytecount = bc[0];
-
-    for (s = 0; ++s < tf_numberstrips;)
-    {
-        if (bc[s] > max_bytecount)
-        {
-            max_bytecount = bc[s];
-        }
-    }
-    bufsize = _TIFFCastUInt64ToSSize(tif, max_bytecount, "PSRawDataBW");
-    if (bufsize == 0 && max_bytecount != 0)
-    {
-        return;
-    }
-
-    tf_buf = (unsigned char *)limitMalloc(bufsize);
-    if (tf_buf == NULL)
-    {
-        TIFFError(filename, "No space for strip buffer");
-        return;
-    }
-
-#ifdef EXP_ASCII85ENCODER
-    if (ascii85)
-    {
-        tmsize_t ascii85_size;
-        /*
-         * Allocate a buffer to hold the ASCII85 encoded data.  Note
-         * that it is allocated with sufficient room to hold the
-         * encoded data (5*bufsize/4) plus the EOD marker (+8)
-         * and formatting line breaks.  The line breaks are more
-         * than taken care of by using 6*bufsize/4 rather than
-         * 5*bufsize/4.
-         */
-
-        ascii85_size =
-            _TIFFAddSSize(tif, bufsize, bufsize / 2, "ASCII85 buffer");
-        if (ascii85_size == 0 && bufsize != 0)
-        {
-            _TIFFfree(tf_buf);
-            TIFFError(filename, "Cannot allocate ASCII85 encoding buffer.");
-            return;
-        }
-        ascii85_size = _TIFFAddSSize(tif, ascii85_size, 8, "ASCII85 buffer");
-        if (ascii85_size == 0)
-        {
-            _TIFFfree(tf_buf);
-            TIFFError(filename, "Cannot allocate ASCII85 encoding buffer.");
-            return;
-        }
-        ascii85_p = (uint8_t *)limitMalloc(ascii85_size);
-
-        if (!ascii85_p)
-        {
-            _TIFFfree(tf_buf);
-
-            TIFFError(filename, "Cannot allocate ASCII85 encoding buffer.");
-            return;
-        }
-    }
-#endif
-
-    for (s = 0; s < tf_numberstrips; s++)
-    {
-        cc = TIFFReadRawStrip(tif, s, tf_buf, (tmsize_t)bc[s]);
-        if (cc < 0)
-        {
-            TIFFError(filename, "Can't read strip");
-            break;
-        }
-        if (fillorder == FILLORDER_LSB2MSB)
-        {
-            TIFFReverseBits(tf_buf, cc);
-        }
-        if (!ascii85)
-        {
-            for (cp = tf_buf; cc > 0; cc--)
-            {
-                DOBREAK(breaklen, 1, fd);
-                c = *cp++;
-                puthex(c, fd);
-            }
-            fputs(">\n", fd);
-            breaklen = MAXLINE;
-        }
-        else
-        {
-            Ascii85Init();
-#ifdef EXP_ASCII85ENCODER
-            ascii85_l = Ascii85EncodeBlock(ascii85_p, 1, tf_buf, cc);
-
-            if (ascii85_l > 0)
-            {
-                fwrite(ascii85_p, (size_t)ascii85_l, 1, fd);
-            }
-#else
-            for (cp = tf_buf; cc > 0; cc--)
-            {
-                Ascii85Put(*cp++, fd);
-            }
-            Ascii85Flush(fd);
-#endif /* EXP_ASCII85ENCODER */
-        }
-    }
-    _TIFFfree((char *)tf_buf);
-
-#ifdef EXP_ASCII85ENCODER
-    if (ascii85_p)
-    {
-        _TIFFfree(ascii85_p);
-    }
-#endif
-}
-
-void Ascii85Init(void)
+static void Ascii85Init(void)
 {
     ascii85breaklen = 2 * MAXLINE;
     ascii85count = 0;
@@ -3769,7 +3630,7 @@ static char *Ascii85Encode(unsigned char *raw)
     return (encoded);
 }
 
-void Ascii85Put(unsigned char code, FILE *fd)
+static void Ascii85Put(unsigned char code, FILE *fd)
 {
     ascii85buf[ascii85count++] = code;
     if (ascii85count >= 4)
@@ -3795,7 +3656,7 @@ void Ascii85Put(unsigned char code, FILE *fd)
     }
 }
 
-void Ascii85Flush(FILE *fd)
+static void Ascii85Flush(FILE *fd)
 {
     if (ascii85count > 0)
     {
@@ -3849,8 +3710,8 @@ void Ascii85Flush(FILE *fd)
  *
  *****************************************************************************/
 
-tsize_t Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
-                           const uint8_t *raw_p, tsize_t raw_l)
+static tsize_t Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
+                                  const uint8_t *raw_p, tsize_t raw_l)
 
 {
     char ascii85[5];   /* Encoded 5 tuple */

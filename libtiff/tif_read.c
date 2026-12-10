@@ -35,8 +35,6 @@
 #include <limits.h>
 #include <stdio.h>
 
-int TIFFFillStrip(TIFF *tif, uint32_t strip);
-int TIFFFillTile(TIFF *tif, uint32_t tile);
 static int TIFFStartStrip(TIFF *tif, uint32_t strip);
 static int TIFFStartTile(TIFF *tif, uint32_t tile);
 static int TIFFCheckRead(TIFF *, int);
