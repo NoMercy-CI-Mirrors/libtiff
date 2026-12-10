@@ -1641,9 +1641,9 @@ static int writeBufferToSeparateStrips(TIFF *out, uint8_t *buf, uint32_t length,
                 }
                 dump_info(dump->outfile, dump->format, "",
                           "Sample %2d, Strip: %2u, bytes: %4" PRId64
-                          ", Row %4u, bytes: %4u, Input offset: %6td",
+                          ", Row %4u, bytes: %4u, Input offset: %6" PRId64,
                           s + 1, strip + 1, (int64_t)stripsize, row + 1,
-                          (uint32_t)scanlinesize, src - buf);
+                          (uint32_t)scanlinesize, (int64_t)(src - buf));
                 dump_buffer(dump->outfile, dump->format, nrows,
                             (uint32_t)scanlinesize, row, (unsigned char *)obuf);
             }
@@ -5472,9 +5472,9 @@ static int combineSeparateSamples8bits(uint8_t *in[], uint8_t *out,
                     dump_info(dumpfile, format, "",
                               "Row %3" PRIu32 ", Col %3" PRIu32
                               ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3td",
+                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
                               row + 1u, col + 1u, s, src_byte, src_bit,
-                              dst - out);
+                              (int64_t)(dst - out));
                     dump_byte(dumpfile, format, "Match bits", matchbits);
                     dump_byte(dumpfile, format, "Src   bits", *src);
                     dump_byte(dumpfile, format, "Buff1 bits", buff1);
@@ -5493,8 +5493,9 @@ static int combineSeparateSamples8bits(uint8_t *in[], uint8_t *out,
                 dump_info(dumpfile, format, "",
                           "Row %3" PRIu32 ", Col %3" PRIu32
                           ", Src byte offset %3" PRIu32 "  bit offset %2" PRIu32
-                          "  Dst offset %3td",
-                          row + 1u, col + 1u, src_byte, src_bit, dst - out);
+                          "  Dst offset %3" PRId64,
+                          row + 1u, col + 1u, src_byte, src_bit,
+                          (int64_t)(dst - out));
                 dump_byte(dumpfile, format, "Final bits", buff1);
             }
         }
@@ -5622,9 +5623,9 @@ static int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out,
                     dump_info(dumpfile, format, "",
                               "Row %3" PRIu32 ", Col %3" PRIu32
                               ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3td",
+                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
                               row + 1u, col + 1u, s, src_byte, src_bit,
-                              dst - out);
+                              (int64_t)(dst - out));
 
                     dump_short(dumpfile, format, "Match bits", matchbits);
                     dump_data(dumpfile, format, "Src   bits", src, 2);
@@ -5646,8 +5647,9 @@ static int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out,
             {
                 dump_info(dumpfile, format, "",
                           "Row %3u, Col %3u, Src byte offset %3u  bit offset "
-                          "%2u  Dst offset %3td",
-                          row + 1, col + 1, src_byte, src_bit, dst - out);
+                          "%2u  Dst offset %3" PRId64,
+                          row + 1, col + 1, src_byte, src_bit,
+                          (int64_t)(dst - out));
                 dump_byte(dumpfile, format, "Final bits", bytebuff);
             }
         }
@@ -5781,9 +5783,9 @@ static int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out,
                     dump_info(dumpfile, format, "",
                               "Row %3" PRIu32 ", Col %3" PRIu32
                               ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3td",
+                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
                               row + 1u, col + 1u, s, src_byte, src_bit,
-                              dst - out);
+                              (int64_t)(dst - out));
                     dump_long(dumpfile, format, "Match bits ", matchbits);
                     dump_data(dumpfile, format, "Src   bits ", src, 4);
                     dump_long(dumpfile, format, "Buff1 bits ", buff1);
@@ -5811,8 +5813,9 @@ static int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out,
         {
             dump_info(dumpfile, format, "",
                       "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
-                      "Dst offset %3td",
-                      row + 1, col + 1, src_byte, src_bit, dst - out);
+                      "Dst offset %3" PRId64,
+                      row + 1, col + 1, src_byte, src_bit,
+                      (int64_t)(dst - out));
 
             dump_long(dumpfile, format, "Match bits ", matchbits);
             dump_data(dumpfile, format, "Src   bits ", src, 4);
@@ -5960,9 +5963,9 @@ static int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out,
                     dump_info(dumpfile, format, "",
                               "Row %3" PRIu32 ", Col %3" PRIu32
                               ", Sample %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3td",
+                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
                               row + 1u, col + 1u, s, src_byte, src_bit,
-                              dst - out);
+                              (int64_t)(dst - out));
                     dump_wide(dumpfile, format, "Match bits ", matchbits);
                     dump_data(dumpfile, format, "Src   bits ", src, 8);
                     dump_wide(dumpfile, format, "Buff1 bits ", buff1);
@@ -5984,8 +5987,9 @@ static int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out,
         {
             dump_info(dumpfile, format, "",
                       "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
-                      "Dst offset %3td",
-                      row + 1, col + 1, src_byte, src_bit, dst - out);
+                      "Dst offset %3" PRId64,
+                      row + 1, col + 1, src_byte, src_bit,
+                      (int64_t)(dst - out));
 
             dump_wide(dumpfile, format, "Match bits ", matchbits);
             dump_data(dumpfile, format, "Src   bits ", src, 4);
@@ -6200,9 +6204,9 @@ static int combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out,
                     dump_info(dumpfile, format, "",
                               "Row %3" PRIu32 ", Col %3" PRIu32
                               ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3td",
+                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
                               row + 1u, col + 1u, s, src_byte, src_bit,
-                              dst - out);
+                              (int64_t)(dst - out));
                     dump_byte(dumpfile, format, "Match bits", matchbits);
                     dump_byte(dumpfile, format, "Src   bits", *src);
                     dump_byte(dumpfile, format, "Buff1 bits", buff1);
@@ -6220,8 +6224,9 @@ static int combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out,
             {
                 dump_info(dumpfile, format, "",
                           "Row %3u, Col %3u, Src byte offset %3u  bit offset "
-                          "%2u  Dst offset %3td",
-                          row + 1, col + 1, src_byte, src_bit, dst - out);
+                          "%2u  Dst offset %3" PRId64,
+                          row + 1, col + 1, src_byte, src_bit,
+                          (int64_t)(dst - out));
                 dump_byte(dumpfile, format, "Final bits", buff1);
             }
         }
@@ -6349,9 +6354,9 @@ static int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out,
                     dump_info(dumpfile, format, "",
                               "Row %3" PRIu32 ", Col %3" PRIu32
                               ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3td",
+                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
                               row + 1u, col + 1u, s, src_byte, src_bit,
-                              dst - out);
+                              (int64_t)(dst - out));
 
                     dump_short(dumpfile, format, "Match bits", matchbits);
                     dump_data(dumpfile, format, "Src   bits", src, 2);
@@ -6373,8 +6378,9 @@ static int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out,
             {
                 dump_info(dumpfile, format, "",
                           "Row %3u, Col %3u, Src byte offset %3u  bit offset "
-                          "%2u  Dst offset %3td",
-                          row + 1, col + 1, src_byte, src_bit, dst - out);
+                          "%2u  Dst offset %3" PRId64,
+                          row + 1, col + 1, src_byte, src_bit,
+                          (int64_t)(dst - out));
                 dump_byte(dumpfile, format, "Final bits", bytebuff);
             }
         }
@@ -6507,9 +6513,9 @@ static int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out,
                     dump_info(dumpfile, format, "",
                               "Row %3" PRIu32 ", Col %3" PRIu32
                               ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3td",
+                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
                               row + 1u, col + 1u, s, src_byte, src_bit,
-                              dst - out);
+                              (int64_t)(dst - out));
                     dump_long(dumpfile, format, "Match bits ", matchbits);
                     dump_data(dumpfile, format, "Src   bits ", src, 4);
                     dump_long(dumpfile, format, "Buff1 bits ", buff1);
@@ -6537,8 +6543,9 @@ static int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out,
         {
             dump_info(dumpfile, format, "",
                       "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
-                      "Dst offset %3td",
-                      row + 1, col + 1, src_byte, src_bit, dst - out);
+                      "Dst offset %3" PRId64,
+                      row + 1, col + 1, src_byte, src_bit,
+                      (int64_t)(dst - out));
 
             dump_long(dumpfile, format, "Match bits ", matchbits);
             dump_data(dumpfile, format, "Src   bits ", src, 4);
@@ -6686,9 +6693,9 @@ static int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out,
                     dump_info(dumpfile, format, "",
                               "Row %3" PRIu32 ", Col %3" PRIu32
                               ", Sample %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3td",
+                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
                               row + 1u, col + 1u, s, src_byte, src_bit,
-                              dst - out);
+                              (int64_t)(dst - out));
                     dump_wide(dumpfile, format, "Match bits ", matchbits);
                     dump_data(dumpfile, format, "Src   bits ", src, 8);
                     dump_wide(dumpfile, format, "Buff1 bits ", buff1);
@@ -6710,8 +6717,9 @@ static int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out,
         {
             dump_info(dumpfile, format, "",
                       "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
-                      "Dst offset %3td",
-                      row + 1, col + 1, src_byte, src_bit, dst - out);
+                      "Dst offset %3" PRId64,
+                      row + 1, col + 1, src_byte, src_bit,
+                      (int64_t)(dst - out));
 
             dump_wide(dumpfile, format, "Match bits ", matchbits);
             dump_data(dumpfile, format, "Src   bits ", src, 4);
