@@ -3700,10 +3700,14 @@ static int JPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                     TIFF_JSAMPLE *outptr = (TIFF_JSAMPLE *)tmpbuf + clumpoffset;
 #else
                     uint8_t *outptr = buf + clumpoffset;
-                    if (cc <
-                        (clumpoffset +
-                         (tmsize_t)samples_per_clump * (clumps_per_line - 1) +
-                         hsamp))
+                    /* The cast is redundant only where tmsize_t is 64-bit:
+                     * with a 32-bit tmsize_t the sum is unsigned. */
+                    /* NOLINTBEGIN(readability-redundant-casting) */
+                    if (cc < (tmsize_t)(clumpoffset +
+                                        (tmsize_t)samples_per_clump *
+                                            (clumps_per_line - 1) +
+                                        hsamp))
+                    /* NOLINTEND(readability-redundant-casting) */
                     {
                         TIFFErrorExtR(
                             tif, "JPEGDecodeRaw",
