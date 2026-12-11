@@ -556,8 +556,7 @@ int main(int argc, char *argv[])
         if (line == NULL)
         {
             printf("Memory allocation failed");
-            fclose(ifile);
-            fclose(ofile);
+            closeFiles(opened_ifile, opened_ofile);
             return 1;
         }
         while ((line = super_fgets(line, &inputlen, ifile)) != NULL)
@@ -573,8 +572,7 @@ int main(int argc, char *argv[])
                 free(token);
                 free(newstr);
                 free(line);
-                fclose(ifile);
-                fclose(ofile);
+                closeFiles(opened_ifile, opened_ofile);
                 return 1;
             }
             while (tokenizer(0, token, inputlen, line, "", "=", "\"", 0,
@@ -606,8 +604,7 @@ int main(int argc, char *argv[])
                             free(token);
                             free(newstr);
                             free(line);
-                            fclose(ifile);
-                            fclose(ofile);
+                            closeFiles(opened_ifile, opened_ofile);
                             return 1;
                         }
                         state2++;
@@ -668,11 +665,9 @@ int main(int argc, char *argv[])
             free(newstr);
         }
         free(line);
-
-        fclose(ifile);
-        fclose(ofile);
     }
 
+    closeFiles(opened_ifile, opened_ofile);
     return 0;
 }
 
