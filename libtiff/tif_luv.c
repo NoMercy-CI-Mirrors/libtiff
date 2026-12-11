@@ -3148,10 +3148,6 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 isTiled(tif) ? TIFFTileSize(tif) : (tmsize_t)-1;
             tif->tif_dir.td_scanlinesize = TIFFScanlineSize(tif);
             /*
-             * pixel_size, tfunc and tbuf depend on the data format: redo
-             * the codec setup if it has already been done.
-             */
-            /*
              * pixel_size, tfunc and tbuf belong to the old data format.
              * Redo the decoder setup before the next row is decoded.
              * If that fails, drop the setup and invalidate the current
