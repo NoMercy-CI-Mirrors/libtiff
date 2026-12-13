@@ -3562,3 +3562,50 @@ INSTANTIATE_TEST_SUITE_P(StripIO, WriteBufferMidStrip,
                                                      COMPRESSION_LZW,
                                                      COMPRESSION_ADOBE_DEFLATE,
                                                      COMPRESSION_PACKBITS));
+
+/* ===================================================================
+ * Encoder sample for a contiguous image that grows by strips (#955)
+ * =================================================================== */
+
+/*
+ * A contiguous image can grow by strips, so that the strip index passes
+ * td_stripsperimage.  TIFFWriteEncodedStrip() computed the sample passed
+ * to the encoder as strip / td_stripsperimage, which is then not 0, and
+ * the SGILog encoder failed its assert(s == 0).  The sample only has a
+ * meaning for separate planes.
+ */
+TEST(StripWriteGrowing, ContiguousImageGrowingByStripsPassesSampleZero)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_SGILOG))
+    {
+        GTEST_SKIP() << "SGILog codec not configured";
+    }
+    constexpr uint32_t kWidth = 16;
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_SGILOG), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kWidth), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1u), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1u), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 16), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_INT), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_LOGL), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_16BIT),
+                  1);
+        std::vector<int16_t> pixels(kWidth, 0);
+        const auto size = static_cast<tmsize_t>(pixels.size()) *
+                          static_cast<tmsize_t>(sizeof(int16_t));
+        for (uint32_t strip = 0; strip < 3; strip++)
+        {
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, strip, pixels.data(), size),
+                      size)
+                << "strip " << strip;
+        }
+    }
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+}

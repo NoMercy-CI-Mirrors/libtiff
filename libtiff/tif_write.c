@@ -177,6 +177,8 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
     else
     {
         strip = row / td->td_rowsperstrip;
+        /* The sample argument is only meaningful for separate planes. */
+        sample = 0;
     }
     /*
      * Check strip array to make sure there's space. We don't support
@@ -485,7 +487,11 @@ tmsize_t TIFFWriteEncodedStrip(TIFF *tif, uint32_t strip, void *data,
         return (cc);
     }
 
-    sample = (uint16_t)(strip / td->td_stripsperimage);
+    /* A contiguous image can grow by strips, so that strip can be beyond */
+    /* td_stripsperimage: the sample is only meaningful for separate planes. */
+    sample = td->td_planarconfig == PLANARCONFIG_SEPARATE
+                 ? (uint16_t)(strip / td->td_stripsperimage)
+                 : 0;
     if (!(*tif->tif_preencode)(tif, sample))
     {
         return ((tmsize_t)-1);
