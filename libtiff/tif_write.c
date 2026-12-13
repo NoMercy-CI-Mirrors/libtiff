@@ -402,6 +402,16 @@ tmsize_t TIFFWriteEncodedStrip(TIFF *tif, uint32_t strip, void *data,
         return ((tmsize_t)-1);
     }
     /*
+     * Finish a strip that TIFFWriteScanline() left pending while it is still
+     * the current strip: switching first would drop its encoded data or
+     * write it to the new strip, and a pending strip keeps the raw buffer
+     * from being replaced below.
+     */
+    if (!TIFFFlushData(tif))
+    {
+        return ((tmsize_t)-1);
+    }
+    /*
      * Check strip array to make sure there's space.
      * We don't support dynamically growing files that
      * have data organized in separate bitplanes because
@@ -563,6 +573,16 @@ tmsize_t TIFFWriteRawStrip(TIFF *tif, uint32_t strip, void *data, tmsize_t cc)
         return ((tmsize_t)-1);
     }
     if (!WRITECHECKSTRIPS(tif, module))
+    {
+        return ((tmsize_t)-1);
+    }
+    /*
+     * Finish a strip that TIFFWriteScanline() left pending while it is still
+     * the current strip: switching first would drop its encoded data or
+     * write it to the new strip, and a pending strip keeps the raw buffer
+     * from being replaced below.
+     */
+    if (!TIFFFlushData(tif))
     {
         return ((tmsize_t)-1);
     }

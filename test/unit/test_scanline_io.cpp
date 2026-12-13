@@ -1376,4 +1376,92 @@ TEST(ScanlineAfterStripCallMiddleRow, RawStripKeptWhenRowIsRefused)
     EXPECT_EQ(TIFFGetStrileByteCount(tif.get(), 0), 3u);
 }
 
+/* ===================================================================
+ * Writing a strip while TIFFWriteScanline() has one pending
+ * =================================================================== */
+
+/*
+ * A strip written by scanlines is held in the raw buffer until the next
+ * strip starts.  TIFFWriteEncodedStrip() discarded it (it reset the buffer
+ * and the codec's post-encode flag), and TIFFWriteRawStrip() left it to be
+ * written to the strip it selected.  Both now finish the pending strip
+ * first, and both strips read back.
+ */
+struct SwitchCase
+{
+    std::string label;
+    uint16_t compression;
+    bool raw; /* TIFFWriteRawStrip() rather than TIFFWriteEncodedStrip() */
+};
+
+void PrintTo(const SwitchCase &c, std::ostream *os) { *os << c.label; }
+
+class StripWriteAfterScanlines : public ::testing::TestWithParam<SwitchCase>
+{
+};
+
+TEST_P(StripWriteAfterScanlines, PendingStripIsKept)
+{
+    const SwitchCase &c = GetParam();
+    if (!TIFFIsCODECConfigured(c.compression))
+    {
+        GTEST_SKIP() << "codec not configured";
+    }
+    constexpr uint32_t kWidth = 16;
+    constexpr uint32_t kRps = 2;
+    std::vector<uint8_t> second(size_t{kWidth} * kRps, 0x77);
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, c.compression), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kWidth), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2 * kRps), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kRps), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        for (uint32_t row = 0; row < kRps; row++)
+        {
+            std::vector<uint8_t> line(kWidth, static_cast<uint8_t>(0x11 + row));
+            ASSERT_EQ(TIFFWriteScanline(t, line.data(), row, 0), 1);
+        }
+        const auto size = static_cast<tmsize_t>(second.size());
+        if (c.raw)
+        {
+            ASSERT_EQ(TIFFWriteRawStrip(t, 1, second.data(), size), size);
+        }
+        else
+        {
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, 1, second.data(), size), size);
+        }
+    }
+    ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> line(kWidth);
+    for (uint32_t row = 0; row < 2 * kRps; row++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), row, 0), 1)
+            << "row " << row;
+        EXPECT_EQ(line,
+                  std::vector<uint8_t>(
+                      kWidth, row < kRps ? static_cast<uint8_t>(0x11 + row)
+                                         : uint8_t{0x77}))
+            << "row " << row;
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ScanlineIO, StripWriteAfterScanlines,
+    ::testing::Values(SwitchCase{"EncodedNone", COMPRESSION_NONE, false},
+                      SwitchCase{"EncodedAdobeDeflate",
+                                 COMPRESSION_ADOBE_DEFLATE, false},
+                      SwitchCase{"EncodedLzw", COMPRESSION_LZW, false},
+                      SwitchCase{"RawNone", COMPRESSION_NONE, true}),
+    [](const ::testing::TestParamInfo<SwitchCase> &i)
+    { return i.param.label; });
+
 } // namespace
