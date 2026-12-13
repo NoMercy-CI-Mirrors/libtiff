@@ -557,6 +557,18 @@ struct tiff
  * @ingroup libtiff_private_state
  */
 #define TIFF_LAZYSTRILELOAD_ASKED 0x8000000U
+/**
+ * @brief Record that TIFFWriteScanline() started encoding the current strip.
+ * @ingroup libtiff_private_state
+ *
+ * Set when TIFFWriteScanline() sets up the encoder and runs preencode for
+ * td_curstrip; cleared by every other function that selects a strip
+ * (TIFFWriteRawStrip(), TIFFWriteEncodedStrip(), TIFFStartStrip()) and when
+ * the directory is reset. Without it, a scanline write for the same strip
+ * starts the strip again rather than encoding into a codec that is not set
+ * up or has finished.
+ */
+#define TIFF_SCANLINESTRIP 0x10000000U
 
     /**
      * @brief Current directory byte offset, or zero for an unlinked in-memory

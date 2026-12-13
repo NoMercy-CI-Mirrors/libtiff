@@ -1620,8 +1620,10 @@ TEST(AppendToStrip, RawWritesAppendToTheOpenStrip)
  *
  * Write scanlines of a strip, read that strip back, then write to it
  * again on the same handle.  Reading tears down the encoder state of the
- * WebP, ZSTD, Deflate, LZMA and LERC codecs; the second write must fail
- * cleanly instead of using it (it used to crash or hit an assertion). */
+ * WebP, ZSTD, Deflate, LZMA and LERC codecs.  The second write used to
+ * crash or hit an assertion, and then failed cleanly; since #955,
+ * TIFFWriteScanline() starts the strip again after a read, so rewriting
+ * the strip works and the new rows read back. */
 struct WarsCodec
 {
     uint16_t compression;
@@ -1634,7 +1636,7 @@ class WriteAfterReadSameStrip : public ::testing::TestWithParam<WarsCodec>
 {
 };
 
-TEST_P(WriteAfterReadSameStrip, SecondWriteFailsCleanly)
+TEST_P(WriteAfterReadSameStrip, SecondWriteRestartsTheStrip)
 {
     constexpr int kW = 16;
     constexpr int kH = 16;
@@ -1660,6 +1662,11 @@ TEST_P(WriteAfterReadSameStrip, SecondWriteFailsCleanly)
     ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
     ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kRps), 1);
     ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, c.compression), 1);
+    if (c.compression == COMPRESSION_WEBP)
+    {
+        /* Lossless, so that the rows read back exactly. */
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_WEBP_LOSSLESS, 1), 1);
+    }
     memset(line, 0xAB, sizeof(line));
     /* Strip 0, then strip 1 in full: starting strip 1 flushes strip
      * 0, and the read below flushes strip 1 (LERC can only encode a
@@ -1672,8 +1679,23 @@ TEST_P(WriteAfterReadSameStrip, SecondWriteFailsCleanly)
     ASSERT_EQ(TIFFReadEncodedStrip(t, 0, strip, sizeof(strip)),
               (tmsize_t)sizeof(strip));
     /* Used to crash (NULL buffer) or hit an assertion. */
-    EXPECT_NE(TIFFWriteScanline(t, line, 0, 0), 1)
-        << "a write after reading the same strip should fail";
+    for (int row = 0; row < kRps; row++)
+    {
+        memset(line, 0x10 + row, sizeof(line));
+        ASSERT_EQ(TIFFWriteScanline(t, line, (uint32_t)row, 0), 1)
+            << "row " << row;
+    }
+    tif.reset();
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    for (int row = 0; row < kRps; row++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line, (uint32_t)row, 0), 1)
+            << "row " << row;
+        EXPECT_EQ(line[0], 0x10 + row) << "row " << row;
+        EXPECT_EQ(line[sizeof(line) - 1], 0x10 + row) << "row " << row;
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(Codecs, WriteAfterReadSameStrip,

@@ -189,8 +189,20 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
     {
         return (-1);
     }
-    if (strip != tif->tif_dir.td_curstrip)
+    /*
+     * td_curstrip == strip does not guarantee that the encoder is ready for
+     * tif_encoderow(): TIFFWriteRawStrip(), TIFFWriteEncodedStrip() and the
+     * read functions set td_curstrip too, without tif_setupencode() or after
+     * tif_postencode(). TIFF_SCANLINESTRIP tells that this function started
+     * the strip. Uncompressed data has no encoder state, and keeps being
+     * appended to what those functions wrote.
+     */
+    if (strip != tif->tif_dir.td_curstrip ||
+        (td->td_compression != COMPRESSION_NONE &&
+         (tif->tif_flags & (TIFF_CODERSETUP | TIFF_SCANLINESTRIP)) !=
+             (TIFF_CODERSETUP | TIFF_SCANLINESTRIP)))
     {
+        tif->tif_flags &= ~TIFF_SCANLINESTRIP;
         /*
          * Changing strips -- flush any data present.
          */
@@ -238,7 +250,7 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
         {
             return (-1);
         }
-        tif->tif_flags |= TIFF_POSTENCODE;
+        tif->tif_flags |= TIFF_POSTENCODE | TIFF_SCANLINESTRIP;
     }
     /*
      * Ensure the write is either sequential or at the
@@ -415,6 +427,7 @@ tmsize_t TIFFWriteEncodedStrip(TIFF *tif, uint32_t strip, void *data,
     tif->tif_flags |= TIFF_BUF4WRITE;
 
     tif->tif_dir.td_curstrip = strip;
+    tif->tif_flags &= ~TIFF_SCANLINESTRIP;
 
     /* this informs TIFFAppendToStrip() we have changed or reset strip */
     tif->tif_curoff = 0;
@@ -571,6 +584,7 @@ tmsize_t TIFFWriteRawStrip(TIFF *tif, uint32_t strip, void *data, tmsize_t cc)
         }
     }
 
+    tif->tif_flags &= ~TIFF_SCANLINESTRIP;
     if (tif->tif_dir.td_curstrip != strip)
     {
         tif->tif_dir.td_curstrip = strip;
