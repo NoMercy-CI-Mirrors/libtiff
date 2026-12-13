@@ -3421,6 +3421,37 @@ TEST(OJpegShortScanlines, PaddedYcbcrTileWritesPaddingAsZero)
         checkOjpegPaddedTile(kOjpegPaddedYcbcr, sizeof(kOjpegPaddedYcbcr)));
 }
 
+/*
+ * JPEG decoding refuses a NULL output buffer rather than writing through
+ * it: in the raw YCbCr path (libtiff's own memset and copy) and when
+ * libjpeg converts to RGB (issue #940).
+ */
+TEST_F(Jpeg, NullDecodeBufferIsRefused)
+{
+    constexpr uint32_t kDim = 16;
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(
+        writeSubsampledRgb(mem, kDim, kDim, rgbRamp(kDim, kDim)));
+
+    for (const int colorMode : {JPEGCOLORMODE_RAW, JPEGCOLORMODE_RGB})
+    {
+        SCOPED_TRACE(::testing::Message() << "colour mode " << colorMode);
+        ErrorCapture capture;
+        TIFF *tif = mem.open("r", capture.options());
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE, colorMode), 1);
+        EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, nullptr, -1), -1);
+        ASSERT_EQ(capture.errors().size(), 1u);
+        EXPECT_TRUE(isDiag(capture.errors()[0], "TIFFReadEncodedStrip",
+                           {"Output buffer is NULL"}));
+        std::vector<uint8_t> out(static_cast<size_t>(TIFFStripSize(tif)));
+        EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(), -1),
+                  static_cast<tmsize_t>(out.size()));
+        EXPECT_EQ(capture.errors().size(), 1u);
+        TIFFClose(tif);
+    }
+}
+
 namespace
 {
 
