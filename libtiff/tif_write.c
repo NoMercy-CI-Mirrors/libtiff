@@ -187,7 +187,8 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
      * the imagelength be set properly before the first write (so that the
      * strips array will be fully allocated above).
      */
-    if (strip >= td->td_nstrips && !TIFFGrowStrips(tif, 1, module))
+    if (strip >= td->td_nstrips &&
+        !TIFFGrowStrips(tif, strip - td->td_nstrips + 1, module))
     {
         return (-1);
     }

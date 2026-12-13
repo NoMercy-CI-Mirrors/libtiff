@@ -1078,4 +1078,52 @@ TEST(ScanlineAfterStripCallJpeg, SubsampledYCbCrAfterEncodedStrip)
     EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
 }
 
+/* ===================================================================
+ * Writing a row beyond the end of the strip arrays (#925)
+ * =================================================================== */
+
+/*
+ * TIFFWriteScanline() extends the image when a row is past ImageLength,
+ * but grew the strip arrays by one entry only.  A row two or more strips
+ * past the end was accepted, then failed to flush ("Strip out of range"),
+ * TIFFWriteDirectory() failed, and the row was lost.  The arrays now grow
+ * to hold the row's strip.
+ */
+TEST(ScanlineIOGrowing, RowSeveralStripsPastTheEnd)
+{
+    constexpr uint32_t kWidth = 16;
+    for (uint32_t far : {1u, 2u, 10u})
+    {
+        SCOPED_TRACE(far);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        {
+            auto tif = adopt(mt.open("wl", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kWidth), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+            ASSERT_EQ(
+                TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1u), 1);
+            std::vector<uint8_t> row(kWidth, 0x11);
+            ASSERT_EQ(TIFFWriteScanline(t, row.data(), 0, 0), 1);
+            std::fill(row.begin(), row.end(), 0x22);
+            ASSERT_EQ(TIFFWriteScanline(t, row.data(), far, 0), 1);
+            EXPECT_EQ(TIFFNumberOfStrips(t), far + 1);
+            EXPECT_EQ(TIFFWriteDirectory(t), 1);
+        }
+        EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        std::vector<uint8_t> back(kWidth);
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), 0, 0), 1);
+        EXPECT_EQ(back, std::vector<uint8_t>(kWidth, 0x11));
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), far, 0), 1);
+        EXPECT_EQ(back, std::vector<uint8_t>(kWidth, 0x22));
+    }
+}
+
 } // namespace
