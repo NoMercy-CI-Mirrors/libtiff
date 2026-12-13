@@ -1315,6 +1315,57 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<FlushCase> &i) { return i.param.label; });
 
 /*
+ * Group 3 rows continued after TIFFFlushData() must still have the codec's
+ * post-encode step run when the strip is finished: it writes the last
+ * partial byte.  The flush cleared TIFF_POSTENCODE and nothing set it
+ * again, so rows that do not end on a byte boundary lost their last bits
+ * (the patterns above happen to end on one; these do not).
+ */
+TEST(ScanlineAfterFlushFax3, ContinuedRowsGetTheirLastBits)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_CCITTFAX3))
+    {
+        GTEST_SKIP() << "CCITT codecs not configured";
+    }
+    for (uint8_t fill : {uint8_t{0x00}, uint8_t{0x3C}, uint8_t{0x5A}})
+    {
+        SCOPED_TRACE(static_cast<int>(fill));
+        MemoryTiff mt;
+        ErrorCapture cap;
+        const auto rowOf = [fill](uint32_t r)
+        {
+            return std::vector<uint8_t>(
+                2, static_cast<uint8_t>(fill ^ static_cast<uint8_t>(r * 0x11)));
+        };
+        {
+            auto tif = adopt(mt.open("wl", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            const FlushCase c{"Fax3", COMPRESSION_CCITTFAX3, 1, true};
+            ASSERT_NO_FATAL_FAILURE(setFlushImage(t, c));
+            for (uint32_t r = 0; r < kFlushRows; r++)
+            {
+                ASSERT_EQ(TIFFWriteScanline(t, rowOf(r).data(), r, 0), 1);
+                if (r == 1)
+                {
+                    ASSERT_EQ(TIFFFlushData(t), 1);
+                }
+            }
+        }
+        ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        std::vector<uint8_t> back(2);
+        for (uint32_t r = 0; r < kFlushRows; r++)
+        {
+            ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), r, 0), 1)
+                << "row " << r;
+            EXPECT_EQ(back, rowOf(r)) << "row " << r;
+        }
+    }
+}
+
+/*
  * JPEG with subsampled YCbCr data, written raw: TIFFFlushData() finishes
  * the strip, which releases libjpeg's per-image storage, and the next row
  * was encoded into it (heap-use-after-free).

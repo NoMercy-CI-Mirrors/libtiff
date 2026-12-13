@@ -335,6 +335,14 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
     }
     tif->tif_postdecode(tif, (uint8_t *)buf, tif->tif_dir.td_scanlinesize);
 
+    /*
+     * The strip has rows whose encoding the codec's post-encode step must
+     * finish.  TIFFFlushData() clears this when it runs the step; a codec
+     * whose step does not end the stream (TIFF_RESUMABLEENCODE) can then
+     * take more rows, and the step must run again for them, or the last
+     * bits (CCITT Group 3) are never written.
+     */
+    tif->tif_flags |= TIFF_POSTENCODE;
     status = (*tif->tif_encoderow)(tif, (uint8_t *)buf,
                                    tif->tif_dir.td_scanlinesize, sample);
 
