@@ -1126,4 +1126,254 @@ TEST(ScanlineIOGrowing, RowSeveralStripsPastTheEnd)
     }
 }
 
+/* ===================================================================
+ * TIFFWriteScanline() after TIFFFlushData() in the middle of a strip
+ * =================================================================== */
+
+/*
+ * TIFFFlushData() runs the codec's post-encode step.  For JPEG, LZW,
+ * Deflate, LZMA, ZSTD and Group 4 that ends the strip's stream, and
+ * TIFFWriteScanline() used to encode the next row into the finished
+ * encoder (with JPEG raw data, into storage libjpeg had freed).  It now
+ * refuses to continue such a strip, without touching the rows already
+ * stored.  Uncompressed data, PackBits and Group 3, whose post-encode step
+ * does not end the stream, still continue.
+ */
+struct FlushCase
+{
+    std::string label;
+    uint16_t compression;
+    uint16_t bitsPerSample;
+    bool continues;
+};
+
+void PrintTo(const FlushCase &c, std::ostream *os) { *os << c.label; }
+
+class ScanlineAfterFlush : public ::testing::TestWithParam<FlushCase>
+{
+};
+
+constexpr uint32_t kFlushWidth = 16;
+constexpr uint32_t kFlushRows = 4;
+
+void setFlushImage(TIFF *t, const FlushCase &c)
+{
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, c.compression), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kFlushWidth), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kFlushRows), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kFlushRows), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, c.bitsPerSample), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK), 1);
+}
+
+std::vector<uint8_t> flushRow(TIFF *t, uint32_t row)
+{
+    return std::vector<uint8_t>(static_cast<size_t>(TIFFScanlineSize(t)),
+                                static_cast<uint8_t>(0x11 * (row + 1)));
+}
+
+TEST_P(ScanlineAfterFlush, ContinuesOnlyWhereTheStreamIsNotEnded)
+{
+    const FlushCase &c = GetParam();
+    if (!TIFFIsCODECConfigured(c.compression))
+    {
+        GTEST_SKIP() << "codec not configured";
+    }
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setFlushImage(t, c));
+        for (uint32_t row = 0; row < 2; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), 1);
+        }
+        /* JPEG cannot end a strip early: the flush fails, but the strip
+         * must still not be continued. */
+        const int flushed = TIFFFlushData(t);
+        if (c.compression != COMPRESSION_JPEG)
+        {
+            ASSERT_EQ(flushed, 1);
+        }
+        const Mark m = mark(cap);
+        if (!c.continues)
+        {
+            EXPECT_EQ(TIFFWriteScanline(t, flushRow(t, 2).data(), 2, 0), -1);
+            EXPECT_TRUE(anyContains(errorsSince(cap, m),
+                                    "Cannot continue strip 0 at row 2"));
+            return;
+        }
+        for (uint32_t row = 2; row < kFlushRows; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), 1)
+                << "row " << row;
+        }
+    }
+    ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(static_cast<size_t>(TIFFScanlineSize(tif.get())));
+    for (uint32_t row = 0; row < kFlushRows; row++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), row, 0), 1)
+            << "row " << row;
+        EXPECT_EQ(back, flushRow(tif.get(), row)) << "row " << row;
+    }
+}
+
+/* After the refusal, the rows stored before the flush are intact. */
+TEST_P(ScanlineAfterFlush, RefusalKeepsTheStoredRows)
+{
+    const FlushCase &c = GetParam();
+    if (c.continues || !TIFFIsCODECConfigured(c.compression) ||
+        c.compression == COMPRESSION_JPEG)
+    {
+        GTEST_SKIP() << "not a lossless codec that ends its stream";
+    }
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setFlushImage(t, c));
+        for (uint32_t row = 0; row < 2; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), 1);
+        }
+        ASSERT_EQ(TIFFFlushData(t), 1);
+        ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, 2).data(), 2, 0), -1);
+    }
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(static_cast<size_t>(TIFFScanlineSize(tif.get())));
+    for (uint32_t row = 0; row < 2; row++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), row, 0), 1)
+            << "row " << row;
+        EXPECT_EQ(back, flushRow(tif.get(), row)) << "row " << row;
+    }
+}
+
+/* For a codec whose stream the flush ended, writing the strip again from
+ * its first row starts it again, rewriting it.  (For the others, the strip
+ * simply continues; going back to an earlier row after a flush is not
+ * supported, as before.) */
+TEST_P(ScanlineAfterFlush, FirstRowRewritesTheStrip)
+{
+    const FlushCase &c = GetParam();
+    if (c.continues || !TIFFIsCODECConfigured(c.compression) ||
+        c.compression == COMPRESSION_JPEG)
+    {
+        GTEST_SKIP() << "not a lossless codec that ends its stream";
+    }
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setFlushImage(t, c));
+        for (uint32_t row = 0; row < 2; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, 3).data(), row, 0), 1);
+        }
+        ASSERT_EQ(TIFFFlushData(t), 1);
+        for (uint32_t row = 0; row < kFlushRows; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), 1)
+                << "row " << row;
+        }
+    }
+    ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(static_cast<size_t>(TIFFScanlineSize(tif.get())));
+    for (uint32_t row = 0; row < kFlushRows; row++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), row, 0), 1)
+            << "row " << row;
+        EXPECT_EQ(back, flushRow(tif.get(), row)) << "row " << row;
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ScanlineIO, ScanlineAfterFlush,
+    ::testing::Values(FlushCase{"None", COMPRESSION_NONE, 8, true},
+                      FlushCase{"PackBits", COMPRESSION_PACKBITS, 8, true},
+                      FlushCase{"Fax3", COMPRESSION_CCITTFAX3, 1, true},
+                      FlushCase{"Fax4", COMPRESSION_CCITTFAX4, 1, false},
+                      FlushCase{"Lzw", COMPRESSION_LZW, 8, false},
+                      FlushCase{"AdobeDeflate", COMPRESSION_ADOBE_DEFLATE, 8,
+                                false},
+                      FlushCase{"Lzma", COMPRESSION_LZMA, 8, false},
+                      FlushCase{"Zstd", COMPRESSION_ZSTD, 8, false},
+                      FlushCase{"Jpeg", COMPRESSION_JPEG, 8, false}),
+    [](const ::testing::TestParamInfo<FlushCase> &i) { return i.param.label; });
+
+/*
+ * JPEG with subsampled YCbCr data, written raw: TIFFFlushData() finishes
+ * the strip, which releases libjpeg's per-image storage, and the next row
+ * was encoded into it (heap-use-after-free).
+ */
+TEST(ScanlineAfterFlushJpeg, SubsampledYCbCrRowAfterFlushIsRefused)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
+    {
+        GTEST_SKIP() << "JPEG codec not configured";
+    }
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("wl", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_JPEG), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 32u), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 32u), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 32u), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_YCBCRSUBSAMPLING, 2, 1), 1);
+    std::vector<uint8_t> row(static_cast<size_t>(TIFFScanlineSize(t)), 0x80);
+    ASSERT_EQ(TIFFWriteScanline(t, row.data(), 0, 0), 1);
+    ASSERT_EQ(TIFFWriteScanline(t, row.data(), 1, 0), 1);
+    TIFFFlushData(t);
+    EXPECT_EQ(TIFFWriteScanline(t, row.data(), 2, 0), -1);
+    EXPECT_TRUE(cap.errorsContain("Cannot continue strip 0 at row 2"));
+}
+
+/*
+ * A raw strip write leaves the encoder unset.  A scanline for a later row
+ * of the same strip cannot be encoded: starting the strip again would
+ * replace the raw data with an empty stream when the strip is finished.
+ * It is refused and the raw data stays.
+ */
+TEST(ScanlineAfterStripCallMiddleRow, RawStripKeptWhenRowIsRefused)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_ADOBE_DEFLATE))
+    {
+        GTEST_SKIP() << "Deflate codec not configured";
+    }
+    MemoryTiff mt;
+    ErrorCapture cap;
+    const FlushCase c{"AdobeDeflate", COMPRESSION_ADOBE_DEFLATE, 8, false};
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setFlushImage(t, c));
+        uint8_t raw[3] = {1, 2, 3};
+        ASSERT_EQ(TIFFWriteRawStrip(t, 0, raw, 3), 3);
+        EXPECT_EQ(TIFFWriteScanline(t, flushRow(t, 1).data(), 1, 0), -1);
+        EXPECT_TRUE(cap.errorsContain("Cannot continue strip 0 at row 1"));
+    }
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFGetStrileByteCount(tif.get(), 0), 3u);
+}
+
 } // namespace

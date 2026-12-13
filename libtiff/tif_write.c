@@ -196,14 +196,31 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
      * td_curstrip == strip does not guarantee that the encoder is ready for
      * tif_encoderow(): TIFFWriteRawStrip(), TIFFWriteEncodedStrip() and the
      * read functions set td_curstrip too, without tif_setupencode() or after
-     * tif_postencode(). TIFF_SCANLINESTRIP tells that this function started
-     * the strip. Uncompressed data has no encoder state, and keeps being
-     * appended to what those functions wrote.
+     * tif_postencode(), and TIFFFlushData() ends the stream of most codecs.
+     * TIFF_SCANLINESTRIP tells that this function started the strip and its
+     * encoder can take more rows. Uncompressed data has no encoder state,
+     * and keeps being appended to what those functions wrote.
      */
-    if (strip != tif->tif_dir.td_curstrip ||
-        (td->td_compression != COMPRESSION_NONE &&
-         (tif->tif_flags & (TIFF_CODERSETUP | TIFF_SCANLINESTRIP)) !=
-             (TIFF_CODERSETUP | TIFF_SCANLINESTRIP)))
+    const int encoderready =
+        td->td_compression == COMPRESSION_NONE ||
+        (tif->tif_flags & (TIFF_CODERSETUP | TIFF_SCANLINESTRIP)) ==
+            (TIFF_CODERSETUP | TIFF_SCANLINESTRIP);
+    if (strip == tif->tif_dir.td_curstrip && !encoderready &&
+        row % td->td_rowsperstrip != 0)
+    {
+        /*
+         * Starting the strip again here would discard the rows it already
+         * holds, and the codec cannot seek to this row.  Only its first row
+         * starts it again (rewriting it).
+         */
+        TIFFErrorExtR(tif, module,
+                      "%s: Cannot continue strip %" PRIu32 " at row %" PRIu32
+                      ": its encoder was finished; write the strip again from "
+                      "its first row",
+                      tif->tif_name, strip, row);
+        return (-1);
+    }
+    if (strip != tif->tif_dir.td_curstrip || !encoderready)
     {
         tif->tif_flags &= ~TIFF_SCANLINESTRIP;
         /*
