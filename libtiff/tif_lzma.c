@@ -246,7 +246,7 @@ static int LZMAPreDecode(TIFF *tif, uint16_t s)
      * sufficient for preset level 9. UINT64_MAX ((uint64_t)-1) would
      * disable the limit.
      *
-     * lzma_stream_encoder() may use a little over 4 GiB (if passed an
+     * LZMA2 stream decoding may use a little over 4 GiB (if passed an
      * appropriate file). Libtiff's LZMA2 encoder only allows setting
      * the LZMA2 preset level. The highest preset level is 9, which
      * maps to a LZMA2 dictionary size of 64 MiB. Decompressing such a

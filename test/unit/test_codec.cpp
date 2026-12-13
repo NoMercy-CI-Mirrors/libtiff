@@ -34,7 +34,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -1196,6 +1198,453 @@ TEST(CodecSwitchRead, OjpegTagsAreForgottenAfterCompressionChange)
     EXPECT_EQ(TIFFGetField(t, TIFFTAG_JPEGIFOFFSET, &offset), 0);
     EXPECT_EQ(cap.errors().size(), errorsBefore)
         << "last error: " << cap.errors().back();
+}
+
+/* ------------------------------------------------------------------ */
+/* TIFFUnsetField(TIFFTAG_COMPRESSION)                                 */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Unsetting Compression releases the codec, so that setting a codec
+ * afterwards starts from a clean state (issue #1006).  Before the fix, the
+ * old codec's tag methods were left installed and the next codec chained to
+ * them: tags set afterwards were passed to the old codec with the new
+ * codec's state, reading past its allocation, or, with the same codec set
+ * again, recursing until the stack overflowed.
+ */
+
+/* Every pair of builtin codecs, the same codec included. */
+TEST(CodecUnset, SetAnyCodecAfterUnset)
+{
+    for (uint16_t first : kBuiltinSchemes)
+    {
+        for (uint16_t second : kBuiltinSchemes)
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << "first " << first << ", second " << second);
+            MemoryTiff mem;
+            ErrorCapture cap;
+            {
+                TiffPtr tif = adopt(mem.open("w", cap.options()));
+                ASSERT_NE(tif, nullptr);
+                TIFF *t = tif.get();
+                ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, first), 1);
+                ASSERT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 1);
+                ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, second), 1);
+                EXPECT_EQ(compressionOf(t), second);
+                /* Tags after the change go through the new codec only. */
+                ASSERT_NO_FATAL_FAILURE(setImage(t));
+            }
+            EXPECT_TRUE(cap.errors().empty())
+                << "first error: " << cap.errors().front();
+        }
+    }
+}
+
+/* Unsetting Compression leaves no compression in effect. */
+TEST(CodecUnset, UnsetFallsBackToNone)
+{
+    for (uint16_t scheme : kBuiltinSchemes)
+    {
+        SCOPED_TRACE(scheme);
+        MemoryTiff mem;
+        ErrorCapture cap;
+        {
+            TiffPtr tif = adopt(mem.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, scheme), 1);
+            ASSERT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 1);
+            uint16_t v = 0xffff;
+            EXPECT_EQ(TIFFGetField(t, TIFFTAG_COMPRESSION, &v), 0);
+            EXPECT_EQ(v, 0xffff);
+            EXPECT_EQ(TIFFGetFieldDefaulted(t, TIFFTAG_COMPRESSION, &v), 1);
+            EXPECT_EQ(v, COMPRESSION_NONE);
+            EXPECT_EQ(TIFFGetMaxCompressionRatio(t), 1u);
+            /* A second unset is harmless. */
+            EXPECT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 1);
+            ASSERT_NO_FATAL_FAILURE(setImage(t));
+        }
+        EXPECT_TRUE(cap.errors().empty())
+            << "first error: " << cap.errors().front();
+    }
+}
+
+/* Data written after unsetting Compression is stored uncompressed, and the
+ * file reads back as uncompressed. */
+TEST(CodecUnset, DataAfterUnsetIsUncompressed)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    std::vector<uint8_t> strip(16 * 16);
+    for (size_t i = 0; i < strip.size(); i++)
+    {
+        strip[i] = static_cast<uint8_t>(i);
+    }
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setImage(t));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_LZW)),
+                  1);
+        ASSERT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip.data(),
+                                        static_cast<tmsize_t>(strip.size())),
+                  static_cast<tmsize_t>(strip.size()));
+    }
+    ASSERT_TRUE(cap.errors().empty())
+        << "first error: " << cap.errors().front();
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    EXPECT_EQ(compressionOf(t), COMPRESSION_NONE);
+    EXPECT_EQ(TIFFRawStripSize64(t, 0), strip.size());
+    std::vector<uint8_t> back(strip.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(t, 0, back.data(),
+                                   static_cast<tmsize_t>(back.size())),
+              static_cast<tmsize_t>(back.size()));
+    EXPECT_EQ(back, strip);
+    EXPECT_TRUE(cap.errors().empty())
+        << "first error: " << cap.errors().front();
+}
+
+/* Like TIFFSetField(), TIFFUnsetField() cannot change Compression once
+ * image data has been written. */
+TEST(CodecUnset, UnsetWhileWritingFails)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    std::vector<uint8_t> strip(16 * 16, 0x42);
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setImage(t));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_LZW)),
+                  1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip.data(),
+                                        static_cast<tmsize_t>(strip.size())),
+                  static_cast<tmsize_t>(strip.size()));
+        ASSERT_TRUE(cap.errors().empty());
+
+        EXPECT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 0);
+        EXPECT_TRUE(cap.errorsContain(
+            "Cannot modify tag \"Compression\" while writing"));
+        EXPECT_EQ(compressionOf(t), COMPRESSION_LZW);
+    }
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(compressionOf(tif.get()), COMPRESSION_LZW);
+}
+
+/* Unsetting a Compression tag that is already absent changes nothing, so
+ * it succeeds even once image data has been written. */
+TEST(CodecUnset, UnsetAbsentCompressionWhileWritingSucceeds)
+{
+    std::vector<uint8_t> strip(16 * 16, 0x42);
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setImage(t));
+        ASSERT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip.data(),
+                                        static_cast<tmsize_t>(strip.size())),
+                  static_cast<tmsize_t>(strip.size()));
+
+        EXPECT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 1);
+        uint16_t v = 0xffff;
+        EXPECT_EQ(TIFFGetField(t, TIFFTAG_COMPRESSION, &v), 0);
+    }
+    EXPECT_TRUE(cap.errors().empty())
+        << "first error: " << cap.errors().front();
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(compressionOf(tif.get()), COMPRESSION_NONE);
+}
+
+/*
+ * The fallback after unsetting Compression is the builtin no-compression
+ * codec, not a codec registered for COMPRESSION_NONE.  The unset clears the
+ * Compression field bit, so a later change of Compression does not clean
+ * up the codec in place: a registered codec with its own state or tag
+ * methods would leak them into the next codec.
+ */
+TEST(CodecUnset, UnsetDoesNotUseRegisteredNoneCodec)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    std::vector<uint8_t> strip(16 * 16);
+    for (size_t i = 0; i < strip.size(); i++)
+    {
+        strip[i] = static_cast<uint8_t>(i);
+    }
+    /* Constructed before the handle, so the handle is closed first. */
+    CodecRegistration reg(COMPRESSION_NONE, "counting-none", countingInit);
+    ASSERT_NE(reg.get(), nullptr);
+    g_initCalls = 0;
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        /* Explicit selection still uses the registered codec. */
+        EXPECT_EQ(g_initCalls, 1);
+        ASSERT_NO_FATAL_FAILURE(setImage(t));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_LZW)),
+                  1);
+        g_initCalls = 0;
+
+        ASSERT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 1);
+        EXPECT_EQ(g_initCalls, 0);
+        EXPECT_EQ(TIFFGetMaxCompressionRatio(t), 1u);
+        /* countingInit installs no encoder; the builtin codec has one. */
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip.data(),
+                                        static_cast<tmsize_t>(strip.size())),
+                  static_cast<tmsize_t>(strip.size()));
+    }
+    ASSERT_TRUE(cap.errors().empty())
+        << "first error: " << cap.errors().front();
+    reg.reset();
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    EXPECT_EQ(compressionOf(t), COMPRESSION_NONE);
+    std::vector<uint8_t> back(strip.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(t, 0, back.data(),
+                                   static_cast<tmsize_t>(back.size())),
+              static_cast<tmsize_t>(back.size()));
+    EXPECT_EQ(back, strip);
+}
+
+/*
+ * An OJPEG image with separate planes finds the scan of each later plane by
+ * reading on from the previous one, through the data of every strile.
+ * When the scan is missing, the search failed for each strile of the plane
+ * in turn, so reading the image took time quadratic in the number of
+ * striles: an OSS-Fuzz testcase with 57037 tiles per plane ran for many
+ * minutes (#1104).  A failed search is now remembered, and each later
+ * strile of the plane fails at once.  If this regresses, the test runs
+ * until the ctest timeout.
+ */
+TEST(OjpegDecode, MissingPlaneScanFailsWithoutRescanning)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "OJPEG codec not configured";
+    }
+    const std::string path =
+        tifftest::imagePath("ojpeg_separate_planes_missing_sos.tiff");
+    ErrorCapture cap;
+    TiffPtr tif = adopt(TIFFOpenExt(path.c_str(), "r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    uint32_t width = 0;
+    uint32_t length = 0;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGEWIDTH, &width), 1);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGELENGTH, &length), 1);
+    ASSERT_EQ(TIFFNumberOfTiles(t), 3u * 57037u);
+
+    std::vector<uint32_t> raster(static_cast<size_t>(width) * length);
+    /* As the OSS-Fuzz harness does, do not stop on errors: the failed
+     * tiles are tolerated, so the read still reports success. */
+    EXPECT_EQ(TIFFReadRGBAImage(t, width, length, raster.data(), 0), 1);
+    EXPECT_TRUE(cap.errorsContain("Cannot find the scan of sample 1"));
+    EXPECT_TRUE(cap.errorsContain("Cannot find the scan of sample 2"));
+}
+
+/*
+ * Only a search that read all the data it needed is remembered as failed.
+ * A failed seek or client read may succeed next time, so the next strile
+ * of the plane searches again; once the search has run out of data, later
+ * striles of the plane fail without reading anything.  The file is opened
+ * with "r", so the strile offsets are already loaded and the search's
+ * first seek and read are those of the strile data.
+ */
+void expectIoErrorDuringPlaneScanSearchIsNotCached(
+    void (*injectFault)(MemoryTiff &, TIFF *))
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "OJPEG codec not configured";
+    }
+    std::ifstream in(
+        tifftest::imagePath("ojpeg_separate_planes_missing_sos.tiff"),
+        std::ios::binary);
+    ASSERT_TRUE(in);
+    MemoryTiff mem;
+    mem.data().assign(std::istreambuf_iterator<char>(in),
+                      std::istreambuf_iterator<char>());
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFNumberOfTiles(t), 3u * 57037u);
+    /* The first two tiles of the second plane. */
+    const uint32_t plane1 = 57037;
+    const uint32_t plane1Next = plane1 + 1;
+    std::vector<uint8_t> buf(static_cast<size_t>(TIFFTileSize(t)));
+    const tmsize_t bufSize = static_cast<tmsize_t>(buf.size());
+
+    /* The first plane's scan is found when the header is read. */
+    (void)TIFFReadEncodedTile(t, 0, buf.data(), bufSize);
+
+    injectFault(mem, t);
+    EXPECT_EQ(TIFFReadEncodedTile(t, plane1, buf.data(), bufSize), -1);
+    EXPECT_TRUE(cap.errorsContain(
+        "I/O error while searching for the scan of sample 1"));
+    EXPECT_FALSE(cap.errorsContain("Cannot find the scan of sample 1"));
+    mem.resetFaults();
+
+    const uint64_t beforeRetry = mem.readCalls();
+    EXPECT_EQ(TIFFReadEncodedTile(t, plane1, buf.data(), bufSize), -1);
+    EXPECT_GT(mem.readCalls(), beforeRetry);
+    EXPECT_TRUE(cap.errorsContain("Cannot find the scan of sample 1"));
+
+    const uint64_t beforeCached = mem.readCalls();
+    EXPECT_EQ(TIFFReadEncodedTile(t, plane1Next, buf.data(), bufSize), -1);
+    EXPECT_EQ(mem.readCalls(), beforeCached);
+}
+
+TEST(OjpegDecode, ReadErrorDuringPlaneScanSearchIsNotCached)
+{
+    expectIoErrorDuringPlaneScanSearchIsNotCached([](MemoryTiff &mem, TIFF *)
+                                                  { mem.failReadsAfter(0); });
+}
+
+/*
+ * A failed seek used to be ignored: the search read on from wherever the
+ * client was, and with later seeks succeeding, it ran out of data and was
+ * remembered as failed.  The client is first moved to the start of the
+ * file, so that a read there succeeds, and only the first seek of the
+ * search fails.
+ */
+TEST(OjpegDecode, SeekErrorDuringPlaneScanSearchIsNotCached)
+{
+    expectIoErrorDuringPlaneScanSearchIsNotCached(
+        [](MemoryTiff &mem, TIFF *tif)
+        {
+            ASSERT_EQ(TIFFGetSeekProc(tif)(TIFFClientdata(tif), 0, SEEK_SET),
+                      0u);
+            mem.failOneSeekAfter(0);
+        });
+}
+
+/* ------------------------------------------------------------------ */
+/* Leaving a codec restores the default post-decoding step             */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The OJPEG codec installs its own post-decoding step, and its cleanup
+ * left it installed after freeing the codec state.  Writing or reading a
+ * strip after switching away from OJPEG then called it with no state
+ * (issue #939).  Leaving a codec now restores the byte-swapping step that
+ * BitsPerSample selects.
+ */
+
+TEST(CodecChange, WriteAfterSwitchingAwayFromOjpeg)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "OJPEG codec not configured";
+    }
+    std::vector<uint8_t> strip(16 * 16);
+    for (size_t i = 0; i < strip.size(); i++)
+    {
+        strip[i] = static_cast<uint8_t>(i);
+    }
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setImage(t));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_OJPEG)),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_NONE)),
+                  1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip.data(),
+                                        static_cast<tmsize_t>(strip.size())),
+                  static_cast<tmsize_t>(strip.size()));
+    }
+    ASSERT_TRUE(cap.errors().empty())
+        << "first error: " << cap.errors().front();
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(strip.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, back.data(),
+                                   static_cast<tmsize_t>(back.size())),
+              static_cast<tmsize_t>(back.size()));
+    EXPECT_EQ(back, strip);
+}
+
+/* A 16-bit file in each byte order, so that one of them is byte-swapped
+ * whatever the host's byte order, reads back correctly after switching a
+ * read handle to OJPEG and back. */
+TEST(CodecChange, SwitchingAwayFromOjpegRestoresByteSwapping)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "OJPEG codec not configured";
+    }
+    std::vector<uint16_t> strip(16 * 16);
+    for (size_t i = 0; i < strip.size(); i++)
+    {
+        strip[i] = static_cast<uint16_t>(0x0102 * (i + 1));
+    }
+    const tmsize_t size = static_cast<tmsize_t>(strip.size()) * 2;
+    for (const char *mode : {"wl", "wb"})
+    {
+        SCOPED_TRACE(mode);
+        MemoryTiff mem;
+        ErrorCapture cap;
+        {
+            TiffPtr tif = adopt(mem.open(mode, cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(setImage(t));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, uint16_t{16}), 1);
+            std::vector<uint16_t> copy = strip; /* may be swapped in place */
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, copy.data(), size), size);
+        }
+        TiffPtr tif = adopt(mem.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_OJPEG)),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_NONE)),
+                  1);
+        std::vector<uint16_t> back(strip.size());
+        ASSERT_EQ(TIFFReadEncodedStrip(t, 0, back.data(), size), size);
+        EXPECT_EQ(back, strip);
+        EXPECT_TRUE(cap.errors().empty())
+            << "first error: " << cap.errors().front();
+    }
 }
 
 } // namespace

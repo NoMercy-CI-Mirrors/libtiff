@@ -38,6 +38,8 @@
 static int TIFFStartStrip(TIFF *tif, uint32_t strip);
 static int TIFFStartTile(TIFF *tif, uint32_t tile);
 static int TIFFCheckRead(TIFF *, int);
+static int TIFFCheckDecode(TIFF *, int);
+static int TIFFCheckDecodeGeometry(TIFF *, const char *);
 static tmsize_t TIFFReadRawStrip1(TIFF *tif, uint32_t strip, void *buf,
                                   tmsize_t size, const char *module);
 static tmsize_t TIFFReadRawTile1(TIFF *tif, uint32_t tile, void *buf,
@@ -122,6 +124,12 @@ static int TIFFReadAndRealloc(TIFF *tif, tmsize_t size, tmsize_t rawdata_offset,
 #endif
     tmsize_t already_read = 0;
 
+    if (size < 0 || rawdata_offset < 0)
+    {
+        TIFFErrorExtR(tif, module, "Invalid buffer size");
+        return 0;
+    }
+
 #if SIZEOF_SIZE_T != 8
     /* On 32 bit processes, if the request is large enough, check against */
     /* file size */
@@ -147,28 +155,31 @@ static int TIFFReadAndRealloc(TIFF *tif, tmsize_t size, tmsize_t rawdata_offset,
     {
         tmsize_t bytes_read;
         tmsize_t to_read = size - already_read;
+        uint64_t required = (uint64_t)already_read + (uint64_t)to_read +
+                            (uint64_t)rawdata_offset;
 #if SIZEOF_SIZE_T == 8
         if (to_read >= threshold && threshold < MAX_THRESHOLD &&
-            already_read + to_read + rawdata_offset > tif->tif_rawdatasize)
+            (tif->tif_rawdatasize < 0 ||
+             required > (uint64_t)tif->tif_rawdatasize))
         {
             to_read = threshold;
             threshold *= THRESHOLD_MULTIPLIER;
+            required = (uint64_t)already_read + (uint64_t)to_read +
+                       (uint64_t)rawdata_offset;
         }
 #endif
-        if (already_read + to_read + rawdata_offset > tif->tif_rawdatasize)
+        if (tif->tif_rawdatasize < 0 ||
+            required > (uint64_t)tif->tif_rawdatasize)
         {
             uint8_t *new_rawdata;
             tmsize_t new_rawdatasize;
             assert((tif->tif_flags & TIFF_MYBUFFER) != 0);
-            new_rawdatasize = (tmsize_t)TIFFroundup_64(
-                (uint64_t)already_read + (uint64_t)to_read +
-                    (uint64_t)rawdata_offset,
-                1024);
-            if (new_rawdatasize == 0)
+            if (required > (uint64_t)TIFF_TMSIZE_T_MAX - 1023)
             {
                 TIFFErrorExtR(tif, module, "Invalid buffer size");
                 return 0;
             }
+            new_rawdatasize = (tmsize_t)TIFFroundup_64(required, 1024);
             new_rawdata = (uint8_t *)_TIFFreallocExt(tif, tif->tif_rawdata,
                                                      new_rawdatasize);
             if (new_rawdata == 0)
@@ -639,7 +650,7 @@ int TIFFReadScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
 {
     int e;
 
-    if (!TIFFCheckRead(tif, 0))
+    if (!TIFFCheckDecode(tif, 0))
     {
         return (-1);
     }
@@ -712,7 +723,7 @@ static tmsize_t TIFFReadEncodedStripGetStripSize(TIFF *tif, uint32_t strip,
     uint32_t stripinplane;
     uint32_t rows;
     tmsize_t stripsize;
-    if (!TIFFCheckRead(tif, 0))
+    if (!TIFFCheckDecode(tif, 0))
     {
         return ((tmsize_t)(-1));
     }
@@ -1376,7 +1387,7 @@ tmsize_t TIFFReadTile(TIFF *tif, void *buf, uint32_t x, uint32_t y, uint32_t z,
     bool overflow = false;
     uint32_t tile;
 
-    if (!TIFFCheckRead(tif, 1) || !TIFFCheckTile(tif, x, y, z, s))
+    if (!TIFFCheckDecode(tif, 1) || !TIFFCheckTile(tif, x, y, z, s))
     {
         return ((tmsize_t)(-1));
     }
@@ -1397,17 +1408,19 @@ tmsize_t TIFFReadEncodedTile(TIFF *tif, uint32_t tile, void *buf, tmsize_t size)
 {
     static const char module[] = "TIFFReadEncodedTile";
     TIFFDirectory *td = &tif->tif_dir;
-    tmsize_t tilesize = tif->tif_dir.td_tilesize;
+    tmsize_t tilesize;
 
     if ((size < 0) && (size != (tmsize_t)(-1)))
     {
         TIFFErrorExtR(tif, module, "Invalid size %" TIFF_SSIZE_FORMAT, size);
         return ((tmsize_t)(-1));
     }
-    if (!TIFFCheckRead(tif, 1))
+    if (!TIFFCheckDecode(tif, 1))
     {
         return ((tmsize_t)(-1));
     }
+    /* Only now up to date with the directory. */
+    tilesize = td->td_tilesize;
     if (tile >= td->td_nstrips)
     {
         TIFFErrorExtR(tif, module,
@@ -1488,7 +1501,7 @@ tmsize_t _TIFFReadTileAndAllocBuffer(TIFF *tif, void **buf,
     bool overflow = false;
     uint32_t tile;
 
-    if (!TIFFCheckRead(tif, 1) || !TIFFCheckTile(tif, x, y, z, s))
+    if (!TIFFCheckDecode(tif, 1) || !TIFFCheckTile(tif, x, y, z, s))
     {
         return ((tmsize_t)(-1));
     }
@@ -1514,17 +1527,19 @@ tmsize_t _TIFFReadEncodedTileAndAllocBuffer(TIFF *tif, uint32_t tile,
 {
     static const char module[] = "_TIFFReadEncodedTileAndAllocBuffer";
     TIFFDirectory *td = &tif->tif_dir;
-    tmsize_t tilesize = tif->tif_dir.td_tilesize;
+    tmsize_t tilesize;
 
     if (*buf != NULL)
     {
         return TIFFReadEncodedTile(tif, tile, *buf, size_to_read);
     }
 
-    if (!TIFFCheckRead(tif, 1))
+    if (!TIFFCheckDecode(tif, 1))
     {
         return ((tmsize_t)(-1));
     }
+    /* Only now up to date with the directory. */
+    tilesize = td->td_tilesize;
     if (tile >= td->td_nstrips)
     {
         TIFFErrorExtR(tif, module,
@@ -2021,6 +2036,17 @@ int TIFFReadBufferSetup(TIFF *tif, void *bp, tmsize_t size)
                       "uncompressed data");
         return (0);
     }
+    /*
+     * An owned buffer's size is rounded up to a multiple of 1024: reject a
+     * size that is not positive or cannot be rounded up within tmsize_t
+     * before the old buffer is released.
+     */
+    if (bp == NULL &&
+        (size <= 0 || (uint64_t)size > (uint64_t)TIFF_TMSIZE_T_MAX - 1023))
+    {
+        TIFFErrorExtR(tif, module, "Invalid buffer size");
+        return (0);
+    }
     /* The pending write may still point into the buffer replaced below. */
     if (!TIFFFlushPendingWrite(tif))
     {
@@ -2055,11 +2081,6 @@ int TIFFReadBufferSetup(TIFF *tif, void *bp, tmsize_t size)
         tmsize_t new_rawdatasize =
             (tmsize_t)TIFFroundup_64((uint64_t)size, 1024);
         uint8_t *new_rawdata;
-        if (new_rawdatasize == 0)
-        {
-            TIFFErrorExtR(tif, module, "Invalid buffer size");
-            return (0);
-        }
         /* Initialize to zero to avoid uninitialized buffers in case of */
         /* short reads (http://bugzilla.maptools.org/show_bug.cgi?id=2651) */
         new_rawdata = (uint8_t *)_TIFFcallocExt(tif, 1, new_rawdatasize);
@@ -2289,6 +2310,96 @@ static int TIFFCheckRead(TIFF *tif, int tiles)
     return (TIFFFlushPendingWrite(tif));
 }
 
+/**
+ * @brief Bring the cached decode sizes up to date with the directory.
+ * @ingroup libtiff_private_image_transfers
+ *
+ * td_scanlinesize and td_tilesize are computed when a directory is read
+ * or writing starts, but TIFFSetField() of a tag they depend on (for
+ * example ImageWidth, BitsPerSample or TileLength) does not update them.
+ * Recomputes both. If either changed and no decoder is set up yet, stores
+ * the new sizes and forgets the current strip and tile, so the next read
+ * reloads its strile. If either changed after the decoder was set up, the
+ * codec's private state may still be sized for the old geometry, so the
+ * read is refused. Codecs that change the sizes themselves (JPEG colour
+ * mode, LogLuv and PixarLog data formats) update the cached values as they
+ * do so. No allocation, I/O or ownership transfer; errors dispatch
+ * diagnostics.
+ *
+ * @param[in,out] tif Non-NULL live handle; serialise access externally.
+ * @param[in] module Borrowed diagnostic context string.
+ * @return One when the cached sizes match the directory, zero when the
+ * geometry is invalid or changed after the decoder was set up.
+ */
+static int TIFFCheckDecodeGeometry(TIFF *tif, const char *module)
+{
+    TIFFDirectory *td = &tif->tif_dir;
+    tmsize_t scanlinesize;
+    tmsize_t tilesize = (tmsize_t)-1;
+
+    if (isTiled(tif))
+    {
+        /* TIFFTileSize() returns zero for these without a diagnostic, and
+         * TIFFSetField() accepts a zero TileWidth or TileLength. */
+        if (td->td_tilewidth == 0)
+        {
+            TIFFErrorExtR(tif, module, "Zero tilewidth");
+            return 0;
+        }
+        if (td->td_tilelength == 0)
+        {
+            TIFFErrorExtR(tif, module, "Zero tilelength");
+            return 0;
+        }
+        if (td->td_tiledepth == 0)
+        {
+            TIFFErrorExtR(tif, module, "Zero tiledepth");
+            return 0;
+        }
+        tilesize = TIFFTileSize(tif);
+        if (tilesize == 0)
+        {
+            return 0; /* diagnosed by TIFFTileSize() */
+        }
+    }
+    scanlinesize = TIFFScanlineSize(tif);
+    if (scanlinesize == 0)
+    {
+        return 0; /* diagnosed by TIFFScanlineSize() */
+    }
+    if (scanlinesize == td->td_scanlinesize && tilesize == td->td_tilesize)
+    {
+        return 1;
+    }
+    if (tif->tif_flags & TIFF_CODERSETUP)
+    {
+        TIFFErrorExtR(tif, module,
+                      "%s: Image geometry was changed after decoding started",
+                      tif->tif_name);
+        return 0;
+    }
+    td->td_scanlinesize = scanlinesize;
+    td->td_tilesize = tilesize;
+    td->td_curstrip = NOSTRIP;
+    td->td_curtile = NOTILE;
+    return 1;
+}
+
+/**
+ * @brief Check that the handle can decode, as TIFFCheckRead() and
+ * TIFFCheckDecodeGeometry().
+ * @ingroup libtiff_private_image_transfers
+ *
+ * @param[in,out] tif Non-NULL live handle; serialise access externally.
+ * @param[in] tiles Exactly zero for strips or one for tiles.
+ * @return One when reading and decoding can go ahead, zero otherwise.
+ */
+static int TIFFCheckDecode(TIFF *tif, int tiles)
+{
+    static const char module[] = "TIFFCheckDecode";
+    return TIFFCheckRead(tif, tiles) && TIFFCheckDecodeGeometry(tif, module);
+}
+
 /* Use the provided input buffer (inbuf, insize) and decompress it into
  * (outbuf, outsize).
  * This function replaces the use of
@@ -2337,7 +2448,7 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
      * The raw buffer, its cursor and the current strile are replaced below;
      * finish a pending write that still depends on them.
      */
-    if (!TIFFFlushPendingWrite(tif))
+    if (!TIFFFlushPendingWrite(tif) || !TIFFCheckDecodeGeometry(tif, module))
     {
         return 0;
     }
