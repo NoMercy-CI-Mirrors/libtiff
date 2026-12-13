@@ -2848,11 +2848,12 @@ extern "C"
      * NULL to allocate owned storage; not dereferenced here and must not alias
      * an allocation being released.
      * @param[in] size Positive buffer capacity in bytes; with bp NULL it is
-     * rounded up to a multiple of 1024, and a size that rounds to zero is
-     * rejected.
+     * rounded up to a multiple of 1024, and a size that is not positive or
+     * cannot be rounded up within tmsize_t is rejected before the old buffer
+     * is touched.
      * @return One on attachment/allocation success, zero on unsupported raw
-     * reading or detected size/allocation failure; old storage may already be
-     * gone.
+     * reading or detected size/allocation failure; after an allocation
+     * failure the old storage is already gone.
      */
     extern int TIFFReadBufferSetup(TIFF *tif, void *bp, tmsize_t size);
     /**
@@ -3181,18 +3182,25 @@ extern "C"
      *
      * A non-custom tag only has its field bit cleared: stored scalar/array
      * values and codec configuration are not reset, and a shared bit can hide
-     * multiple tags. A custom entry frees its owned value and compacts the
-     * value list without unregistering its descriptor. Marks the directory
-     * dirty even when a known custom value was absent. Does not enforce setter
-     * mutability rules or persist changes. Unknown-tag warnings follow
-     * TIFFFieldWithTag(). No rollback or general resource-reset operation is
-     * provided.
+     * multiple tags. The exception is a set Compression tag: the codec is
+     * released, as when TIFFSetField() changes Compression, together with
+     * its private tags, and no compression (COMPRESSION_NONE, the TIFF
+     * default) is used until Compression is set again. A custom entry frees
+     * its owned value and compacts the value list without unregistering its
+     * descriptor. Marks the directory dirty for every known tag, even when
+     * no value was present. Does not persist changes, or enforce setter
+     * mutability rules except for a set Compression tag, which cannot be
+     * removed once writing has started; unsetting Compression when it is
+     * already absent succeeds and leaves the codec in place. Unknown-tag
+     * warnings follow TIFFFieldWithTag(). No rollback or general
+     * resource-reset operation is provided.
      *
      * @param[in,out] tif Non-NULL live TIFF handle; accessed without internal
      * locking.
      * @param[in] tag Tag number whose descriptor is registered.
      * @return One for a known descriptor even if no value was present; zero for
-     * an unknown tag.
+     * an unknown tag, or for removing a set Compression tag once writing has
+     * started.
      */
     extern int TIFFUnsetField(TIFF *tif, uint32_t tag);
     /**
@@ -3654,7 +3662,9 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * @brief Check preliminary RGBA compatibility of the current directory.
      * @ingroup libtiff_public_rgba
      *
-     * Examines compression availability, bit/sample formats, photometric
+     * Examines compression availability (a codec that is not configured, or
+     * a scheme with no strip or tile decoder for the image's layout, is
+     * rejected), bit/sample formats, photometric
      * interpretation, and selected channel/layout constraints, including
      * the YCbCr sample depth, subsampling and planar configuration and
      * whether the image is at least one subsampling block in size. A positive
