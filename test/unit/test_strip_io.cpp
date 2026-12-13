@@ -3609,3 +3609,62 @@ TEST(StripWriteGrowing, ContiguousImageGrowingByStripsPassesSampleZero)
     }
     EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
 }
+
+/* ===================================================================
+ * Rewriting a strip in update mode, then the directory (#949)
+ * =================================================================== */
+
+/*
+ * A directory that ends at the end of the file may be rewritten in place
+ * at any size.  Rewriting a strip with data that compresses worse moves
+ * the strip to the end of the file, directly after the directory; the
+ * directory, grown by a new tag, was then rewritten in place over the
+ * start of the strip.  Every call succeeded, and the strip could no longer
+ * be decoded.
+ */
+TEST(StripRewriteUpdate, DirectoryDoesNotOverwriteAppendedStrip)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    std::vector<uint8_t> flat(256, 0);
+    std::vector<uint8_t> ramp(256);
+    for (size_t i = 0; i < ramp.size(); i++)
+    {
+        ramp[i] = static_cast<uint8_t>(i);
+    }
+    const auto size = static_cast<tmsize_t>(ramp.size());
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 256u), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1u), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_LZW), 1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, flat.data(), size), size);
+    }
+    {
+        auto tif = adopt(mt.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        /* Larger once compressed: moved to the end of the file. */
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, ramp.data(), size), size);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COPYRIGHT,
+                               "a new tag, so that the directory grows"),
+                  1);
+        ASSERT_EQ(TIFFWriteDirectory(t), 1);
+    }
+    ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(ramp.size());
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, back.data(), size), size);
+    EXPECT_EQ(back, ramp);
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+}

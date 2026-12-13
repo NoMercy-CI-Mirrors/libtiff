@@ -1167,6 +1167,29 @@ static int TIFFGrowStrips(TIFF *tif, uint32_t delta, const char *module)
     return (1);
 }
 /**
+ * @brief Limit the room for rewriting the directory in place to data
+ * appended after it.
+ * @ingroup libtiff_private_image_transfers
+ *
+ * A directory that ended at the end of the file when it was read may be
+ * rewritten in place at any size (td_dirdatasize_read is UINT64_MAX).
+ * Once data is appended after it, it may only grow up to that data:
+ * otherwise TIFFWriteDirectory() would write over the start of it. No I/O,
+ * allocation or diagnostics.
+ *
+ * @param[in,out] tif Non-NULL live handle; serialise access externally.
+ * @param[in] offset File offset at which data is about to be appended.
+ */
+static void TIFFLimitDirectoryRoomBefore(TIFF *tif, uint64_t offset)
+{
+    TIFFDirectory *td = &tif->tif_dir;
+    if (td->td_dirdatasize_read == UINT64_MAX && offset > tif->tif_diroff)
+    {
+        td->td_dirdatasize_read = offset - tif->tif_diroff;
+    }
+}
+
+/**
  * @brief Append stored bytes or relocate a growing overwritten strile.
  * @ingroup libtiff_private_image_transfers
  *
@@ -1275,6 +1298,7 @@ static int TIFFAppendToStrip(TIFF *tif, uint32_t strip, uint8_t *data,
             }
             td->td_stripoffset_p[strip] = eof;
             tif->tif_flags |= TIFF_DIRTYSTRIP;
+            TIFFLimitDirectoryRoomBefore(tif, eof);
         }
 
         tif->tif_curoff = td->td_stripoffset_p[strip];
@@ -1346,6 +1370,7 @@ static int TIFFAppendToStrip(TIFF *tif, uint32_t strip, uint8_t *data,
             TIFFErrorExtR(tif, module, "Seek error");
             return (0);
         }
+        TIFFLimitDirectoryRoomBefore(tif, offsetWrite);
 
         /* Check each addition separately: if offsetWrite + toCopy wraps,
          * adding cc can take the sum back above offsetWrite. */
