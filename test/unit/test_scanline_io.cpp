@@ -1464,4 +1464,112 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<SwitchCase> &i)
     { return i.param.label; });
 
+/* ===================================================================
+ * Growing the image with TIFFWriteScanline(): geometry kept consistent
+ * =================================================================== */
+
+/* A one-row-per-strip image, without writing anything. */
+void setGrowingImage(TIFF *t, uint16_t compression)
+{
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, compression), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 16u), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1u), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1u), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK), 1);
+}
+
+/*
+ * The strips-per-image count was refreshed only when TIFFWriteScanline()
+ * itself extended ImageLength.  With ImageLength extended by
+ * TIFFSetField() first, the next sequential row looked like a seek within
+ * the strip and failed with "does not support random access".
+ */
+TEST(ScanlineIOGrowing, ImageLengthExtendedWithSetField)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setGrowingImage(t, COMPRESSION_LZW));
+        std::vector<uint8_t> row(16, 0x11);
+        ASSERT_EQ(TIFFWriteScanline(t, row.data(), 0, 0), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 3u), 1);
+        for (uint32_t r = 1; r < 3; r++)
+        {
+            std::fill(row.begin(), row.end(),
+                      static_cast<uint8_t>(0x11 * (r + 1)));
+            ASSERT_EQ(TIFFWriteScanline(t, row.data(), r, 0), 1) << "row " << r;
+        }
+    }
+    ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(16);
+    for (uint32_t r = 0; r < 3; r++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), r, 0), 1)
+            << "row " << r;
+        EXPECT_EQ(back, std::vector<uint8_t>(
+                            16, static_cast<uint8_t>(0x11 * (r + 1))))
+            << "row " << r;
+    }
+}
+
+/* Row 2**32-1 would make ImageLength wrap to zero: it is refused, and
+ * ImageLength is unchanged. */
+TEST(ScanlineIOGrowing, LastRowNumberIsRefused)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("wl", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setGrowingImage(t, COMPRESSION_NONE));
+    std::vector<uint8_t> row(16, 0x11);
+    EXPECT_EQ(TIFFWriteScanline(t, row.data(), UINT32_MAX, 0), -1);
+    uint32_t length = 0;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGELENGTH, &length), 1);
+    EXPECT_EQ(length, 1u);
+}
+
+/*
+ * When the strip arrays cannot grow, TIFFGrowStrips() set the strip count
+ * to zero, so the strip already pending could no longer be written, and
+ * ImageLength had already been extended.  The count, ImageLength and the
+ * pending strip are now kept.
+ */
+TEST(ScanlineIOGrowing, FailedGrowthKeepsThePendingStrip)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    TIFFOpenOptionsSetMaxCumulatedMemAlloc(cap.options(), 1024 * 1024);
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setGrowingImage(t, COMPRESSION_NONE));
+        std::vector<uint8_t> row(16, 0x11);
+        ASSERT_EQ(TIFFWriteScanline(t, row.data(), 0, 0), 1);
+        /* Two arrays of 16 MiB: beyond the 1 MiB limit. */
+        EXPECT_EQ(TIFFWriteScanline(t, row.data(), 2000000, 0), -1);
+        EXPECT_EQ(TIFFNumberOfStrips(t), 1u);
+        uint32_t length = 0;
+        ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGELENGTH, &length), 1);
+        EXPECT_EQ(length, 1u);
+    }
+    ErrorCapture readCap;
+    auto tif = adopt(mt.open("r", readCap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(16);
+    ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), 0, 0), 1);
+    EXPECT_EQ(back, std::vector<uint8_t>(16, 0x11));
+}
+
 } // namespace

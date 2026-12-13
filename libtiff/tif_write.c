@@ -100,8 +100,9 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
 {
     static const char module[] = "TIFFWriteScanline";
     TIFFDirectory *td;
-    int status, imagegrew = 0;
+    int status;
     uint32_t strip;
+    uint32_t newlength = 0; /* the extended ImageLength, or zero */
 
     if (!WRITECHECKSTRIPS(tif, module))
     {
@@ -132,8 +133,13 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
                 "Can not change \"ImageLength\" when using separate planes");
             return (-1);
         }
-        td->td_imagelength = row + 1;
-        imagegrew = 1;
+        if (row == UINT32_MAX)
+        {
+            TIFFErrorExtR(tif, module, "%" PRIu32 ": Row out of range", row);
+            return (-1);
+        }
+        /* Set below, once the strip arrays have grown to hold the row. */
+        newlength = row + 1;
     }
     /*
      * Calculate strip and check for crossings.
@@ -192,6 +198,29 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
     {
         return (-1);
     }
+    if (newlength != 0)
+    {
+        td->td_imagelength = newlength;
+    }
+    /*
+     * Watch out for a growing image.  The value of strips/image will
+     * initially be 1 (since it can't be deduced until the imagelength is
+     * known), and the application may have extended ImageLength itself
+     * with TIFFSetField().  Separate planes cannot grow.
+     */
+    if (td->td_planarconfig == PLANARCONFIG_CONTIG &&
+        strip >= td->td_stripsperimage)
+    {
+        td->td_stripsperimage =
+            TIFFhowmany_32(td->td_imagelength, td->td_rowsperstrip);
+    }
+    /* Checked here, not only when starting a strip: going back to an earlier
+     * row of the current strip below also divides by it. */
+    if (td->td_stripsperimage == 0)
+    {
+        TIFFErrorExtR(tif, module, "Zero strips per image");
+        return (-1);
+    }
     /*
      * td_curstrip == strip does not guarantee that the encoder is ready for
      * tif_encoderow(): TIFFWriteRawStrip(), TIFFWriteEncodedStrip() and the
@@ -231,16 +260,6 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
             return (-1);
         }
         tif->tif_dir.td_curstrip = strip;
-        /*
-         * Watch out for a growing image.  The value of strips/image
-         * will initially be 1 (since it can't be deduced until the
-         * imagelength is known).
-         */
-        if (strip >= td->td_stripsperimage && imagegrew)
-        {
-            td->td_stripsperimage =
-                TIFFhowmany_32(td->td_imagelength, td->td_rowsperstrip);
-        }
         if (td->td_stripsperimage == 0)
         {
             TIFFErrorExtR(tif, module, "Zero strips per image");
@@ -1188,8 +1207,12 @@ static int TIFFGrowStrips(TIFF *tif, uint32_t delta, const char *module)
     }
     if (new_stripoffset == NULL || new_stripbytecount == NULL)
     {
-        /* td_stripoffsetbyteallocsize still bounds the array not grown. */
-        td->td_nstrips = 0;
+        /*
+         * A failed reallocation leaves the old array in place, so both
+         * still hold td_nstrips entries: keep that count, so that a strip
+         * already written, or still pending, can be finished.
+         * td_stripoffsetbyteallocsize still bounds the array not grown.
+         */
         TIFFErrorExtR(tif, module, "No space to expand strip arrays");
         return (0);
     }
