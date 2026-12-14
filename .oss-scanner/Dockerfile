@@ -26,4 +26,4 @@ WORKDIR /src
 # A failed build fails the image; failed tests do not, so that the scanner
 # can still study a revision with a failing test.
 RUN sh build/oss-scanner build
-RUN sh build/oss-scanner test || echo "WARNING: oss-scanner tests reported failures; see cmake-build-*/Testing/Temporary/LastTest.log and cmake-build-fuzz/logs"
+RUN sh build/oss-scanner test || echo "WARNING: oss-scanner tests reported failures; see cmake-build-oss-scanner/*/Testing/Temporary/LastTest.log and cmake-build-oss-scanner/fuzz/logs"

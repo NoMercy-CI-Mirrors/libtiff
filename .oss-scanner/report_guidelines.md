@@ -20,10 +20,11 @@ be pasted into an issue as it is.
   3. **Reproduction**: how to make the input file (a short generator
      script, preferably Python with no third-party modules, or the file
      as base64 if it is under 4 KiB), and the exact command that shows
-     the problem, using the tools in `cmake-build-asan/tools/` or a
-     fuzzer in `cmake-build-fuzz/fuzzers/`. For a problem only reachable
-     through the API, a minimal C program and the command to build it
-     against `cmake-build-asan`.
+     the problem, using the tools in
+     `cmake-build-oss-scanner/asan/tools/` or a fuzzer in
+     `cmake-build-oss-scanner/fuzz/fuzzers/`. For a problem only
+     reachable through the API, a minimal C program and the command to
+     build it against `cmake-build-oss-scanner/asan`.
   4. **Sanitizer output**: the report, trimmed to the error line and the
      first frames that are in libtiff.
   5. **Analysis**: why it happens, referring to the code by file, function

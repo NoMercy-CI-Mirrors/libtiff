@@ -35,8 +35,8 @@ name, so make it easy to read and to check.
     `test/CMakeLists.txt` and `test/Makefile.am`), or
   - a GoogleTest case in the nearest existing file in `test/unit/`, if
     the problem is reached through the API.
-- The test suite must pass in `cmake-build-release` and
-  `cmake-build-asan` (`sh build/oss-scanner test release asan`).
+- The patch keeps the test suites passing, in the release build and in
+  the AddressSanitizer build.
 
 ## Commit message
 

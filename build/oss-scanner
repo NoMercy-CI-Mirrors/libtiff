@@ -11,18 +11,19 @@
 #   sh build/oss-scanner build [TREE...]
 #   sh build/oss-scanner test [TREE...]
 #
-# Each TREE is a CMake build directory at the top of the source tree; with
-# none given, all of them are built or tested:
+# Each TREE is a CMake build directory in cmake-build-oss-scanner/, at the
+# top of the source tree (named so as not to reuse an IDE's cmake-build-*
+# directories); with none given, all of them are built or tested:
 #
-#   release  cmake-build-release: RelWithDebInfo, as maintainers build it
-#   asan     cmake-build-asan: Debug, AddressSanitizer and
+#   release  RelWithDebInfo, as maintainers build it
+#   asan     Debug, AddressSanitizer and
 #            UndefinedBehaviorSanitizer, for reproducing memory errors in
 #            the library and the tools
-#   fuzz     cmake-build-fuzz: the OSS-Fuzz harnesses in contrib/oss-fuzz,
+#   fuzz     the OSS-Fuzz harnesses in contrib/oss-fuzz,
 #            built with libFuzzer, ASan and UBSan as OSS-Fuzz builds them,
 #            but against this source tree and the system codec libraries.
-#            The fuzzers are in cmake-build-fuzz/fuzzers, a seed corpus
-#            from test/images in cmake-build-fuzz/corpus, and the
+#            The fuzzers are in fuzz/fuzzers, a seed corpus from
+#            test/images in fuzz/corpus (replaced by each build), and the
 #            dictionary is contrib/oss-fuzz/tiff.dict.
 #
 # "build" configures and builds; run it again after changing the sources
@@ -58,6 +59,7 @@ if [ ! -f libtiff/tiffio.h ] || [ ! -f CMakeLists.txt ]; then
     usage
 fi
 top=$(pwd)
+trees=$top/cmake-build-oss-scanner
 
 command=${1:-}
 case $command in
@@ -91,7 +93,7 @@ common_opts="-G Ninja -DCMAKE_UNITY_BUILD=ON -Dextra-warnings=ON
 configure_release()
 {
     flags="-g -fno-omit-frame-pointer"
-    cmake -S "$top" -B "$top/cmake-build-release" $common_opts \
+    cmake -S "$top" -B "$trees/release" $common_opts \
         -DCMAKE_BUILD_TYPE=RelWithDebInfo \
         "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags"
 }
@@ -101,7 +103,7 @@ configure_asan()
     flags="-fsanitize=address,undefined,float-divide-by-zero"
     flags="$flags -fno-sanitize-recover=all -fno-omit-frame-pointer"
     ldflags="-fsanitize=address,undefined"
-    cmake -S "$top" -B "$top/cmake-build-asan" $common_opts \
+    cmake -S "$top" -B "$trees/asan" $common_opts \
         -DCMAKE_BUILD_TYPE=Debug -Dtiff-counted-by=ON \
         "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" \
         "-DCMAKE_EXE_LINKER_FLAGS=$ldflags" \
@@ -117,10 +119,10 @@ fuzz_flags="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined
 configure_fuzz()
 {
     flags="$(echo $fuzz_flags) -fsanitize=fuzzer-no-link"
-    cmake -S "$top" -B "$top/cmake-build-fuzz" -G Ninja \
+    cmake -S "$top" -B "$trees/fuzz" -G Ninja \
         -DCMAKE_BUILD_TYPE=Debug -DBUILD_SHARED_LIBS=OFF \
         -Dtiff-tools=OFF -Dtiff-tests=OFF -Dtiff-contrib=OFF -Dtiff-docs=OFF \
-        "-DCMAKE_INSTALL_PREFIX=$top/cmake-build-fuzz/install" \
+        "-DCMAKE_INSTALL_PREFIX=$trees/fuzz/install" \
         "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags"
 }
 
@@ -129,7 +131,7 @@ configure_fuzz()
 # the seed corpus.
 link_fuzzers()
 {
-    fuzz=$top/cmake-build-fuzz
+    fuzz=$trees/fuzz
     cmake --install "$fuzz" > /dev/null || return 1
     libs=$(PKG_CONFIG_PATH="$fuzz/install/lib/pkgconfig" \
         pkg-config --static --libs libtiff-4) || return 1
@@ -152,7 +154,7 @@ link_fuzzers()
 # Configure (again, if it exists) and build one tree.
 build_tree()
 {
-    "configure_$1" && cmake --build "$top/cmake-build-$1" -j "$(ncpus)" &&
+    "configure_$1" && cmake --build "$trees/$1" -j "$(ncpus)" &&
         if [ "$1" = "fuzz" ]; then link_fuzzers; fi
 }
 
@@ -164,7 +166,7 @@ test_ctest()
         UBSAN_OPTIONS=${UBSAN_OPTIONS:-print_stacktrace=1}
         export ASAN_OPTIONS UBSAN_OPTIONS
     fi
-    ctest --test-dir "$top/cmake-build-$1" --output-on-failure \
+    ctest --test-dir "$trees/$1" --output-on-failure \
         -j "$(ncpus)" --timeout 300
 }
 
@@ -173,7 +175,7 @@ test_ctest()
 # Every fuzzer runs even if an earlier one fails.
 test_fuzz()
 {
-    fuzz=$top/cmake-build-fuzz
+    fuzz=$trees/fuzz
     mkdir -p "$fuzz/logs"
     result=0
     for source in "$top"/contrib/oss-fuzz/*fuzzer.cc; do
@@ -183,7 +185,7 @@ test_fuzz()
             -detect_leaks=0 "$fuzz"/corpus/* > "$fuzz/logs/$name.log" 2>&1
         then
             tail -n 40 "$fuzz/logs/$name.log" >&2
-            echo "FAIL: $name (log: cmake-build-fuzz/logs/$name.log)" >&2
+            echo "FAIL: $name (log: cmake-build-oss-scanner/fuzz/logs/$name.log)" >&2
             result=1
         fi
     done

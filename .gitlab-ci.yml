@@ -250,9 +250,9 @@ linux-oss-scanner:
     name: $CI_PROJECT_NAME-$CI_JOB_NAME
     when: on_failure
     paths:
-    - cmake-build-fuzz/logs/
-    - cmake-build-release/Testing/Temporary/LastTest.log
-    - cmake-build-asan/Testing/Temporary/LastTest.log
+    - cmake-build-oss-scanner/fuzz/logs/
+    - cmake-build-oss-scanner/release/Testing/Temporary/LastTest.log
+    - cmake-build-oss-scanner/asan/Testing/Temporary/LastTest.log
 
 # Run the whole test suite under AddressSanitizer and
 # UndefinedBehaviorSanitizer, in the Debug and Release builds, with the

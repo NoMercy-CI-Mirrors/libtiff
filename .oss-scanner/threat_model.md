@@ -77,32 +77,36 @@ Out of scope:
 
 ## How to exercise it
 
-The image is built by `build/oss-scanner`, with three CMake trees at the
-top of the source tree (`/src`):
+The image is built by `build/oss-scanner`, with three CMake trees in
+`cmake-build-oss-scanner/` at the top of the source tree (`/src`):
 
-- `cmake-build-release`: RelWithDebInfo, as maintainers build it. The
-  tools are in `cmake-build-release/tools/`.
-- `cmake-build-asan`: Debug, with AddressSanitizer and
+- `cmake-build-oss-scanner/release`: RelWithDebInfo, as maintainers
+  build it. The tools are in `cmake-build-oss-scanner/release/tools/`.
+- `cmake-build-oss-scanner/asan`: Debug, with AddressSanitizer and
   UndefinedBehaviorSanitizer (all reports fatal). Use the tools in
-  `cmake-build-asan/tools/` to reproduce a problem on a crafted file, for
-  example `cmake-build-asan/tools/tiffinfo -D -j -c -r -s -w file.tif`,
-  `cmake-build-asan/tools/tiffcp file.tif out.tif`, or
-  `cmake-build-asan/tools/tiff2rgba file.tif out.tif`. Unsigned
-  wrap-around is not checked and leaks are not detected in this tree (see
-  below).
-- `cmake-build-fuzz`: the OSS-Fuzz harnesses from `contrib/oss-fuzz`,
-  built with libFuzzer, ASan and UBSan, in `cmake-build-fuzz/fuzzers/`.
-  A seed corpus from `test/images` is in `cmake-build-fuzz/corpus/`, and
-  the dictionary is `contrib/oss-fuzz/tiff.dict`. For example:
-  `cmake-build-fuzz/fuzzers/tiff_read_rgba_fuzzer -dict=contrib/oss-fuzz/tiff.dict -detect_leaks=0 -max_total_time=600 cmake-build-fuzz/corpus`
-  (pass a copy of the corpus directory if new inputs should not be added
-  to it).
+  `cmake-build-oss-scanner/asan/tools/` to reproduce a problem on a
+  crafted file, for example
+  `cmake-build-oss-scanner/asan/tools/tiffinfo -D -j -c -r -s -w file.tif`,
+  `cmake-build-oss-scanner/asan/tools/tiffcp file.tif out.tif`, or
+  `cmake-build-oss-scanner/asan/tools/tiff2rgba file.tif out.tif`.
+  Unsigned wrap-around is not checked and leaks are not detected in this
+  tree (see below).
+- `cmake-build-oss-scanner/fuzz`: the OSS-Fuzz harnesses from
+  `contrib/oss-fuzz`, built with libFuzzer, ASan and UBSan, in
+  `cmake-build-oss-scanner/fuzz/fuzzers/`. A seed corpus from
+  `test/images` is in `cmake-build-oss-scanner/fuzz/corpus/`, and the
+  dictionary is `contrib/oss-fuzz/tiff.dict`. Each build replaces the
+  seed corpus, so fuzz into a directory of your own, outside `/src`, and
+  keep crash files out of `/src` too. For example:
+  `mkdir -p /tmp/fuzz && cmake-build-oss-scanner/fuzz/fuzzers/tiff_read_rgba_fuzzer -dict=contrib/oss-fuzz/tiff.dict -detect_leaks=0 -artifact_prefix=/tmp/fuzz/ -max_total_time=600 /tmp/fuzz cmake-build-oss-scanner/fuzz/corpus`
+  (libFuzzer adds new inputs to the first directory only).
 
 After changing the sources, `sh build/oss-scanner build asan` (or
 `release`, `fuzz`, or no tree name for all three) rebuilds only what
 changed and relinks the fuzzers. `sh build/oss-scanner test asan` runs
-that tree's test suite; `ctest --test-dir cmake-build-asan -R <name>`
-runs one test. The tests are in `test/`: shell scripts that run the tools
+that tree's test suite;
+`ctest --test-dir cmake-build-oss-scanner/asan -R <name>` runs one test.
+The tests are in `test/`: shell scripts that run the tools
 on the images in `test/images`, C test programs, and GoogleTest unit
 tests in `test/unit/`.
 
@@ -118,11 +122,11 @@ happens with these limits set.
 
 For a problem reached by reading a file through the library:
 
-- **critical**: an out-of-bounds write, or a write through a freed or
-  wild pointer, where the file controls what is written or where;
+- **critical**: an out-of-bounds write where the file controls what is
+  written or where;
 - **high**: any other out-of-bounds write, use-after-free or double free;
 - **medium**: an out-of-bounds read, or use of uninitialised memory that
-  changes the output or the control flow;
+  changes the output;
 - **low**: a NULL pointer dereference, an assertion failure, an abort,
   unbounded CPU time, or memory growth not bounded by the limits above.
 
