@@ -250,6 +250,10 @@ Bug fixes:
   tag method consumed arguments before failing; and TIFFSetField(): do not end
   the argument list a second time (:issue:`1161`)
 
+* TIFFGetFieldDefaulted(Predictor): fail, as with no codec, when the codec
+  does not use a predictor, instead of returning a field of that codec's
+  state (:issue:`1160`)
+
 * JPEG: replace JPEGTables shorter than 8 bytes, from a file opened for update
   or set by the application, with the tables built by the encoder, instead of
   reading past them (:issue:`892`, :issue:`927`)

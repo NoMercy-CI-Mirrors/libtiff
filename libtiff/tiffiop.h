@@ -595,6 +595,16 @@ struct tiff
  * default fill function and by _TIFFSetDefaultCompressionState().
  */
 #define TIFF_NULLDECODEOK 0x40000000U
+/**
+ * @brief Mark a codec whose tif_data starts with a TIFFPredictorState.
+ * @ingroup libtiff_private_state
+ *
+ * Set by TIFFPredictorInit() and cleared by TIFFPredictorCleanup() and
+ * _TIFFSetDefaultCompressionState(). Lets _TIFFPredictorDefault() recognise
+ * a predictor codec without relying on the tag methods, which an application
+ * can replace through TIFFAccessTagMethods().
+ */
+#define TIFF_PREDICTORSTATE 0x80000000U
 
     /**
      * @brief Current directory byte offset, or zero for an unlinked in-memory

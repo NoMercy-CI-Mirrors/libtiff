@@ -1989,6 +1989,84 @@ TEST(GetSetFieldLimits, SampleValueAllocationFailureLeavesTagUnset)
     EXPECT_EQ(stored[1], 4.0);
 }
 
+/*
+ * The Predictor default comes from the codec state only for a codec that
+ * uses the predictor. With another codec, whose state is not predictor
+ * state, the defaulted get fails as with no codec state, instead of
+ * returning a field of that codec's state (#1160).
+ */
+TEST_F(GetSetField, DefaultPredictorNeedsAPredictorCodec)
+{
+    uint16_t p = kPoison16;
+    if (TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        ASSERT_EQ(
+            TIFFSetField(tif(), TIFFTAG_COMPRESSION, uint16_t{COMPRESSION_LZW}),
+            1);
+        ASSERT_EQ(TIFFGetFieldDefaulted(tif(), TIFFTAG_PREDICTOR, &p), 1);
+        EXPECT_EQ(p, PREDICTOR_NONE);
+    }
+
+    std::vector<uint16_t> others;
+    for (const uint16_t c :
+         {uint16_t{COMPRESSION_CCITTFAX4}, uint16_t{COMPRESSION_JPEG}})
+    {
+        if (TIFFIsCODECConfigured(c))
+        {
+            others.push_back(c);
+        }
+    }
+    if (others.empty())
+    {
+        GTEST_SKIP() << "neither CCITT nor JPEG is configured";
+    }
+    for (const uint16_t compression : others)
+    {
+        SCOPED_TRACE(::testing::Message() << "Compression " << compression);
+        ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_COMPRESSION, compression), 1);
+        p = kPoison16;
+        EXPECT_EQ(TIFFGetFieldDefaulted(tif(), TIFFTAG_PREDICTOR, &p), 0);
+        EXPECT_EQ(p, 0);
+        EXPECT_TRUE(cap_.errorsContain(
+            "Cannot get \"Predictor\" tag as plugin is not configured"));
+    }
+}
+
+TIFFVGetMethod g_forwardedVGet = nullptr;
+
+/* A vgetfield override that forwards every tag to the saved getter. */
+int forwardingVGet(TIFF *tif, uint32_t tag, va_list ap)
+{
+    return (*g_forwardedVGet)(tif, tag, ap);
+}
+
+/*
+ * A predictor codec is still recognised when an application has replaced
+ * the tag getter with one that forwards to it, so the default is still
+ * supplied.
+ */
+TEST_F(GetSetField, DefaultPredictorWithAForwardingGetter)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW not configured";
+    }
+    ASSERT_EQ(
+        TIFFSetField(tif(), TIFFTAG_COMPRESSION, uint16_t{COMPRESSION_LZW}), 1);
+    TIFFTagMethods *methods = TIFFAccessTagMethods(tif());
+    ASSERT_NE(methods, nullptr);
+    g_forwardedVGet = methods->vgetfield;
+    methods->vgetfield = &forwardingVGet;
+
+    uint16_t p = kPoison16;
+    EXPECT_EQ(TIFFGetFieldDefaulted(tif(), TIFFTAG_PREDICTOR, &p), 1);
+    EXPECT_EQ(p, PREDICTOR_NONE);
+
+    methods->vgetfield = g_forwardedVGet;
+    g_forwardedVGet = nullptr;
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
 TIFFVGetMethod g_parentVGet = nullptr;
 int g_consumedResolutionUnit = 0;
 

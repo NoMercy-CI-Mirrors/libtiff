@@ -552,8 +552,10 @@ int TIFFVGetFieldDefaulted(TIFF *tif, uint32_t tag, va_list ap)
             return (1);
         case TIFFTAG_PREDICTOR:
         {
-            TIFFPredictorState *sp = (TIFFPredictorState *)tif->tif_data;
-            if (sp == NULL)
+            /* Only an active predictor codec's state is predictor state:
+             * with another codec, tif_data holds that codec's state (#1160). */
+            uint16_t predictor;
+            if (!_TIFFPredictorDefault(tif, &predictor))
             {
                 TIFFErrorExtR(tif, module,
                               "%s: Cannot get \"Predictor\" tag as plugin is "
@@ -562,7 +564,7 @@ int TIFFVGetFieldDefaulted(TIFF *tif, uint32_t tag, va_list ap)
                 *va_arg(ap, uint16_t *) = 0;
                 return 0;
             }
-            *va_arg(ap, uint16_t *) = (uint16_t)sp->predictor;
+            *va_arg(ap, uint16_t *) = predictor;
             return 1;
         }
         case TIFFTAG_DOTRANGE:
