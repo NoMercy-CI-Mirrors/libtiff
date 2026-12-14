@@ -18,6 +18,12 @@
 #   asan     cmake-build-asan: Debug, AddressSanitizer and
 #            UndefinedBehaviorSanitizer, for reproducing memory errors in
 #            the library and the tools
+#   fuzz     cmake-build-fuzz: the OSS-Fuzz harnesses in contrib/oss-fuzz,
+#            built with libFuzzer, ASan and UBSan as OSS-Fuzz builds them,
+#            but against this source tree and the system codec libraries.
+#            The fuzzers are in cmake-build-fuzz/fuzzers, a seed corpus
+#            from test/images in cmake-build-fuzz/corpus, and the
+#            dictionary is contrib/oss-fuzz/tiff.dict.
 #
 # "build" configures and builds; run it again after changing the sources
 # to rebuild only what changed.  "test" runs every test suite even if an
@@ -32,7 +38,7 @@
 
 set -e
 
-all_trees="release asan"
+all_trees="release asan fuzz"
 
 usage()
 {
@@ -102,10 +108,52 @@ configure_asan()
         "-DCMAKE_SHARED_LINKER_FLAGS=$ldflags"
 }
 
+# The OSS-Fuzz compiler flags (see build/gitlab-ci-fuzz), less the
+# fuzzer instrumentation, which differs between the library and the
+# fuzzers.
+fuzz_flags="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined
+    -fsanitize-address-use-after-scope -fno-sanitize-recover=undefined"
+
+configure_fuzz()
+{
+    flags="$(echo $fuzz_flags) -fsanitize=fuzzer-no-link"
+    cmake -S "$top" -B "$top/cmake-build-fuzz" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Debug -DBUILD_SHARED_LIBS=OFF \
+        -Dtiff-tools=OFF -Dtiff-tests=OFF -Dtiff-contrib=OFF -Dtiff-docs=OFF \
+        "-DCMAKE_INSTALL_PREFIX=$top/cmake-build-fuzz/install" \
+        "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags"
+}
+
+# Install the static libraries of the fuzz tree, link each harness with
+# them and with the codec libraries listed in libtiff-4.pc, and refresh
+# the seed corpus.
+link_fuzzers()
+{
+    fuzz=$top/cmake-build-fuzz
+    cmake --install "$fuzz" > /dev/null || return 1
+    libs=$(PKG_CONFIG_PATH="$fuzz/install/lib/pkgconfig" \
+        pkg-config --static --libs libtiff-4) || return 1
+    mkdir -p "$fuzz/fuzzers"
+    for source in "$top"/contrib/oss-fuzz/*fuzzer.cc; do
+        name=$(basename "$source" .cc)
+        echo "Linking fuzzers/$name"
+        # The harnesses include FuzzedDataProvider.h, which needs C++17
+        # or later; they are built as C++20, as in OSS-Fuzz.
+        $CXX $fuzz_flags -std=c++20 -I"$fuzz/install/include" "$source" \
+            -o "$fuzz/fuzzers/$name" -fsanitize=fuzzer \
+            "$fuzz/install/lib/libtiffxx.a" $libs || return 1
+    done
+    rm -rf "$fuzz/corpus"
+    mkdir "$fuzz/corpus"
+    cp "$top"/test/images/*.tif "$top"/test/images/*.tiff \
+        "$top"/test/images/corpus/*.tif "$fuzz/corpus/"
+}
+
 # Configure (again, if it exists) and build one tree.
 build_tree()
 {
-    "configure_$1" && cmake --build "$top/cmake-build-$1" -j "$(ncpus)"
+    "configure_$1" && cmake --build "$top/cmake-build-$1" -j "$(ncpus)" &&
+        if [ "$1" = "fuzz" ]; then link_fuzzers; fi
 }
 
 # Run one tree's CTest suite.
@@ -118,6 +166,38 @@ test_ctest()
     fi
     ctest --test-dir "$top/cmake-build-$1" --output-on-failure \
         -j "$(ncpus)" --timeout 300
+}
+
+# Run each fuzzer once over the seed corpus, with the OSS-Fuzz default
+# limits.  libFuzzer exits non-zero on a crash, timeout or out-of-memory.
+# Every fuzzer runs even if an earlier one fails.
+test_fuzz()
+{
+    fuzz=$top/cmake-build-fuzz
+    mkdir -p "$fuzz/logs"
+    result=0
+    for source in "$top"/contrib/oss-fuzz/*fuzzer.cc; do
+        name=$(basename "$source" .cc)
+        echo "Running fuzzers/$name over the seed corpus"
+        if ! "$fuzz/fuzzers/$name" -timeout=25 -rss_limit_mb=2560 \
+            -detect_leaks=0 "$fuzz"/corpus/* > "$fuzz/logs/$name.log" 2>&1
+        then
+            tail -n 40 "$fuzz/logs/$name.log" >&2
+            echo "FAIL: $name (log: cmake-build-fuzz/logs/$name.log)" >&2
+            result=1
+        fi
+    done
+    return $result
+}
+
+# Run one tree's tests.
+test_tree()
+{
+    if [ "$1" = "fuzz" ]; then
+        test_fuzz
+    else
+        test_ctest "$1"
+    fi
 }
 
 case $command in
@@ -136,7 +216,7 @@ case $command in
         status=0
         for tree in "$@"; do
             echo "=== oss-scanner: testing $tree"
-            if ! test_ctest "$tree"; then
+            if ! test_tree "$tree"; then
                 echo "FAIL: test $tree" >&2
                 status=1
             fi
