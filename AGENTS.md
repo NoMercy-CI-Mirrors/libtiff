@@ -74,7 +74,11 @@ Static analysis with clang-tidy (Clang builds; used by the FreeBSD CI jobs):
     cmake --build cmake-build
 
 The enabled checks are in `.clang-tidy`, and are made stricter in stages;
-changes must not add diagnostics.
+changes must not add diagnostics. CI runs clang-tidy over every C and C++
+source, including `test/unit/`, in both the Debug and the Release builds
+of a `Ninja Multi-Config` build directory. Run it in both: with
+`-DNDEBUG` the `assert()` calls disappear, and the analyser can then find
+paths, such as a division by zero, that a Debug run does not.
 
 All changes must build without warnings and pass the test suite. Bug fixes
 should include a regression test where practical. Changes in a merge
@@ -88,11 +92,63 @@ changed declarations need complete markup, which CI enforces with:
     cmake -S . -B build-doxygen -Ddoxygen=ON -Ddoxygen-checks=ON
     cmake --build build-doxygen --target tiff-doc-doxygen-check
 
+### What CI checks that a local build may not
+
+CI builds with several compilers, in both the Debug and the Release
+configuration, with `-Dfatal-warnings=ON -Dextra-warnings=ON
+-Dcxx-compat-warnings=ON` (see `build/gitlab-ci`). A clean local build with
+one compiler is not enough. Before pushing, allow for these differences,
+each of which has failed CI:
+
+- Build in both Debug and Release. Some warnings appear only with
+  optimisation. GCC at `-O3` reports false `-Wstringop-overflow` and
+  `-Warray-bounds` warnings inside libstdc++ when test code grows a
+  `std::vector` with `resize()` or `insert()`: create the vector at its
+  final size and copy into it instead.
+- Compilers warn differently. Apple Clang does not implement some of the
+  GCC warnings in the `extra-warnings` list (for example
+  `-Warith-conversion`), so check new code with GCC as well. MSVC builds
+  with `/WX`, and reports C4701 ("potentially uninitialized local
+  variable") where GCC and Clang are silent: initialise such variables.
+- Do not remove a cast because the host compiler, or clang-tidy's
+  `readability-redundant-casting`, calls it redundant. Whether it is
+  depends on the types of the target: in an arithmetic expression that
+  mixes `tmsize_t` or `size_t` with `uint32_t`, it can be needed on
+  32-bit platforms.
+- The sanitizer job also enables `-fsanitize=unsigned-integer-overflow`
+  and `-fsanitize=unsigned-shift-base` for the library. Unsigned
+  wraparound, and shifts that lose set bits, fail the job even where the
+  wraparound is intended: mask the value before shifting it.
+- After fixing clang-tidy diagnostics, run the whole `.clang-tidy`
+  configuration again, since a fix for one check can trigger another.
+- Not every job runs on every pipeline. Most jobs run only in the
+  `libtiff/libtiff` project, and a fork's own pipeline runs only the basic
+  build and the formatting check. On merge request pipelines the main
+  Windows jobs build only the Release configuration, and the others run
+  only when started manually; the Windows Debug builds run automatically
+  only on `master`. Some other jobs, such as `linux-ac-old`, run on a merge
+  request only when it changes their build inputs. A change to the
+  build or to Windows code may therefore pass its merge request and then
+  fail on `master`. Say in the merge request what was not tested.
+
 ## Code style
 
 - C code is formatted with `clang-format` using the repository's
   `.clang-format`; the `pre-commit` configuration in
   `.pre-commit-config.yaml` applies it. Do not reformat unrelated code.
+- Format with the clang-format version pinned in
+  `.pre-commit-config.yaml`, which CI's formatting check uses, rather than
+  whatever `clang-format` is installed: other versions format some
+  constructs differently. For example, to format the C and C++ files
+  changed on a branch:
+
+      git diff --name-only -z origin/master -- '*.c' '*.h' '*.cpp' |
+          xargs -0 -r pre-commit run clang-format --files
+
+- A commit that only reformats code must be added to
+  `.git-blame-ignore-revs`, and its merge request merged without squashing
+  so that the commit's hash stays valid. If the branch is rebased, update
+  the hash in that file.
 - Generated files such as `libtiff/tif_fax3sm.c` and `libtiff/tiffvers.h`
   must not be reformatted.
 - The library must remain portable C; avoid compiler- or platform-specific
@@ -124,6 +180,16 @@ changed declarations need complete markup, which CI enforces with:
   with `glab mr create --related-issue <issue> --copy-issue-labels`, or
   pass them explicitly with the REST API. Otherwise, suggest labels in
   the description for a maintainer to apply.
+- `glab mr create` takes the source project from the first git remote,
+  which may not be the one the branch was pushed to. Name both projects:
+  `glab mr create -R libtiff/libtiff --head <fork-owner>/libtiff`. With
+  `--related-issue`, it creates the merge request as a draft.
+- When master is merged into (or a branch is rebased onto) a newer
+  master, look for conflicts that git cannot see as well as textual ones.
+  Check that the Doxygen comments of every function the branch changes,
+  and the tables in `doc/doxygen/*.md`, still describe its behaviour; and
+  that tests which check diagnostics still name the right module, since a
+  function may have been renamed on master.
 
 ## Labels
 
