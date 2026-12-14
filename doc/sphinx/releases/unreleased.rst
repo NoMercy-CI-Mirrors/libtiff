@@ -238,6 +238,13 @@ Bug fixes:
   image with an error, instead of reporting success, storing nothing and
   marking the other tag as set (:issue:`1153`)
 
+* TIFFWriteDirectory(): write a NaN value of a custom SRATIONAL tag as 0/0
+  with an error, instead of converting NaN to an integer (:issue:`1159`), as
+  was already done for a custom RATIONAL tag, whose error now names NaN; write
+  a signed rational of exactly INT32_MIN as INT32_MIN/1, and keep the sign of
+  one below it.  These errors now go to the handle's error handler.  XPosition
+  and YPosition still fail the directory write for NaN, as before
+
 * JPEG: replace JPEGTables shorter than 8 bytes, from a file opened for update
   or set by the application, with the tables built by the encoder, instead of
   reading past them (:issue:`892`, :issue:`927`)
