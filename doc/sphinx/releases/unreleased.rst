@@ -234,6 +234,10 @@ Bug fixes:
   large for ClassicTIFF, leaves the value the tag held before instead of
   removing it (:issue:`1162`)
 
+* CCITT: refuse Group3Options on a Group 4 image and Group4Options on a Group 3
+  image with an error, instead of reporting success, storing nothing and
+  marking the other tag as set (:issue:`1153`)
+
 * JPEG: replace JPEGTables shorter than 8 bytes, from a file opened for update
   or set by the application, with the tables built by the encoder, instead of
   reading past them (:issue:`892`, :issue:`927`)
