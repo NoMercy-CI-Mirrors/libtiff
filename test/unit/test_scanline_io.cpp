@@ -375,11 +375,10 @@ TEST(ScanlineIOSeparate, InterleavedPlaneWritesWithOneRowStripsRoundTrip)
 /*
  * Surprise: with multi-row strips, interleaved plane writes fail even
  * though the data are uncompressed.  Row 0 of each plane is written, but
- * returning to plane 0 for row 1 re-enters a strip whose data have already
- * been flushed: the current row is reset to the start of that strip (0),
- * and row 1 cannot be written next because the write buffer is empty.
- * The documentation only describes random-access write failures for
- * compressed data.
+ * returning to plane 0 for row 1 would start again a strip whose data have
+ * already been flushed, at its first row (0), so row 1 cannot be written
+ * next.  The row is refused before anything changes: the current row is
+ * still the one after the last row written.
  */
 TEST(ScanlineIOSeparate, InterleavedPlaneWritesInMultiRowStripsFail)
 {
@@ -404,7 +403,7 @@ TEST(ScanlineIOSeparate, InterleavedPlaneWritesInMultiRowStripsFail)
     EXPECT_TRUE(
         anyContains(errorsSince(cap, m), "Cannot write row 1 of strip 0 next"));
     EXPECT_EQ(warningsSince(cap, m), 0u);
-    EXPECT_EQ(TIFFCurrentRow(tif.get()), 0u);
+    EXPECT_EQ(TIFFCurrentRow(tif.get()), 1u);
 }
 
 TEST(ScanlineIOSeparate, WriteSampleOutOfRangeFails)
@@ -2082,7 +2081,8 @@ TEST_P(ScanlineRewriteNone, StripHoldsTheLastRowsWritten)
                 << "write " << i << ", row " << c.rows[i];
             if (refused)
             {
-                EXPECT_TRUE(anyContains(errorsSince(cap, m), "can be written"));
+                EXPECT_TRUE(anyContains(errorsSince(cap, m),
+                                        "only rows held in the write buffer"));
             }
             else
             {
@@ -2144,7 +2144,9 @@ TEST(ScanlineRewriteNoneAfterFlush, EarlierRowIsRefused)
         }
         ASSERT_EQ(TIFFFlushData(t), 1);
         EXPECT_EQ(TIFFWriteScanline(t, flushRow(t, 3).data(), 1, 0), -1);
-        EXPECT_TRUE(cap.errorsContain("Cannot write row 1 of strip 0 next"));
+        EXPECT_TRUE(cap.errorsContain(
+            "Cannot write row 1 of strip 0 next: part of the strip has "
+            "already been written to the file, so only its next row, 2,"));
         for (uint32_t row = 2; row < kFlushRows; row++)
         {
             ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), 1)
@@ -2209,7 +2211,8 @@ TEST_P(ScanlineRewriteNoneThenFlush, NextRowIsTheFirstNotWritten)
             const Mark m = mark(cap);
             EXPECT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), -1)
                 << "row " << row;
-            EXPECT_TRUE(anyContains(errorsSince(cap, m), "can be written"))
+            EXPECT_TRUE(anyContains(errorsSince(cap, m),
+                                    "so only its next row, 3, can be written"))
                 << "row " << row;
         }
         ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, 3).data(), 3, 0), 1);
@@ -2238,5 +2241,144 @@ INSTANTIATE_TEST_SUITE_P(ScanlineIO, ScanlineRewriteNoneThenFlush,
                                            RewriteFlushCase{"LastHeldRow", 2}),
                          [](const ::testing::TestParamInfo<RewriteFlushCase> &i)
                          { return i.param.label; });
+
+/*
+ * When the write buffer is smaller than the strip, filling it writes part
+ * of the strip to the file.  A row still in the buffer can then not be
+ * written again either, since the buffer no longer starts at the strip's
+ * first row; the strip continues with its next row.
+ */
+TEST(ScanlineRewriteNoneSmallBuffer, HeldRowAfterPartialWriteIsRefused)
+{
+    const FlushCase c{"None", COMPRESSION_NONE, 8, true};
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setFlushImage(t, c));
+        /* Two rows: writing the second fills it, and it is written out. */
+        ASSERT_EQ(TIFFWriteBufferSetup(t, nullptr, 2 * TIFFScanlineSize(t)), 1);
+        for (uint32_t row = 0; row < 3; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), 1)
+                << "row " << row;
+        }
+        /* Row 2 is the only row held, but cannot be written again. */
+        EXPECT_EQ(TIFFWriteScanline(t, flushRow(t, 0).data(), 2, 0), -1);
+        EXPECT_TRUE(cap.errorsContain(
+            "Cannot write row 2 of strip 0 next: part of the strip has "
+            "already been written to the file, so only its next row, 3,"));
+        EXPECT_EQ(TIFFCurrentRow(t), 3u);
+        ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, 3).data(), 3, 0), 1);
+    }
+    ErrorCapture readCap;
+    auto tif = adopt(mt.open("r", readCap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFGetStrileByteCount(tif.get(), 0),
+              uint64_t{kFlushWidth} * kFlushRows);
+    std::vector<uint8_t> back(static_cast<size_t>(TIFFScanlineSize(tif.get())));
+    for (uint32_t row = 0; row < kFlushRows; row++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), row, 0), 1)
+            << "row " << row;
+        EXPECT_EQ(back, flushRow(tif.get(), row)) << "row " << row;
+    }
+    EXPECT_TRUE(readCap.errors().empty()) << readCap.errors()[0];
+    EXPECT_TRUE(readCap.warnings().empty()) << readCap.warnings()[0];
+}
+
+/*
+ * A row that cannot be written next, past ImageLength, extended the image
+ * all the same: ImageLength (and, for a row in a new strip, the strip
+ * arrays) were grown before the row was checked, and the file was written
+ * with rows it does not have.  The row is now checked first.
+ */
+struct RefusedGrowthCase
+{
+    std::string label;
+    uint16_t compression;
+    uint32_t row;        /* refused row, past ImageLength */
+    const char *message; /* in the refusal */
+};
+
+void PrintTo(const RefusedGrowthCase &c, std::ostream *os) { *os << c.label; }
+
+class ScanlineRefusedGrowth : public ::testing::TestWithParam<RefusedGrowthCase>
+{
+};
+
+TEST_P(ScanlineRefusedGrowth, ImageIsUnchanged)
+{
+    const RefusedGrowthCase &c = GetParam();
+    if (!TIFFIsCODECConfigured(c.compression))
+    {
+        GTEST_SKIP() << "codec not configured";
+    }
+    constexpr uint32_t kWidth = 16;
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, c.compression), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kWidth), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1u), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 4u), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        std::vector<uint8_t> line(kWidth, 0x11);
+        ASSERT_EQ(TIFFWriteScanline(t, line.data(), 0, 0), 1);
+        EXPECT_EQ(TIFFWriteScanline(t, line.data(), c.row, 0), -1);
+        EXPECT_TRUE(cap.errorsContain(c.message));
+        uint32_t length = 0;
+        ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGELENGTH, &length), 1);
+        EXPECT_EQ(length, 1u);
+        EXPECT_EQ(TIFFNumberOfStrips(t), 1u);
+        EXPECT_EQ(TIFFCurrentRow(t), 1u);
+        line.assign(kWidth, 0x22);
+        ASSERT_EQ(TIFFWriteScanline(t, line.data(), 1, 0), 1);
+    }
+    ErrorCapture readCap;
+    auto tif = adopt(mt.open("r", readCap.options()));
+    ASSERT_NE(tif, nullptr);
+    uint32_t length = 0;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &length), 1);
+    EXPECT_EQ(length, 2u);
+    EXPECT_EQ(TIFFNumberOfStrips(tif.get()), 1u);
+    std::vector<uint8_t> back(kWidth);
+    for (uint32_t row = 0; row < 2; row++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), row, 0), 1)
+            << "row " << row;
+        EXPECT_EQ(back, std::vector<uint8_t>(
+                            kWidth, static_cast<uint8_t>(0x11 * (row + 1))))
+            << "row " << row;
+    }
+    EXPECT_TRUE(readCap.errors().empty()) << readCap.errors()[0];
+    EXPECT_TRUE(readCap.warnings().empty()) << readCap.warnings()[0];
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ScanlineIO, ScanlineRefusedGrowth,
+    ::testing::Values(RefusedGrowthCase{"NoneSameStrip", COMPRESSION_NONE, 2,
+                                        "Cannot write row 2 of strip 0 next"},
+                      RefusedGrowthCase{"NoneNewStrip", COMPRESSION_NONE, 6,
+                                        "Cannot write row 6 of strip 1 next"},
+                      RefusedGrowthCase{"LzwSameStrip", COMPRESSION_LZW, 2,
+                                        "does not support random access"},
+                      RefusedGrowthCase{"LzwNewStrip", COMPRESSION_LZW, 6,
+                                        "does not support random access"},
+                      RefusedGrowthCase{"PackBitsSameStrip",
+                                        COMPRESSION_PACKBITS, 2,
+                                        "does not support random access"},
+                      RefusedGrowthCase{"PackBitsNewStrip",
+                                        COMPRESSION_PACKBITS, 6,
+                                        "does not support random access"}),
+    [](const ::testing::TestParamInfo<RefusedGrowthCase> &i)
+    { return i.param.label; });
 
 } // namespace

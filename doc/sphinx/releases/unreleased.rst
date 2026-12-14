@@ -610,6 +610,13 @@ Bug fixes:
   buffer can be written again in any order; the strip used to get the wrong
   rows, or more bytes than it has.
 
+* TIFFWriteScanline(): check that a row past ImageLength can be written next
+  before extending ImageLength and the strip arrays.  A row the codec cannot
+  skip to, or that would leave a gap in uncompressed data, was refused but
+  extended the image all the same, and the file was written with rows it
+  does not have.  Encoder and write failures can still leave the image
+  extended.
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
