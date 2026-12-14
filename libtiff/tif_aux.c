@@ -632,6 +632,27 @@ int TIFFVGetFieldDefaulted(TIFF *tif, uint32_t tag, va_list ap)
             return 1;
         }
         case TIFFTAG_TRANSFERFUNCTION:
+        {
+            const int three = td->td_samplesperpixel - td->td_extrasamples > 1;
+            /* A default built earlier no longer fits when BitsPerSample or
+             * the number of colour samples changed since: discard it and
+             * build it again (#1156). Only a generated default: a curve the
+             * application set is kept, also when a tag method declined to
+             * return it. */
+            if (!TIFFFieldSet(tif, FIELD_TRANSFERFUNCTION) &&
+                td->td_transferfunction[0] &&
+                (td->td_bitspersample > 24 ||
+                 td->td_transferfunction_count != (uint32_t)1U
+                                                      << td->td_bitspersample ||
+                 (three && td->td_transferfunction[1] == NULL)))
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    _TIFFfreeExt(tif, td->td_transferfunction[i]);
+                    td->td_transferfunction[i] = NULL;
+                }
+                td->td_transferfunction_count = 0;
+            }
             if (!td->td_transferfunction[0] &&
                 !TIFFDefaultTransferFunction(tif, td))
             {
@@ -640,13 +661,18 @@ int TIFFVGetFieldDefaulted(TIFF *tif, uint32_t tag, va_list ap)
                               tif->tif_name);
                 return (0);
             }
+            /* One output for one colour sample, three otherwise: unlike
+             * TIFFGetField(), the default does not touch the second and
+             * third outputs of a single curve, and callers may pass only one
+             * (see tag-arguments.md). */
             *va_arg(ap, const uint16_t **) = td->td_transferfunction[0];
-            if (td->td_samplesperpixel - td->td_extrasamples > 1)
+            if (three)
             {
                 *va_arg(ap, const uint16_t **) = td->td_transferfunction[1];
                 *va_arg(ap, const uint16_t **) = td->td_transferfunction[2];
             }
             return (1);
+        }
         case TIFFTAG_REFERENCEBLACKWHITE:
             if (!td->td_refblackwhite && !TIFFDefaultRefBlackWhite(tif, td))
             {

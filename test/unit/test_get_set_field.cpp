@@ -1990,6 +1990,111 @@ TEST(GetSetFieldLimits, SampleValueAllocationFailureLeavesTagUnset)
 }
 
 /*
+ * The default TransferFunction follows the current BitsPerSample: a default
+ * built for an earlier value is built again, so a caller reading
+ * 1 << BitsPerSample entries stays inside it (#1156). For one colour sample
+ * the default writes only the first output, as documented, so a caller may
+ * pass a single pointer.
+ */
+TEST_F(GetSetField, DefaultTransferFunctionFollowsBitsPerSample)
+{
+    const uint16_t *poison = &kPoison16;
+    const uint16_t *t0 = nullptr;
+    const uint16_t *t1 = poison;
+    const uint16_t *t2 = poison;
+    /* BitsPerSample defaults to 1: a two-entry curve. */
+    ASSERT_EQ(
+        TIFFGetFieldDefaulted(tif(), TIFFTAG_TRANSFERFUNCTION, &t0, &t1, &t2),
+        1);
+    ASSERT_NE(t0, nullptr);
+    EXPECT_EQ(t0[1], 65535);
+    EXPECT_EQ(t1, poison);
+    EXPECT_EQ(t2, poison);
+
+    ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_BITSPERSAMPLE, uint16_t{8}), 1);
+    t1 = t2 = poison;
+    ASSERT_EQ(
+        TIFFGetFieldDefaulted(tif(), TIFFTAG_TRANSFERFUNCTION, &t0, &t1, &t2),
+        1);
+    ASSERT_NE(t0, nullptr);
+    EXPECT_EQ(t0[0], 0);
+    EXPECT_EQ(t0[255], 65535); /* out of bounds on the old curve */
+    EXPECT_EQ(t1, poison);
+    EXPECT_EQ(t2, poison);
+
+    /* A single output for a single curve. */
+    const uint16_t *only = nullptr;
+    ASSERT_EQ(TIFFGetFieldDefaulted(tif(), TIFFTAG_TRANSFERFUNCTION, &only), 1);
+    EXPECT_EQ(only, t0);
+
+    /* Three colour samples: three curves of the current length. */
+    ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_SAMPLESPERPIXEL, uint16_t{3}), 1);
+    ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_BITSPERSAMPLE, uint16_t{4}), 1);
+    ASSERT_EQ(
+        TIFFGetFieldDefaulted(tif(), TIFFTAG_TRANSFERFUNCTION, &t0, &t1, &t2),
+        1);
+    ASSERT_NE(t1, nullptr);
+    ASSERT_NE(t2, nullptr);
+    EXPECT_EQ(t0[15], 65535);
+    EXPECT_EQ(t1[15], 65535);
+    EXPECT_EQ(t2[15], 65535);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+TIFFVGetMethod g_declinedVGet = nullptr;
+
+/* A vgetfield override that declines TransferFunction. */
+int decliningVGet(TIFF *tif, uint32_t tag, va_list ap)
+{
+    if (tag == TIFFTAG_TRANSFERFUNCTION)
+    {
+        return 0;
+    }
+    return (*g_declinedVGet)(tif, tag, ap);
+}
+
+/*
+ * A TransferFunction the application set is not treated as a stale default
+ * when a tag method declines it and the defaulted get falls back: it is
+ * returned as stored. A curve set above 24 bits per sample, beyond what the
+ * default generator builds, was freed instead, leaving the tag set with no
+ * curve. The curve has 2^25 entries (64 MiB).
+ */
+TEST_F(GetSetField, StoredTransferFunctionIsNotRebuilt)
+{
+    ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_BITSPERSAMPLE, uint16_t{25}), 1);
+    std::vector<uint16_t> curve(size_t{1} << 25, 1234);
+    ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_TRANSFERFUNCTION, curve.data()), 1);
+
+    TIFFTagMethods *methods = TIFFAccessTagMethods(tif());
+    ASSERT_NE(methods, nullptr);
+    g_declinedVGet = methods->vgetfield;
+    methods->vgetfield = &decliningVGet;
+    /* Three outputs, as the contract requires while a curve may be stored.
+     * The fallback writes only the first for one colour sample, so the
+     * other two keeping their poison shows that it ran. */
+    const uint16_t *poison = &kPoison16;
+    const uint16_t *t0 = nullptr;
+    const uint16_t *t1 = poison;
+    const uint16_t *t2 = poison;
+    EXPECT_EQ(
+        TIFFGetFieldDefaulted(tif(), TIFFTAG_TRANSFERFUNCTION, &t0, &t1, &t2),
+        1);
+    methods->vgetfield = g_declinedVGet;
+    g_declinedVGet = nullptr;
+    ASSERT_NE(t0, nullptr);
+    EXPECT_EQ(t0[curve.size() - 1], 1234);
+    EXPECT_EQ(t1, poison);
+    EXPECT_EQ(t2, poison);
+
+    t0 = nullptr;
+    ASSERT_EQ(TIFFGetField(tif(), TIFFTAG_TRANSFERFUNCTION, &t0, &t1, &t2), 1);
+    ASSERT_NE(t0, nullptr);
+    EXPECT_EQ(t0[0], 1234);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+/*
  * The Predictor default comes from the codec state only for a codec that
  * uses the predictor. With another codec, whose state is not predictor
  * state, the defaulted get fails as with no codec state, instead of

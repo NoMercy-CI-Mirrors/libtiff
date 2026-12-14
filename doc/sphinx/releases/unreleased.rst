@@ -254,6 +254,11 @@ Bug fixes:
   does not use a predictor, instead of returning a field of that codec's
   state (:issue:`1160`)
 
+* TIFFGetFieldDefaulted(TransferFunction): build the default again when
+  BitsPerSample or the number of colour samples has changed since it was
+  built, instead of returning a curve too short for the current
+  BitsPerSample (:issue:`1156`)
+
 * JPEG: replace JPEGTables shorter than 8 bytes, from a file opened for update
   or set by the application, with the tables built by the encoder, instead of
   reading past them (:issue:`892`, :issue:`927`)
