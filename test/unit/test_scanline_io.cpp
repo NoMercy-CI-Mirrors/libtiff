@@ -377,7 +377,7 @@ TEST(ScanlineIOSeparate, InterleavedPlaneWritesWithOneRowStripsRoundTrip)
  * though the data are uncompressed.  Row 0 of each plane is written, but
  * returning to plane 0 for row 1 re-enters a strip whose data have already
  * been flushed: the current row is reset to the start of that strip (0),
- * and the forward seek to row 1 fails because the write buffer is empty.
+ * and row 1 cannot be written next because the write buffer is empty.
  * The documentation only describes random-access write failures for
  * compressed data.
  */
@@ -402,7 +402,7 @@ TEST(ScanlineIOSeparate, InterleavedPlaneWritesInMultiRowStripsFail)
     const Mark m = mark(cap);
     EXPECT_EQ(TIFFWriteScanline(tif.get(), buf.data(), 1, 0), -1);
     EXPECT_TRUE(
-        anyContains(errorsSince(cap, m), "Seek beyond end of raw data buffer"));
+        anyContains(errorsSince(cap, m), "Cannot write row 1 of strip 0 next"));
     EXPECT_EQ(warningsSince(cap, m), 0u);
     EXPECT_EQ(TIFFCurrentRow(tif.get()), 0u);
 }
@@ -1902,6 +1902,341 @@ std::vector<StripReadCase> stripReadCases()
 INSTANTIATE_TEST_SUITE_P(ScanlineIO, ScanlineAfterStripRead,
                          ::testing::ValuesIn(stripReadCases()),
                          [](const ::testing::TestParamInfo<StripReadCase> &i)
+                         { return i.param.label; });
+
+/* ===================================================================
+ * TIFFWriteScanline() to an earlier row of the open strip (#1169)
+ * =================================================================== */
+
+/*
+ * Going back to an earlier row rewound the raw cursor before the codec's
+ * seek refused, but kept the raw byte count.  A caller that ignored the
+ * -1 and wrote again had its rows encoded at the start of the buffer while
+ * the count kept growing, and the flush then read past the raw buffer.
+ * The write is now refused before anything changes.  This is the
+ * reporter's program: every write after the first is refused.
+ */
+TEST(ScanlineRewrite, RefusedPackBitsRewriteKeepsTheRawCount)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
+        GTEST_SKIP() << "PackBits codec not configured";
+    }
+    MemoryTiff mt;
+    ErrorCapture cap;
+    std::vector<uint8_t> line;
+    {
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 48u), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 22u), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_PACKBITS),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 2u), 1);
+        line.assign(static_cast<size_t>(TIFFScanlineSize(t)), 0x5A);
+        ASSERT_EQ(TIFFWriteScanline(t, line.data(), 10, 0), 1);
+        for (int i = 0; i < 6000; i++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, line.data(), 10, 0), -1) << i;
+        }
+        EXPECT_TRUE(cap.errorsContain("Cannot go back to row 10 of strip 5"));
+        EXPECT_EQ(TIFFCurrentRow(t), 11u);
+        ASSERT_EQ(TIFFWriteScanline(t, line.data(), 11, 0), 1);
+    }
+    ErrorCapture readCap;
+    auto tif = adopt(mt.open("r", readCap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(line.size());
+    for (uint32_t row : {10u, 11u})
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), row, 0), 1) << row;
+        EXPECT_EQ(back, line) << "row " << row;
+    }
+}
+
+/*
+ * For every compressed codec, going back to an earlier row of the open
+ * strip, its first row included, is refused and leaves the strip as it
+ * was: the rows after it continue the strip.
+ */
+class ScanlineRewriteCompressed : public ::testing::TestWithParam<FlushCase>
+{
+};
+
+TEST_P(ScanlineRewriteCompressed, RefusalKeepsTheStrip)
+{
+    const FlushCase &c = GetParam();
+    if (!TIFFIsCODECConfigured(c.compression))
+    {
+        GTEST_SKIP() << "codec not configured";
+    }
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setFlushImage(t, c));
+        for (uint32_t row = 0; row < 2; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), 1);
+        }
+        for (uint32_t row : {1u, 0u, 1u})
+        {
+            const Mark m = mark(cap);
+            EXPECT_EQ(TIFFWriteScanline(t, flushRow(t, 3).data(), row, 0), -1)
+                << "row " << row;
+            EXPECT_TRUE(anyContains(errorsSince(cap, m), "Cannot go back"))
+                << "row " << row;
+            EXPECT_EQ(TIFFCurrentRow(t), 2u);
+        }
+        for (uint32_t row = 2; row < kFlushRows; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), 1)
+                << "row " << row;
+        }
+    }
+    if (c.compression == COMPRESSION_JPEG)
+    {
+        return; /* lossy */
+    }
+    ErrorCapture readCap;
+    auto tif = adopt(mt.open("r", readCap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(static_cast<size_t>(TIFFScanlineSize(tif.get())));
+    for (uint32_t row = 0; row < kFlushRows; row++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), row, 0), 1)
+            << "row " << row;
+        EXPECT_EQ(back, flushRow(tif.get(), row)) << "row " << row;
+    }
+    EXPECT_TRUE(readCap.errors().empty()) << readCap.errors()[0];
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ScanlineIO, ScanlineRewriteCompressed,
+    ::testing::Values(FlushCase{"PackBits", COMPRESSION_PACKBITS, 8, true},
+                      FlushCase{"Fax3", COMPRESSION_CCITTFAX3, 1, true},
+                      FlushCase{"Fax4", COMPRESSION_CCITTFAX4, 1, false},
+                      FlushCase{"Lzw", COMPRESSION_LZW, 8, false},
+                      FlushCase{"AdobeDeflate", COMPRESSION_ADOBE_DEFLATE, 8,
+                                false},
+                      FlushCase{"Lzma", COMPRESSION_LZMA, 8, false},
+                      FlushCase{"Zstd", COMPRESSION_ZSTD, 8, false},
+                      FlushCase{"Jpeg", COMPRESSION_JPEG, 8, false}),
+    [](const ::testing::TestParamInfo<FlushCase> &i) { return i.param.label; });
+
+/*
+ * Uncompressed rows can be written again in any order while the strip is
+ * held in the write buffer.  The raw byte count was reduced by every row
+ * skipped and grown by every row written, so the strip got the wrong
+ * rows, or more bytes than it has.  Each case lists the rows written, in
+ * order, with the value written as the position in the list; a row past
+ * those held (leaving a gap) is refused.
+ */
+struct RewriteCase
+{
+    std::string label;
+    uint32_t rowsPerStrip;
+    std::vector<uint32_t> rows;
+    std::vector<uint32_t> refused; /* positions in rows that fail */
+};
+
+void PrintTo(const RewriteCase &c, std::ostream *os) { *os << c.label; }
+
+class ScanlineRewriteNone : public ::testing::TestWithParam<RewriteCase>
+{
+};
+
+TEST_P(ScanlineRewriteNone, StripHoldsTheLastRowsWritten)
+{
+    const RewriteCase &c = GetParam();
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 4;
+    std::vector<uint8_t> expected(kLength, 0);
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kWidth), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kLength), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, c.rowsPerStrip), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        for (size_t i = 0; i < c.rows.size(); i++)
+        {
+            const uint8_t value = static_cast<uint8_t>(0x10 * (i + 1));
+            std::vector<uint8_t> line(kWidth, value);
+            const bool refused = std::find(c.refused.begin(), c.refused.end(),
+                                           i) != c.refused.end();
+            const Mark m = mark(cap);
+            EXPECT_EQ(TIFFWriteScanline(t, line.data(), c.rows[i], 0),
+                      refused ? -1 : 1)
+                << "write " << i << ", row " << c.rows[i];
+            if (refused)
+            {
+                EXPECT_TRUE(anyContains(errorsSince(cap, m), "can be written"));
+            }
+            else
+            {
+                expected[c.rows[i]] = value;
+            }
+        }
+    }
+    ErrorCapture readCap;
+    auto tif = adopt(mt.open("r", readCap.options()));
+    ASSERT_NE(tif, nullptr);
+    for (uint32_t s = 0; s < TIFFNumberOfStrips(tif.get()); s++)
+    {
+        EXPECT_EQ(TIFFGetStrileByteCount(tif.get(), s),
+                  uint64_t{kWidth} * c.rowsPerStrip)
+            << "strip " << s;
+    }
+    std::vector<uint8_t> back(kWidth);
+    for (uint32_t row = 0; row < kLength; row++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), row, 0), 1)
+            << "row " << row;
+        EXPECT_EQ(back, std::vector<uint8_t>(kWidth, expected[row]))
+            << "row " << row;
+    }
+    EXPECT_TRUE(readCap.errors().empty()) << readCap.errors()[0];
+    EXPECT_TRUE(readCap.warnings().empty()) << readCap.warnings()[0];
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ScanlineIO, ScanlineRewriteNone,
+    ::testing::Values(
+        RewriteCase{"FirstRowAgain", 4, {0, 1, 2, 0, 3}, {}},
+        RewriteCase{"MiddleRowsAgain", 4, {0, 1, 2, 1, 2, 3}, {}},
+        RewriteCase{"FirstRowAfterAll", 4, {0, 1, 2, 3, 0}, {}},
+        RewriteCase{"ForwardWithinHeldRows", 4, {0, 1, 2, 0, 2, 3}, {}},
+        RewriteCase{"GapRefused", 4, {0, 1, 3, 2, 3}, {2}},
+        RewriteCase{"OneRowStrips", 1, {0, 0, 1, 1, 2, 3, 3}, {}}),
+    [](const ::testing::TestParamInfo<RewriteCase> &i)
+    { return i.param.label; });
+
+/*
+ * Once part of an uncompressed strip has been written to the file, its
+ * earlier rows are no longer in the write buffer: going back is refused,
+ * and the strip continues where it was.
+ */
+TEST(ScanlineRewriteNoneAfterFlush, EarlierRowIsRefused)
+{
+    const FlushCase c{"None", COMPRESSION_NONE, 8, true};
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setFlushImage(t, c));
+        for (uint32_t row = 0; row < 2; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), 1);
+        }
+        ASSERT_EQ(TIFFFlushData(t), 1);
+        EXPECT_EQ(TIFFWriteScanline(t, flushRow(t, 3).data(), 1, 0), -1);
+        EXPECT_TRUE(cap.errorsContain("Cannot write row 1 of strip 0 next"));
+        for (uint32_t row = 2; row < kFlushRows; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), 1)
+                << "row " << row;
+        }
+    }
+    ErrorCapture readCap;
+    auto tif = adopt(mt.open("r", readCap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(static_cast<size_t>(TIFFScanlineSize(tif.get())));
+    for (uint32_t row = 0; row < kFlushRows; row++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), row, 0), 1)
+            << "row " << row;
+        EXPECT_EQ(back, flushRow(tif.get(), row)) << "row " << row;
+    }
+}
+
+/*
+ * A flush after an uncompressed row was written again writes every row the
+ * buffer holds, including those after the cursor.  The current row then
+ * moves on to the first row not written: the rows now in the file are
+ * refused, as above, and the strip continues with the next row.  The rows
+ * after the cursor were appended to the strip a second time.
+ */
+struct RewriteFlushCase
+{
+    std::string label;
+    uint32_t rewritten; /* row written again after rows 0-2 */
+};
+
+void PrintTo(const RewriteFlushCase &c, std::ostream *os) { *os << c.label; }
+
+class ScanlineRewriteNoneThenFlush
+    : public ::testing::TestWithParam<RewriteFlushCase>
+{
+};
+
+TEST_P(ScanlineRewriteNoneThenFlush, NextRowIsTheFirstNotWritten)
+{
+    const RewriteFlushCase &c = GetParam();
+    const FlushCase fc{"None", COMPRESSION_NONE, 8, true};
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setFlushImage(t, fc));
+        for (uint32_t row = 0; row < 3; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, 3).data(), row, 0), 1);
+        }
+        ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, c.rewritten).data(),
+                                    c.rewritten, 0),
+                  1);
+        EXPECT_EQ(TIFFCurrentRow(t), c.rewritten + 1);
+        ASSERT_EQ(TIFFFlushData(t), 1);
+        EXPECT_EQ(TIFFCurrentRow(t), 3u);
+        for (uint32_t row = 0; row < 3; row++)
+        {
+            const Mark m = mark(cap);
+            EXPECT_EQ(TIFFWriteScanline(t, flushRow(t, row).data(), row, 0), -1)
+                << "row " << row;
+            EXPECT_TRUE(anyContains(errorsSince(cap, m), "can be written"))
+                << "row " << row;
+        }
+        ASSERT_EQ(TIFFWriteScanline(t, flushRow(t, 3).data(), 3, 0), 1);
+    }
+    ErrorCapture readCap;
+    auto tif = adopt(mt.open("r", readCap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFGetStrileByteCount(tif.get(), 0),
+              uint64_t{kFlushWidth} * kFlushRows);
+    std::vector<uint8_t> back(static_cast<size_t>(TIFFScanlineSize(tif.get())));
+    for (uint32_t row = 0; row < kFlushRows; row++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), back.data(), row, 0), 1)
+            << "row " << row;
+        EXPECT_EQ(back,
+                  flushRow(tif.get(), row == c.rewritten || row == 3 ? row : 3))
+            << "row " << row;
+    }
+    EXPECT_TRUE(readCap.errors().empty()) << readCap.errors()[0];
+    EXPECT_TRUE(readCap.warnings().empty()) << readCap.warnings()[0];
+}
+
+INSTANTIATE_TEST_SUITE_P(ScanlineIO, ScanlineRewriteNoneThenFlush,
+                         ::testing::Values(RewriteFlushCase{"FirstRow", 0},
+                                           RewriteFlushCase{"MiddleRow", 1},
+                                           RewriteFlushCase{"LastHeldRow", 2}),
+                         [](const ::testing::TestParamInfo<RewriteFlushCase> &i)
                          { return i.param.label; });
 
 } // namespace

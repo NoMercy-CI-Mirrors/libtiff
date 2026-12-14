@@ -1977,7 +1977,10 @@ extern "C"
      *
      * When rawcc is positive and BUF4WRITE set, may reverse raw-buffer bits in
      * place and append to current strip/tile. Resets rawcc/rawcp even after
-     * append failure, so failed flush loses pending-buffer retry state. Does
+     * append failure, so failed flush loses pending-buffer retry state. If
+     * the raw cursor of an uncompressed strip was behind the bytes held (an
+     * earlier scanline written again), advances td_row by the whole rows
+     * between them, to the first row not yet written. Does
      * not write the directory, close/free the handle, or finish codec
      * postencoding. No output ownership transfers; diagnostics/file effects
      * follow append. No rollback.

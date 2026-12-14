@@ -52,6 +52,15 @@ written again from its first row, which replaces it; writing a later row of it
 fails.  The same applies after :c:func:`TIFFWriteRawStrip`,
 :c:func:`TIFFWriteEncodedStrip` or, in update mode, a read of the strip.
 
+Rows of a strip are normally written in order.  While an uncompressed strip
+is still held in the write buffer, a row of it that was already written can
+be written again, in any order, and the strip continues from the row after
+it; a row past the next unwritten row cannot be written, since it would
+leave a gap.  :c:func:`TIFFFlushData` writes every row the buffer holds;
+the strip then continues with the first row not yet written.  A compressed
+strip cannot go back to a row its encoder has already taken, its first row
+included, and such a write fails without changing the strip.
+
 It is not possible to write scanlines to a file that uses a tiled
 organization.  The routine :c:func:`TIFFIsTiled` can be used to
 determine if the file is organized as tiles or strips.
@@ -89,6 +98,17 @@ All error messages are directed to the :c:func:`TIFFErrorExtR` routine.
   does not support random access to the data. The data should either be
   written as entire strips, sequentially by rows, or the value of
   ``RowsPerStrip`` should be set to one.
+
+``%s: Cannot go back to row %u of strip %u: the codec cannot write a row again``:
+
+  A row of a compressed strip was written after a later row of the same
+  strip.  The strip is unchanged and can be continued with its next row.
+
+``%s: Cannot write row %u of strip %u next: only rows held in the write buffer, and the row after them, can be written``:
+
+  A row of an uncompressed strip was written that would leave a gap after
+  the rows written so far, or that is no longer in the write buffer because
+  part of the strip has already been written to the file.
 
 ``%s: Must set "ImageWidth" before writing data``:
 

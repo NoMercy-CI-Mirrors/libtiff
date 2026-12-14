@@ -96,6 +96,69 @@ static int TIFFGrowStrips(TIFF *tif, uint32_t delta, const char *module);
 static int TIFFAppendToStrip(TIFF *tif, uint32_t strip, uint8_t *data,
                              tmsize_t cc);
 
+/**
+ * @brief Move the scanline write position to another row of the open strip.
+ * @ingroup libtiff_private_image_transfers
+ *
+ * Uncompressed rows have fixed offsets in the raw buffer, so a row the
+ * buffer already holds can be written again, and so can the row after the
+ * last one it holds.  This needs the buffer to hold the strip from its
+ * first row: none of the strip can have been written to the file yet
+ * (tif_curoff is zero).  The raw cursor moves to the row; the raw byte
+ * count stays the extent of the rows held, which DumpModeEncode() only
+ * grows.  A compressed strip cannot go back to a row its encoder has
+ * already taken, and moving forward is left to the codec's seek method,
+ * which refuses for the built-in codecs.
+ *
+ * Nothing changes on failure.  The error is reported through
+ * TIFFErrorExtR(), or by the codec's seek method.
+ *
+ * @param[in,out] tif Non-NULL live handle whose current strip is strip, with
+ * its encoder ready for rows; serialise access externally.
+ * @param[in] strip The current strip, which holds row.
+ * @param[in] row Image row to write next; differs from td_row.
+ * @param[in] module Diagnostic context.
+ * @return One with the raw cursor at row, zero if row cannot be written next.
+ */
+static int TIFFSeekScanlineWrite(TIFF *tif, uint32_t strip, uint32_t row,
+                                 const char *module)
+{
+    TIFFDirectory *td = &tif->tif_dir;
+    const tmsize_t scanline = td->td_scanlinesize;
+    uint32_t first;
+
+    if (td->td_compression != COMPRESSION_NONE)
+    {
+        if (row < td->td_row)
+        {
+            TIFFErrorExtR(tif, module,
+                          "%s: Cannot go back to row %" PRIu32
+                          " of strip %" PRIu32
+                          ": the codec cannot write a row again",
+                          tif->tif_name, row, strip);
+            return (0);
+        }
+        return ((*tif->tif_seek)(tif, row - td->td_row));
+    }
+    if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
+                         td->td_rowsperstrip, &first))
+    {
+        return (0);
+    }
+    if (row < first || tif->tif_curoff != 0 || scanline <= 0 ||
+        (uint64_t)(row - first) > (uint64_t)(tif->tif_rawcc / scanline))
+    {
+        TIFFErrorExtR(tif, module,
+                      "%s: Cannot write row %" PRIu32 " of strip %" PRIu32
+                      " next: only rows held in the write buffer, and the "
+                      "row after them, can be written",
+                      tif->tif_name, row, strip);
+        return (0);
+    }
+    tif->tif_rawcp = tif->tif_rawdata + (tmsize_t)(row - first) * scanline;
+    return (1);
+}
+
 int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
 {
     static const char module[] = "TIFFWriteScanline";
@@ -298,29 +361,7 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
      */
     if (row != tif->tif_dir.td_row)
     {
-        if (row < tif->tif_dir.td_row)
-        {
-            /*
-             * Moving backwards within the same strip:
-             * backup to the start and then decode
-             * forward (below).
-             */
-            /* Coverity Scan warns about a potential division by zero given
-             * an above check against zero, but I believe this is a false
-             * positive.
-             */
-            assert(td->td_stripsperimage != 0);
-            if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
-                                 td->td_rowsperstrip, &tif->tif_dir.td_row))
-            {
-                return (-1);
-            }
-            tif->tif_rawcp = tif->tif_rawdata;
-        }
-        /*
-         * Seek forward to the desired row.
-         */
-        if (!(*tif->tif_seek)(tif, row - tif->tif_dir.td_row))
+        if (!TIFFSeekScanlineWrite(tif, strip, row, module))
         {
             return (-1);
         }
@@ -1558,6 +1599,28 @@ int TIFFFlushData1(TIFF *tif)
 {
     if (tif->tif_rawcc > 0 && tif->tif_flags & TIFF_BUF4WRITE)
     {
+        /*
+         * TIFFWriteScanline() can leave the raw cursor of an uncompressed
+         * strip behind rows the buffer already holds, after writing an
+         * earlier row again.  td_row is the cursor's row.  All the rows
+         * held are written now and the cursor goes back to the start of
+         * the buffer, which is where the first row not yet written goes:
+         * move td_row to that row, so that a row now in the file is not
+         * taken as the next one.  Only then is the cursor known to point
+         * into tif_rawdata: a codec's post-encode step can flush its own
+         * output buffer through tif_rawdata (LERC does).
+         */
+        if (!isTiled(tif) && tif->tif_dir.td_compression == COMPRESSION_NONE &&
+            tif->tif_dir.td_scanlinesize > 0)
+        {
+            const tmsize_t held =
+                tif->tif_rawcc - (tif->tif_rawcp - tif->tif_rawdata);
+            if (held > 0)
+            {
+                tif->tif_dir.td_row +=
+                    (uint32_t)(held / tif->tif_dir.td_scanlinesize);
+            }
+        }
         if (!isFillOrder(tif, tif->tif_dir.td_fillorder) &&
             (tif->tif_flags & TIFF_NOBITREV) == 0)
         {
