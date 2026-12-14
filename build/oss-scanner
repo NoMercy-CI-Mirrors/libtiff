@@ -1,0 +1,146 @@
+#!/bin/sh
+# Build and test libtiff for Anthropic's oss-scanner.
+#
+# oss-scanner (https://github.com/anthropics/oss-scanner) builds
+# .oss-scanner/Dockerfile, which runs this script, and then analyses the
+# result offline.  The linux-oss-scanner CI job runs it too, so that a
+# change which breaks it fails CI instead of the scanner build.
+#
+# Usage, from the top of the source tree:
+#
+#   sh build/oss-scanner build [TREE...]
+#   sh build/oss-scanner test [TREE...]
+#
+# Each TREE is a CMake build directory at the top of the source tree; with
+# none given, all of them are built or tested:
+#
+#   release  cmake-build-release: RelWithDebInfo, as maintainers build it
+#   asan     cmake-build-asan: Debug, AddressSanitizer and
+#            UndefinedBehaviorSanitizer, for reproducing memory errors in
+#            the library and the tools
+#
+# "build" configures and builds; run it again after changing the sources
+# to rebuild only what changed.  "test" runs every test suite even if an
+# earlier one fails, and exits non-zero if any failed.
+#
+# Unlike the sanitize variant of build/gitlab-ci, the sanitizer builds do
+# not check unsigned wrap-around or detect leaks: those are not treated
+# as vulnerabilities on their own (see .oss-scanner/threat_model.md), and
+# would stop a program before a real memory error further on.  Nor are
+# warnings fatal: a new warning from a newer compiler must not stop the
+# scanner from building libtiff.
+
+set -e
+
+all_trees="release asan"
+
+usage()
+{
+    echo "Usage: sh build/oss-scanner build|test [TREE...]" >&2
+    echo "TREE is one of: $all_trees (default: all)" >&2
+    exit 2
+}
+
+# The number of processors, for parallel builds and ctest.
+ncpus()
+{
+    getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2
+}
+
+if [ ! -f libtiff/tiffio.h ] || [ ! -f CMakeLists.txt ]; then
+    echo "oss-scanner: run from the top of the source tree" >&2
+    usage
+fi
+top=$(pwd)
+
+command=${1:-}
+case $command in
+    build|test) shift ;;
+    *) usage ;;
+esac
+if [ $# -eq 0 ]; then
+    set -- $all_trees
+fi
+for tree in "$@"; do
+    case " $all_trees " in
+        *" $tree "*) ;;
+        *)
+            echo "oss-scanner: unknown tree \"$tree\"" >&2
+            usage
+            ;;
+    esac
+done
+
+CC=${CC:-clang}
+CXX=${CXX:-clang++}
+export CC CXX
+
+# Options common to the release and asan trees: the warnings and run-time
+# hardening that CI uses, and the unit tests, which need GoogleTest.  The
+# documentation is not needed to study the code, so is not built.
+common_opts="-G Ninja -DCMAKE_UNITY_BUILD=ON -Dextra-warnings=ON
+    -Dcxx-compat-warnings=ON -Dhardening=ON -Dhardening-auto-var-init=pattern
+    -Dunit-tests=ON -Dtiff-docs=OFF"
+
+configure_release()
+{
+    flags="-g -fno-omit-frame-pointer"
+    cmake -S "$top" -B "$top/cmake-build-release" $common_opts \
+        -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags"
+}
+
+configure_asan()
+{
+    flags="-fsanitize=address,undefined,float-divide-by-zero"
+    flags="$flags -fno-sanitize-recover=all -fno-omit-frame-pointer"
+    ldflags="-fsanitize=address,undefined"
+    cmake -S "$top" -B "$top/cmake-build-asan" $common_opts \
+        -DCMAKE_BUILD_TYPE=Debug -Dtiff-counted-by=ON \
+        "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" \
+        "-DCMAKE_EXE_LINKER_FLAGS=$ldflags" \
+        "-DCMAKE_SHARED_LINKER_FLAGS=$ldflags"
+}
+
+# Configure (again, if it exists) and build one tree.
+build_tree()
+{
+    "configure_$1" && cmake --build "$top/cmake-build-$1" -j "$(ncpus)"
+}
+
+# Run one tree's CTest suite.
+test_ctest()
+{
+    if [ "$1" = "asan" ]; then
+        ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0:strict_string_checks=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1}
+        UBSAN_OPTIONS=${UBSAN_OPTIONS:-print_stacktrace=1}
+        export ASAN_OPTIONS UBSAN_OPTIONS
+    fi
+    ctest --test-dir "$top/cmake-build-$1" --output-on-failure \
+        -j "$(ncpus)" --timeout 300
+}
+
+case $command in
+    build)
+        for tree in "$@"; do
+            echo "=== oss-scanner: building $tree"
+            if ! build_tree "$tree"; then
+                echo "FAIL: build $tree" >&2
+                exit 1
+            fi
+        done
+        echo "=== oss-scanner: built $*.  To rebuild after changing the"
+        echo "    sources, run: sh build/oss-scanner build $*"
+        ;;
+    test)
+        status=0
+        for tree in "$@"; do
+            echo "=== oss-scanner: testing $tree"
+            if ! test_ctest "$tree"; then
+                echo "FAIL: test $tree" >&2
+                status=1
+            fi
+        done
+        exit $status
+        ;;
+esac
