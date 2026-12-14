@@ -223,6 +223,13 @@ Bug fixes:
   renders the rows elsewhere; and refuse a NULL input buffer in
   TIFFReadFromUserBuffer() (:issue:`940`)
 
+* TIFFSetField(): refuse a NULL InkNames string with a non-zero length
+  (:issue:`1154`), a NULL ReferenceBlackWhite array (:issue:`1155`) and a
+  NULL per-sample SMinSampleValue or SMaxSampleValue array, instead of
+  crashing then or when the directory is written or printed; and when one of
+  these values cannot be allocated, fail and leave the tag unset instead of
+  marking it as set with no value (:issue:`895`)
+
 * JPEG: replace JPEGTables shorter than 8 bytes, from a file opened for update
   or set by the application, with the tables built by the encoder, instead of
   reading past them (:issue:`892`, :issue:`927`)

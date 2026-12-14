@@ -528,14 +528,22 @@ static int setExtraSamples(TIFF *tif, va_list ap, uint32_t *v)
  * the diagnostic.
  * @param[in] slen Byte extent of s; zero is reported as invalid.
  * @param[in] s Readable borrowed sequence of null-terminated names spanning
- * slen bytes.
- * @return Number of names, or zero with a diagnostic for zero length or an
- * unterminated final name.
+ * slen bytes; NULL is reported as invalid.
+ * @return Number of names, or zero with a diagnostic for zero length, a NULL
+ * sequence or an unterminated final name.
  */
 static uint16_t countInkNamesString(TIFF *tif, uint32_t slen, const char *s)
 {
     uint16_t i = 0;
 
+    if (slen > 0 && s == NULL)
+    {
+        TIFFErrorExtR(tif, "TIFFSetField",
+                      "%s: Invalid InkNames value; NULL string of %" PRIu32
+                      " bytes",
+                      tif->tif_name, slen);
+        return (0);
+    }
     if (slen > 0)
     {
         const char *ep = s + slen;
@@ -896,8 +904,15 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
         case TIFFTAG_SMINSAMPLEVALUE:
             if (tif->tif_flags & TIFF_PERSAMPLE)
             {
-                _TIFFsetDoubleArrayExt(tif, &td->td_sminsamplevalue,
-                                       va_arg(ap, double *),
+                const double *values = va_arg(ap, double *);
+                if (values == NULL)
+                {
+                    TIFFErrorExtR(tif, module, "%s: NULL value for \"%s\" tag",
+                                  tif->tif_name, fip->field_name);
+                    status = 0;
+                    break;
+                }
+                _TIFFsetDoubleArrayExt(tif, &td->td_sminsamplevalue, values,
                                        td->td_samplesperpixel);
             }
             else
@@ -906,12 +921,26 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                        va_arg(ap, double),
                                        td->td_samplesperpixel);
             }
+            if (td->td_sminsamplevalue == NULL)
+            {
+                /* Allocation failure: the old value is already freed, and
+                 * the getter must not see the field as set (#895). */
+                TIFFClrFieldBit(tif, fip->field_bit);
+                status = 0;
+            }
             break;
         case TIFFTAG_SMAXSAMPLEVALUE:
             if (tif->tif_flags & TIFF_PERSAMPLE)
             {
-                _TIFFsetDoubleArrayExt(tif, &td->td_smaxsamplevalue,
-                                       va_arg(ap, double *),
+                const double *values = va_arg(ap, double *);
+                if (values == NULL)
+                {
+                    TIFFErrorExtR(tif, module, "%s: NULL value for \"%s\" tag",
+                                  tif->tif_name, fip->field_name);
+                    status = 0;
+                    break;
+                }
+                _TIFFsetDoubleArrayExt(tif, &td->td_smaxsamplevalue, values,
                                        td->td_samplesperpixel);
             }
             else
@@ -919,6 +948,13 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 setDoubleArrayOneValue(tif, &td->td_smaxsamplevalue,
                                        va_arg(ap, double),
                                        td->td_samplesperpixel);
+            }
+            if (td->td_smaxsamplevalue == NULL)
+            {
+                /* Allocation failure: the old value is already freed, and
+                 * the getter must not see the field as set (#895). */
+                TIFFClrFieldBit(tif, fip->field_bit);
+                status = 0;
             }
             break;
         case TIFFTAG_XRESOLUTION:
@@ -1114,10 +1150,24 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
             }
             break;
         case TIFFTAG_REFERENCEBLACKWHITE:
-            /* XXX should check for null range */
-            _TIFFsetFloatArrayExt(tif, &td->td_refblackwhite,
-                                  va_arg(ap, float *), 6);
+        {
+            const float *rbw = va_arg(ap, float *);
+            if (rbw == NULL)
+            {
+                TIFFErrorExtR(tif, module, "%s: NULL value for \"%s\" tag",
+                              tif->tif_name, fip->field_name);
+                status = 0;
+                break;
+            }
+            _TIFFsetFloatArrayExt(tif, &td->td_refblackwhite, rbw, 6);
+            if (td->td_refblackwhite == NULL)
+            {
+                /* Allocation failure: the old value is already freed. */
+                TIFFClrFieldBit(tif, FIELD_REFBLACKWHITE);
+                status = 0;
+            }
             break;
+        }
         case TIFFTAG_INKNAMES:
         {
             v = (uint16_t)va_arg(ap, uint16_vap);
@@ -1128,6 +1178,14 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
             if (ninksinstring > 0)
             {
                 _TIFFsetNString(tif, &td->td_inknames, s, v);
+                if (td->td_inknames == NULL)
+                {
+                    /* Allocation failure: the old names are already freed. */
+                    td->td_inknameslen = 0;
+                    TIFFClrFieldBit(tif, FIELD_INKNAMES);
+                    status = 0;
+                    break;
+                }
                 td->td_inknameslen = (int)v;
                 /* Set NumberOfInks to the value ninksinstring */
                 if (TIFFFieldSet(tif, FIELD_NUMBEROFINKS))
