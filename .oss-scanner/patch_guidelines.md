@@ -29,12 +29,17 @@ name, so make it easy to read and to check.
 
 ## Tests
 
-- Add a regression test that fails without the fix:
-  - a small crafted image in `test/images/` and a shell test in `test/`
-    that runs a tool on it (follow an existing one, and list both in
-    `test/CMakeLists.txt` and `test/Makefile.am`), or
-  - a GoogleTest case in the nearest existing file in `test/unit/`, if
-    the problem is reached through the API.
+- Add a GoogleTest regression test that fails without the fix, in the
+  nearest existing file:
+  - for a problem reached through the library, a case in
+    `test/unit/test_*.cpp` (for example `test_dirread_malformed.cpp` or
+    `test_codec_<codec>.cpp`);
+  - for a problem in a tool, a case in `test/unit/test_tool_<tool>.cpp`,
+    which runs the tool with the helpers in `test/unit/tool_runner.h`.
+- Build a malformed input inside the test with `RawTiff`
+  (`test/unit/raw_tiff.h`) rather than adding a binary file. Only if
+  that is impractical, add a small image to `test/images/` and list it in
+  `test/Makefile.am`.
 - The patch keeps the test suites passing, in the release build and in
   the AddressSanitizer build.
 

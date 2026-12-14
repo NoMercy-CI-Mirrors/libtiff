@@ -106,9 +106,11 @@ After changing the sources, `sh build/oss-scanner build asan` (or
 changed and relinks the fuzzers. `sh build/oss-scanner test asan` runs
 that tree's test suite;
 `ctest --test-dir cmake-build-oss-scanner/asan -R <name>` runs one test.
-The tests are in `test/`: shell scripts that run the tools
-on the images in `test/images`, C test programs, and GoogleTest unit
-tests in `test/unit/`.
+All tests are GoogleTest programs: library and codec tests in
+`test/unit/test_*.cpp`, tool tests in `test/unit/test_tool_<tool>.cpp`
+(which run the tools as child processes), and tests over the image
+corpus in `test/system/`. Malformed inputs are assembled in the tests
+with `RawTiff` (`test/unit/raw_tiff.h`).
 
 The library limits how much memory a single allocation, and all
 allocations together, may use while reading a file
