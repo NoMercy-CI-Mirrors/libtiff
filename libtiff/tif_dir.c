@@ -594,6 +594,84 @@ static void removeCustomValue(TIFFDirectory *td, int i)
 }
 
 /**
+ * @brief Undo a custom tag set that failed.
+ * @ingroup libtiff_private_tag_access
+ *
+ * Frees the value the failed set installed, if any. If the tag was set
+ * before the call, its previous value and count are put back, so that a
+ * rejected set leaves the tag as it was, as for the built-in tags (#1162);
+ * otherwise the entry the call added is removed. Whether the tag was set is
+ * passed separately, since a set tag can have a count of zero and no value.
+ * Does not change field bits.
+ *
+ * @param[in,out] tif Handle owning the allocations.
+ * @param[in,out] td Directory whose custom-value array holds entry i.
+ * @param[in] i Index of the entry being set.
+ * @param[in,out] old_value The detached previous value, possibly NULL; set
+ * to NULL when ownership returns to the entry.
+ * @param[in] old_count Count of the previous value.
+ * @param[in] existed Nonzero if the entry existed before the call.
+ */
+static void restoreCustomValue(TIFF *tif, TIFFDirectory *td, int i,
+                               void **old_value, int old_count, int existed)
+{
+    TIFFTagValue *tv = &td->td_customValues[i];
+    if (tv->value != NULL)
+    {
+        _TIFFfreeExt(tif, tv->value);
+        tv->value = NULL;
+    }
+    if (existed)
+    {
+        tv->value = *old_value;
+        tv->count = old_count;
+        *old_value = NULL;
+    }
+    else
+    {
+        removeCustomValue(td, i);
+    }
+}
+
+/**
+ * @brief Tell whether a custom tag's field type can be stored and written.
+ * @ingroup libtiff_private_tag_access
+ *
+ * The directory writer handles every TIFF data type except TIFF_NOTYPE and
+ * the numbers that are not assigned to a type, so a value of those types is
+ * refused when it is set rather than when the directory is written.
+ *
+ * @param[in] type Field type of the custom tag's definition.
+ * @return One for a supported type, zero otherwise.
+ */
+static int isSupportedCustomType(TIFFDataType type)
+{
+    switch (type)
+    {
+        case TIFF_BYTE:
+        case TIFF_ASCII:
+        case TIFF_SHORT:
+        case TIFF_LONG:
+        case TIFF_RATIONAL:
+        case TIFF_SBYTE:
+        case TIFF_UNDEFINED:
+        case TIFF_SSHORT:
+        case TIFF_SLONG:
+        case TIFF_SRATIONAL:
+        case TIFF_FLOAT:
+        case TIFF_DOUBLE:
+        case TIFF_IFD:
+        case TIFF_LONG8:
+        case TIFF_SLONG8:
+        case TIFF_IFD8:
+            return 1;
+        case TIFF_NOTYPE:
+        default:
+            return 0;
+    }
+}
+
+/**
  * @brief Release the state of the current compression scheme.
  * @ingroup libtiff_private_tag_access
  *
@@ -638,11 +716,14 @@ static void ReleaseCompressionScheme(TIFF *tif)
  * and otherwise cancels it with a warning; it always cancels a set
  * TransferFunction with a warning. ColorMap and TransferFunction reject a
  * NULL array before replacing anything, and report a copy failure after
- * discarding the whole table. A custom tag whose new
- * value cannot be stored is removed from the directory, together with any
- * previous value, rather than left as an entry without a value. Some void
- * array-copy helpers lose data on allocation failure of a core tag without
- * changing the setter's success result. Diagnostics and
+ * discarding the whole table. ReferenceBlackWhite, InkNames and per-sample
+ * SMinSampleValue and SMaxSampleValue also reject a NULL array, and on a copy
+ * failure, after the old value is freed, fail and clear the field bit. A
+ * custom tag whose new value is rejected or cannot be stored keeps the value
+ * it held before the call, or is removed again if it had none, rather than
+ * left as an entry without a value. Some void array-copy helpers lose data on
+ * allocation failure of a core tag without changing the setter's success
+ * result. Diagnostics and
  * errno alone do not establish success. The caller must already have passed
  * OkToChangeTag(); codec overrides normally delegate here.
  *
@@ -666,6 +747,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
     double dblval;
     char *s;
     void *old_custom_value = NULL;
+    int old_custom_count = 0;
+    int had_custom_entry = 0;
     const TIFFField *fip = TIFFFindField(tif, tag, TIFF_ANY);
     uint32_t standard_tag = tag;
     if (fip == NULL) /* cannot happen since OkToChangeTag() already checks it */
@@ -1309,6 +1392,17 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 break;
             }
 
+            /* Refuse a type the directory writer cannot write before
+             * touching the stored value, for single values and arrays. */
+            if (!isSupportedCustomType(fip->field_type))
+            {
+                TIFFErrorExtR(tif, module,
+                              "%s: Unsupported field type %u for \"%s\"",
+                              tif->tif_name, fip->field_type, fip->field_name);
+                status = 0;
+                break;
+            }
+
             /*
              * Find the existing entry for this custom value.
              */
@@ -1319,6 +1413,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 {
                     tv = td->td_customValues + iCustom;
                     old_custom_value = tv->value;
+                    old_custom_count = tv->count;
+                    had_custom_entry = 1;
                     tv->value = NULL;
                     break;
                 }
@@ -1381,7 +1477,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 status = 0;
                 TIFFErrorExtR(tif, module, "%s: Bad field type %u for \"%s\"",
                               tif->tif_name, fip->field_type, fip->field_name);
-                removeCustomValue(td, iCustom);
+                restoreCustomValue(tif, td, iCustom, &old_custom_value,
+                                   old_custom_count, had_custom_entry);
                 goto end;
             }
 
@@ -1406,7 +1503,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                       "%s: Too long string value for \"%s\". "
                                       "Maximum supported is 2147483647 bytes",
                                       tif->tif_name, fip->field_name);
-                        removeCustomValue(td, iCustom);
+                        restoreCustomValue(tif, td, iCustom, &old_custom_value,
+                                           old_custom_count, had_custom_entry);
                         goto end;
                     }
                     ma = (uint32_t)len;
@@ -1415,7 +1513,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 tv->value = setByteArray(tif, tv->value, mb, ma, 1);
                 if (!tv->value && ma != 0)
                 {
-                    removeCustomValue(td, iCustom);
+                    restoreCustomValue(tif, td, iCustom, &old_custom_value,
+                                       old_custom_count, had_custom_entry);
                     status = 0;
                     goto end;
                 }
@@ -1462,7 +1561,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                              "custom tag binary object");
                 if (!tv->value)
                 {
-                    removeCustomValue(td, iCustom);
+                    restoreCustomValue(tif, td, iCustom, &old_custom_value,
+                                       old_custom_count, had_custom_entry);
                     status = 0;
                     goto end;
                 }
@@ -1706,9 +1806,19 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                         case TIFF_NOTYPE:
                         case TIFF_ASCII:
                         default:
-                            _TIFFmemset(val, 0, tv_size);
+                            /* No value of this type can be stored: undo the
+                             * set rather than keep an entry the directory
+                             * writer cannot write. */
+                            TIFFErrorExtR(tif, module,
+                                          "%s: Unsupported field type %u for "
+                                          "\"%s\"",
+                                          tif->tif_name, fip->field_type,
+                                          fip->field_name);
+                            restoreCustomValue(
+                                tif, td, iCustom, &old_custom_value,
+                                old_custom_count, had_custom_entry);
                             status = 0;
-                            break;
+                            goto end;
                     }
                 }
             }
@@ -1763,32 +1873,18 @@ badvaluedouble:
 badvalueifd8long8:
 {
     /* Error message issued already above. */
-    TIFFTagValue *tv2 = NULL;
     int iCustom2;
-    /* Find the existing entry for this custom value. */
+    /* Find the entry for this custom value. */
     for (iCustom2 = 0; iCustom2 < td->td_customValueCount; iCustom2++)
     {
         if (td->td_customValues[iCustom2].info->field_tag == tag)
         {
-            tv2 = td->td_customValues + (iCustom2);
+            /* Drop the rejected value and put back the one the tag held
+             * before the call, or remove the entry if it had none. */
+            restoreCustomValue(tif, td, iCustom2, &old_custom_value,
+                               old_custom_count, had_custom_entry);
             break;
         }
-    }
-    if (tv2 != NULL)
-    {
-        /* Remove custom field from custom list */
-        if (tv2->value != NULL)
-        {
-            _TIFFfreeExt(tif, tv2->value);
-            tv2->value = NULL;
-        }
-        /* Shorten list and close gap in customValues list.
-         * Re-allocation of td_customValues not necessary here. */
-        removeCustomValue(td, iCustom2);
-    }
-    else
-    {
-        assert(0);
     }
     if (old_custom_value)
     {

@@ -230,6 +230,10 @@ Bug fixes:
   these values cannot be allocated, fail and leave the tag unset instead of
   marking it as set with no value (:issue:`895`)
 
+* TIFFSetField(): a rejected value for a custom tag, such as a LONG8 value too
+  large for ClassicTIFF, leaves the value the tag held before instead of
+  removing it (:issue:`1162`)
+
 * JPEG: replace JPEGTables shorter than 8 bytes, from a file opened for update
   or set by the application, with the tables built by the encoder, instead of
   reading past them (:issue:`892`, :issue:`927`)
