@@ -602,11 +602,12 @@ static int TIFFSeek(TIFF *tif, uint32_t row, uint16_t sample)
     }
 #endif
 
-    if (row < tif->tif_dir.td_row)
+    if (row < tif->tif_dir.td_row || (tif->tif_flags & TIFF_STRIPDECODED))
     {
         /*
-         * Moving backwards within the same strip: backup
-         * to the start and then decode forward (below).
+         * Moving backwards within the same strip, or reading a strip that
+         * a strip read has decoded: backup to the start and then decode
+         * forward (below).
          *
          * NB: If you're planning on lots of random access within a
          * strip, it's better to just read and decode the entire
@@ -841,7 +842,15 @@ tmsize_t TIFFReadEncodedStrip(TIFF *tif, uint32_t strip, void *buf,
         }
         return ((tmsize_t)(-1));
     }
-    if ((*tif->tif_decodestrip)(tif, (uint8_t *)buf, stripsize, plane) <= 0)
+    const int decoded =
+        (*tif->tif_decodestrip)(tif, (uint8_t *)buf, stripsize, plane);
+    /*
+     * The decode used up the strip's raw data but left td_row at the strip's
+     * first row, so a scanline read of the strip must start it again (#1166).
+     * Also after a failed decode, whose position in the data is unknown.
+     */
+    tif->tif_flags |= TIFF_STRIPDECODED;
+    if (decoded <= 0)
     {
         return ((tmsize_t)(-1));
     }
@@ -919,8 +928,15 @@ tmsize_t _TIFFReadEncodedStripAndAllocBuffer(TIFF *tif, uint32_t strip,
         return ((tmsize_t)(-1));
     }
 
-    if ((*tif->tif_decodestrip)(tif, (uint8_t *)*buf, this_stripsize, plane) <=
-        0)
+    const int decoded =
+        (*tif->tif_decodestrip)(tif, (uint8_t *)*buf, this_stripsize, plane);
+    /*
+     * The decode used up the strip's raw data but left td_row at the strip's
+     * first row, so a scanline read of the strip must start it again (#1166).
+     * Also after a failed decode, whose position in the data is unknown.
+     */
+    tif->tif_flags |= TIFF_STRIPDECODED;
+    if (decoded <= 0)
     {
         return ((tmsize_t)(-1));
     }
@@ -2109,7 +2125,8 @@ int TIFFReadBufferSetup(TIFF *tif, void *bp, tmsize_t size)
  * @ingroup libtiff_private_image_transfers
  *
  * Runs setupdecode once, validates strips-per-plane, sets current strip/row and
- * raw input state, then calls predecode for its plane. Predecode failure
+ * raw input state, clears TIFF_SCANLINESTRIP and TIFF_STRIPDECODED, then calls
+ * predecode for its plane. Predecode failure
  * invalidates current strip; other setup/state changes survive. Reads no strip
  * payload and allocates no raw buffer itself; when no data is loaded, the raw
  * byte count comes from TIFFGetStrileByteCount(), which may load deferred
@@ -2147,7 +2164,7 @@ static int TIFFStartStrip(TIFF *tif, uint32_t strip)
         return 0;
     }
     tif->tif_dir.td_curstrip = strip;
-    tif->tif_flags &= ~TIFF_SCANLINESTRIP;
+    tif->tif_flags &= ~(TIFF_SCANLINESTRIP | TIFF_STRIPDECODED);
     if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
                          td->td_rowsperstrip, &tif->tif_dir.td_row))
     {

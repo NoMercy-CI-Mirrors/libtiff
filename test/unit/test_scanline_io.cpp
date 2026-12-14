@@ -1623,4 +1623,285 @@ TEST(ScanlineIOGrowing, FailedGrowthKeepsThePendingStrip)
     EXPECT_EQ(back, std::vector<uint8_t>(16, 0x11));
 }
 
+/* ===================================================================
+ * TIFFReadScanline() after a strip decode of the same strip (#1166)
+ * =================================================================== */
+
+/*
+ * A strip decode used up the raw data of the strip, but left the current
+ * row at the strip's first row, so TIFFReadScanline() for a row of the same
+ * strip decoded on from the end of the data and failed.  The scanline read
+ * now starts the strip again, and returns the same rows as on a fresh
+ * handle.  TIFFCurrentRow() and TIFFCurrentStrip() report what they did
+ * before.
+ */
+enum class StripRead
+{
+    whole,   /* TIFFReadEncodedStrip(), size -1 */
+    sized,   /* TIFFReadEncodedStrip(), the strip size */
+    partial, /* TIFFReadEncodedStrip(), one row */
+    rgba     /* TIFFReadRGBAStrip(), which allocates the strip buffer */
+};
+
+/* The value TIFFCurrentStrip() reports before any strip is read. */
+constexpr uint32_t kNoStrip = static_cast<uint32_t>(-1);
+
+struct StripReadCase
+{
+    std::string label;
+    uint16_t compression;
+    uint16_t bitsPerSample;
+    StripRead read;
+};
+
+void PrintTo(const StripReadCase &c, std::ostream *os) { *os << c.label; }
+
+class ScanlineAfterStripRead : public ::testing::TestWithParam<StripReadCase>
+{
+};
+
+constexpr uint32_t kStripReadWidth = 16;
+constexpr uint32_t kStripReadRps = 8;
+constexpr uint32_t kStripReadLength = 2 * kStripReadRps;
+
+/* A two-strip greyscale image whose rows all differ. */
+void writeStripReadImage(MemoryTiff &mt, const StripReadCase &c)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("wl", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, c.compression), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kStripReadWidth), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kStripReadLength), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kStripReadRps), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, c.bitsPerSample), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK), 1);
+    std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(t)));
+    for (uint32_t row = 0; row < kStripReadLength; row++)
+    {
+        for (size_t i = 0; i < line.size(); i++)
+        {
+            line[i] = static_cast<uint8_t>(size_t{row} * 29u + i * 7u + 3u);
+        }
+        ASSERT_EQ(TIFFWriteScanline(t, line.data(), row, 0), 1) << row;
+    }
+    ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+}
+
+/* The rows of strip 1 as scanline reads of a fresh handle return them. */
+std::vector<std::vector<uint8_t>> referenceRows(MemoryTiff &mt)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    std::vector<std::vector<uint8_t>> rows;
+    if (tif == nullptr)
+    {
+        ADD_FAILURE() << "cannot open";
+        return rows;
+    }
+    std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(tif.get())));
+    for (uint32_t row = kStripReadRps; row < kStripReadLength; row++)
+    {
+        EXPECT_EQ(TIFFReadScanline(tif.get(), line.data(), row, 0), 1) << row;
+        rows.push_back(line);
+    }
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    return rows;
+}
+
+void readStrip1(TIFF *t, StripRead read)
+{
+    switch (read)
+    {
+        case StripRead::whole:
+        {
+            std::vector<uint8_t> strip(static_cast<size_t>(TIFFStripSize(t)));
+            ASSERT_EQ(TIFFReadEncodedStrip(t, 1, strip.data(), -1),
+                      static_cast<tmsize_t>(strip.size()));
+            break;
+        }
+        case StripRead::sized:
+        {
+            const tmsize_t size = TIFFStripSize(t);
+            std::vector<uint8_t> strip(static_cast<size_t>(size));
+            ASSERT_EQ(TIFFReadEncodedStrip(t, 1, strip.data(), size), size);
+            break;
+        }
+        case StripRead::partial:
+        {
+            const tmsize_t size = TIFFScanlineSize(t);
+            std::vector<uint8_t> strip(static_cast<size_t>(size));
+            ASSERT_EQ(TIFFReadEncodedStrip(t, 1, strip.data(), size), size);
+            break;
+        }
+        case StripRead::rgba:
+        {
+            std::vector<uint32_t> raster(size_t{kStripReadWidth} *
+                                         kStripReadRps);
+            ASSERT_EQ(TIFFReadRGBAStrip(t, kStripReadRps, raster.data()), 1);
+            break;
+        }
+    }
+}
+
+/*
+ * An uncompressed strip read of the whole strip into an unmapped file's
+ * caller buffer reads it directly, without the raw buffer: it changes no
+ * strip or row state.
+ */
+bool readsDirectly(const StripReadCase &c)
+{
+    return c.compression == COMPRESSION_NONE && c.read == StripRead::sized;
+}
+
+/*
+ * TIFFCurrentRow() after a strip read through the raw buffer: the strip's
+ * first row, except that the JPEG decoder counts the rows it decodes.
+ */
+uint32_t rowAfterStripRead(const StripReadCase &c)
+{
+    if (c.compression != COMPRESSION_JPEG)
+    {
+        return kStripReadRps;
+    }
+    return c.read == StripRead::partial ? kStripReadRps + 1 : kStripReadLength;
+}
+
+TEST_P(ScanlineAfterStripRead, EveryRowOfTheStripReads)
+{
+    const StripReadCase &c = GetParam();
+    if (!TIFFIsCODECConfigured(c.compression))
+    {
+        GTEST_SKIP() << "codec not configured";
+    }
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeStripReadImage(mt, c));
+    const auto expected = referenceRows(mt);
+    ASSERT_EQ(expected.size(), size_t{kStripReadRps});
+
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(readStrip1(t, c.read));
+    /* The strip read leaves the strip's first row current, as before. */
+    EXPECT_EQ(TIFFCurrentStrip(t), readsDirectly(c) ? kNoStrip : 1u);
+    EXPECT_EQ(TIFFCurrentRow(t),
+              readsDirectly(c) ? kNoRow : rowAfterStripRead(c));
+    std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(t)));
+    for (uint32_t i = 0; i < kStripReadRps; i++)
+    {
+        ASSERT_EQ(TIFFReadScanline(t, line.data(), kStripReadRps + i, 0), 1)
+            << "row " << kStripReadRps + i;
+        EXPECT_EQ(line, expected[i]) << "row " << kStripReadRps + i;
+    }
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+}
+
+/*
+ * After a scanline read, the strip read reports the row as above, or leaves
+ * the row after the scanline when it reads the strip directly, as before;
+ * the strip's rows then read again from its first.
+ */
+TEST_P(ScanlineAfterStripRead, ScanlineBeforeTheStripRead)
+{
+    const StripReadCase &c = GetParam();
+    if (!TIFFIsCODECConfigured(c.compression))
+    {
+        GTEST_SKIP() << "codec not configured";
+    }
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeStripReadImage(mt, c));
+    const auto expected = referenceRows(mt);
+    ASSERT_EQ(expected.size(), size_t{kStripReadRps});
+
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(t)));
+    ASSERT_EQ(TIFFReadScanline(t, line.data(), kStripReadRps, 0), 1);
+    ASSERT_NO_FATAL_FAILURE(readStrip1(t, c.read));
+    EXPECT_EQ(TIFFCurrentStrip(t), 1u);
+    EXPECT_EQ(TIFFCurrentRow(t),
+              readsDirectly(c) ? kStripReadRps + 1 : rowAfterStripRead(c));
+    for (uint32_t i = 0; i < kStripReadRps; i++)
+    {
+        ASSERT_EQ(TIFFReadScanline(t, line.data(), kStripReadRps + i, 0), 1)
+            << "row " << kStripReadRps + i;
+        EXPECT_EQ(line, expected[i]) << "row " << kStripReadRps + i;
+    }
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+}
+
+/* Uncompressed data can start at any row of the strip. */
+TEST(ScanlineAfterStripReadNone, MiddleRowReads)
+{
+    const StripReadCase c{"None", COMPRESSION_NONE, 8, StripRead::whole};
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeStripReadImage(mt, c));
+    const auto expected = referenceRows(mt);
+    ASSERT_EQ(expected.size(), size_t{kStripReadRps});
+
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(t)));
+    for (uint32_t i : {5u, 7u, 1u})
+    {
+        ASSERT_NO_FATAL_FAILURE(readStrip1(t, StripRead::whole));
+        ASSERT_EQ(TIFFReadScanline(t, line.data(), kStripReadRps + i, 0), 1)
+            << "row " << kStripReadRps + i;
+        EXPECT_EQ(line, expected[i]) << "row " << kStripReadRps + i;
+    }
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+}
+
+std::vector<StripReadCase> stripReadCases()
+{
+    const struct
+    {
+        const char *name;
+        uint16_t compression;
+        uint16_t bitsPerSample;
+    } codecs[] = {
+        {"None", COMPRESSION_NONE, 8},
+        {"PackBits", COMPRESSION_PACKBITS, 8},
+        {"Lzw", COMPRESSION_LZW, 8},
+        {"AdobeDeflate", COMPRESSION_ADOBE_DEFLATE, 8},
+        {"Lzma", COMPRESSION_LZMA, 8},
+        {"Zstd", COMPRESSION_ZSTD, 8},
+        {"Fax3", COMPRESSION_CCITTFAX3, 1},
+        {"Fax4", COMPRESSION_CCITTFAX4, 1},
+        {"Jpeg", COMPRESSION_JPEG, 8},
+    };
+    const struct
+    {
+        const char *name;
+        StripRead read;
+    } reads[] = {{"Whole", StripRead::whole},
+                 {"Sized", StripRead::sized},
+                 {"Partial", StripRead::partial},
+                 {"Rgba", StripRead::rgba}};
+    std::vector<StripReadCase> cases;
+    for (const auto &codec : codecs)
+    {
+        for (const auto &read : reads)
+        {
+            cases.push_back({std::string(codec.name) + read.name,
+                             codec.compression, codec.bitsPerSample,
+                             read.read});
+        }
+    }
+    return cases;
+}
+
+INSTANTIATE_TEST_SUITE_P(ScanlineIO, ScanlineAfterStripRead,
+                         ::testing::ValuesIn(stripReadCases()),
+                         [](const ::testing::TestParamInfo<StripReadCase> &i)
+                         { return i.param.label; });
+
 } // namespace

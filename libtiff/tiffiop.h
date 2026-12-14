@@ -500,6 +500,16 @@ struct tiff
  */
 #define TIFF_NOREADRAW 0x20000U
 /**
+ * @brief Mark a current strip whose data a strip read has decoded.
+ * @ingroup libtiff_private_state
+ *
+ * Set by TIFFReadEncodedStrip() and _TIFFReadEncodedStripAndAllocBuffer()
+ * after the decode, which uses up the strip's raw data; cleared by
+ * TIFFStartStrip().  TIFFSeek() then starts the strip again for a scanline
+ * read of one of its rows.
+ */
+#define TIFF_STRIPDECODED 0x40000U
+/**
  * @brief Mark the BigTIFF file format.
  * @ingroup libtiff_private_state
  */

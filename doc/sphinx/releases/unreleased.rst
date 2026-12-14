@@ -599,6 +599,10 @@ Bug fixes:
   sized for the old geometry, now makes the read fail with "Image geometry
   was changed after decoding started" (:issue:`904`, :issue:`1109`)
 
+* TIFFReadScanline(): read a row of the strip that TIFFReadEncodedStrip() or
+  TIFFReadRGBAStrip() has just decoded by starting the strip again, instead
+  of decoding on from the end of its data and failing (:issue:`1166`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
