@@ -135,7 +135,11 @@ the suite which owns it.  The suites follow these conventions:
   library does now, so that a refactoring which changes it is noticed.
   Where the behaviour is surprising, the test says so in a comment.  A
   suspected bug is reported, and is not silently encoded as expected
-  behaviour.
+  behaviour.  Where the current output is wrong, do not compare it byte
+  for byte or pixel for pixel: check only what is correct (the structure
+  and the metadata), say in a comment what is wrong and which issue
+  reports it, and file one issue for each distinct defect.  The merge
+  request which fixes the defect then adds the full check.
 - Files are created in memory with ``MemoryTiff``, and diagnostics are
   captured with ``ErrorCapture`` (see `Test fixtures`_).  Only the tests of
   the file-based interfaces, such as ``TIFFOpen()``, use temporary files.
@@ -277,6 +281,37 @@ compare decoded images exactly or within a pinned tolerance, and
 ``directoryCount()`` counts directories.  Output files follow the
 ``<suite>_<test>_...`` naming convention so that parallel test runs do
 not collide, and are removed when each test ends.
+
+Register each output file with ``ScratchFiles`` (``test/unit/tool_cli.h``),
+which removes any file left under the name by an earlier run, so that a
+check that the output was not created cannot pass on a stale file, and
+removes every registered file however the test ends.  ``make distcheck``
+fails if a test leaves files in the build tree.  It also builds from a
+read-only copy of the source tree, so a copy of a distributed test image
+(for example, made with ``std::filesystem::copy_file()``) is read-only
+too: a test that lets a tool modify the copy must first add write
+permission to it, as ``test_tool_tiffset.cpp`` does.
+
+Portability of test code
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+The tests are compiled with the same warning options as the library,
+with warnings treated as errors, by several compilers, in both the Debug
+and the Release configuration, and are checked with clang-tidy (see
+``AGENTS.md`` for the differences between them which most often fail
+CI).  In particular:
+
+- Build the tests in both configurations before submitting them.  At
+  ``-O3``, GCC reports false ``-Wstringop-overflow`` and ``-Warray-bounds``
+  warnings inside libstdc++ when a ``std::vector`` is grown with
+  ``resize()`` or ``insert()``; create the vector at its final size and
+  copy into it instead.
+- Check new test files with clang-tidy as well as the library sources;
+  the CI job checks ``test/unit/`` with the same configuration.
+- Expected values computed by a script or by hand must be rounded exactly
+  as the library rounds them.  For example, converting an integer
+  quotient to ``float`` through ``double`` rounds twice, and can differ in
+  the last bit from the library's single rounding.
 
 Valgrind
 ~~~~~~~~
