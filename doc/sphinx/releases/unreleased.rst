@@ -259,6 +259,13 @@ Bug fixes:
   built, instead of returning a curve too short for the current
   BitsPerSample (:issue:`1156`)
 
+* TIFFGetField(DataType), TIFFGetFieldDefaulted(DataType): fail for the
+  complex sample formats, which have no DataType value, instead of returning 1
+  without writing the output, or with a value that is not a DataType
+  (:issue:`1152`).  The defaulted get now maps SampleFormat as TIFFGetField()
+  does: with SampleFormat unset it gives DATATYPE_UINT (2) rather than
+  DATATYPE_VOID (0)
+
 * JPEG: replace JPEGTables shorter than 8 bytes, from a file opened for update
   or set by the application, with the tables built by the encoder, instead of
   reading past them (:issue:`892`, :issue:`927`)

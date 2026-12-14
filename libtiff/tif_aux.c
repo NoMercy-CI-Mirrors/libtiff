@@ -598,8 +598,17 @@ int TIFFVGetFieldDefaulted(TIFF *tif, uint32_t tag, va_list ap)
             *va_arg(ap, uint32_t *) = td->td_tiledepth;
             return (1);
         case TIFFTAG_DATATYPE:
-            *va_arg(ap, uint16_t *) = (uint16_t)(td->td_sampleformat - 1);
+        {
+            /* As TIFFGetField(): the same mapping from SampleFormat, and no
+             * value for the complex formats (#1152). */
+            uint16_t datatype;
+            if (!_TIFFSampleFormatToDataType(td->td_sampleformat, &datatype))
+            {
+                return (0);
+            }
+            *va_arg(ap, uint16_t *) = datatype;
             return (1);
+        }
         case TIFFTAG_SAMPLEFORMAT:
             *va_arg(ap, uint16_t *) = td->td_sampleformat;
             return (1);

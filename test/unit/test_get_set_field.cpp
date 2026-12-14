@@ -1990,6 +1990,43 @@ TEST(GetSetFieldLimits, SampleValueAllocationFailureLeavesTagUnset)
 }
 
 /*
+ * The complex sample formats have no DataType value: the get and the
+ * defaulted get fail, leaving the output untouched, rather than returning 1
+ * without writing it or with a value that is not a DataType (#1152). The
+ * defaulted get uses the same mapping as the get: with SampleFormat unset it
+ * gives DATATYPE_UINT for the default SampleFormat, not DATATYPE_VOID.
+ */
+TEST_F(GetSetField, DataTypeOfComplexSampleFormatFails)
+{
+    /* DATATYPE_* are defined only in tif_dir.c. */
+    constexpr uint16_t kDataTypeUint = 2;
+    constexpr uint16_t kDataTypeIeeefp = 3;
+    uint16_t v = kPoison16;
+    EXPECT_EQ(TIFFGetField(tif(), TIFFTAG_DATATYPE, &v), 0);
+    ASSERT_EQ(TIFFGetFieldDefaulted(tif(), TIFFTAG_DATATYPE, &v), 1);
+    EXPECT_EQ(v, kDataTypeUint);
+
+    for (const uint16_t format : {uint16_t{SAMPLEFORMAT_COMPLEXINT},
+                                  uint16_t{SAMPLEFORMAT_COMPLEXIEEEFP}})
+    {
+        SCOPED_TRACE(::testing::Message() << "SampleFormat " << format);
+        ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_SAMPLEFORMAT, format), 1);
+        v = kPoison16;
+        EXPECT_EQ(TIFFGetField(tif(), TIFFTAG_DATATYPE, &v), 0);
+        EXPECT_EQ(v, kPoison16);
+        EXPECT_EQ(TIFFGetFieldDefaulted(tif(), TIFFTAG_DATATYPE, &v), 0);
+        EXPECT_EQ(v, kPoison16);
+    }
+    ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_SAMPLEFORMAT,
+                           uint16_t{SAMPLEFORMAT_IEEEFP}),
+              1);
+    v = kPoison16;
+    ASSERT_EQ(TIFFGetField(tif(), TIFFTAG_DATATYPE, &v), 1);
+    EXPECT_EQ(v, kDataTypeIeeefp);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+/*
  * The default TransferFunction follows the current BitsPerSample: a default
  * built for an earlier value is built again, so a caller reading
  * 1 << BitsPerSample entries stays inside it (#1156). For one colour sample

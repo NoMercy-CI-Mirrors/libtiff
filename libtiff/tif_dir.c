@@ -2032,6 +2032,27 @@ int TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                : 0;
 }
 
+int _TIFFSampleFormatToDataType(uint16_t sampleformat, uint16_t *datatype)
+{
+    switch (sampleformat)
+    {
+        case SAMPLEFORMAT_UINT:
+            *datatype = DATATYPE_UINT;
+            return 1;
+        case SAMPLEFORMAT_INT:
+            *datatype = DATATYPE_INT;
+            return 1;
+        case SAMPLEFORMAT_IEEEFP:
+            *datatype = DATATYPE_IEEEFP;
+            return 1;
+        case SAMPLEFORMAT_VOID:
+            *datatype = DATATYPE_VOID;
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 /**
  * @brief Implement core and generic custom-tag queries.
  * @ingroup libtiff_private_tag_access
@@ -2230,24 +2251,18 @@ static int _TIFFVGetField(TIFF *tif, uint32_t tag, va_list ap)
             *va_arg(ap, uint32_t *) = td->td_tiledepth;
             break;
         case TIFFTAG_DATATYPE:
-            switch (td->td_sampleformat)
+        {
+            uint16_t datatype;
+            /* The complex sample formats have no DataType value: fail
+             * rather than succeed without writing the output (#1152). */
+            if (!_TIFFSampleFormatToDataType(td->td_sampleformat, &datatype))
             {
-                case SAMPLEFORMAT_UINT:
-                    *va_arg(ap, uint16_t *) = DATATYPE_UINT;
-                    break;
-                case SAMPLEFORMAT_INT:
-                    *va_arg(ap, uint16_t *) = DATATYPE_INT;
-                    break;
-                case SAMPLEFORMAT_IEEEFP:
-                    *va_arg(ap, uint16_t *) = DATATYPE_IEEEFP;
-                    break;
-                case SAMPLEFORMAT_VOID:
-                    *va_arg(ap, uint16_t *) = DATATYPE_VOID;
-                    break;
-                default:
-                    break;
+                ret_val = 0;
+                break;
             }
+            *va_arg(ap, uint16_t *) = datatype;
             break;
+        }
         case TIFFTAG_SAMPLEFORMAT:
             *va_arg(ap, uint16_t *) = td->td_sampleformat;
             break;

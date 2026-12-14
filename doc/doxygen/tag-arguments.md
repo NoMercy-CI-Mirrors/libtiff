@@ -51,7 +51,7 @@ pointers identify writable non-NULL output slots. Returned arrays are read-only.
 | SMINSAMPLEVALUE, SMAXSAMPLEVALUE | double, or double* in PERSAMPLE_MULTI mode | double*, or double** in PERSAMPLE_MULTI mode | Array length SamplesPerPixel; default scalar mode repeats the setter value and returns the minimum/maximum over the stored array |
 | STRIPOFFSETS/TILEOFFSETS, STRIPBYTECOUNTS/TILEBYTECOUNTS | Not a core setter | const uint64_t** | Entire logical strile array; getter may load/allocate it; use the per-strile accessors for lazy access |
 | MATTEING (obsolete) | u16 boolean | uint16_t* | Compatibility view of a single associated-alpha extra sample |
-| DATATYPE (obsolete) | u16 legacy code | uint16_t* | Compatibility conversion to/from SampleFormat; getter does not fill output for unsupported complex formats |
+| DATATYPE (obsolete) | u16 legacy code | uint16_t* | Compatibility conversion to/from SampleFormat; the getter and the default fail for the complex formats, which have no DataType value |
 | PERSAMPLE (pseudo-tag) | u16 control | Not a core getter | PERSAMPLE_MULTI selects per-sample SMin/SMax arrays; any other value selects scalar mode |
 
 The **ordinary** stored TransferFunction getter always consumes three output
@@ -144,12 +144,10 @@ YCbCrSubSampling/Positioning, WhitePoint, TransferFunction, and
 ReferenceBlackWhite. Other absent tags return zero. Predictor needs configured
 predictor state. YCbCrCoefficients/WhitePoint defaults return static borrowed
 float arrays of three/two elements; no ownership transfers. DataType's fallback
-uses SampleFormat minus one, which does not reproduce the ordinary legacy
-mapping for all formats. These implementation differences are recorded for
-review without changing behaviour in this documentation pass.
+uses the ordinary mapping from the current SampleFormat, and fails for the
+complex formats.
 
-Return one is the normal criterion for using outputs, but the obsolete DATATYPE
-complex-format case above illustrates why tag-specific qualifications matter.
+Return one is the normal criterion for using outputs.
 Neither a successful query nor a default means the tag was physically stored
 in the file. No generic call validates arbitrary pointer capacity or promises
 rollback. Consult @ref directories and each canonical function contract for
