@@ -3093,6 +3093,389 @@ TEST_F(Jpeg, SeparateShortStripsAreFullyWritten12Bit)
     checkSeparateShortStrip(12);
 }
 
+TEST_F(Jpeg, ModeSwitchEncodeSetupFailureIsRejectedAndNotBypassed)
+{
+    /* Switching from decoding to encoding on an "r+" handle invokes
+     * tif_setupencode() from JPEGPreEncode() while TIFF_CODERSETUP is
+     * already set.  If setup fails (here because RowsPerStrip = 4 is
+     * smaller than ImageLength = 16 and not a multiple of 8), pre-encode
+     * must return an error without continuing into libjpeg, and must clear
+     * TIFF_CODERSETUP so a subsequent write does not skip setup. */
+    constexpr uint32_t kWidth = 16;
+    constexpr uint32_t kRowsPerStrip = 4;
+    constexpr uint32_t kLength = 16;
+
+    MemoryTiff stripSource;
+    writeGreyJpeg(stripSource, "wl", kWidth, kRowsPerStrip, kRowsPerStrip,
+                  greyRamp(kWidth, kRowsPerStrip), -1, 0);
+    const std::vector<uint8_t> stripBytes = rawStrip0(stripSource);
+    ASSERT_FALSE(stripBytes.empty());
+
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t off = raw.addData(stripBytes.data(), stripBytes.size());
+    const uint32_t off32 = static_cast<uint32_t>(off);
+    const uint32_t cnt32 = static_cast<uint32_t>(stripBytes.size());
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {kWidth}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {kLength}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_JPEG}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {off32, off32, off32, off32}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {kRowsPerStrip}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {cnt32, cnt32, cnt32, cnt32}),
+    });
+
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+
+    const tmsize_t stripSize = TIFFStripSize(tif.get());
+    ASSERT_EQ(stripSize, static_cast<tmsize_t>(kWidth * kRowsPerStrip));
+    std::vector<uint8_t> buf(static_cast<size_t>(stripSize), 0);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, buf.data(), stripSize),
+              stripSize);
+    ASSERT_TRUE(cap.errors().empty());
+
+    auto countDiag =
+        [&](const char *module, std::initializer_list<std::string> phrases)
+    {
+        size_t n = 0;
+        for (const auto &e : cap.errors())
+        {
+            if (isDiag(e, module, phrases))
+            {
+                n++;
+            }
+        }
+        return n;
+    };
+
+    /* First write switches decode -> encode: setup must fail cleanly without
+     * continuing into libjpeg with an unset destination manager. */
+    EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, buf.data(), stripSize),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(countDiag("JPEGSetupEncode", {"RowsPerStrip", "multiple of 8"}),
+              1u);
+    EXPECT_EQ(countDiag("JPEGLib", {}), 0u);
+
+    /* Second write must re-run setup rather than bypassing it with a
+     * half-initialised compressor left behind by the first failure. */
+    EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, buf.data(), stripSize),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(countDiag("JPEGSetupEncode", {"RowsPerStrip", "multiple of 8"}),
+              2u);
+    EXPECT_EQ(countDiag("JPEGLib", {}), 0u);
+}
+
+TEST_F(Jpeg, ModeSwitchDecodeSetupFailureIsRejectedAndNotBypassed)
+{
+    /* Switching from encoding to decoding on a "w+" handle invokes
+     * tif_setupdecode() from JPEGPreDecode() while TIFF_CODERSETUP is
+     * already set.  A full JPEG frame stored in JPEGTables is ignored by
+     * JPEGSetupEncode() (non-zero prefix) but rejected by JPEGSetupDecode()
+     * with "Bogus JPEGTables field" while leaving the tables source manager
+     * installed.  Pre-decode must return an error and clear TIFF_CODERSETUP
+     * so neither call decodes from the tables buffer or skips setup. */
+    constexpr uint32_t kDim = 16;
+
+    MemoryTiff frameSource;
+    writeGreyJpeg(frameSource, "wl", kDim, kDim, kDim, greyRamp(kDim, kDim), -1,
+                  0);
+    const std::vector<uint8_t> fullFrame = rawStrip0(frameSource);
+    ASSERT_FALSE(fullFrame.empty());
+
+    MemoryTiff mem;
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("w+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setGreyFields(tif.get(), kDim, kDim, kDim));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEGTABLES,
+                           static_cast<uint32_t>(fullFrame.size()),
+                           fullFrame.data()),
+              1);
+
+    std::vector<uint8_t> pixels = greyRamp(kDim, kDim);
+    const tmsize_t stripSize = static_cast<tmsize_t>(pixels.size());
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, pixels.data(), stripSize),
+              stripSize);
+    ASSERT_TRUE(cap.errors().empty());
+
+    auto countBogus = [&]()
+    {
+        size_t n = 0;
+        for (const auto &e : cap.errors())
+        {
+            if (isDiag(e, "JPEGSetupDecode", {"Bogus JPEGTables field"}))
+            {
+                n++;
+            }
+        }
+        return n;
+    };
+
+    std::vector<uint8_t> out(static_cast<size_t>(stripSize), 0xCC);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), stripSize),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(countBogus(), 1u);
+
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), stripSize),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(countBogus(), 2u);
+}
+
+TEST_F(Jpeg, ModeSwitchDecodeAndEncodeSucceedsOnUpdateHandle)
+{
+    /* Valid decode -> encode -> decode switching on an 8-bit "r+" handle
+     * succeeds without diagnostics and reads back the updated strip. */
+    constexpr uint32_t kDim = 16;
+    const std::vector<uint8_t> original = greyRamp(kDim, kDim);
+    std::vector<uint8_t> updated(original.size());
+    for (size_t i = 0; i < original.size(); i++)
+    {
+        updated[i] = static_cast<uint8_t>(255u - original[i]);
+    }
+
+    MemoryTiff mem;
+    writeGreyJpeg(mem, "wl", kDim, kDim, kDim, original, -1, 0);
+
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEGTABLESMODE, 0), 1);
+
+    const tmsize_t stripSize = static_cast<tmsize_t>(original.size());
+    std::vector<uint8_t> out(original.size(), 0);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), stripSize),
+              stripSize);
+    EXPECT_LE(maxAbsDiff(out, original), kGreyTolerance);
+
+    std::vector<uint8_t> writeBuf = updated;
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, writeBuf.data(), stripSize),
+              stripSize);
+
+    std::fill(out.begin(), out.end(), 0);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), stripSize),
+              stripSize);
+    EXPECT_LE(maxAbsDiff(out, updated), kGreyTolerance);
+    EXPECT_TRUE(cap.errors().empty());
+}
+
+TEST_F(Jpeg, ModeSwitchEncodeTo12BitReinitializesCodec)
+{
+#ifndef TIFFTEST_HAVE_JPEG12
+    GTEST_SKIP() << "12-bit JPEG not built";
+#else
+    /* 8-bit decode -> 12-bit encode -> 12-bit decode on "r+".
+     * JPEGPreEncode() runs in the 8-bit translation unit with
+     * TIFF_CODERSETUP set; JPEGSetupEncode() must destroy the 8-bit
+     * decompressor before TIFFReInitJPEG_12() and JPEGPreEncode() must
+     * delegate to the 12-bit pre-encode handler. */
+    constexpr uint32_t kDim = 16;
+    const tmsize_t stripSize12 = static_cast<tmsize_t>(kDim * kDim * 3 / 2);
+
+    MemoryTiff mem;
+    writeGreyJpeg(mem, "wl", kDim, kDim, kDim, greyRamp(kDim, kDim), -1, 0);
+
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+
+    std::vector<uint8_t> out8(kDim * kDim, 0);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out8.data(),
+                                   static_cast<tmsize_t>(out8.size())),
+              static_cast<tmsize_t>(out8.size()));
+
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, 12), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEGTABLESMODE, 0), 1);
+
+    std::vector<unsigned char> in12(static_cast<size_t>(stripSize12), 0);
+    for (tmsize_t i = 0; i < stripSize12 * 2 / 3; i++)
+    {
+        putSample12(in12.data(), i, kJ12Value);
+    }
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, in12.data(), stripSize12),
+              stripSize12);
+
+    std::vector<unsigned char> out12(static_cast<size_t>(stripSize12), 0);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out12.data(), stripSize12),
+              stripSize12);
+    for (tmsize_t i = 0; i < stripSize12 * 2 / 3; i++)
+    {
+        ASSERT_EQ(getSample12(out12.data(), i), kJ12Value) << "sample " << i;
+    }
+    EXPECT_TRUE(cap.errors().empty());
+#endif
+}
+
+TEST_F(Jpeg, ModeSwitchDecodeTo12BitReinitializesCodec)
+{
+#ifndef TIFFTEST_HAVE_JPEG12
+    GTEST_SKIP() << "12-bit JPEG not built";
+#else
+    /* 8-bit encode -> 12-bit decode on "r+".  Keep scanlinesize unchanged
+     * (24 bytes: 24x8-bit vs 16x12-bit) and flush the updated strile arrays
+     * with TIFFForceStrileArrayWriting(), which clears TIFF_BEENWRITING while
+     * leaving TIFF_CODERSETUP set; JPEGPreDecode() in the 8-bit translation
+     * unit must destroy the 8-bit compressor before TIFFReInitJPEG_12() and
+     * delegate to the 12-bit pre-decode handler. */
+    constexpr uint32_t kDim = 16;
+    const tmsize_t stripSize12 = static_cast<tmsize_t>(kDim * kDim * 3 / 2);
+
+    MemoryTiff src12;
+    {
+        ErrorCapture cap;
+        TiffPtr tif = adopt(src12.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, kDim), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, kDim), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, 12), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_PHOTOMETRIC,
+                               PHOTOMETRIC_MINISBLACK),
+                  1);
+        ASSERT_EQ(
+            TIFFSetField(tif.get(), TIFFTAG_COMPRESSION, COMPRESSION_JPEG), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, kDim), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEGTABLESMODE, 0), 1);
+        std::vector<unsigned char> in12(static_cast<size_t>(stripSize12), 0);
+        for (tmsize_t i = 0; i < stripSize12 * 2 / 3; i++)
+        {
+            putSample12(in12.data(), i, kJ12Value);
+        }
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, in12.data(), stripSize12),
+                  stripSize12);
+    }
+    std::vector<uint8_t> raw12 = rawStrip0(src12);
+    ASSERT_FALSE(raw12.empty());
+
+    MemoryTiff mem;
+    writeGreyJpeg(mem, "wl", 24, kDim * 2, kDim, greyRamp(24, kDim * 2), -1, 0);
+
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEGTABLESMODE, 0), 1);
+
+    std::vector<uint8_t> strip8 = greyRamp(24, kDim);
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, strip8.data(),
+                                    static_cast<tmsize_t>(strip8.size())),
+              static_cast<tmsize_t>(strip8.size()));
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 1, raw12.data(),
+                                static_cast<tmsize_t>(raw12.size())),
+              static_cast<tmsize_t>(raw12.size()));
+    ASSERT_EQ(TIFFForceStrileArrayWriting(tif.get()), 1);
+
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, kDim), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, 12), 1);
+
+    std::vector<unsigned char> out12(static_cast<size_t>(stripSize12), 0);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 1, out12.data(), stripSize12),
+              stripSize12);
+    for (tmsize_t i = 0; i < stripSize12 * 2 / 3; i++)
+    {
+        ASSERT_EQ(getSample12(out12.data(), i), kJ12Value) << "sample " << i;
+    }
+    EXPECT_TRUE(cap.errors().empty());
+#endif
+}
+
+TEST_F(Jpeg, ModeSwitchEncodeTo16BitReinitializesCodec)
+{
+#ifndef TIFFTEST_HAVE_JPEG16
+    GTEST_SKIP() << "16-bit lossless JPEG not built";
+#else
+    /* 8-bit decode -> 16-bit lossless encode -> 16-bit decode on "r+". */
+    constexpr uint32_t kDim = 16;
+    const Layout16 layout = {
+        kDim, kDim, 1, PHOTOMETRIC_MINISBLACK, PLANARCONFIG_CONTIG, kDim, 0, 0};
+    const std::vector<uint16_t> expected16 = strile16(layout, 0);
+    const tmsize_t stripSize16 =
+        static_cast<tmsize_t>(expected16.size() * sizeof(uint16_t));
+
+    MemoryTiff mem;
+    writeGreyJpeg(mem, "wl", kDim, kDim, kDim, greyRamp(kDim, kDim), -1, 0);
+
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+
+    std::vector<uint8_t> out8(kDim * kDim, 0);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out8.data(),
+                                   static_cast<tmsize_t>(out8.size())),
+              static_cast<tmsize_t>(out8.size()));
+
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, 16), 1);
+
+    std::vector<uint16_t> in16 = expected16;
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, in16.data(), stripSize16),
+              stripSize16);
+
+    std::vector<uint16_t> out16(expected16.size(), 0);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out16.data(), stripSize16),
+              stripSize16);
+    EXPECT_EQ(out16, expected16);
+    EXPECT_TRUE(cap.errors().empty());
+#endif
+}
+
+TEST_F(Jpeg, ModeSwitchDecodeTo16BitReinitializesCodec)
+{
+#ifndef TIFFTEST_HAVE_JPEG16
+    GTEST_SKIP() << "16-bit lossless JPEG not built";
+#else
+    /* 8-bit encode -> 16-bit lossless decode on "r+" (scanlinesize = 32 bytes:
+     * 32x8-bit vs 16x16-bit). */
+    constexpr uint32_t kDim = 16;
+    const Layout16 layout = {
+        kDim, kDim, 1, PHOTOMETRIC_MINISBLACK, PLANARCONFIG_CONTIG, kDim, 0, 0};
+    const std::vector<uint16_t> expected16 = strile16(layout, 0);
+    const tmsize_t stripSize16 =
+        static_cast<tmsize_t>(expected16.size() * sizeof(uint16_t));
+
+    MemoryTiff src16;
+    {
+        ErrorCapture cap;
+        TiffPtr tif = adopt(src16.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(setFields16(tif.get(), layout));
+        ASSERT_NO_FATAL_FAILURE(writeOneStrip16(tif.get(), layout));
+    }
+    std::vector<uint8_t> raw16 = rawStrip16(src16, 0);
+    ASSERT_FALSE(raw16.empty());
+
+    MemoryTiff mem;
+    writeGreyJpeg(mem, "wl", 32, kDim * 2, kDim, greyRamp(32, kDim * 2), -1, 0);
+
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEGTABLESMODE, 0), 1);
+
+    std::vector<uint8_t> strip8 = greyRamp(32, kDim);
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, strip8.data(),
+                                    static_cast<tmsize_t>(strip8.size())),
+              static_cast<tmsize_t>(strip8.size()));
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 1, raw16.data(),
+                                static_cast<tmsize_t>(raw16.size())),
+              static_cast<tmsize_t>(raw16.size()));
+    ASSERT_EQ(TIFFForceStrileArrayWriting(tif.get()), 1);
+
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, kDim), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, 16), 1);
+
+    std::vector<uint16_t> out16(expected16.size(), 0);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 1, out16.data(), stripSize16),
+              stripSize16);
+    EXPECT_EQ(out16, expected16);
+    EXPECT_TRUE(cap.errors().empty());
+#endif
+}
+
 /* ported from test/test_ojpeg_short_scanlines.c
  *
  * OJPEG cases live in the JPEG suite (planning ruling): a whole suite for
