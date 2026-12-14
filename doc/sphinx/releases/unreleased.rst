@@ -245,6 +245,11 @@ Bug fixes:
   one below it.  These errors now go to the handle's error handler.  XPosition
   and YPosition still fail the directory write for NaN, as before
 
+* TIFFGetFieldDefaulted(): give TIFFGetField() its own copy of the argument
+  list, so that the default is written through the caller's pointer when a
+  tag method consumed arguments before failing; and TIFFSetField(): do not end
+  the argument list a second time (:issue:`1161`)
+
 * JPEG: replace JPEGTables shorter than 8 bytes, from a file opened for update
   or set by the application, with the tables built by the encoder, instead of
   reading past them (:issue:`892`, :issue:`927`)

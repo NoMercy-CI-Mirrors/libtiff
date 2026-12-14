@@ -476,8 +476,15 @@ int TIFFVGetFieldDefaulted(TIFF *tif, uint32_t tag, va_list ap)
 {
     static const char module[] = "TIFFVGetFieldDefaulted";
     TIFFDirectory *td = &tif->tif_dir;
+    va_list ap_copy;
+    int status;
 
-    if (TIFFVGetField(tif, tag, ap))
+    /* A tag method may consume arguments before returning zero, so the
+     * defaults below must read from the caller's untouched list (#1161). */
+    va_copy(ap_copy, ap);
+    status = TIFFVGetField(tif, tag, ap_copy);
+    va_end(ap_copy);
+    if (status)
     {
         return (1);
     }

@@ -703,7 +703,7 @@ static void ReleaseCompressionScheme(TIFF *tif)
  * See @ref tag_arguments for exact promoted values, counts, array lengths,
  * and exceptions. Changes update memory and dirty/field bits; file-
  * directory persistence requires a later write/flush. An unregistered tag
- * returns zero silently (and without va_end); registration and mutability
+ * returns zero silently; registration and mutability
  * are diagnosed by OkToChangeTag() in TIFFVSetField(), not here. Codec
  * selection may clean up and
  * reinitialise codec state. Core setters copy arrays/strings without taking
@@ -731,9 +731,9 @@ static void ReleaseCompressionScheme(TIFF *tif)
  * locking.
  * @param[in] tag Registered core/custom tag number.
  * @param[in,out] ap Borrowed promoted value list; see @ref tag_arguments.
- * The helper traverses the supplied list and calls va_end(ap) on its
- * normal and value-error exit paths, but not on the early unregistered-tag
- * return; pass a dedicated copy when retaining another traversal.
+ * The helper traverses the supplied list but never calls va_end(ap): the
+ * caller that started or copied the list ends it (#1161). Pass a dedicated
+ * copy when retaining another traversal.
  * @return One when accepted, zero on detected failure; unchecked copy
  * failures may still return one.
  */
@@ -1844,14 +1844,12 @@ end:
     {
         _TIFFfreeExt(tif, old_custom_value);
     }
-    va_end(ap);
     return (status);
 badvalue:
 {
     const TIFFField *fip2 = TIFFFieldWithTag(tif, tag);
     TIFFErrorExtR(tif, module, "%s: Bad value %" PRIu32 " for \"%s\" tag",
                   tif->tif_name, v, fip2 ? fip2->field_name : "Unknown");
-    va_end(ap);
 }
     return (0);
 badvalue32:
@@ -1859,7 +1857,6 @@ badvalue32:
     const TIFFField *fip2 = TIFFFieldWithTag(tif, tag);
     TIFFErrorExtR(tif, module, "%s: Bad value %" PRIu32 " for \"%s\" tag",
                   tif->tif_name, v32, fip2 ? fip2->field_name : "Unknown");
-    va_end(ap);
 }
     return (0);
 badvaluedouble:
@@ -1867,7 +1864,6 @@ badvaluedouble:
     const TIFFField *fip2 = TIFFFieldWithTag(tif, tag);
     TIFFErrorExtR(tif, module, "%s: Bad value %f for \"%s\" tag", tif->tif_name,
                   dblval, fip2 ? fip2->field_name : "Unknown");
-    va_end(ap);
 }
     return (0);
 badvalueifd8long8:
@@ -1890,7 +1886,6 @@ badvalueifd8long8:
     {
         _TIFFfreeExt(tif, old_custom_value);
     }
-    va_end(ap);
 }
     return (0);
 } /*-- _TIFFVSetField() --*/

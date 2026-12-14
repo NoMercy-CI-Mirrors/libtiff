@@ -1989,4 +1989,52 @@ TEST(GetSetFieldLimits, SampleValueAllocationFailureLeavesTagUnset)
     EXPECT_EQ(stored[1], 4.0);
 }
 
+TIFFVGetMethod g_parentVGet = nullptr;
+int g_consumedResolutionUnit = 0;
+
+/*
+ * A vgetfield override that consumes the output pointer for ResolutionUnit
+ * and then reports the tag as unset, delegating every other tag.
+ */
+int consumingVGet(TIFF *tif, uint32_t tag, va_list ap)
+{
+    if (tag == TIFFTAG_RESOLUTIONUNIT)
+    {
+        (void)va_arg(ap, uint16_t *);
+        ++g_consumedResolutionUnit;
+        return 0;
+    }
+    return (*g_parentVGet)(tif, tag, ap);
+}
+
+/*
+ * TIFFVGetFieldDefaulted() gives TIFFVGetField() its own copy of the
+ * argument list, so the defaults read the caller's output pointer even when
+ * a tag method consumed arguments before failing (#1161). TIFFVGetField()
+ * calls the method only for a set tag, so the tag is set first. This can
+ * fail only where va_list is an array type (such as x86-64 SysV); on AArch64
+ * the method works on a copy and the test passes either way.
+ */
+TEST_F(GetSetField, DefaultsReadTheCallersSlotAfterAConsumingOverride)
+{
+    ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_RESOLUTIONUNIT,
+                           uint16_t{RESUNIT_CENTIMETER}),
+              1);
+    TIFFTagMethods *methods = TIFFAccessTagMethods(tif());
+    ASSERT_NE(methods, nullptr);
+    g_parentVGet = methods->vgetfield;
+    g_consumedResolutionUnit = 0;
+    methods->vgetfield = &consumingVGet;
+
+    uint16_t unit = kPoison16;
+    EXPECT_EQ(TIFFGetFieldDefaulted(tif(), TIFFTAG_RESOLUTIONUNIT, &unit), 1);
+    /* The fallback returns the directory's stored value. */
+    EXPECT_EQ(unit, RESUNIT_CENTIMETER);
+    EXPECT_EQ(g_consumedResolutionUnit, 1);
+
+    methods->vgetfield = g_parentVGet;
+    g_parentVGet = nullptr;
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
 } // namespace

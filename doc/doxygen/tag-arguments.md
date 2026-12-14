@@ -21,10 +21,11 @@ The caller owns output slots and input buffers; returned storage is borrowed.
 va_list arguments are borrowed traversals, not reusable value containers.
 Use va_copy() for every independent traversal and perform the matching va_end().
 Do not assume a V call preserves the traversal, including when it fails.
-The core setter implementation itself calls va_end(ap) on its normal and
-value-error paths. The defaulted getter first tries the ordinary getter using
-the same list before applying its fallback, so an overriding getter returning
-zero must not consume that list if the fallback is to work safely.
+A V call never calls va_end() on the list it is passed; the caller that
+started or copied the list ends it. The defaulted getter tries the ordinary
+getter with its own copy of the list, so its fallback still reads the
+caller's output pointer when an overriding getter consumed arguments before
+returning zero.
 
 ## Core image-directory arguments
 
