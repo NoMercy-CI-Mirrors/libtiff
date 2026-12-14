@@ -679,9 +679,12 @@ static int isSupportedCustomType(TIFFDataType type)
  * restores the tag methods it overrode, and clears TIFF_CODERSETUP so that
  * the next codec is set up afresh. The previous codec's private tags went
  * with its state, so their field bits are cleared too: the next codec may
- * use the same bits for different tags. Leaves td_compression and the
- * Compression field bit unchanged; the caller must install a new scheme
- * with TIFFSetCompressionScheme() before the codec is used again.
+ * use the same bits for different tags. The current strip and tile are
+ * invalidated, so that the next read starts its strip or tile again with
+ * whichever codec is then installed, rather than decode on with one that
+ * was never set up for it. Leaves td_compression and the Compression field
+ * bit unchanged; the caller must install a new scheme with
+ * TIFFSetCompressionScheme() before the codec is used again.
  *
  * @param[in,out] tif Non-NULL live TIFF handle with a compression scheme
  * set up; accessed without internal locking.
@@ -690,10 +693,286 @@ static void ReleaseCompressionScheme(TIFF *tif)
 {
     (*tif->tif_cleanup)(tif);
     tif->tif_flags &= ~TIFF_CODERSETUP;
+    tif->tif_dir.td_curstrip = NOSTRIP;
+    tif->tif_dir.td_curtile = NOTILE;
     for (int bit = FIELD_CODEC; bit <= FIELD_LAST; bit++)
     {
         TIFFClrFieldBit(tif, bit);
     }
+}
+
+/** @brief The tif_flags bits that belong to the installed codec. */
+#define CODEC_FLAGS                                                            \
+    (TIFF_CODERSETUP | TIFF_NOBITREV | TIFF_NOREADRAW | TIFF_UPSAMPLED |       \
+     TIFF_RESUMABLEENCODE | TIFF_NULLDECODEOK | TIFF_PREDICTORSTATE)
+
+/**
+ * @brief The parts of a handle that make up its installed codec.
+ * @ingroup libtiff_private_tag_access
+ *
+ * A codec's init and cleanup change only these: its private state, its
+ * methods, the tag methods it chains, its flags and its field bits (from
+ * FIELD_CODEC). Moving them aside and back keeps a codec intact, with its
+ * tag and pseudo-tag values, what its fixup found in the file (such as
+ * JPEG's bit order) and its decoding position, while another codec is set
+ * up in their place.
+ */
+typedef struct
+{
+    /** @brief Private state (tif_data). */
+    void *data;
+    /** @brief tif_decodestatus. */
+    int decodestatus;
+    /** @brief tif_encodestatus. */
+    int encodestatus;
+    /** @brief tif_fixuptags. */
+    TIFFBoolMethod fixuptags;
+    /** @brief tif_setupdecode. */
+    TIFFBoolMethod setupdecode;
+    /** @brief tif_predecode. */
+    TIFFPreMethod predecode;
+    /** @brief tif_setupencode. */
+    TIFFBoolMethod setupencode;
+    /** @brief tif_preencode. */
+    TIFFPreMethod preencode;
+    /** @brief tif_postencode. */
+    TIFFBoolMethod postencode;
+    /** @brief tif_decoderow. */
+    TIFFCodeMethod decoderow;
+    /** @brief tif_encoderow. */
+    TIFFCodeMethod encoderow;
+    /** @brief tif_decodestrip. */
+    TIFFCodeMethod decodestrip;
+    /** @brief tif_encodestrip. */
+    TIFFCodeMethod encodestrip;
+    /** @brief tif_decodetile. */
+    TIFFCodeMethod decodetile;
+    /** @brief tif_encodetile. */
+    TIFFCodeMethod encodetile;
+    /** @brief tif_close. */
+    TIFFVoidMethod close;
+    /** @brief tif_seek. */
+    TIFFSeekMethod seek;
+    /** @brief tif_cleanup. */
+    TIFFVoidMethod cleanup;
+    /** @brief tif_defstripsize. */
+    TIFFStripMethod defstripsize;
+    /** @brief tif_deftilesize. */
+    TIFFTileMethod deftilesize;
+    /** @brief tif_getmaxcompressionratio. */
+    TIFFGetMaxCompressionRatioMethod getmaxcompressionratio;
+    /** @brief tif_postdecode. */
+    TIFFPostMethod postdecode;
+    /** @brief tif_tagmethods. */
+    TIFFTagMethods tagmethods;
+    /** @brief tif_basetagmethods. */
+    TIFFTagMethods basetagmethods;
+    /** @brief tif_codectagmethods. */
+    unsigned int codectagmethods;
+    /** @brief The CODEC_FLAGS bits of tif_flags. */
+    uint32_t flags;
+    /** @brief The field bits from FIELD_CODEC. */
+    uint32_t fieldsset[FIELDSET_ITEMS];
+} CodecSlot;
+
+/**
+ * @brief Copy a handle's installed codec into a slot.
+ * @ingroup libtiff_private_tag_access
+ *
+ * @param[in] tif Non-NULL live TIFF handle.
+ * @param[out] slot Receives the codec; the handle keeps it too.
+ */
+static void SaveCodecSlot(const TIFF *tif, CodecSlot *slot)
+{
+    slot->data = tif->tif_data;
+    slot->decodestatus = tif->tif_decodestatus;
+    slot->encodestatus = tif->tif_encodestatus;
+    slot->fixuptags = tif->tif_fixuptags;
+    slot->setupdecode = tif->tif_setupdecode;
+    slot->predecode = tif->tif_predecode;
+    slot->setupencode = tif->tif_setupencode;
+    slot->preencode = tif->tif_preencode;
+    slot->postencode = tif->tif_postencode;
+    slot->decoderow = tif->tif_decoderow;
+    slot->encoderow = tif->tif_encoderow;
+    slot->decodestrip = tif->tif_decodestrip;
+    slot->encodestrip = tif->tif_encodestrip;
+    slot->decodetile = tif->tif_decodetile;
+    slot->encodetile = tif->tif_encodetile;
+    slot->close = tif->tif_close;
+    slot->seek = tif->tif_seek;
+    slot->cleanup = tif->tif_cleanup;
+    slot->defstripsize = tif->tif_defstripsize;
+    slot->deftilesize = tif->tif_deftilesize;
+    slot->getmaxcompressionratio = tif->tif_getmaxcompressionratio;
+    slot->postdecode = tif->tif_postdecode;
+    slot->tagmethods = tif->tif_tagmethods;
+    slot->basetagmethods = tif->tif_basetagmethods;
+    slot->codectagmethods = tif->tif_codectagmethods;
+    slot->flags = tif->tif_flags & CODEC_FLAGS;
+    for (int i = 0; i < FIELDSET_ITEMS; i++)
+    {
+        slot->fieldsset[i] = 0;
+    }
+    for (int bit = FIELD_CODEC; bit <= FIELD_LAST; bit++)
+    {
+        if (TIFFFieldSet(tif, bit))
+        {
+            slot->fieldsset[bit / 32] |= BITn(bit);
+        }
+    }
+}
+
+/**
+ * @brief Install a codec from a slot, replacing the handle's.
+ * @ingroup libtiff_private_tag_access
+ *
+ * The handle's own codec is overwritten, not cleaned up: it must have been
+ * saved or released first.
+ *
+ * @param[in,out] tif Non-NULL live TIFF handle.
+ * @param[in] slot Codec from SaveCodecSlot().
+ */
+static void LoadCodecSlot(TIFF *tif, const CodecSlot *slot)
+{
+    tif->tif_data = slot->data;
+    tif->tif_decodestatus = slot->decodestatus;
+    tif->tif_encodestatus = slot->encodestatus;
+    tif->tif_fixuptags = slot->fixuptags;
+    tif->tif_setupdecode = slot->setupdecode;
+    tif->tif_predecode = slot->predecode;
+    tif->tif_setupencode = slot->setupencode;
+    tif->tif_preencode = slot->preencode;
+    tif->tif_postencode = slot->postencode;
+    tif->tif_decoderow = slot->decoderow;
+    tif->tif_encoderow = slot->encoderow;
+    tif->tif_decodestrip = slot->decodestrip;
+    tif->tif_encodestrip = slot->encodestrip;
+    tif->tif_decodetile = slot->decodetile;
+    tif->tif_encodetile = slot->encodetile;
+    tif->tif_close = slot->close;
+    tif->tif_seek = slot->seek;
+    tif->tif_cleanup = slot->cleanup;
+    tif->tif_defstripsize = slot->defstripsize;
+    tif->tif_deftilesize = slot->deftilesize;
+    tif->tif_getmaxcompressionratio = slot->getmaxcompressionratio;
+    tif->tif_postdecode = slot->postdecode;
+    tif->tif_tagmethods = slot->tagmethods;
+    tif->tif_basetagmethods = slot->basetagmethods;
+    tif->tif_codectagmethods = slot->codectagmethods;
+    tif->tif_flags = (tif->tif_flags & ~CODEC_FLAGS) | slot->flags;
+    for (int bit = FIELD_CODEC; bit <= FIELD_LAST; bit++)
+    {
+        if (slot->fieldsset[bit / 32] & BITn(bit))
+        {
+            TIFFSetFieldBit(tif, bit);
+        }
+        else
+        {
+            TIFFClrFieldBit(tif, bit);
+        }
+    }
+}
+
+/**
+ * @brief Change the compression scheme, keeping the previous codec if the
+ * new one cannot be set up.
+ * @ingroup libtiff_private_tag_access
+ *
+ * The previous codec is moved aside intact (SaveCodecSlot()) and the new
+ * one is set up in a clean slot: no private state, no field bits from
+ * FIELD_CODEC, and the tag methods as the previous codec's cleanup would
+ * leave them (those it replaced restored, as tif_codectagmethods records,
+ * and the others as they are). If
+ * that succeeds, the previous codec is put back just long enough to be
+ * released as before, and the new one is installed. If it fails, what the
+ * failed init left is released through its cleanup method, if it installed
+ * one, and the previous codec is put back as it was: with its tag and
+ * pseudo-tag values, what its fixup found in the file and its decoding
+ * position, so that Compression still describes the image data. The
+ * directory's dirty flag, the raw data buffer and the file mapping state
+ * are then as they were before the call; directory tags the failed init
+ * set, or an init it delegated to, are not restored.
+ *
+ * When the Compression field is not set, as after TIFFUnsetField(), the
+ * installed codec is the built-in no-compression codec, which owns no
+ * state; it is not released, as before.
+ *
+ * @param[in,out] tif Non-NULL live TIFF handle; accessed without internal
+ * locking.
+ * @param[in] scheme New compression scheme.
+ * @return One if the new codec was set up, zero otherwise.
+ */
+static int ChangeCompressionScheme(TIFF *tif, uint16_t scheme)
+{
+    const int release = TIFFFieldSet(tif, FIELD_COMPRESSION) != 0;
+    const uint32_t dirty = tif->tif_flags & TIFF_DIRTYDIRECT;
+    /* The raw data buffer and file mapping, which an init can also change,
+     * as JBIG's clears TIFF_MAPPED and drops a buffer that points into the
+     * mapping: restored if it fails. An init must not free the buffer. */
+    const uint32_t bufferflags =
+        tif->tif_flags & (TIFF_MAPPED | TIFF_BUFFERMMAP | TIFF_MYBUFFER);
+    uint8_t *const rawdata = tif->tif_rawdata;
+    const tmsize_t rawdatasize = tif->tif_rawdatasize;
+    const tmsize_t rawdataoff = tif->tif_rawdataoff;
+    const tmsize_t rawdataloaded = tif->tif_rawdataloaded;
+    uint8_t *const rawcp = tif->tif_rawcp;
+    const tmsize_t rawcc = tif->tif_rawcc;
+    CodecSlot previous;
+    CodecSlot next;
+
+    SaveCodecSlot(tif, &previous);
+    /* A clean slot: TIFFSetCompressionScheme() resets the methods, cleanup
+     * included, and the tag methods are as the previous codec's cleanup
+     * would leave them. */
+    tif->tif_data = NULL;
+    if (release)
+    {
+        /* As the previous codec's cleanup would leave them: the methods it
+         * replaced restored, and any the application has replaced since in
+         * the others kept. */
+        if (tif->tif_codectagmethods & TIFF_CODEC_VSETFIELD)
+        {
+            tif->tif_tagmethods.vsetfield = tif->tif_basetagmethods.vsetfield;
+        }
+        if (tif->tif_codectagmethods & TIFF_CODEC_VGETFIELD)
+        {
+            tif->tif_tagmethods.vgetfield = tif->tif_basetagmethods.vgetfield;
+        }
+        if (tif->tif_codectagmethods & TIFF_CODEC_PRINTDIR)
+        {
+            tif->tif_tagmethods.printdir = tif->tif_basetagmethods.printdir;
+        }
+    }
+    tif->tif_flags &= ~CODEC_FLAGS;
+    for (int bit = FIELD_CODEC; bit <= FIELD_LAST; bit++)
+    {
+        TIFFClrFieldBit(tif, bit);
+    }
+
+    if (!TIFFSetCompressionScheme(tif, (int)scheme))
+    {
+        (*tif->tif_cleanup)(tif);
+        LoadCodecSlot(tif, &previous);
+        tif->tif_flags = (tif->tif_flags & ~(TIFF_DIRTYDIRECT | TIFF_MAPPED |
+                                             TIFF_BUFFERMMAP | TIFF_MYBUFFER)) |
+                         dirty | bufferflags;
+        tif->tif_rawdata = rawdata;
+        tif->tif_rawdatasize = rawdatasize;
+        tif->tif_rawdataoff = rawdataoff;
+        tif->tif_rawdataloaded = rawdataloaded;
+        tif->tif_rawcp = rawcp;
+        tif->tif_rawcc = rawcc;
+        return 0;
+    }
+    if (release)
+    {
+        SaveCodecSlot(tif, &next);
+        LoadCodecSlot(tif, &previous);
+        ReleaseCompressionScheme(tif);
+        LoadCodecSlot(tif, &next);
+    }
+    return 1;
 }
 
 /**
@@ -706,7 +985,8 @@ static void ReleaseCompressionScheme(TIFF *tif)
  * returns zero silently; registration and mutability
  * are diagnosed by OkToChangeTag() in TIFFVSetField(), not here. Codec
  * selection may clean up and
- * reinitialise codec state. Core setters copy arrays/strings without taking
+ * reinitialise codec state; if the new codec's init fails, the previous
+ * codec stays in effect. Core setters copy arrays/strings without taking
  * ownership, but ExtraSamples may repair a caller element in place.
  * Replacement copies the new value before releasing the old one, so input
  * may alias the stored value it replaces. Failure can discard old values or
@@ -874,25 +1154,19 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
              * previous module so that it can cleanup any state it's
              * setup.
              */
-            if (TIFFFieldSet(tif, FIELD_COMPRESSION))
+            if (TIFFFieldSet(tif, FIELD_COMPRESSION) &&
+                (uint32_t)td->td_compression == v)
             {
-                if ((uint32_t)td->td_compression == v)
-                {
-                    break;
-                }
-                ReleaseCompressionScheme(tif);
+                break;
             }
             /*
-             * Setup new compression routine state.
+             * Set up the new codec, releasing the previous one, or keep the
+             * previous one if the new one cannot be set up.
              */
-            status = TIFFSetCompressionScheme(tif, (int)v);
+            status = ChangeCompressionScheme(tif, (uint16_t)v);
             if (status != 0)
             {
                 td->td_compression = (uint16_t)v;
-            }
-            else
-            {
-                status = 0;
             }
             break;
         case TIFFTAG_PHOTOMETRIC:

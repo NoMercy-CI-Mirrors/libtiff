@@ -381,6 +381,22 @@ Return values
 1 is returned if the operation was successful.
 Otherwise, 0 is returned if an error was detected.
 
+If setting :c:macro:`TIFFTAG_COMPRESSION` fails because the new codec cannot
+be initialised, the previous codec stays in effect as it was, with the values
+of its codec-specific tags and pseudo-tags, such as :c:macro:`TIFFTAG_PREDICTOR`
+and :c:macro:`TIFFTAG_JPEGQUALITY`, so the Compression value and those tags
+still describe the image data, which can still be read, from where reading had
+reached, and its directory rewritten. Because the previous codec is kept until
+the new one is set up, a change of Compression briefly needs the memory of both
+codecs; under a limit set with :c:func:`TIFFOpenOptionsSetMaxCumulatedMemAlloc`
+it can therefore fail, leaving the previous codec in effect. For a new image
+whose data have not been written yet, or one whose strips or tiles will all be
+written again with the new codec, unsetting Compression first with
+:c:func:`TIFFUnsetField` releases the previous codec, so that the change can
+then succeed. Do not do this to change only the tags of an existing image: its
+directory would then name a compression its data are not stored in. There, the
+failed change, which keeps the previous codec, is the state to keep.
+
 Diagnostics
 -----------
 
