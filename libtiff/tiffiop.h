@@ -415,12 +415,10 @@ struct tiff
  */
 #define TIFF_FILLORDER 0x00003U
 /**
- * @brief Mark a file header that needs writing.
+ * @brief Unallocated tif_flags bit, available for a new flag.
  * @ingroup libtiff_private_state
- *
- * Currently unused; reserved bit value retained for compatibility.
  */
-#define TIFF_DIRTYHEADER 0x00004U
+#define TIFF_UNUSED 0x00004U
 /**
  * @brief Mark a current directory that needs writing.
  * @ingroup libtiff_private_state
@@ -501,13 +499,6 @@ struct tiff
  * @ingroup libtiff_private_state
  */
 #define TIFF_NOREADRAW 0x20000U
-/**
- * @brief Mark writing of a custom IFD.
- * @ingroup libtiff_private_state
- *
- * Currently unused; reserved bit value retained for compatibility.
- */
-#define TIFF_INCUSTOMIFD 0x40000U
 /**
  * @brief Mark the BigTIFF file format.
  * @ingroup libtiff_private_state
