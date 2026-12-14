@@ -10321,6 +10321,7 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
     int status;
     uint16_t input_compression, input_photometric;
     uint16_t input_planar;
+    int ycbcr_to_rgb = 0;
     const struct cpTag *p;
 
     /*  Calling this seems to reset the compression mode on the TIFF *in file.
@@ -10399,6 +10400,13 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC,
                          spp == 1 ? PHOTOMETRIC_LOGL : PHOTOMETRIC_LOGLUV);
+        }
+        else if (input_compression == COMPRESSION_JPEG &&
+                 input_photometric == PHOTOMETRIC_YCBCR)
+        {
+            /* See writeCroppedImage(): the buffer holds full-size RGB. */
+            TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+            ycbcr_to_rgb = 1;
         }
         else
         {
@@ -10634,6 +10642,11 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
     for (p = tags; p < &tags[NTAGS]; p++)
     {
         CopyTag(p->tag, p->count, p->type);
+    }
+    if (ycbcr_to_rgb)
+    {
+        /* The samples are no longer subsampled YCbCr. */
+        TIFFUnsetField(out, TIFFTAG_YCBCRSUBSAMPLING);
     }
 
     /* Update these since they are overwritten from input res by loop above */
@@ -11317,6 +11330,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
     uint16_t bps, spp;
     uint16_t input_compression, input_photometric;
     uint16_t input_planar;
+    int ycbcr_to_rgb = 0;
     const struct cpTag *p;
 
     input_compression = image->compression;
@@ -11396,6 +11410,16 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
             {
                 TIFFSetField(out, TIFFTAG_PHOTOMETRIC,
                              spp == 1 ? PHOTOMETRIC_LOGL : PHOTOMETRIC_LOGLUV);
+            }
+            else if (input_compression == COMPRESSION_JPEG &&
+                     input_photometric == PHOTOMETRIC_YCBCR)
+            {
+                /* loadImage() asks the JPEG codec for JPEGCOLORMODE_RGB, so
+                 * the buffer holds full-size RGB samples. Label the output
+                 * RGB too: with PHOTOMETRIC_YCBCR libtiff sizes tiles and
+                 * strips for subsampled data and the RGB rows overrun them. */
+                TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+                ycbcr_to_rgb = 1;
             }
             else
             {
@@ -11613,6 +11637,11 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
     for (p = tags; p < &tags[NTAGS]; p++)
     {
         CopyTag(p->tag, p->count, p->type);
+    }
+    if (ycbcr_to_rgb)
+    {
+        /* The samples are no longer subsampled YCbCr. */
+        TIFFUnsetField(out, TIFFTAG_YCBCRSUBSAMPLING);
     }
 
     /* Compute the tile or strip dimensions and write to disk */

@@ -862,6 +862,52 @@ INSTANTIATE_TEST_SUITE_P(Cases, TiffcropSampleShift,
                          [](const testing::TestParamInfo<ShiftCase> &info)
                          { return std::string(info.param.name); });
 
+/* ------------------- JPEG YCbCr input, other output ------------------- */
+
+/* #1144: loadImage() selects JPEGCOLORMODE_RGB for JPEG input, so the
+ * buffer holds full-size RGB samples.  Writing them with a non-JPEG
+ * compression used to copy PHOTOMETRIC_YCBCR and the 2:2 subsampling to
+ * the output, and libtiff then sized the output tiles for subsampled data:
+ * the RGB rows overran the tile buffer (a heap-buffer-overflow write).  The
+ * output must be labelled RGB and hold the pixels the input decodes to. */
+void checkJpegYcbcrRecompressed(const std::vector<std::string> &args,
+                                const char *outTag)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+
+    const std::string source = imagePath("quad-tile.jpg.tiff");
+    const std::string out = std::string("tool_tiffcrop_jpeg_ycbcr_") + outTag;
+
+    std::vector<std::string> argv = args;
+    argv.push_back(source);
+    argv.push_back(out);
+    runTiffcropOk(argv);
+
+    EXPECT_TRUE(structurallySound(out));
+    EXPECT_EQ(readTag16(out, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_RGB);
+
+    std::string error;
+    std::optional<DecodedImage> expected = decodeRGBA(source, 0, &error);
+    ASSERT_TRUE(expected.has_value()) << source << ": " << error;
+    std::optional<DecodedImage> actual = decodeRGBA(out, 0, &error);
+    ASSERT_TRUE(actual.has_value()) << out << ": " << error;
+    EXPECT_TRUE(imagesIdentical(*expected, *actual));
+
+    (void)std::remove(out.c_str());
+}
+
+TEST(TiffcropJpegYcbcr, RecompressedTilesAreRgb)
+{
+    checkJpegYcbcrRecompressed({"-c", "lzw"}, "tiles.tiff");
+}
+
+/* The -S section path writes through writeSingleSection(). */
+TEST(TiffcropJpegYcbcr, RecompressedSectionsAreRgb)
+{
+    checkJpegYcbcrRecompressed(
+        {"-c", "none", "-H", "72", "-V", "72", "-S", "1:1"}, "section.tiff");
+}
+
 /* ------------------------- write failures ----------------------------- */
 
 /* #998: a failure while writing the image data (here a 1024x1024 output
