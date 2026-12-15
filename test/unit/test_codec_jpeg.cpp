@@ -3205,7 +3205,7 @@ TEST_F(Jpeg, ModeSwitchDecodeSetupFailureIsRejectedAndNotBypassed)
               stripSize);
     ASSERT_TRUE(cap.errors().empty());
 
-    auto countBogus = [&]()
+    auto countBogus = [&]
     {
         size_t n = 0;
         for (const auto &e : cap.errors())
@@ -3285,7 +3285,7 @@ TEST_F(Jpeg, ModeSwitchEncodeTo12BitReinitializesCodec)
     TiffPtr tif = adopt(mem.open("r+", cap.options()));
     ASSERT_NE(tif, nullptr);
 
-    std::vector<uint8_t> out8(kDim * kDim, 0);
+    std::vector<uint8_t> out8(size_t{kDim} * kDim, 0);
     ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out8.data(),
                                    static_cast<tmsize_t>(out8.size())),
               static_cast<tmsize_t>(out8.size()));
@@ -3394,8 +3394,8 @@ TEST_F(Jpeg, ModeSwitchEncodeTo16BitReinitializesCodec)
     const Layout16 layout = {
         kDim, kDim, 1, PHOTOMETRIC_MINISBLACK, PLANARCONFIG_CONTIG, kDim, 0, 0};
     const std::vector<uint16_t> expected16 = strile16(layout, 0);
-    const tmsize_t stripSize16 =
-        static_cast<tmsize_t>(expected16.size() * sizeof(uint16_t));
+    const tmsize_t stripSize16 = static_cast<tmsize_t>(expected16.size()) *
+                                 static_cast<tmsize_t>(sizeof(uint16_t));
 
     MemoryTiff mem;
     writeGreyJpeg(mem, "wl", kDim, kDim, kDim, greyRamp(kDim, kDim), -1, 0);
@@ -3404,7 +3404,7 @@ TEST_F(Jpeg, ModeSwitchEncodeTo16BitReinitializesCodec)
     TiffPtr tif = adopt(mem.open("r+", cap.options()));
     ASSERT_NE(tif, nullptr);
 
-    std::vector<uint8_t> out8(kDim * kDim, 0);
+    std::vector<uint8_t> out8(size_t{kDim} * kDim, 0);
     ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out8.data(),
                                    static_cast<tmsize_t>(out8.size())),
               static_cast<tmsize_t>(out8.size()));
@@ -3434,8 +3434,8 @@ TEST_F(Jpeg, ModeSwitchDecodeTo16BitReinitializesCodec)
     const Layout16 layout = {
         kDim, kDim, 1, PHOTOMETRIC_MINISBLACK, PLANARCONFIG_CONTIG, kDim, 0, 0};
     const std::vector<uint16_t> expected16 = strile16(layout, 0);
-    const tmsize_t stripSize16 =
-        static_cast<tmsize_t>(expected16.size() * sizeof(uint16_t));
+    const tmsize_t stripSize16 = static_cast<tmsize_t>(expected16.size()) *
+                                 static_cast<tmsize_t>(sizeof(uint16_t));
 
     MemoryTiff src16;
     {

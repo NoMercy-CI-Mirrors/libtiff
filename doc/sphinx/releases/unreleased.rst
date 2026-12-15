@@ -634,6 +634,14 @@ Bug fixes:
   does not have.  Encoder and write failures can still leave the image
   extended.
 
+* JPEG codec: check the codec setup run when a handle switches between
+  decoding and encoding, as in update mode.  A failed setup was ignored, so
+  encoding went on without a destination manager (NULL dereference) and
+  decoding read from the JPEGTables source; a later call then skipped setup.
+  Switching to 12- or 16-bit samples left the 8-bit code running on freed
+  codec state (heap use-after-free) and leaked the libjpeg context
+  (:issue:`1167`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
