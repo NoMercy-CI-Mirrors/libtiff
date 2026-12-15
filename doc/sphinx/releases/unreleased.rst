@@ -773,6 +773,10 @@ Bug fixes:
 * tiffcrop: combine several -z regions of equal width (or length, for
   -E left and right) instead of always rejecting them (:issue:`1170`)
 
+* tiffcrop: advance the 16-bit sub-byte packing buffer between trailing
+  flush bytes, which repeated the first byte whenever more than eight
+  bits were pending at the end of a line or region
+
 * tiff2ps: avoid a signed integer overflow in the ASCII85 encoder for
   bytes of 0x80 and above (:issue:`1148`)
 

@@ -1147,6 +1147,97 @@ TEST(TiffcropRegions, SubByteLeftCompositeFourBit)
         "4b");
 }
 
+/* Write @p img as a single-plane packed image with explicit samples. */
+bool writeSamplesImage(const std::string &path, uint16_t bps,
+                       const SampleImage &img)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return false;
+    }
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, img.width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, img.length);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, img.spp);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC,
+                 img.spp >= 3 ? PHOTOMETRIC_RGB : PHOTOMETRIC_MINISBLACK);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
+    bool ok = true;
+    for (uint32_t y = 0; ok && y < img.length; y++)
+    {
+        std::vector<uint8_t> row = packRow(
+            img.width * img.spp, bps,
+            [&](uint32_t i) -> uint32_t
+            {
+                return img
+                    .samples[(static_cast<size_t>(y) * img.width) * img.spp +
+                             i];
+            });
+        if (TIFFWriteScanline(tif, row.data(), y, 0) < 0)
+        {
+            ok = false;
+        }
+    }
+    TIFFClose(tif);
+    return ok;
+}
+
+/* Three 3-bit samples leave nine pending bits, so the first region's
+ * trailing flush spans two bytes; each write must advance the buffer.
+ * With {1, 2, 7} and {0} a stuck flush repeats the first byte and the
+ * composite comes out {1, 2, 6, 0}. */
+TEST(TiffcropRegions, SubByteLeftCompositeThreeBit)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiffcrop_subbyte_in_3b.tif");
+    const std::string out = scratch.add("tool_tiffcrop_subbyte_out_3b.tif");
+
+    SampleImage src;
+    src.width = 6;
+    src.length = 1;
+    src.spp = 1;
+    src.samples = {1, 2, 7, 0, 5, 3};
+    ASSERT_TRUE(writeSamplesImage(in, 3, src));
+
+    runTiffcropOk({"-U", "px", "-E", "left", "-z", "1,1,3,1:4,1,4,1", in, out});
+
+    std::optional<SampleImage> got = readPackedImage(out);
+    ASSERT_TRUE(got.has_value()) << out;
+    const std::vector<uint32_t> want = {1, 2, 7, 0};
+    EXPECT_EQ(got->width, 4u);
+    EXPECT_EQ(got->samples, want);
+}
+
+/* The unshifted 16-bit extractor has the same two-byte trailing flush:
+ * three 3-bit samples per plane leave nine pending bits when a plane is
+ * split out for separate output. */
+TEST(TiffcropSampleFlush, ThreeBitSeparateOutputAdvances)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiffcrop_flush_in_3b.tif");
+    const std::string out = scratch.add("tool_tiffcrop_flush_out_3b.tif");
+
+    SampleImage src;
+    src.width = 3;
+    src.length = 2;
+    src.spp = 1;
+    /* Rows {1,2,7} and {7,0,1}: the ninth bit of each packed row differs
+     * from the first byte's top bit. */
+    src.samples = {1, 2, 7, 7, 0, 1};
+    ASSERT_TRUE(writeSamplesImage(in, 3, src));
+
+    runTiffcropOk({"-s", "-p", "separate", in, out});
+
+    std::optional<SampleImage> got = readPackedImage(out);
+    ASSERT_TRUE(got.has_value()) << out;
+    EXPECT_EQ(got->width, src.width);
+    EXPECT_EQ(got->length, src.length);
+    EXPECT_EQ(got->samples, src.samples);
+}
+
 TEST(TiffcropRegions, UnequalWidthsAreStillRejected)
 {
     tifftest::ScratchFiles scratch;

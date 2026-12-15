@@ -4287,6 +4287,7 @@ static int extractContigSamples16bits(uint8_t *in, uint8_t *out, uint32_t cols,
     {
         bytebuff = (uint8_t)(buff2 >> 8);
         *dst++ = bytebuff;
+        buff2 = (uint16_t)((buff2 & 0xffU) << 8);
         ready_bits -= 8;
     }
 
@@ -4815,6 +4816,7 @@ static int extractContigSamplesShifted16bits(uint8_t *in, uint8_t *out,
     {
         bytebuff = (uint8_t)(buff2 >> 8);
         *dst++ = bytebuff;
+        buff2 = (uint16_t)((buff2 & 0xffU) << 8);
         ready_bits -= 8;
     }
 
