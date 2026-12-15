@@ -2633,9 +2633,11 @@ JPEGFixupTagsSubsamplingSkip(struct JPEGFixupTagsSubsamplingData *data,
  * TIFFReInitJPEG_12. Otherwise creates/switches dependency mode, parses
  * JPEGTables as a tables-only stream when present, caches
  * photometric/sampling, installs raw input manager and disables ordinary
- * postdecode swapping. Dependency allocations/diagnostics and changed
- * methods/state can remain after failure; tables/state retain codec
- * ownership. No direct pixel decoding.
+ * postdecode swapping. JPEGTables that are not tables only are rejected,
+ * and the decompressor is destroyed, so that the next setup starts afresh.
+ * Dependency allocations/diagnostics and changed methods/state can remain
+ * after other failures; tables/state retain codec ownership. No direct
+ * pixel decoding.
  *
  * @param[in,out] tif Non-NULL live JPEG handle with compatible current
  * directory/state; serialise operations.
@@ -2649,6 +2651,13 @@ static int JPEGSetupDecode(TIFF *tif)
 #if defined(JPEG_DUAL_MODE_8_12) && !defined(FROM_TIF_JPEG_12)
     if (tif->tif_dir.td_bitspersample == 12)
     {
+        /* Release any active libjpeg context before TIFFReInitJPEG_12()
+         * reallocates and zeroes tif_data. */
+        if (sp->cinfo_initialized)
+        {
+            TIFFjpeg_destroy(sp);
+            sp->cinfo_initialized = FALSE;
+        }
         /* We pass a pointer to a copy of otherSettings, since */
         /* TIFFReInitJPEG_12() will clear sp */
         JPEGOtherSettings savedOtherSettings = sp->otherSettings;
@@ -2666,6 +2675,11 @@ static int JPEGSetupDecode(TIFF *tif)
     if (tif->tif_dir.td_bitspersample == 16)
     {
         /* As for 12 bits above */
+        if (sp->cinfo_initialized)
+        {
+            TIFFjpeg_destroy(sp);
+            sp->cinfo_initialized = FALSE;
+        }
         JPEGOtherSettings savedOtherSettings = sp->otherSettings;
         const uint32_t bitrev = tif->tif_flags & TIFF_NOBITREV;
         const int ret =
@@ -2692,6 +2706,12 @@ static int JPEGSetupDecode(TIFF *tif)
         if (TIFFjpeg_read_header(sp, FALSE) != JPEG_HEADER_TABLES_ONLY)
         {
             TIFFErrorExtR(tif, "JPEGSetupDecode", "Bogus JPEGTables field");
+            /* Tables holding an image leave the decompressor ready to
+             * decode it, and JPEGInitializeLibJPEG() would reuse it: the
+             * next setup would read the tables in that state and fail,
+             * even once valid tables are set.  Start afresh then. */
+            TIFFjpeg_destroy(sp);
+            sp->cinfo_initialized = FALSE;
             return (0);
         }
     }
@@ -2832,22 +2852,23 @@ static int JPEGComputeStrileWidthHeightBytesPerLine(TIFF *tif, uint16_t s)
               * decoder.
               * @ingroup libtiff_private_jpeg
               *
-              * If the dependency context is not in decompression mode,
-              * first invokes tif_setupdecode without checking its result
-              * (which may reallocate the codec state for a twelve-bit ABI
-              * switch). Aborts prior dependency image state, parses the new
-              * header and
-              * commits raw header consumption. Validates precision, component
-              * count, expected dimensions and sampling; smaller images warn,
-              * and an oversized-height last strip is tolerated under the
-              * specific truncated-strip recovery case. Progressive input warns
-              * once and checks estimated coefficient memory against the
-              * dependency limit unless the environment override is present.
-              * Selects RGB conversion or raw downsampled transfer; raw mode
-              * disables scanline access and allocates image-pool component
-              * rows. Setup/validation/longjmp failures can leave changed state,
-              * caches and borrowed dependency views invalidated. No caller
-              * ownership transfer.
+              * If the dependency context is not initialised in decompression
+              * mode, first invokes tif_setupdecode and clears TIFF_CODERSETUP
+              * on failure; if setup reinitialised the codec for a different
+              * precision (which reallocates tif_data and replaces the codec
+              * methods), delegates to the newly installed tif_predecode and
+              * otherwise refreshes sp. Aborts prior dependency image state,
+              * parses the new header and commits raw header consumption.
+              * Validates precision, component count, expected dimensions and
+              * sampling; smaller images warn, and an oversized-height last
+              * strip is tolerated under the specific truncated-strip recovery
+              * case. Progressive input warns once and checks estimated
+              * coefficient memory against the dependency limit unless the
+              * environment override is present. Selects RGB conversion or raw
+              * downsampled transfer; raw mode disables scanline access and
+              * allocates image-pool component rows. Setup/validation/longjmp
+              * failures can leave changed state, caches and borrowed dependency
+              * views invalidated. No caller ownership transfer.
               *
               * @param[in,out] tif Non-NULL live JPEG handle with compatible
               * current directory/state; serialise operations.
@@ -2880,9 +2901,20 @@ static int JPEGPreDecode(TIFF *tif, uint16_t s)
     }
 #endif
 
-    if (sp->cinfo.comm.is_decompressor == 0)
+    if (!sp->cinfo_initialized || sp->cinfo.comm.is_decompressor == 0)
     {
-        tif->tif_setupdecode(tif);
+        if (!tif->tif_setupdecode(tif))
+        {
+            tif->tif_flags &= ~TIFF_CODERSETUP;
+            return (0);
+        }
+        /* Setup may have reinitialised tif_data and replaced codec methods
+         * for 12- or 16-bit samples; delegate to the active handler. */
+        if (tif->tif_predecode != JPEGPreDecode)
+        {
+            return tif->tif_predecode(tif, s);
+        }
+        sp = JState(tif);
     }
 
     assert(sp->cinfo.comm.is_decompressor);
@@ -4065,6 +4097,11 @@ static int JPEGSetupEncode(TIFF *tif)
 #if defined(JPEG_DUAL_MODE_8_12) && !defined(FROM_TIF_JPEG_12)
     if (tif->tif_dir.td_bitspersample == 12)
     {
+        if (sp->cinfo_initialized)
+        {
+            TIFFjpeg_destroy(sp);
+            sp->cinfo_initialized = FALSE;
+        }
         /* We pass a pointer to a copy of otherSettings, since */
         /* TIFFReInitJPEG_12() will clear sp */
         JPEGOtherSettings savedOtherSettings = sp->otherSettings;
@@ -4075,6 +4112,11 @@ static int JPEGSetupEncode(TIFF *tif)
     !defined(FROM_TIF_JPEG_16)
     if (tif->tif_dir.td_bitspersample == 16)
     {
+        if (sp->cinfo_initialized)
+        {
+            TIFFjpeg_destroy(sp);
+            sp->cinfo_initialized = FALSE;
+        }
         JPEGOtherSettings savedOtherSettings = sp->otherSettings;
         return TIFFReInitJPEG_16(tif, &savedOtherSettings, COMPRESSION_JPEG, 1);
     }
@@ -4413,9 +4455,11 @@ static int JPEGSetupEncode(TIFF *tif)
  * Computes strile geometry, validates JPEG_MAX_DIMENSION, sets
  * colour/sample tables and suppresses extraneous JFIF/Adobe markers.
  * Selects normal or raw sampled input, starts compression, allocates
- * downsampled image-pool buffers where needed and resets row/error state. A
- * mode-switch setup call is not directly checked before subsequent
- * assertions/use. Dependency or allocation failure can leave partial
+ * downsampled image-pool buffers where needed and resets row/error state. If
+ * the dependency context is not initialised in compression mode, invokes
+ * tif_setupencode and fails if it returns zero; if setup switched precision
+ * and replaced codec methods, delegates to the new tif_preencode and
+ * otherwise refreshes sp. Dependency or allocation failure can leave partial
  * state/output; caller retains input ownership.
  *
  * @param[in,out] tif Non-NULL live JPEG handle with compatible current
@@ -4437,9 +4481,20 @@ static int JPEGPreEncode(TIFF *tif, uint16_t s)
 
     assert(sp != NULL);
 
-    if (sp->cinfo.comm.is_decompressor == 1)
+    if (!sp->cinfo_initialized || sp->cinfo.comm.is_decompressor == 1)
     {
-        tif->tif_setupencode(tif);
+        if (!tif->tif_setupencode(tif))
+        {
+            tif->tif_flags &= ~TIFF_CODERSETUP;
+            return (0);
+        }
+        /* Setup may have reinitialised tif_data and replaced codec methods
+         * for 12- or 16-bit samples; delegate to the active handler. */
+        if (tif->tif_preencode != JPEGPreEncode)
+        {
+            return tif->tif_preencode(tif, s);
+        }
+        sp = JState(tif);
     }
 
     assert(!sp->cinfo.comm.is_decompressor);
