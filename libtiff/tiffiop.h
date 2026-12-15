@@ -422,12 +422,10 @@ struct tiff
  */
 #define TIFF_FILLORDER 0x00003U
 /**
- * @brief Mark a file header that needs writing.
+ * @brief Unallocated tif_flags bit, available for a new flag.
  * @ingroup libtiff_private_state
- *
- * Currently unused; reserved bit value retained for compatibility.
  */
-#define TIFF_DIRTYHEADER 0x00004U
+#define TIFF_UNUSED 0x00004U
 /**
  * @brief Mark a current directory that needs writing.
  * @ingroup libtiff_private_state
@@ -509,12 +507,15 @@ struct tiff
  */
 #define TIFF_NOREADRAW 0x20000U
 /**
- * @brief Mark writing of a custom IFD.
+ * @brief Mark a current strip whose data a strip read has decoded.
  * @ingroup libtiff_private_state
  *
- * Currently unused; reserved bit value retained for compatibility.
+ * Set by TIFFReadEncodedStrip() and _TIFFReadEncodedStripAndAllocBuffer()
+ * after the decode, which uses up the strip's raw data; cleared by
+ * TIFFStartStrip().  TIFFSeek() then starts the strip again for a scanline
+ * read of one of its rows.
  */
-#define TIFF_INCUSTOMIFD 0x40000U
+#define TIFF_STRIPDECODED 0x40000U
 /**
  * @brief Mark the BigTIFF file format.
  * @ingroup libtiff_private_state
@@ -1996,7 +1997,10 @@ extern "C"
      *
      * When rawcc is positive and BUF4WRITE set, may reverse raw-buffer bits in
      * place and append to current strip/tile. Resets rawcc/rawcp even after
-     * append failure, so failed flush loses pending-buffer retry state. Does
+     * append failure, so failed flush loses pending-buffer retry state. If
+     * the raw cursor of an uncompressed strip was behind the bytes held (an
+     * earlier scanline written again), advances td_row by the whole rows
+     * between them, to the first row not yet written. Does
      * not write the directory, close/free the handle, or finish codec
      * postencoding. No output ownership transfers; diagnostics/file effects
      * follow append. No rollback.

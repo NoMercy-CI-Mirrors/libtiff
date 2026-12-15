@@ -616,6 +616,24 @@ Bug fixes:
   sized for the old geometry, now makes the read fail with "Image geometry
   was changed after decoding started" (:issue:`904`, :issue:`1109`)
 
+* TIFFReadScanline(): read a row of the strip that TIFFReadEncodedStrip() or
+  TIFFReadRGBAStrip() has just decoded by starting the strip again, instead
+  of decoding on from the end of its data and failing (:issue:`1166`)
+
+* TIFFWriteScanline(): refuse to go back to an earlier row of a compressed
+  strip before changing any state.  The refused write rewound the raw buffer
+  position but kept its byte count, so writing again and flushing read past
+  the raw buffer (:issue:`1169`).  Uncompressed rows still held in the write
+  buffer can be written again in any order; the strip used to get the wrong
+  rows, or more bytes than it has.
+
+* TIFFWriteScanline(): check that a row past ImageLength can be written next
+  before extending ImageLength and the strip arrays.  A row the codec cannot
+  skip to, or that would leave a gap in uncompressed data, was refused but
+  extended the image all the same, and the file was written with rows it
+  does not have.  Encoder and write failures can still leave the image
+  extended.
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

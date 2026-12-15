@@ -27,7 +27,10 @@ increased to include the scanline (except for ``PlanarConfiguration`` = 2,
 where the ``ImageLength`` cannot be changed once the first data are
 written). If the ``ImageLength`` is increased, the ``StripOffsets``
 and ``StripByteCounts`` fields are similarly enlarged to reflect data
-written past the previous end of image.
+written past the previous end of image.  A scanline that cannot be written
+next, because the compression scheme cannot skip to it or it would leave a
+gap in uncompressed data, leaves them unchanged.  Other failures, such as an
+encoder or write error, can leave them extended.
 
 Notes
 -----
@@ -51,6 +54,17 @@ continued with the next row.  For other compression schemes the strip can only b
 written again from its first row, which replaces it; writing a later row of it
 fails.  The same applies after :c:func:`TIFFWriteRawStrip`,
 :c:func:`TIFFWriteEncodedStrip` or, in update mode, a read of the strip.
+
+Rows of a strip are normally written in order.  While none of an
+uncompressed strip has been written to the file, so that the write buffer
+holds it from its first row, a row of it that was already written can be
+written again, in any order, and the strip continues from the row after it;
+a row past the next unwritten row cannot be written, since it would leave a
+gap.  Once part of the strip has been written to the file, by
+:c:func:`TIFFFlushData` or because the write buffer was full, only its next
+row can be written: the first row not yet written.  A compressed strip
+cannot go back to a row its encoder has already taken, its first row
+included, and such a write fails without changing the strip.
 
 It is not possible to write scanlines to a file that uses a tiled
 organization.  The routine :c:func:`TIFFIsTiled` can be used to
@@ -89,6 +103,24 @@ All error messages are directed to the :c:func:`TIFFErrorExtR` routine.
   does not support random access to the data. The data should either be
   written as entire strips, sequentially by rows, or the value of
   ``RowsPerStrip`` should be set to one.
+
+``%s: Cannot go back to row %u of strip %u: the codec cannot write a row again``:
+
+  A row of a compressed strip was written after a later row of the same
+  strip.  The strip is unchanged and can be continued with its next row.
+
+``%s: Cannot write row %u of strip %u next: only rows held in the write buffer, and the row after them, can be written``:
+
+  A row of an uncompressed strip was written that would leave a gap after
+  the rows written so far.
+
+``%s: Cannot write row %u of strip %u next: part of the strip has already been written to the file, so only its next row, %u, can be written``:
+
+  A row of an uncompressed strip other than its next row was written after
+  part of the strip had been written to the file, by
+  :c:func:`TIFFFlushData` or because the write buffer was full.  Rows can
+  only be written again while the write buffer holds the strip from its
+  first row.
 
 ``%s: Must set "ImageWidth" before writing data``:
 
