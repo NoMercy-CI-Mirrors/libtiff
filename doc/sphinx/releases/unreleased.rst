@@ -308,6 +308,21 @@ Bug fixes:
   positive.  An invalid ReferenceBlackWhite value was converted to an integer
   with undefined behaviour (:issue:`1071`)
 
+* TIFFReadRGBAImage() and the other RGBA interface functions: **this changes
+  the colours returned for CIE L*a*b* images.**  They are converted for
+  libtiff's built-in display description (the sRGB primaries and white point,
+  with a 2.4 power curve) relative to the ``WhitePoint`` tag (D50 by default)
+  as before, but the white point is now adapted to D65 with the Bradford
+  transform.  Neutral L*a*b* values used to come out with a cast (Lab white
+  as (255, 252, 222) for the default white point) and now give R = G = B,
+  wherever the white point can be adapted (an implausible one is converted
+  unadapted, as before).
+  Images with a D65 ``WhitePoint`` change only by rounding, where a value
+  falls the other side of a conversion table step; near black one step can
+  be several output levels.  Reading the L*a*b* samples with
+  TIFFReadScanline() and friends, and the TIFFCIELabToRGBInit() and
+  TIFFXYZToRGB() routines, are not affected (:issue:`1031`)
+
 * SGILog: do not overrun a small raw data buffer in the encoders
 
 * TIFFLinkDirectory(), TIFFWriteCustomDirectory(): fail if seeking to the end of

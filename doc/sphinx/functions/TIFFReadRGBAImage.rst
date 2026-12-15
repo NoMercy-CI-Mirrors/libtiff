@@ -76,7 +76,19 @@ Alpha of 1.0 (255).
 values.  Palette, grayscale, bilevel, CMYK, and YCbCr images are
 converted to RGB transparently.
 Raster pixels are returned uncorrected by any colorimetry information
-present in the directory.
+present in the directory, except for CIE L*a*b* images
+(``PhotometricInterpretation`` CIELab), which are converted to RGB for
+libtiff's built-in display description: the sRGB primaries and white point
+(D65), but a pure 2.4 power transfer curve with a small black offset rather
+than the sRGB transfer function.  Their L*a*b* values are taken relative to
+the white point given by the ``WhitePoint`` tag, CIE D50 if it is absent,
+which is adapted to D65 with the Bradford transform, so that neutral L*a*b*
+values give R = G = B.  (For a white point too implausible to adapt, the
+conversion is unadapted, and neutral values can have unequal channels.)
+The L*a*b* samples themselves can be read with
+:c:func:`TIFFReadScanline`, :c:func:`TIFFReadEncodedStrip` or
+:c:func:`TIFFReadEncodedTile`, and converted with the routines in
+:doc:`TIFFcolor`.
 
 The parameter *stopOnError* specifies how to act if an error is
 encountered while reading the image. If *stopOnError* is non-zero, then

@@ -35,6 +35,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -938,18 +939,21 @@ struct LabPixel
 
 /*
  * Expected values pinned from the current implementation.  The get path
- * initialises TIFFCIELabToRGB with the sRGB display description but with
- * the *D50* reference white (the WhitePoint tag default), so even the
- * neutral axis does not come out neutral: Lab white maps to the D50
- * white point pushed through the sRGB (D65) matrix, giving a warm
- * (255, 252, 222), and mid grey (L = 128) gives (133, 123, 107).
- * Surprise: "white" and "grey" CIELab pixels are not R = G = B.
+ * converts for libtiff's built-in display description (the sRGB primaries
+ * and white point D65, with a 2.4 power curve and a small black offset, not
+ * the sRGB transfer function), relative to the WhitePoint tag (default D50)
+ * adapted to D65 with the Bradford transform, so the neutral axis comes out
+ * neutral.  Before #1031 the D50 white was shown through the D65 matrix
+ * unadapted: white came out (255, 252, 222) and mid grey (133, 123, 107).
+ * The chromatic pixel matches an independent conversion (Lab to XYZ
+ * relative to D50, Bradford to D65, the display matrix and its 2.4 power
+ * curve).
  */
 const LabPixel kLabPixels[4] = {
-    {255, 0, 0, {255, 252, 222, 255}},   /* L* = 100 (white) */
+    {255, 0, 0, {255, 255, 255, 255}},   /* L* = 100 (white) */
     {0, 0, 0, {0, 0, 0, 255}},           /* L* = 0 (black) */
-    {128, 0, 0, {133, 123, 107, 255}},   /* L* = 50.2 (mid grey) */
-    {128, 64, -64, {188, 69, 205, 255}}, /* chromatic: +a*, -b* */
+    {128, 0, 0, {124, 124, 124, 255}},   /* L* = 50.2 (mid grey) */
+    {128, 64, -64, {181, 69, 232, 255}}, /* chromatic: +a*, -b* */
 };
 
 std::vector<uint8_t> labBytes()
@@ -1064,6 +1068,142 @@ TEST(CIELabFormats, NonFiniteReferenceWhiteIsRefused)
     EXPECT_EQ(TIFFReadRGBAImage(tif.get(), 2, 2, raster.data(), 1), 0);
     EXPECT_TRUE(cap.errorsContain("Failed to initialize CIE L*a*b*"));
     EXPECT_EQ(raster, std::vector<uint32_t>(4, kPoison));
+}
+
+/*
+ * The neutral axis, every L* code from black to white with a* = b* = 0,
+ * decodes to R = G = B whatever the WhitePoint, for 8- and 16-bit CIE
+ * L*a*b* (#1031), with white at 255 and black at 0.  The adapted matrix is
+ * float, so a channel could fall the other side of a table step (16-bit
+ * code 13594 did, for all three white points); neutral pixels take one
+ * value for all three.
+ */
+struct LabNeutralCase
+{
+    const char *label;
+    uint16_t bitsPerSample;
+    bool hasWhitePoint;
+    float whitePoint[2];
+};
+
+void PrintTo(const LabNeutralCase &c, std::ostream *os) { *os << c.label; }
+
+class CIELabNeutral : public ::testing::TestWithParam<LabNeutralCase>
+{
+};
+
+/* Write every L* code with a* = b* = 0, in rows of 256 pixels. */
+void writeLabNeutralRamp(MemoryTiff &mt, const LabNeutralCase &c,
+                         uint32_t codes)
+{
+    std::vector<uint8_t> bytes;
+    for (uint32_t l = 0; l < codes; l++)
+    {
+        if (c.bitsPerSample == 8)
+        {
+            bytes.push_back(static_cast<uint8_t>(l));
+            bytes.push_back(0);
+            bytes.push_back(0);
+        }
+        else
+        {
+            /* Host order; the writer swaps when needed. */
+            const uint16_t px[3] = {static_cast<uint16_t>(l), 0, 0};
+            const auto *p = reinterpret_cast<const uint8_t *>(px);
+            bytes.insert(bytes.end(), p, p + sizeof px);
+        }
+    }
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("wl", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 256u), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, codes / 256), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, c.bitsPerSample), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC,
+                           static_cast<uint16_t>(PHOTOMETRIC_CIELAB)),
+              1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, codes / 256), 1);
+    if (c.hasWhitePoint)
+    {
+        float wp[2] = {c.whitePoint[0], c.whitePoint[1]};
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_WHITEPOINT, wp), 1);
+    }
+    const auto size = static_cast<tmsize_t>(bytes.size());
+    ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, bytes.data(), size), size);
+    ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+}
+
+TEST_P(CIELabNeutral, NeutralAxisIsNeutral)
+{
+    const LabNeutralCase &c = GetParam();
+    const uint32_t codes = c.bitsPerSample == 8 ? 256u : 65536u;
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeLabNeutralRamp(mt, c, codes));
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint32_t> raster(codes, kPoison);
+    ASSERT_EQ(TIFFReadRGBAImageOriented(tif.get(), 256, codes / 256,
+                                        raster.data(), ORIENTATION_TOPLEFT, 1),
+              1);
+    uint32_t unequal = 0;
+    for (uint32_t l = 0; l < codes; l++)
+    {
+        const uint32_t px = raster[l];
+        if (TIFFGetR(px) != TIFFGetG(px) || TIFFGetG(px) != TIFFGetB(px))
+        {
+            if (unequal++ < 5)
+            {
+                ADD_FAILURE()
+                    << "L code " << l << " gives (" << TIFFGetR(px) << ", "
+                    << TIFFGetG(px) << ", " << TIFFGetB(px) << ")";
+            }
+        }
+    }
+    EXPECT_EQ(unequal, 0u);
+    EXPECT_TRUE(isPixel(raster[0], {0, 0, 0, 255}));
+    EXPECT_TRUE(isPixel(raster[codes - 1], {255, 255, 255, 255}));
+    EXPECT_TRUE(cap.errors().empty()) << ::testing::PrintToString(cap.errors());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    CIELabFormats, CIELabNeutral,
+    ::testing::Values(
+        LabNeutralCase{"Lab8Default", 8, false, {0, 0}},
+        LabNeutralCase{"Lab8D65", 8, true, {0.3127f, 0.3290f}},
+        LabNeutralCase{"Lab8IlluminantA", 8, true, {0.4476f, 0.4074f}},
+        LabNeutralCase{"Lab16Default", 16, false, {0, 0}},
+        LabNeutralCase{"Lab16D65", 16, true, {0.3127f, 0.3290f}},
+        LabNeutralCase{"Lab16IlluminantA", 16, true, {0.4476f, 0.4074f}}),
+    [](const ::testing::TestParamInfo<LabNeutralCase> &i)
+    { return i.param.label; });
+
+/*
+ * A white point so far from the display white that the Bradford adaptation
+ * is not defined (a cone response of the reference white is negative) is
+ * still read, unadapted as before, and neutral values can then have unequal
+ * channels (white does, here).
+ */
+TEST(CIELabFormats, ImplausibleWhitePointIsReadUnadapted)
+{
+    const LabNeutralCase c{"Implausible", 8, true, {0.9f, 0.05f}};
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeLabNeutralRamp(mt, c, 256));
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint32_t> raster(256, kPoison);
+    ASSERT_EQ(TIFFReadRGBAImageOriented(tif.get(), 256, 1, raster.data(),
+                                        ORIENTATION_TOPLEFT, 1),
+              1);
+    const uint32_t white = raster[255];
+    EXPECT_FALSE(TIFFGetR(white) == TIFFGetG(white) &&
+                 TIFFGetG(white) == TIFFGetB(white))
+        << "(" << TIFFGetR(white) << ", " << TIFFGetG(white) << ", "
+        << TIFFGetB(white) << ")";
+    EXPECT_TRUE(cap.errors().empty()) << ::testing::PrintToString(cap.errors());
 }
 
 /* ===================================================================

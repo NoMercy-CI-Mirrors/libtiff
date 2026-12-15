@@ -95,7 +95,10 @@ static int checkYCbCrSupport(TIFF *tif, char emsg[EMSG_BUF_SIZE]);
  * @brief Describe the fixed display transform used for Lab output.
  * @ingroup libtiff_private_rgba
  *
- * Immutable library-lifetime storage; no ownership transfer.
+ * The sRGB primaries and white point (D65), as an XYZ-to-RGB matrix, but
+ * with a pure 2.4 power curve and a residual black of 1 in 100 per channel,
+ * not the sRGB transfer function.  Immutable library-lifetime storage; no
+ * ownership transfer.
  */
 static const TIFFDisplay display_sRGB = {
     {/* XYZ -> luminance matrix */
@@ -3762,6 +3765,58 @@ DECLARESepPutFunc(putRGBUAseparate16bittile)
  * 8-bit packed CIE L*a*b 1976 samples => RGB
  */
 /**
+ * @brief Convert 8-bit CIE L*a*b* pixels to RGBA words.
+ * @ingroup libtiff_private_rgba
+ *
+ * Shared by putcontig8bitCIELab8() and putcontig8bitCIELab8Neutral().  On
+ * the conversion adapted to the display white (cielabAdaptDisplay()), the
+ * three channels of a pixel with a* = b* = 0 are equal but for the rounding
+ * of the matrix, which can put them either side of a table step; with
+ * neutralEqual, all three take the green value.  No allocation, I/O,
+ * diagnostics or status result.
+ *
+ * @param[in] img Borrowed initialised conversion state with the Lab tables
+ * set up.
+ * @param[out] cp Borrowed writable output region covering w by h pixels and
+ * all signed row steps.
+ * @param[in] w Positive visible width.
+ * @param[in] h Positive visible row count.
+ * @param[in] fromskew Source row adjustment in pixels; scaled here by the
+ * three samples per pixel.
+ * @param[in] toskew Signed destination adjustment in uint32_t pixels after
+ * each visible row.
+ * @param[in] pp Borrowed contiguous decoded samples.
+ * @param[in] neutralEqual Nonzero to give pixels with a* = b* = 0 the green
+ * value in all three channels.
+ */
+static void putCIELab8(TIFFRGBAImage *img, uint32_t *cp, uint32_t w, uint32_t h,
+                       int32_t fromskew, int32_t toskew, unsigned char *pp,
+                       int neutralEqual)
+{
+    float X, Y, Z;
+    uint32_t r, g, b;
+    uint32_t x;
+    const tmsize_t fromskewLocal = (tmsize_t)fromskew * (tmsize_t)3;
+    for (; h > 0; --h)
+    {
+        for (x = w; x > 0; --x)
+        {
+            TIFFCIELabToXYZ(img->cielab, pp[0], (signed char)pp[1],
+                            (signed char)pp[2], &X, &Y, &Z);
+            TIFFXYZToRGB(img->cielab, X, Y, Z, &r, &g, &b);
+            if (neutralEqual && pp[1] == 0 && pp[2] == 0)
+            {
+                r = b = g;
+            }
+            *cp++ = PACK(r, g, b);
+            pp += 3;
+        }
+        cp += toskew;
+        pp += fromskewLocal;
+    }
+}
+
+/**
  * @brief Pack contig8bitCIELab8 samples into RGBA words.
  * @ingroup libtiff_private_rgba
  *
@@ -3791,28 +3846,94 @@ DECLARESepPutFunc(putRGBUAseparate16bittile)
  */
 DECLAREContigPutFunc(putcontig8bitCIELab8)
 {
-    float X, Y, Z;
-    uint32_t r, g, b;
+    (void)x;
     (void)y;
-    const tmsize_t fromskewLocal = (tmsize_t)fromskew * (tmsize_t)3;
-    for (; h > 0; --h)
-    {
-        for (x = w; x > 0; --x)
-        {
-            TIFFCIELabToXYZ(img->cielab, pp[0], (signed char)pp[1],
-                            (signed char)pp[2], &X, &Y, &Z);
-            TIFFXYZToRGB(img->cielab, X, Y, Z, &r, &g, &b);
-            *cp++ = PACK(r, g, b);
-            pp += 3;
-        }
-        cp += toskew;
-        pp += fromskewLocal;
-    }
+    putCIELab8(img, cp, w, h, fromskew, toskew, pp, 0);
+}
+
+/**
+ * @brief Pack 8-bit CIE L*a*b* samples converted with the adapted display.
+ * @ingroup libtiff_private_rgba
+ *
+ * As putcontig8bitCIELab8(), but pixels with a* = b* = 0 take the green
+ * value in all three channels (putCIELab8()).  Selected when the conversion
+ * is adapted to the display white.
+ *
+ * @param[in] img Borrowed initialised conversion state with the Lab tables
+ * set up.
+ * @param[out] cp Borrowed writable output region covering w by h pixels and
+ * all signed row steps.
+ * @param[in] x Unused.
+ * @param[in] y Unused.
+ * @param[in] w Positive visible width.
+ * @param[in] h Positive visible row count.
+ * @param[in] fromskew Source row adjustment in pixels.
+ * @param[in] toskew Signed destination adjustment in uint32_t pixels after
+ * each visible row.
+ * @param[in] pp Borrowed contiguous decoded samples.
+ */
+DECLAREContigPutFunc(putcontig8bitCIELab8Neutral)
+{
+    (void)x;
+    (void)y;
+    putCIELab8(img, cp, w, h, fromskew, toskew, pp, 1);
 }
 
 /*
  * 16-bit packed CIE L*a*b 1976 samples => RGB
  */
+/**
+ * @brief Convert 16-bit CIE L*a*b* pixels to RGBA words.
+ * @ingroup libtiff_private_rgba
+ *
+ * Shared by putcontig8bitCIELab16() and putcontig8bitCIELab16Neutral(), as
+ * putCIELab8() is by the 8-bit packers.  No allocation, I/O, diagnostics or
+ * status result.
+ *
+ * @param[in] img Borrowed initialised conversion state with the Lab tables
+ * set up.
+ * @param[out] cp Borrowed writable output region covering w by h pixels and
+ * all signed row steps.
+ * @param[in] w Positive visible width.
+ * @param[in] h Positive visible row count.
+ * @param[in] fromskew Source row adjustment in pixels; scaled here by the
+ * three samples per pixel.
+ * @param[in] toskew Signed destination adjustment in uint32_t pixels after
+ * each visible row.
+ * @param[in] pp Borrowed contiguous decoded samples, aligned for uint16_t.
+ * @param[in] neutralEqual Nonzero to give pixels with a* = b* = 0 the green
+ * value in all three channels.
+ */
+static void putCIELab16(TIFFRGBAImage *img, uint32_t *cp, uint32_t w,
+                        uint32_t h, int32_t fromskew, int32_t toskew,
+                        unsigned char *pp, int neutralEqual)
+{
+    float X, Y, Z;
+    uint32_t r, g, b;
+    uint32_t x;
+    /* The strip or tile buffer is allocated, and holds whole 16-bit
+     * samples, so the sample pointers are aligned. */
+    uint16_t *wp = TIFF_ALIGNED_CAST(uint16_t *, pp);
+    const tmsize_t fromskewLocal = (tmsize_t)fromskew * (tmsize_t)3;
+    for (; h > 0; --h)
+    {
+        for (x = w; x > 0; --x)
+        {
+            TIFFCIELab16ToXYZ(img->cielab, wp[0], (int16_t)wp[1],
+                              (int16_t)wp[2], &X, &Y, &Z);
+            TIFFXYZToRGB(img->cielab, X, Y, Z, &r, &g, &b);
+            if (neutralEqual && wp[1] == 0 && wp[2] == 0)
+            {
+                r = b = g;
+            }
+            *cp++ = PACK(r, g, b);
+            wp += 3;
+        }
+        cp += toskew;
+        wp += fromskewLocal;
+    }
+}
+
 /**
  * @brief Pack contig8bitCIELab16 samples into RGBA words.
  * @ingroup libtiff_private_rgba
@@ -3843,26 +3964,37 @@ DECLAREContigPutFunc(putcontig8bitCIELab8)
  */
 DECLAREContigPutFunc(putcontig8bitCIELab16)
 {
-    float X, Y, Z;
-    uint32_t r, g, b;
-    /* The strip or tile buffer is allocated, and holds whole 16-bit
-     * samples, so the sample pointers are aligned. */
-    uint16_t *wp = TIFF_ALIGNED_CAST(uint16_t *, pp);
+    (void)x;
     (void)y;
-    const tmsize_t fromskewLocal = (tmsize_t)fromskew * (tmsize_t)3;
-    for (; h > 0; --h)
-    {
-        for (x = w; x > 0; --x)
-        {
-            TIFFCIELab16ToXYZ(img->cielab, wp[0], (int16_t)wp[1],
-                              (int16_t)wp[2], &X, &Y, &Z);
-            TIFFXYZToRGB(img->cielab, X, Y, Z, &r, &g, &b);
-            *cp++ = PACK(r, g, b);
-            wp += 3;
-        }
-        cp += toskew;
-        wp += fromskewLocal;
-    }
+    putCIELab16(img, cp, w, h, fromskew, toskew, pp, 0);
+}
+
+/**
+ * @brief Pack 16-bit CIE L*a*b* samples converted with the adapted display.
+ * @ingroup libtiff_private_rgba
+ *
+ * As putcontig8bitCIELab16(), but pixels with a* = b* = 0 take the green
+ * value in all three channels (putCIELab16()).  Selected when the
+ * conversion is adapted to the display white.
+ *
+ * @param[in] img Borrowed initialised conversion state with the Lab tables
+ * set up.
+ * @param[out] cp Borrowed writable output region covering w by h pixels and
+ * all signed row steps.
+ * @param[in] x Unused.
+ * @param[in] y Unused.
+ * @param[in] w Positive visible width.
+ * @param[in] h Positive visible row count.
+ * @param[in] fromskew Source row adjustment in pixels.
+ * @param[in] toskew Signed destination adjustment in uint32_t pixels after
+ * each visible row.
+ * @param[in] pp Borrowed contiguous decoded samples, aligned for uint16_t.
+ */
+DECLAREContigPutFunc(putcontig8bitCIELab16Neutral)
+{
+    (void)x;
+    (void)y;
+    putCIELab16(img, cp, w, h, fromskew, toskew, pp, 1);
 }
 
 /*
@@ -4728,13 +4860,159 @@ static int initYCbCrConversion(TIFFRGBAImage *img)
 }
 
 /**
+ * @brief Invert a 3x3 matrix.
+ * @ingroup libtiff_private_rgba
+ *
+ * The matrices are nine-element arrays stored row by row, indexed
+ * [row * 3 + column].  Pure arithmetic; no allocation, I/O or diagnostics.
+ *
+ * @param[in] m Nine-element array holding the matrix to invert.
+ * @param[out] inv Nine-element array receiving the inverse when one is
+ * returned.
+ * @return One with inv set, zero if m is singular or not finite.
+ */
+static int invert3x3(const double *m, double *inv)
+{
+    const double c00 = m[4] * m[8] - m[5] * m[7];
+    const double c01 = m[5] * m[6] - m[3] * m[8];
+    const double c02 = m[3] * m[7] - m[4] * m[6];
+    const double det = m[0] * c00 + m[1] * c01 + m[2] * c02;
+
+    if (!isfinite(det) || !(fabs(det) > 1e-12))
+    {
+        return 0;
+    }
+    inv[0] = c00 / det;
+    inv[1] = (m[2] * m[7] - m[1] * m[8]) / det;
+    inv[2] = (m[1] * m[5] - m[2] * m[4]) / det;
+    inv[3] = c01 / det;
+    inv[4] = (m[0] * m[8] - m[2] * m[6]) / det;
+    inv[5] = (m[2] * m[3] - m[0] * m[5]) / det;
+    inv[6] = c02 / det;
+    inv[7] = (m[1] * m[6] - m[0] * m[7]) / det;
+    inv[8] = (m[0] * m[4] - m[1] * m[3]) / det;
+    return 1;
+}
+
+/**
+ * @brief Adapt a display description to a reference white (Bradford).
+ * @ingroup libtiff_private_rgba
+ *
+ * CIE L*a*b* values are relative to the reference white, but the display's
+ * XYZ-to-RGB matrix maps its own white, the XYZ that gives each channel its
+ * reference-white luminance (D65 for sRGB), to neutral.  Without
+ * adaptation, the reference white is shown as that colour on the display
+ * (#1031: a warm cast for the D50 default).  Copies display to adapted and
+ * replaces its matrix by the display matrix times the Bradford transform
+ * from refWhite to the display's white, so that the reference white, and
+ * every neutral L*a*b* value, comes out neutral: exactly but for the
+ * rounding of the matrix to float, which can put the three channels either
+ * side of a table step.  The neutral packers (putCIELab8()) take the green
+ * value for all three in that case.
+ *
+ * Pure arithmetic; no allocation, I/O or diagnostics.
+ *
+ * @param[in] display Display description to adapt.
+ * @param[in] refWhite Reference white XYZ.
+ * @param[out] adapted Receives the adapted copy of display when one is
+ * returned.
+ * @return One with adapted set, zero if the adaptation is not defined (a
+ * singular display matrix, or a reference white with a cone response that
+ * is not positive).
+ */
+static int cielabAdaptDisplay(const TIFFDisplay *display,
+                              const float refWhite[3], TIFFDisplay *adapted)
+{
+    /* Bradford cone response matrix.  All matrices here are stored row by
+     * row in nine-element arrays, indexed [row * 3 + column]. */
+    static const double bradford[9] = {0.8951, 0.2664, -0.1614, -0.7502, 1.7135,
+                                       0.0367, 0.0389, -0.0685, 1.0296};
+    double mat[9];
+    double matInv[9];
+    double bradfordInv[9];
+    double dstWhite[3];
+    double srcCone[3];
+    double dstCone[3];
+    double adapt[9];
+    int i;
+    int j;
+    int k;
+
+    for (i = 0; i < 3; i++)
+    {
+        for (j = 0; j < 3; j++)
+        {
+            mat[i * 3 + j] = (double)display->d_mat[i][j];
+        }
+    }
+    if (!invert3x3(mat, matInv) || !invert3x3(bradford, bradfordInv))
+    {
+        return 0;
+    }
+    /* The display's white: the XYZ giving each channel its reference-white
+     * luminance. */
+    for (i = 0; i < 3; i++)
+    {
+        dstWhite[i] = matInv[i * 3 + 0] * (double)display->d_YCR +
+                      matInv[i * 3 + 1] * (double)display->d_YCG +
+                      matInv[i * 3 + 2] * (double)display->d_YCB;
+    }
+    for (i = 0; i < 3; i++)
+    {
+        srcCone[i] = 0;
+        dstCone[i] = 0;
+        for (j = 0; j < 3; j++)
+        {
+            srcCone[i] += bradford[i * 3 + j] * (double)refWhite[j];
+            dstCone[i] += bradford[i * 3 + j] * dstWhite[j];
+        }
+        if (!(srcCone[i] > 0) || !(dstCone[i] > 0) || !isfinite(srcCone[i]))
+        {
+            return 0;
+        }
+    }
+    /* adapt = bradfordInv * diag(dstCone / srcCone) * bradford */
+    for (i = 0; i < 3; i++)
+    {
+        for (j = 0; j < 3; j++)
+        {
+            adapt[i * 3 + j] = 0;
+            for (k = 0; k < 3; k++)
+            {
+                adapt[i * 3 + j] += bradfordInv[i * 3 + k] *
+                                    (dstCone[k] / srcCone[k]) *
+                                    bradford[k * 3 + j];
+            }
+        }
+    }
+    *adapted = *display;
+    for (i = 0; i < 3; i++)
+    {
+        for (j = 0; j < 3; j++)
+        {
+            double v = 0;
+            for (k = 0; k < 3; k++)
+            {
+                v += mat[i * 3 + k] * adapt[k * 3 + j];
+            }
+            adapted->d_mat[i][j] = (float)v;
+        }
+    }
+    return 1;
+}
+
+/**
  * @brief Prepare Lab state and select an 8- or 16-bit packer.
  * @ingroup libtiff_private_rgba
  *
  * Fetches the white point and rejects it only when y compares exactly equal
  * to zero or is NaN (TIFF_FLOAT_EQ is an exact test; x is not checked).
  * Converts it to XYZ with Y=100, allocates/reuses reader-owned state and
- * initialises the sRGB display tables. Getters/diagnostics can invoke
+ * initialises the sRGB display tables, with the display matrix adapted to
+ * the reference white (cielabAdaptDisplay()).  Selects the neutral packers,
+ * which make the channels of a* = b* = 0 pixels equal, for the adapted
+ * conversion, and the plain ones when the adaptation is not defined and
+ * the conversion is unadapted. Getters/diagnostics can invoke
  * callbacks; no pixel I/O. If the colour initialiser refuses the reference
  * white (not finite: a WhitePoint set on the handle with y near zero), frees
  * and clears img->cielab. State is otherwise released by End.
@@ -4774,7 +5052,16 @@ static tileContigRoutine initCIELabConversion(TIFFRGBAImage *img)
     refWhite[0] = whitePoint[0] / whitePoint[1] * refWhite[1];
     refWhite[2] =
         (1.0f - whitePoint[0] - whitePoint[1]) / whitePoint[1] * refWhite[1];
-    if (TIFFCIELabToRGBInit(img->cielab, &display_sRGB, refWhite) < 0)
+    /* Convert for the sRGB display description, adapted to the reference
+     * white.  Without an adaptation (an implausible white point), convert
+     * unadapted, and do not make neutral pixels equal. */
+    TIFFDisplay display;
+    const int adapted = cielabAdaptDisplay(&display_sRGB, refWhite, &display);
+    if (!adapted)
+    {
+        display = display_sRGB;
+    }
+    if (TIFFCIELabToRGBInit(img->cielab, &display, refWhite) < 0)
     {
         TIFFErrorExtR(img->tif, module,
                       "Failed to initialize CIE L*a*b*->RGB conversion state.");
@@ -4786,11 +5073,11 @@ static tileContigRoutine initCIELabConversion(TIFFRGBAImage *img)
 
     if (img->bitspersample == 8)
     {
-        return putcontig8bitCIELab8;
+        return adapted ? putcontig8bitCIELab8Neutral : putcontig8bitCIELab8;
     }
     else if (img->bitspersample == 16)
     {
-        return putcontig8bitCIELab16;
+        return adapted ? putcontig8bitCIELab16Neutral : putcontig8bitCIELab16;
     }
     return NULL;
 }
