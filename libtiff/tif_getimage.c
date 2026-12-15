@@ -4722,10 +4722,9 @@ static int initYCbCrConversion(TIFFRGBAImage *img)
  * to zero or is NaN (TIFF_FLOAT_EQ is an exact test; x is not checked).
  * Converts it to XYZ with Y=100, allocates/reuses reader-owned state and
  * initialises the sRGB display tables. Getters/diagnostics can invoke
- * callbacks; no pixel I/O. The current colour initialiser always returns
- * zero, so its negative-status cleanup branch is dormant; if reached, it
- * would free img->cielab without clearing it, and TIFFRGBAImageEnd() would
- * then free it again. State is otherwise released by End.
+ * callbacks; no pixel I/O. If the colour initialiser refuses the reference
+ * white (not finite: a WhitePoint set on the handle with y near zero), frees
+ * and clears img->cielab. State is otherwise released by End.
  *
  * @param[in,out] img Non-NULL caller-owned RGBA state; its borrowed handle
  * must remain live.
@@ -4766,7 +4765,9 @@ static tileContigRoutine initCIELabConversion(TIFFRGBAImage *img)
     {
         TIFFErrorExtR(img->tif, module,
                       "Failed to initialize CIE L*a*b*->RGB conversion state.");
+        /* TIFFRGBAImageEnd() frees img->cielab too. */
         _TIFFfreeExt(img->tif, img->cielab);
+        img->cielab = NULL;
         return NULL;
     }
 
