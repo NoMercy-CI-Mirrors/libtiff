@@ -323,6 +323,9 @@ void _TIFFSetNoCompressionScheme(TIFF *tif)
     tif->tif_getmaxcompressionratio = _TIFFGetMaxCompressionRatioOne;
     (void)TIFFInitDumpMode(tif, COMPRESSION_NONE);
     tif->tif_flags |= TIFF_RESUMABLEENCODE;
+    /* The built-in codec chains no tag methods. */
+    tif->tif_basetagmethods = tif->tif_tagmethods;
+    tif->tif_codectagmethods = 0;
 }
 
 int TIFFSetCompressionScheme(TIFF *tif, int scheme)
@@ -331,6 +334,7 @@ int TIFFSetCompressionScheme(TIFF *tif, int scheme)
     int status;
 
     _TIFFSetDefaultCompressionState(tif);
+    tif->tif_basetagmethods = tif->tif_tagmethods;
     if (scheme == COMPRESSION_NONE)
     {
         tif->tif_getmaxcompressionratio = _TIFFGetMaxCompressionRatioOne;
@@ -342,6 +346,17 @@ int TIFFSetCompressionScheme(TIFF *tif, int scheme)
      * may still be meaningful.
      */
     status = c ? (*c->init)(tif, scheme) : 1;
+    /* Which tag methods the codec replaced, for a later change of codec. */
+    tif->tif_codectagmethods =
+        (tif->tif_tagmethods.vsetfield != tif->tif_basetagmethods.vsetfield
+             ? TIFF_CODEC_VSETFIELD
+             : 0U) |
+        (tif->tif_tagmethods.vgetfield != tif->tif_basetagmethods.vgetfield
+             ? TIFF_CODEC_VGETFIELD
+             : 0U) |
+        (tif->tif_tagmethods.printdir != tif->tif_basetagmethods.printdir
+             ? TIFF_CODEC_PRINTDIR
+             : 0U);
     /* A codec that kept the default post-encode step does not end the
      * strip's stream there; others set TIFF_RESUMABLEENCODE themselves if
      * theirs does not. */

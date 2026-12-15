@@ -374,6 +374,13 @@ typedef union
     TIFFHeaderBig big;
 } TIFFHeaderUnion;
 
+/** @brief tif_codectagmethods bit: the codec replaced vsetfield. */
+#define TIFF_CODEC_VSETFIELD 0x1U
+/** @brief tif_codectagmethods bit: the codec replaced vgetfield. */
+#define TIFF_CODEC_VGETFIELD 0x2U
+/** @brief tif_codectagmethods bit: the codec replaced printdir. */
+#define TIFF_CODEC_PRINTDIR 0x4U
+
 /**
  * @brief Hold private state for one open TIFF library instance.
  * @ingroup libtiff_private_state
@@ -800,6 +807,19 @@ struct tiff
     const TIFFField *tif_foundfield;
     /** @brief Inline table of directory field and print callbacks. */
     TIFFTagMethods tif_tagmethods;
+    /**
+     * @brief Tag methods in effect before the current codec's init chained
+     * its own, recorded by TIFFSetCompressionScheme(); the methods a codec
+     * is set up on when Compression changes.
+     */
+    TIFFTagMethods tif_basetagmethods;
+    /**
+     * @brief Which tag methods the current codec's init replaced:
+     * TIFF_CODEC_VSETFIELD, TIFF_CODEC_VGETFIELD and TIFF_CODEC_PRINTDIR.
+     * Its cleanup restores those to tif_basetagmethods; the others may have
+     * been replaced since by the application, through TIFFAccessTagMethods().
+     */
+    unsigned int tif_codectagmethods;
     /**
      * @brief Head of the owned named-association list; payloads remain
      * borrowed.
