@@ -442,6 +442,42 @@ TEST(YCbCrInitValidation, AcceptsNormalValues)
     EXPECT_EQ(TIFFYCbCrToRGBInit(ycbcr.get(), luma, rbw), 0);
 }
 
+/*
+ * The documented range of each refBlackWhite value: greater than
+ * -2147483520 and less than 2^31, as floats.  The values next to the bounds
+ * are accepted, at every position, and the conversion to int32_t and the
+ * subtraction from a code value do not overflow (checked when built with
+ * -fsanitize=float-cast-overflow,signed-integer-overflow); the bounds
+ * themselves are refused.
+ */
+TEST(YCbCrInitValidation, RefBlackWhiteRangeEnds)
+{
+    const float accepted[] = {-2147483392.0F, 2147483520.0F};
+    const float refused[] = {-2147483520.0F, 2147483648.0F};
+    float luma[3] = {0.299F, 0.587F, 0.114F};
+    for (int i = 0; i < 6; i++)
+    {
+        for (const float v : accepted)
+        {
+            YCbCrPtr ycbcr = allocYCbCr();
+            ASSERT_NE(ycbcr, nullptr);
+            float rbw[6] = {0.0F, 255.0F, 128.0F, 255.0F, 128.0F, 255.0F};
+            rbw[i] = v;
+            EXPECT_EQ(TIFFYCbCrToRGBInit(ycbcr.get(), luma, rbw), 0)
+                << "refBlackWhite[" << i << "] = " << v;
+        }
+        for (const float v : refused)
+        {
+            YCbCrPtr ycbcr = allocYCbCr();
+            ASSERT_NE(ycbcr, nullptr);
+            float rbw[6] = {0.0F, 255.0F, 128.0F, 255.0F, 128.0F, 255.0F};
+            rbw[i] = v;
+            EXPECT_EQ(TIFFYCbCrToRGBInit(ycbcr.get(), luma, rbw), -1)
+                << "refBlackWhite[" << i << "] = " << v;
+        }
+    }
+}
+
 TEST(CIELabInitValidation, RejectsNanRefWhite)
 {
     TIFFCIELabToRGB cielab;

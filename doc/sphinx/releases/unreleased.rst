@@ -302,9 +302,9 @@ Bug fixes:
 * TIFFYCbCrToRGBInit(), TIFFCIELabToRGBInit(): return -1 for invalid input,
   which they used to accept, always returning 0: a non-finite luma, a green
   luma that is not positive, or a ReferenceBlackWhite value that is not finite
-  or too large; a non-finite reference white, or one whose Y is not positive.
-  An invalid ReferenceBlackWhite value was converted to an integer with
-  undefined behaviour (:issue:`1071`)
+  or out of range; a non-finite reference white, or one whose Y is not
+  positive.  An invalid ReferenceBlackWhite value was converted to an integer
+  with undefined behaviour (:issue:`1071`)
 
 * SGILog: do not overrun a small raw data buffer in the encoders
 
