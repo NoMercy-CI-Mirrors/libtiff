@@ -1066,14 +1066,17 @@ extern "C"
      * failure through this interface. It does not replace the client close
      * callback. A NULL unmapproc installs a no-op, so supply a real unmapper
      * whenever a successful mapping requires explicit release.
-     * The current early read-open failure cleanup can also invoke this callback
-     * with base = NULL and size = 0 before any mapping call. Tolerate that
-     * no-view case without assuming that a mapping was acquired.
+     * Called once for each successful mapping, with the view the mapping
+     * callback returned: when the handle is closed, or at open if the
+     * library cannot use the view. libtiff 4.7.2 and earlier could also call
+     * it with base = NULL and size = 0 when a read open failed before any
+     * mapping call, and released no view after reading a JBIG directory.
      *
      * @param[in,out] fd Matching client context, still valid for view
      * release.
-     * @param[in] base Mapped-view base, or NULL in early no-view cleanup.
-     * @param[in] size Mapped length in bytes, or zero in early no-view cleanup.
+     * @param[in] base Mapped-view base returned by the mapping callback.
+     * @param[in] size Mapped length in bytes returned by the mapping
+     * callback.
      */
     typedef void (*TIFFUnmapFileProc)(thandle_t fd, void *base, toff_t size);
     /**

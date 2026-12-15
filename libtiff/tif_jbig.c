@@ -73,11 +73,12 @@ static int JBIGSetupDecode(TIFF *tif)
  *
  * A BIE starts with the BIH bytes DL, D, P and a zero fill byte, and a
  * bilevel image has P = 1, which reads 0x80 when bit-reversed.  When those
- * bytes identify the order it is taken from the data: libtiff releases
- * before this check wrote BIEs bit-reversed under FillOrder=1 and in normal
- * order under FillOrder=2 (the inverse of the FillOrder definition, issue
- * #894), while TIFF-FX writers follow the definition, and both kinds of
- * file must be read.  Otherwise the FillOrder decides, as for other codecs.
+ * bytes identify the order it is taken from the data: libtiff 4.7.2 and
+ * earlier, in the default write mode, wrote BIEs bit-reversed under
+ * FillOrder=1 and in normal order under FillOrder=2 (the inverse of the
+ * FillOrder definition, issue #894), while TIFF-FX writers follow the
+ * definition, and both kinds of file must be read.  Otherwise the FillOrder tag
+ * decides, whatever the bit order of the open mode, as for the CCITT decoder.
  * Reads only the first four raw bytes; no diagnostics or side effects.
  *
  * @param[in] tif Non-NULL live JBIG handle whose raw strip data is loaded.
@@ -114,7 +115,7 @@ static int JBIGIsBitReversed(TIFF *tif)
             return 1;
         }
     }
-    return !isFillOrder(tif, tif->tif_dir.td_fillorder);
+    return tif->tif_dir.td_fillorder == FILLORDER_LSB2MSB;
 }
 
 /**
@@ -410,8 +411,10 @@ static int JBIGCopyEncodedData(TIFF *tif, unsigned char *pp, size_t cc,
  * @brief Reverse and forward a dependency-produced JBIG output fragment.
  * @ingroup libtiff_private_jbig
  *
- * Borrows writable dependency output and the handle context. Reverses bits
- * when required then calls JBIGCopyEncodedData, ignoring its status because
+ * Borrows writable dependency output and the handle context. Reverses the
+ * bits when the FillOrder tag is FILLORDER_LSB2MSB, whatever the bit order
+ * of the open mode, so that the stored BIE follows FillOrder, then calls
+ * JBIGCopyEncodedData, ignoring its status because
  * this void callback has no error channel. Flush failures can diagnose and
  * mutate file/cache state without propagating to the outer encoder. No
  * retained output pointer or ownership transfer.
@@ -427,7 +430,12 @@ static void JBIGOutputBie(unsigned char *buffer, size_t len, void *userData)
 {
     TIFF *tif = (TIFF *)userData;
 
-    if (isFillOrder(tif, tif->tif_dir.td_fillorder))
+    /* jbig-kit writes the BIE most significant bit first: reverse it when
+     * the FillOrder tag says least significant bit first.  The tag alone
+     * decides, not the bit order of the open mode ('L'), since the file
+     * must describe itself.  Before #894 this test was inverted; the decoder
+     * takes the order from the BIH, so it reads both. */
+    if (tif->tif_dir.td_fillorder == FILLORDER_LSB2MSB)
     {
         TIFFReverseBits(buffer, (tmsize_t)len);
     }
@@ -918,9 +926,11 @@ int TIFFInitJBIG(TIFF *tif, int scheme)
      * bits and when not to and to allow the jbig decoder and bit reverser
      * to write to memory when necessary.
      *
-     * Clearing TIFF_MAPPED does not unmap tif_base. TIFFCleanup() calls
-     * tif_unmapproc only while TIFF_MAPPED is set, so a view mapped when the
-     * file was opened is never released (known defect; behaviour unchanged).
+     * Clearing TIFF_MAPPED stops the use of the mapping made when the file
+     * was opened, without releasing it: TIFFCleanup() releases it at close,
+     * as it releases any mapping held (#975).  If an init that delegates to
+     * this one fails, TIFFSetField() restores the flag, and the mapping is
+     * used again.
      */
     tif->tif_flags |= TIFF_NOBITREV;
     tif->tif_flags &= ~TIFF_MAPPED;

@@ -68,9 +68,13 @@ void TIFFCleanup(TIFF *tif)
         tif->tif_rawdata = NULL;
         tif->tif_rawdatasize = 0;
     }
-    if (isMapped(tif))
+    /* Release the mapping even if it is no longer used: the JBIG codec
+     * clears TIFF_MAPPED without releasing it (#975). */
+    if (tif->tif_base != NULL)
     {
         TIFFUnmapFileContents(tif, tif->tif_base, (toff_t)tif->tif_size);
+        tif->tif_base = NULL;
+        tif->tif_size = 0;
     }
 
     /*

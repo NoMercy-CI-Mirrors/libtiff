@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -118,6 +119,87 @@ TEST_F(Jbig, BilevelStripRoundTrips)
               (tmsize_t)sizeof(out));
     EXPECT_EQ(memcmp(out, data, sizeof(data)), 0)
         << "the decoded strip differs from the encoded data";
+}
+
+/*
+ * A file opened for reading is mapped, and TIFFClose() released the mapping
+ * only while the handle still said it was mapped.  The JBIG codec clears
+ * that flag, to decode in a buffer it can write, so the mapping was never
+ * released (#975).  It is now released at close, whether or not TIFF_MAPPED
+ * is still set: one unmap for the one map.
+ */
+TEST_F(Jbig, MappedFileIsUnmappedOnce)
+{
+    unsigned char data[kJbigWidth * kJbigHeight / 8];
+    for (size_t i = 0; i < sizeof(data); i++)
+    {
+        data[i] = (unsigned char)(i * 7u);
+    }
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeJbigFile(mem, data, sizeof(data)));
+    mem.enableMap(true);
+    unsigned char out[sizeof(data)];
+    ASSERT_EQ(readJbigStrip(mem, out, (tmsize_t)sizeof(out)),
+              (tmsize_t)sizeof(out));
+    EXPECT_EQ(memcmp(out, data, sizeof(data)), 0);
+    EXPECT_EQ(mem.mapCalls(), 1u);
+    EXPECT_EQ(mem.unmapCalls(), 1u);
+}
+
+/*
+ * The same when the JBIG directory follows an uncompressed one, read
+ * through the mapping first: the JBIG directory stops using the mapping,
+ * both directories decode, and the mapping is released once, at close.
+ */
+TEST_F(Jbig, MappedFileIsUnmappedOnceAfterAnUncompressedDirectory)
+{
+    unsigned char data[kJbigWidth * kJbigHeight / 8];
+    for (size_t i = 0; i < sizeof(data); i++)
+    {
+        data[i] = (unsigned char)(i * 13u + 1u);
+    }
+    MemoryTiff mem;
+    {
+        ErrorCapture cap;
+        TIFF *tif = mem.open("w", cap.options());
+        ASSERT_NE(tif, nullptr);
+        for (const uint16_t compression :
+             {uint16_t{COMPRESSION_NONE}, uint16_t{COMPRESSION_JBIG}})
+        {
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kJbigWidth), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kJbigHeight), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1), 1);
+            ASSERT_EQ(
+                TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE),
+                1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, compression), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kJbigHeight), 1);
+            ASSERT_EQ(
+                TIFFWriteEncodedStrip(tif, 0, data, (tmsize_t)sizeof(data)),
+                (tmsize_t)sizeof(data));
+            ASSERT_EQ(TIFFWriteDirectory(tif), 1);
+        }
+        TIFFClose(tif);
+        ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    }
+    mem.enableMap(true);
+    ErrorCapture cap;
+    TIFF *tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    unsigned char out[sizeof(data)];
+    for (tdir_t dir = 0; dir < 2; dir++)
+    {
+        ASSERT_EQ(TIFFSetDirectory(tif, dir), 1) << "directory " << dir;
+        memset(out, 0x5A, sizeof(out));
+        EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out, (tmsize_t)sizeof(out)),
+                  (tmsize_t)sizeof(out))
+            << "directory " << dir;
+        EXPECT_EQ(memcmp(out, data, sizeof(data)), 0) << "directory " << dir;
+    }
+    TIFFClose(tif);
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    EXPECT_EQ(mem.mapCalls(), 1u);
+    EXPECT_EQ(mem.unmapCalls(), 1u);
 }
 
 /* ===================================================================== */
@@ -616,30 +698,94 @@ TEST_F(TiffFx, JbigConformantBieWithFillOrder1Decodes)
 
 TEST_F(TiffFx, JbigLegacyLibtiffFilesStillDecode)
 {
-    /* libtiff's encoder writes the BIE bit-reversed under FillOrder=1 and
-     * in normal order under FillOrder=2; both keep decoding. */
-    const std::vector<uint8_t> pixels = packedPattern(32, 32, 1, 1);
+    /* libtiff 4.7.2 and earlier, writing in the default mode, wrote the BIE
+     * bit-reversed under FillOrder=1 and in normal order under
+     * FillOrder=2; both keep decoding. */
+    const Bilevel b = bilevel();
     for (const uint16_t fillOrder :
          {(uint16_t)FILLORDER_MSB2LSB, (uint16_t)FILLORDER_LSB2MSB})
     {
         MemoryTiff mem;
+        buildFile(mem,
+                  {COMPRESSION_JBIG, kW, kH, 1, 1, PHOTOMETRIC_MINISWHITE,
+                   fillOrder, kH},
+                  {fillOrder == FILLORDER_MSB2LSB ? reversed(b.bie) : b.bie});
+        EXPECT_EQ(decodeAll(mem), b.pixels) << "FillOrder " << fillOrder;
+    }
+}
+
+/*
+ * The encoder writes the BIE in the bit order the FillOrder tag gives
+ * (#894): as jbig-kit produces it under FillOrder=1, and bit-reversed
+ * under FillOrder=2.  It used to write the inverse.  The tag alone decides:
+ * opening with the 'L' mode flag, which sets the bit order of the open mode,
+ * makes no difference.  The raw strip is decoded with jbig-kit directly,
+ * without libtiff's decoder, which reads both orders.
+ *
+ * In 'L' mode the caller's image data is LSB-first and the library
+ * reverses it around the codec (#1179), so the pixels jbig-kit sees are
+ * the same in both modes.
+ */
+TEST_F(TiffFx, JbigEncoderFollowsFillOrder)
+{
+    const std::vector<uint8_t> pixels = packedPattern(32, 32, 1, 1);
+    for (const char *mode : {"w", "wL"})
+    {
+        for (const uint16_t fillOrder :
+             {(uint16_t)FILLORDER_MSB2LSB, (uint16_t)FILLORDER_LSB2MSB})
         {
-            TIFF *tif = mem.open("w");
-            ASSERT_NE(tif, nullptr);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 32), 1);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 32), 1);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1), 1);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JBIG),
-                      1);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_FILLORDER, fillOrder), 1);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 32), 1);
-            std::vector<uint8_t> in = pixels;
-            ASSERT_EQ(
-                TIFFWriteEncodedStrip(tif, 0, in.data(), (tmsize_t)in.size()),
-                (tmsize_t)in.size());
-            TIFFClose(tif);
+            SCOPED_TRACE(std::string("mode ") + mode + ", FillOrder " +
+                         std::to_string(fillOrder));
+            MemoryTiff mem;
+            {
+                TIFF *tif = mem.open(mode);
+                ASSERT_NE(tif, nullptr);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 32), 1);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 32), 1);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1), 1);
+                ASSERT_EQ(
+                    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JBIG),
+                    1);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_FILLORDER, fillOrder), 1);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 32), 1);
+                /* The pixels in the caller bit order of the open mode. */
+                std::vector<uint8_t> in =
+                    std::string(mode) == "wL" ? reversed(pixels) : pixels;
+                ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, in.data(),
+                                                (tmsize_t)in.size()),
+                          (tmsize_t)in.size());
+                TIFFClose(tif);
+            }
+            std::vector<uint8_t> raw;
+            {
+                ErrorCapture cap;
+                TIFF *tif = mem.open("r", cap.options());
+                ASSERT_NE(tif, nullptr);
+                const tmsize_t size = TIFFRawStripSize(tif, 0);
+                ASSERT_GT(size, 4);
+                raw.resize((size_t)size);
+                ASSERT_EQ(TIFFReadRawStrip(tif, 0, raw.data(), size), size);
+                TIFFClose(tif);
+            }
+            if (fillOrder == FILLORDER_LSB2MSB)
+            {
+                raw = reversed(raw);
+            }
+            /* The BIH: DL = 0, D = 0, P = 1, fill byte 0. */
+            EXPECT_EQ(raw[2], 0x01);
+            struct jbg_dec_state dec;
+            jbg_dec_init(&dec);
+            size_t used = 0;
+            EXPECT_EQ(jbg_dec_in(&dec, raw.data(), raw.size(), &used), JBG_EOK);
+            ASSERT_EQ(jbg_dec_getplanes(&dec), 1);
+            const unsigned char *plane = jbg_dec_getimage(&dec, 0);
+            ASSERT_NE(plane, nullptr);
+            EXPECT_EQ(std::vector<uint8_t>(plane, plane + pixels.size()),
+                      pixels);
+            jbg_dec_free(&dec);
+            /* And libtiff reads it back. */
+            EXPECT_EQ(decodeAll(mem), pixels);
         }
-        EXPECT_EQ(decodeAll(mem), pixels) << "FillOrder " << fillOrder;
     }
 }
 
@@ -739,6 +885,8 @@ TEST_F(TiffFx, T43MalformedHeadersAreRejected)
 {
     const T43Case c{"Grey4", 32, {4}, 1, 4, PHOTOMETRIC_ITULAB, true};
     const std::vector<uint8_t> good = t43Strip(c);
+    /* .at(): GCC 14 at -O3 reports a false -Wstringop-overflow for the
+     * indexed writes into copies of good. */
     struct Mutation
     {
         const char *what;
@@ -746,19 +894,19 @@ TEST_F(TiffFx, T43MalformedHeadersAreRejected)
         const char *phrase;
     };
     std::vector<uint8_t> noMarker = good;
-    noMarker[1] = 0xA9;
+    noMarker.at(1) = 0xA9;
     std::vector<uint8_t> badEntry = good;
-    badEntry[3] = 0xE2;
+    badEntry.at(3) = 0xE2;
     std::vector<uint8_t> longLength = good;
-    longLength[4] = 0xFF; /* G3FAX0 length runs past the strip */
+    longLength.at(4) = 0xFF; /* G3FAX0 length runs past the strip */
     std::vector<uint8_t> badId = good;
-    badId[6] = 'X';
+    badId.at(6) = 'X';
     /* FF A8, FF E1, length(2), "G3FAX" 0, version(2), resolution(2),
      * coding method, image type, bit counts(4) */
     std::vector<uint8_t> badCoding = good;
-    badCoding[16] = 1;
+    badCoding.at(16) = 1;
     std::vector<uint8_t> badType = good;
-    badType[17] = 99;
+    badType.at(17) = 99;
     std::vector<uint8_t> truncated(good.begin(), good.begin() + 20);
     const std::vector<Mutation> mutations = {
         {"no BCIH marker", std::move(noMarker), "Missing BCIH marker"},

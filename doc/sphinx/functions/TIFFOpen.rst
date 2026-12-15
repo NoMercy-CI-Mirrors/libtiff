@@ -136,9 +136,12 @@ routines passed as parameters to :c:func:`TIFFClientOpen`.
   *mapproc* returns TRUE for success and FALSE if mapping is unavailable or
   fails. It supplies the view address and byte length through its output
   arguments. *unmapproc* returns void and has no status result.
-  During early read-open failure cleanup, the current implementation may invoke
-  *unmapproc* with a NULL base and zero length before any mapping call. Custom
-  unmapping callbacks must tolerate that no-view case.
+  *unmapproc* is called once for each successful mapping, with the view
+  *mapproc* returned, when the file is closed (or at open, if the library
+  cannot use the view).  libtiff 4.7.2 and earlier could also call it with a
+  NULL base and zero length when a read open failed before any mapping call,
+  so callbacks meant for those versions should tolerate that case; and they
+  did not release the view of a file once a JBIG directory had been read.
   ``libtiff`` built in functions :c:func:`_tiffMapProc` and :c:func:`_tiffUnmapProc`
   can be found in tif_unix.c as well as in tif_win32.c.
 
@@ -214,6 +217,21 @@ for some of its functions.
   Most Significant Bit (MSB).
   Note that this is the opposite to the way the library has
   worked from its inception.
+
+  The flag names the bit order of the caller's image data only: the
+  bytes stored in the file keep the order the ``FillOrder`` tag gives.
+  With a compression scheme the conversion applies to image data packed
+  more than one pixel sample to the byte (``BitsPerSample`` less than
+  8), where a bit fill order is defined; byte-aligned samples are
+  returned and consumed unchanged.  Uncompressed data keeps the
+  library's historical behaviour: every data byte is reversed whenever
+  the mode's and the ``FillOrder`` tag's orders differ, whatever the
+  sample size.  When writing, the conversion is made in place and
+  alters the caller's buffer.  The RGBA interfaces
+  (:c:func:`TIFFReadRGBAImage` and related functions) return the same
+  raster whatever the mode.  Earlier releases applied the flag to the
+  raw strile bytes instead, which corrupted compressed data written or
+  read in this mode.
 
 ``B``:
 

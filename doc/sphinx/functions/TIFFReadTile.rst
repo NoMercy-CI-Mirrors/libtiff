@@ -35,12 +35,15 @@ data (``Compression`` 2, 3, 4 or 32771) when a custom fill function set with
 the ``TIFFTAG_FAXFILLFUNC`` pseudo-tag renders the decoded rows elsewhere, as
 :program:`fax2ps` does; the fill function is then passed ``NULL``.
 
-The library attempts to hide bit- and byte-ordering differences between
-the image and the native machine by converting data to the native machine
-order.  Bit reversal is done if the ``FillOrder`` tag is opposite to the
-native machine bit order. 16- and 32-bit samples are automatically
-byte-swapped if the file was written with a byte order opposite to the
-native machine byte order.
+The library hides bit- and byte-ordering differences between the image and
+the native machine.  Image data packed more than one sample to the byte
+(``BitsPerSample`` less than 8) is returned in the bit order of the open
+mode: MSB-to-LSB unless the file was opened with the ``L`` mode flag (see
+:doc:`TIFFOpen`), whatever the ``FillOrder`` tag of the file.  Uncompressed
+data is converted between the tag's order and the mode's whatever the
+sample size.  16- and 32-bit samples are automatically byte-swapped if
+the file was written with a byte order opposite to the native machine byte
+order.
 
 Return values
 -------------

@@ -2166,7 +2166,7 @@ static void JPEGFixupBitOrder(TIFF *tif)
     uint64_t offset;
     uint8_t soi[2];
 
-    if (isFillOrder(tif, tif->tif_dir.td_fillorder))
+    if (tif->tif_dir.td_fillorder != FILLORDER_LSB2MSB)
     {
         return; /* no bit reversal would be applied */
     }
@@ -2299,8 +2299,7 @@ static void JPEGFixupTagsSubsampling(TIFF *tif)
     m.bufferbytesleft = 0;
     m.fileoffset = fileoffset;
     m.filepositioned = 0;
-    m.reversebits = (tif->tif_flags & TIFF_NOBITREV) == 0 &&
-                    !isFillOrder(tif, tif->tif_dir.td_fillorder);
+    m.reversebits = needRawBitRev(tif) != 0;
     m.filebytesleft = TIFFGetStrileByteCount(tif, 0);
     if (!JPEGFixupTagsSubsamplingSec(&m))
     {

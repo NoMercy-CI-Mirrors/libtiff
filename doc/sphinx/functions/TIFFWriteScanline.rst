@@ -38,9 +38,12 @@ Notes
 The library writes encoded data using the native machine byte order.
 Correctly implemented TIFF readers are expected to do any necessary
 byte-swapping to correctly process image data with ``BitsPerSample``
-greater than 8. The library attempts to hide bit-ordering differences
-between the image and the native machine by converting data from the
-native machine order.
+greater than 8. The library hides bit-ordering differences: the caller
+supplies image data in the bit order of the open mode (MSB-to-LSB unless
+the file was opened with the ``L`` mode flag; see :doc:`TIFFOpen`), and
+the stored data follows the ``FillOrder`` tag.  Any byte-swapping or bit
+reversal the library applies is done in place and alters the caller's
+buffer.
 
 In C++ the *sample* parameter defaults to 0.
 

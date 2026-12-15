@@ -53,6 +53,7 @@ check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_
 	unit_dirread_striles unit_dirwrite_robustness \
 	unit_rgba unit_getimage_formats unit_getimage_orientation \
 	unit_getimage_robustness unit_color unit_codec unit_codec_dumpmode \
+	unit_fillorder_mode \
 	unit_codec_fax unit_codec_jpeg unit_codec_lerc unit_codec_luv \
 	unit_codec_lzma unit_codec_lzw unit_codec_next unit_codec_packbits \
 	unit_codec_pixarlog unit_codec_predict unit_codec_thunder \
@@ -235,6 +236,10 @@ unit_codec_LDADD = libtifftestsupport.la \
 
 unit_codec_dumpmode_SOURCES = test_codec_dumpmode.cpp
 unit_codec_dumpmode_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_fillorder_mode_SOURCES = test_fillorder_mode.cpp
+unit_fillorder_mode_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_codec_fax_SOURCES = test_codec_fax.cpp

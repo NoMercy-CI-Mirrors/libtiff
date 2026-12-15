@@ -1345,6 +1345,9 @@ void recordingFill(unsigned char *buf, uint32_t *runs, uint32_t *erun,
  * supplies a fill function that does not write to it, as fax2ps does. The
  * decoders must then pass NULL for every row without advancing it, which
  * is undefined behaviour (issue #900); the sanitizer builds detect that.
+ * In 'L' mode the caller-side bit-order conversion (#1179) must likewise
+ * skip the absent buffer: the fill function receives the decoded runs,
+ * which have no byte order to convert.
  */
 TEST_F(Fax, FillFuncWithNullBufferSeesEveryRow)
 {
@@ -1372,26 +1375,30 @@ TEST_F(Fax, FillFuncWithNullBufferSeesEveryRow)
         ASSERT_NO_FATAL_FAILURE(writeFaxImage(mem, codec.compression, kWidth,
                                               kLength, kLength, pixels,
                                               codec.g3opts));
-        ErrorCapture cap;
-        TIFF *r = mem.open("r", cap.options());
-        ASSERT_NE(r, nullptr);
-        ASSERT_EQ(TIFFSetField(r, TIFFTAG_FAXFILLFUNC, recordingFill), 1);
-        g_filledRows.clear();
-        g_fillSawBuffer = false;
-        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, nullptr, -1),
-                  static_cast<tmsize_t>(stride * kLength));
-        TIFFClose(r);
-
-        EXPECT_FALSE(g_fillSawBuffer);
-        ASSERT_EQ(g_filledRows.size(), kLength);
-        for (uint32_t y = 0; y < kLength; y++)
+        for (const char *mode : {"r", "rL"})
         {
-            const uint8_t *row = pixels.data() + y * stride;
-            const std::vector<uint8_t> want(row, row + stride);
-            EXPECT_EQ(g_filledRows[y], want) << "row " << y;
+            SCOPED_TRACE(mode);
+            ErrorCapture cap;
+            TIFF *r = mem.open(mode, cap.options());
+            ASSERT_NE(r, nullptr);
+            ASSERT_EQ(TIFFSetField(r, TIFFTAG_FAXFILLFUNC, recordingFill), 1);
+            g_filledRows.clear();
+            g_fillSawBuffer = false;
+            EXPECT_EQ(TIFFReadEncodedStrip(r, 0, nullptr, -1),
+                      static_cast<tmsize_t>(stride * kLength));
+            TIFFClose(r);
+
+            EXPECT_FALSE(g_fillSawBuffer);
+            ASSERT_EQ(g_filledRows.size(), kLength);
+            for (uint32_t y = 0; y < kLength; y++)
+            {
+                const uint8_t *row = pixels.data() + y * stride;
+                const std::vector<uint8_t> want(row, row + stride);
+                EXPECT_EQ(g_filledRows[y], want) << "row " << y;
+            }
+            EXPECT_TRUE(cap.errors().empty());
+            EXPECT_TRUE(cap.warnings().empty());
         }
-        EXPECT_TRUE(cap.errors().empty());
-        EXPECT_TRUE(cap.warnings().empty());
     }
 }
 

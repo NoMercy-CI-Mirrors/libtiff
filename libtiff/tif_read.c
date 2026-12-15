@@ -269,7 +269,6 @@ static int TIFFFillStripPartial(TIFF *tif, int strip, tmsize_t read_ahead,
                                 int restart)
 {
     static const char module[] = "TIFFFillStripPartial";
-    TIFFDirectory *td = &tif->tif_dir;
     tmsize_t unused_data;
     uint64_t read_offset;
     tmsize_t to_read;
@@ -393,8 +392,7 @@ static int TIFFFillStripPartial(TIFF *tif, int strip, tmsize_t read_ahead,
     tif->tif_rawcc = tif->tif_rawdataloaded;
     tif->tif_rawcp = tif->tif_rawdata;
 
-    if (!isFillOrder(tif, td->td_fillorder) &&
-        (tif->tif_flags & TIFF_NOBITREV) == 0)
+    if (needRawBitRev(tif))
     {
         assert((tif->tif_flags & TIFF_BUFFERMMAP) == 0);
         TIFFReverseBits(tif->tif_rawdata + unused_data, to_read);
@@ -678,6 +676,13 @@ int TIFFReadScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
             {
                 (*tif->tif_postdecode)(tif, (uint8_t *)buf,
                                        tif->tif_dir.td_scanlinesize);
+                /* NULL with a custom fax fill function, which renders the
+                 * decoded runs elsewhere: nothing to convert. */
+                if (buf != NULL && needImageBitRev(tif))
+                {
+                    TIFFReverseBits((uint8_t *)buf,
+                                    tif->tif_dir.td_scanlinesize);
+                }
             }
         }
     }
@@ -813,8 +818,7 @@ tmsize_t TIFFReadEncodedStrip(TIFF *tif, uint32_t strip, void *buf,
             return ((tmsize_t)(-1));
         }
 
-        if (!isFillOrder(tif, td->td_fillorder) &&
-            (tif->tif_flags & TIFF_NOBITREV) == 0)
+        if (needRawBitRev(tif))
         {
             TIFFReverseBits((uint8_t *)buf, stripsize);
         }
@@ -860,6 +864,12 @@ tmsize_t TIFFReadEncodedStrip(TIFF *tif, uint32_t strip, void *buf,
         return ((tmsize_t)(-1));
     }
     (*tif->tif_postdecode)(tif, (uint8_t *)buf, stripsize);
+    /* NULL with a custom fax fill function, which renders the decoded
+     * runs elsewhere: nothing to convert. */
+    if (buf != NULL && needImageBitRev(tif))
+    {
+        TIFFReverseBits((uint8_t *)buf, stripsize);
+    }
     return (stripsize);
 }
 
@@ -946,6 +956,10 @@ tmsize_t _TIFFReadEncodedStripAndAllocBuffer(TIFF *tif, uint32_t strip,
         return ((tmsize_t)(-1));
     }
     (*tif->tif_postdecode)(tif, (uint8_t *)*buf, this_stripsize);
+    if (needImageBitRev(tif))
+    {
+        TIFFReverseBits((uint8_t *)*buf, this_stripsize);
+    }
     return (this_stripsize);
 }
 /**
@@ -1190,7 +1204,6 @@ static uint64_t MappedBytesAvailable(const TIFF *tif, uint64_t offset)
 int TIFFFillStrip(TIFF *tif, uint32_t strip)
 {
     static const char module[] = "TIFFFillStrip";
-    TIFFDirectory *td = &tif->tif_dir;
 
     if ((tif->tif_flags & TIFF_NOREADRAW) == 0)
     {
@@ -1284,8 +1297,7 @@ int TIFFFillStrip(TIFF *tif, uint32_t strip)
             }
         }
 
-        if (isMapped(tif) && (isFillOrder(tif, td->td_fillorder) ||
-                              (tif->tif_flags & TIFF_NOBITREV)))
+        if (isMapped(tif) && !needRawBitRev(tif))
         {
             /*
              * The image is mapped into memory and we either don't
@@ -1384,8 +1396,7 @@ int TIFFFillStrip(TIFF *tif, uint32_t strip)
             tif->tif_rawdataoff = 0;
             tif->tif_rawdataloaded = bytecountm;
 
-            if (!isFillOrder(tif, td->td_fillorder) &&
-                (tif->tif_flags & TIFF_NOBITREV) == 0)
+            if (needRawBitRev(tif))
             {
                 TIFFReverseBits(tif->tif_rawdata, bytecountm);
             }
@@ -1469,8 +1480,7 @@ tmsize_t TIFFReadEncodedTile(TIFF *tif, uint32_t tile, void *buf, tmsize_t size)
             return ((tmsize_t)(-1));
         }
 
-        if (!isFillOrder(tif, td->td_fillorder) &&
-            (tif->tif_flags & TIFF_NOBITREV) == 0)
+        if (needRawBitRev(tif))
         {
             TIFFReverseBits((uint8_t *)buf, tilesize);
         }
@@ -1507,6 +1517,12 @@ tmsize_t TIFFReadEncodedTile(TIFF *tif, uint32_t tile, void *buf, tmsize_t size)
         return ((tmsize_t)(-1));
     }
     (*tif->tif_postdecode)(tif, (uint8_t *)buf, size);
+    /* NULL with a custom fax fill function, which renders the decoded
+     * runs elsewhere: nothing to convert. */
+    if (buf != NULL && needImageBitRev(tif))
+    {
+        TIFFReverseBits((uint8_t *)buf, size);
+    }
     return (size);
 }
 
@@ -1639,6 +1655,10 @@ tmsize_t _TIFFReadEncodedTileAndAllocBuffer(TIFF *tif, uint32_t tile,
         return ((tmsize_t)(-1));
     }
     (*tif->tif_postdecode)(tif, (uint8_t *)*buf, size_to_read);
+    if (needImageBitRev(tif))
+    {
+        TIFFReverseBits((uint8_t *)*buf, size_to_read);
+    }
     return (size_to_read);
 }
 /**
@@ -1810,7 +1830,6 @@ tmsize_t TIFFReadRawTile(TIFF *tif, uint32_t tile, void *buf, tmsize_t size)
 int TIFFFillTile(TIFF *tif, uint32_t tile)
 {
     static const char module[] = "TIFFFillTile";
-    TIFFDirectory *td = &tif->tif_dir;
 
     if ((tif->tif_flags & TIFF_NOREADRAW) == 0)
     {
@@ -1901,8 +1920,7 @@ int TIFFFillTile(TIFF *tif, uint32_t tile)
             }
         }
 
-        if (isMapped(tif) && (isFillOrder(tif, td->td_fillorder) ||
-                              (tif->tif_flags & TIFF_NOBITREV)))
+        if (isMapped(tif) && !needRawBitRev(tif))
         {
             /*
              * The image is mapped into memory and we either don't
@@ -1994,9 +2012,7 @@ int TIFFFillTile(TIFF *tif, uint32_t tile)
             tif->tif_rawdataoff = 0;
             tif->tif_rawdataloaded = bytecountm;
 
-            if (tif->tif_rawdata != NULL &&
-                !isFillOrder(tif, td->td_fillorder) &&
-                (tif->tif_flags & TIFF_NOBITREV) == 0)
+            if (tif->tif_rawdata != NULL && needRawBitRev(tif))
             {
                 TIFFReverseBits(tif->tif_rawdata, tif->tif_rawdataloaded);
             }
@@ -2522,8 +2538,7 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
     tif->tif_rawdataoff = 0;
     tif->tif_rawdataloaded = insize;
 
-    if (!isFillOrder(tif, td->td_fillorder) &&
-        (tif->tif_flags & TIFF_NOBITREV) == 0)
+    if (needRawBitRev(tif))
     {
         TIFFReverseBits((uint8_t *)inbuf, insize);
     }
@@ -2586,6 +2601,12 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
                                        module))
         {
             (*tif->tif_postdecode)(tif, (uint8_t *)outbuf, outsize);
+            /* NULL with a custom fax fill function, which renders the
+             * decoded runs elsewhere: nothing to convert. */
+            if (outbuf != NULL && needImageBitRev(tif))
+            {
+                TIFFReverseBits((uint8_t *)outbuf, outsize);
+            }
         }
         else
         {
@@ -2593,8 +2614,7 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
         }
     }
 
-    if (!isFillOrder(tif, td->td_fillorder) &&
-        (tif->tif_flags & TIFF_NOBITREV) == 0)
+    if (needRawBitRev(tif))
     {
         TIFFReverseBits((uint8_t *)inbuf, insize);
     }

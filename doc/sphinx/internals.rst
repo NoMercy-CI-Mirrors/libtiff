@@ -393,7 +393,11 @@ the raw data buffer size and call :c:func:`TIFFFlushData1` when necessary.
 Note that any pending data is automatically flushed when a new strip/tile is
 started, so there's no need do that in the tif_postencode routine (if
 one exists).  Bit order is automatically handled by the library when
-a raw strip or tile is filled.  If the decoded samples are interpreted
+a raw strip or tile is filled: unless the codec sets
+:c:macro:`TIFF_NOBITREV`, raw data is converted between the ``FillOrder``
+tag's stored order and the MSB-first order codecs consume and produce, and
+the caller-side bit order of the open mode is applied to the decoded data
+separately.  If the decoded samples are interpreted
 by the decoding routine before they are passed back to the user, then
 the decoding logic must handle byte-swapping by overriding the
 :c:member:`tif_postdecode`
