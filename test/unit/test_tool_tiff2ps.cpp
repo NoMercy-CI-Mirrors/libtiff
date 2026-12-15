@@ -252,6 +252,80 @@ TEST(Tiff2PsAscii85, PaletteColormapRoundTrips)
     EXPECT_EQ(got, expectedColormapBytes(src));
 }
 
+/* --------------------- colour sample counts (#743) -------------------- */
+
+/* Write one row of 8-bit contiguous RGB data with one associated-alpha
+ * extra sample declared; @p spp counts all samples per pixel. */
+bool writeRgbExtra(const std::string &path, uint16_t spp,
+                   const std::vector<uint8_t> &pixels, uint32_t width)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return false;
+    }
+    const uint16_t extra[] = {EXTRASAMPLE_ASSOCALPHA};
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, spp);
+    TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, extra);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
+    const bool ok =
+        TIFFWriteScanline(tif, const_cast<uint8_t *>(pixels.data()), 0, 0) == 1;
+    TIFFClose(tif);
+    return ok;
+}
+
+/* The #743 file shape: RGB with one alpha sample declared but only two
+ * colour samples left.  tiff2ps used to read "alpha" from the next
+ * pixel's red sample; it must reject the page like its other "Can not
+ * handle" cases (one rejected page leaves np == 0, so usage() exits 1). */
+TEST(Tiff2PsExtraSamples, RgbWithTooFewColourSamplesIsRejected)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string src = scratch.add("tool_tiff2ps_extra_short.tif");
+    std::vector<uint8_t> pixels(static_cast<size_t>(16) * 3);
+    for (size_t i = 0; i < pixels.size(); i++)
+    {
+        pixels[i] = static_cast<uint8_t>(i);
+    }
+    ASSERT_TRUE(writeRgbExtra(src, 3, pixels, 16));
+
+    for (const std::vector<std::string> &args :
+         {std::vector<std::string>{src}, std::vector<std::string>{"-2", src}})
+    {
+        ToolResult r = runTool("tiff2ps", args);
+        EXPECT_EQ(r.exitCode, 1) << r.errors;
+        EXPECT_NE(r.errors.find("colour samples"), std::string::npos)
+            << r.errors;
+        EXPECT_EQ(r.output.find("colorimage"), std::string::npos);
+    }
+}
+
+/* A true RGBA image must still be matted against white. */
+TEST(Tiff2PsExtraSamples, RgbaIsMattedAgainstWhite)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string src = scratch.add("tool_tiff2ps_extra_rgba.tif");
+    ASSERT_TRUE(writeRgbExtra(src, 4, {0, 0, 0, 0, 10, 20, 30, 255}, 2));
+
+    ToolResult r = runTool("tiff2ps", {src});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    std::string squashed;
+    for (char c : r.output)
+    {
+        if (c != ' ' && c != '\t' && c != '\n' && c != '\r')
+        {
+            squashed.push_back(c);
+        }
+    }
+    EXPECT_NE(squashed.find("ffffff0a141e"), std::string::npos);
+}
+
 } /* namespace */
 
 /* ---------------------- command-line argument tests ---------------------- */

@@ -776,6 +776,10 @@ Bug fixes:
 * tiff2ps: avoid a signed integer overflow in the ASCII85 encoder for
   bytes of 0x80 and above (:issue:`1148`)
 
+* tiff2ps: reject images with fewer colour samples than their photometric
+  interpretation needs, once extra samples are excluded, instead of
+  reading alpha from the next pixel (:issue:`743`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

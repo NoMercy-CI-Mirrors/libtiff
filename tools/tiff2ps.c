@@ -630,6 +630,40 @@ static uint16_t compression;
 static uint16_t extrasamples;
 static int alpha;
 
+/* The colour samples each photometric interpretation needs, once extra
+ * samples are excluded; tiff2ps always emits four components for
+ * separated (CMYK) data. */
+static uint16_t colourSamplesNeeded(uint16_t photometric_interp)
+{
+    switch (photometric_interp)
+    {
+        case PHOTOMETRIC_RGB:
+        case PHOTOMETRIC_YCBCR:
+            return 3;
+        case PHOTOMETRIC_SEPARATED:
+            return 4;
+        default:
+            return 1;
+    }
+}
+
+static const char *photometricName(uint16_t photometric_interp)
+{
+    switch (photometric_interp)
+    {
+        case PHOTOMETRIC_RGB:
+            return "RGB";
+        case PHOTOMETRIC_YCBCR:
+            return "YCbCr";
+        case PHOTOMETRIC_SEPARATED:
+            return "CMYK";
+        case PHOTOMETRIC_PALETTE:
+            return "palette";
+        default:
+            return "greyscale";
+    }
+}
+
 static int checkImage(TIFF *tif)
 {
     switch (photometric)
@@ -694,6 +728,19 @@ static int checkImage(TIFF *tif)
                 "Can not handle image with PhotometricInterpretation=%" PRIu16,
                 photometric);
             return (0);
+    }
+    if (extrasamples > samplesperpixel ||
+        samplesperpixel - extrasamples < colourSamplesNeeded(photometric))
+    {
+        TIFFError(filename,
+                  "Can not handle %s image with %d colour samples "
+                  "(SamplesPerPixel=%" PRIu16 ", ExtraSamples=%" PRIu16 ")",
+                  photometricName(photometric),
+                  extrasamples > samplesperpixel
+                      ? 0
+                      : (int)(samplesperpixel - extrasamples),
+                  samplesperpixel, extrasamples);
+        return (0);
     }
     switch (bitspersample)
     {
