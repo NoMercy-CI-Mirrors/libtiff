@@ -418,6 +418,45 @@ TEST(Tiff2PsDsc, AsciiHeaderStaysClean7Bit)
               "%%DocumentData: Clean7Bit");
 }
 
+/* Truncation must not split a UTF-8 sequence: with 243 leading bytes
+ * only the first byte of a two-byte character would fit, so the whole
+ * character is dropped and the emitted line is pure ASCII. */
+TEST(Tiff2PsDsc, TruncationDropsSplitUtf8Sequence)
+{
+    ToolResult r = runTool("tiff2ps", {"-t", std::string(243, 'a') + "\xc3\xa9",
+                                       imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"),
+              std::string("%%Title: (") + std::string(243, 'a') + ")");
+    EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
+              "%%DocumentData: Clean7Bit");
+}
+
+/* A two-byte character that just fits is kept whole. */
+TEST(Tiff2PsDsc, TruncationKeepsWholeUtf8Sequence)
+{
+    ToolResult r = runTool("tiff2ps", {"-t", std::string(242, 'a') + "\xc3\xa9",
+                                       imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"),
+              std::string("%%Title: (") + std::string(242, 'a') + "\xc3\xa9)");
+    EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
+              "%%DocumentData: Clean8Bit");
+}
+
+/* When every 8-bit byte is truncated away, the emitted document is
+ * 7-bit clean and must say so. */
+TEST(Tiff2PsDsc, DroppedUtf8DoesNotForceClean8Bit)
+{
+    ToolResult r = runTool("tiff2ps", {"-t", std::string(244, 'a') + "\xc3\xa9",
+                                       imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"),
+              std::string("%%Title: (") + std::string(244, 'a') + ")");
+    EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
+              "%%DocumentData: Clean7Bit");
+}
+
 TEST(Tiff2PsDsc, LongTitleIsTruncatedTo255)
 {
     ToolResult r =
