@@ -33,6 +33,7 @@ docfiles = \
 	LICENSE.md \
 	README.md \
 	RELEASE-DATE \
+	SECURITY.md \
 	TODO \
 	VERSION
 

@@ -50,17 +50,32 @@ Please see the :doc:`mailinglist` page for further details.
 Reporting a security issue
 --------------------------
 
-If a bug represents a dire security issue that should not be
-immediately disclosed, then you may report the bug as described above,
-but select the checkbox which is described as "Turn on
-confidentiality: Limit visibility to project members with at least the
-Planner role". This option should be used sparingly given that it
-reduces the number of volunteers available to help with addressing the
-bug, and prevents others from seeing that the issue has already been
-reported.  We reserve the right to de-select this checkbox and make
-the bug report visible to all.
+The project's security policy is in
+`SECURITY.md <https://gitlab.com/libtiff/libtiff/-/blob/master/SECURITY.md>`_
+at the top of the source tree.  It describes which versions are
+supported, what is in scope, how problems are rated, what a report
+should include, and what happens after you report one.  In summary:
 
-The libtiff project is primarily maintained by volunteers. Given this,
-please to not expect us to participate in arbitrary "disclosure"
-timelines.  Disclosure occurs when the fix is submitted to the source
-code repository.
+* A problem reached only by using the API in a way that real applications
+  do not, such as an invalid sequence of calls or arguments that break a
+  documented precondition, is not a security issue, even if it corrupts
+  memory.  Please report it as an ordinary public issue, without a claim
+  of security impact.
+
+* Report a NULL pointer dereference, an assertion failure or excessive
+  resource use reachable from a crafted file as an ordinary public issue.
+
+* Report memory corruption reachable from a crafted file, such as an
+  out-of-bounds write or read, use-after-free or double free, as described
+  above, but select the checkbox which is described as "Turn on
+  confidentiality: Limit visibility to project members with at least the
+  Planner role".  Confidentiality reduces the number of volunteers
+  available to help with addressing the bug, and prevents others from
+  seeing that the issue has already been reported, so please use it only
+  for these.  We reserve the right to de-select the checkbox and make the
+  bug report visible to all.
+
+* The libtiff project is primarily maintained by volunteers.  Given this,
+  please do not expect us to participate in arbitrary "disclosure"
+  timelines.  Disclosure occurs when the fix is submitted to the source
+  code repository.
