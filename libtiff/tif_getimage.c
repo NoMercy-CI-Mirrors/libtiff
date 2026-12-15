@@ -1091,6 +1091,22 @@ static int checkColOffsetByteAligned(TIFFRGBAImage *img, const char *module,
  * or
  *	SamplesPerPixel == 1
  */
+/* Documented in tiffiop.h. */
+int _TIFFAddRGBATileSkew(TIFF *tif, const char *module, const char *what,
+                         int32_t toskew, int32_t fromskew, int32_t *result)
+{
+    const int64_t skew = (int64_t)toskew + (int64_t)fromskew;
+
+    if (skew > INT32_MAX || skew < INT32_MIN)
+    {
+        TIFFErrorExtR(tif, module, "%s: %s %" PRId64, TIFFFileName(tif), what,
+                      skew);
+        return 0;
+    }
+    *result = (int32_t)skew;
+    return 1;
+}
+
 /**
  * @brief Read contiguous tiles into a clipped RGBA raster.
  * @ingroup libtiff_private_rgba
@@ -1177,14 +1193,11 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
      */
     leftmost_fromskew = (int32_t)((uint32_t)img->col_offset % tw);
     leftmost_tw = (uint32_t)((int32_t)tw - leftmost_fromskew);
-    int64_t skew_i64 = (int64_t)toskew + (int64_t)leftmost_fromskew;
-    if (skew_i64 > INT_MAX || skew_i64 < INT_MIN)
+    if (!_TIFFAddRGBATileSkew(tif, module, "Invalid skew", toskew,
+                              leftmost_fromskew, &leftmost_toskew))
     {
-        TIFFErrorExtR(tif, module, "%s: %s %" PRId64, TIFFFileName(tif),
-                      "Invalid skew", skew_i64);
         return 0;
     }
-    leftmost_toskew = (int32_t)skew_i64;
     if (!checkColOffsetByteAligned(img, "gtTileContig",
                                    (uint64_t)(uint32_t)leftmost_fromskew *
                                        img->samplesperpixel *
@@ -1287,16 +1300,13 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                  */
                 fromskew = (int32_t)(tw - (wcpy - tocol));
                 this_tw = (uint32_t)((int32_t)tw - fromskew);
-                int64_t re_skew = (int64_t)toskew + (int64_t)fromskew;
-                if (re_skew > INT_MAX || re_skew < INT_MIN)
+                if (!_TIFFAddRGBATileSkew(tif, module,
+                                          "Invalid right-edge skew", toskew,
+                                          fromskew, &this_toskew))
                 {
-                    TIFFErrorExtR(tif, module, "%s: %s %" PRId64,
-                                  TIFFFileName(tif), "Invalid right-edge skew",
-                                  re_skew);
                     ret = 0;
                     break;
                 }
-                this_toskew = (int32_t)re_skew;
             }
             tmsize_t roffset = (tmsize_t)y * rwidth + tocol;
             (*put)(img, p_raster_start + roffset, tocol, y, this_tw, nrow,
@@ -1456,14 +1466,11 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
      */
     leftmost_fromskew = (int32_t)((uint32_t)img->col_offset % tw);
     leftmost_tw = (uint32_t)((int32_t)tw - leftmost_fromskew);
-    int64_t skew_i64 = (int64_t)toskew + (int64_t)leftmost_fromskew;
-    if (skew_i64 > INT_MAX || skew_i64 < INT_MIN)
+    if (!_TIFFAddRGBATileSkew(tif, module, "Invalid skew", toskew,
+                              leftmost_fromskew, &leftmost_toskew))
     {
-        TIFFErrorExtR(tif, module, "%s: %s %" PRId64, TIFFFileName(tif),
-                      "Invalid skew", skew_i64);
         return 0;
     }
-    leftmost_toskew = (int32_t)skew_i64;
     if (!checkColOffsetByteAligned(img, "gtTileSeparate",
                                    (uint64_t)(uint32_t)leftmost_fromskew *
                                        img->bitspersample))
@@ -1570,16 +1577,13 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                  */
                 fromskew = (int32_t)(tw - (wcpy - tocol));
                 this_tw = (uint32_t)((int32_t)tw - fromskew);
-                int64_t re_skew = (int64_t)toskew + (int64_t)fromskew;
-                if (re_skew > INT_MAX || re_skew < INT_MIN)
+                if (!_TIFFAddRGBATileSkew(tif, module,
+                                          "Invalid right-edge skew", toskew,
+                                          fromskew, &this_toskew))
                 {
-                    TIFFErrorExtR(tif, module, "%s: %s %" PRId64,
-                                  TIFFFileName(tif), "Invalid right-edge skew",
-                                  re_skew);
                     ret = 0;
                     break;
                 }
-                this_toskew = (int32_t)re_skew;
             }
             tmsize_t roffset = (tmsize_t)y * rwidth + tocol;
             (*put)(img, p_raster_start + roffset, tocol, y, this_tw, nrow,

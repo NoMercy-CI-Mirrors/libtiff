@@ -3187,6 +3187,27 @@ extern "C"
                                                         tmsize_t bufsizetoalloc,
                                                         tmsize_t size_to_read);
     /**
+     * @brief Add the columns a clipped tile skips to a raster skew, checked.
+     * @ingroup libtiff_private_rgba
+     *
+     * The RGBA tile readers advance the raster by the skew after each row, as
+     * an int32_t.  For a raster near INT_MAX pixels wide the sum does not fit
+     * (#953), and it is refused instead of overflowing.  Reports through
+     * TIFFErrorExtR(); no other side effects.
+     *
+     * @param[in] tif Non-NULL handle for the diagnostic.
+     * @param[in] module Diagnostic context.
+     * @param[in] what Diagnostic text naming the skew.
+     * @param[in] toskew Raster skew for a whole tile row.
+     * @param[in] fromskew Columns of the tile that are not copied.
+     * @param[out] result Receives the sum when one is returned.
+     * @return One with *result set, zero after reporting a sum outside
+     * int32_t.
+     */
+    extern int _TIFFAddRGBATileSkew(TIFF *tif, const char *module,
+                                    const char *what, int32_t toskew,
+                                    int32_t fromskew, int32_t *result);
+    /**
      * @brief Decode after deferred allocation of caller-owned output storage.
      * @ingroup libtiff_private_image_transfers
      *

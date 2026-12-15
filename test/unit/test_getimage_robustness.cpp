@@ -1179,66 +1179,10 @@ uint32_t rgbaPixel(uint8_t r, uint8_t g, uint8_t b)
 }
 
 /*
- * A tiled image ten pixels wide in one 16x16 tile, read into a raster
- * INT_MAX + 16 entries wide: the skew to the next raster row is INT_MAX,
- * and the right-edge tile, clipped by six columns, added them to it in
- * int (#953).  The skew cannot be represented, and the read is refused,
- * as for the left edge, without writing the raster.
+ * The right-edge skew of #953 needs a raster INT_MAX + 16 pixels wide,
+ * which cannot be allocated here; test_getimage_internals.cpp tests the
+ * checked sum (_TIFFAddRGBATileSkew()) directly.
  */
-class GetImageRightEdgeSkew : public ::testing::TestWithParam<uint16_t>
-{
-};
-
-TEST_P(GetImageRightEdgeSkew, BeyondIntIsRefused)
-{
-    const uint16_t planar = GetParam();
-    MemoryTiff mt;
-    {
-        ErrorCapture cap;
-        auto tif = adopt(mt.open("w", cap.options()));
-        ASSERT_NE(tif, nullptr);
-        TIFF *t = tif.get();
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 10u), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1u), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, planar), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 16u), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, 16u), 1);
-        std::vector<uint8_t> tile(static_cast<size_t>(TIFFTileSize(t)), 0x40);
-        for (uint32_t i = 0; i < TIFFNumberOfTiles(t); i++)
-        {
-            ASSERT_EQ(TIFFWriteEncodedTile(t, i, tile.data(),
-                                           static_cast<tmsize_t>(tile.size())),
-                      static_cast<tmsize_t>(tile.size()));
-        }
-        ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
-    }
-    ErrorCapture cap;
-    auto tif = adopt(mt.open("r", cap.options()));
-    ASSERT_NE(tif, nullptr);
-    char emsg[kEmsgSize] = "";
-    TIFFRGBAImage img;
-    ASSERT_EQ(TIFFRGBAImageBegin(&img, tif.get(), 1, emsg), 1) << emsg;
-    img.req_orientation = ORIENTATION_TOPLEFT;
-    /* Only the first raster row is written, if anything. */
-    std::vector<uint32_t> raster(64, kPoison);
-    const uint32_t rwidth = static_cast<uint32_t>(INT_MAX) + 16u;
-    EXPECT_EQ(TIFFRGBAImageGet(&img, raster.data(), rwidth, 1), 0);
-    TIFFRGBAImageEnd(&img);
-    EXPECT_TRUE(anyContains(cap.errors(), "Invalid right-edge skew"));
-    EXPECT_EQ(raster, std::vector<uint32_t>(64, kPoison));
-}
-
-INSTANTIATE_TEST_SUITE_P(GetImageOverflow, GetImageRightEdgeSkew,
-                         ::testing::Values(uint16_t{PLANARCONFIG_CONTIG},
-                                           uint16_t{PLANARCONFIG_SEPARATE}),
-                         [](const ::testing::TestParamInfo<uint16_t> &i)
-                         {
-                             return i.param == PLANARCONFIG_CONTIG ? "Contig"
-                                                                   : "Separate";
-                         });
 
 /*
  * A window of 16 rows starting at row_offset INT_MAX, which crosses the
