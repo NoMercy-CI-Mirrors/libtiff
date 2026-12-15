@@ -626,9 +626,9 @@ static int TWebPSetupDecode(TIFF *tif)
  * @ingroup libtiff_private_webp
  *
  * Computes tile or truncated-strip dimensions and rejects either above
- * 16383. Attempts setup without directly checking its status, deletes any
- * previous dependency decoder/buffer descriptor and clears read_error.
- * Requires positive valid geometry and successful setup from the caller.
+ * 16383. Runs decode setup when needed, returning zero and clearing
+ * TIFF_CODERSETUP on failure, deletes any previous dependency decoder/buffer
+ * descriptor and clears read_error. Requires positive valid geometry.
  * Invalidates borrowed decoder views; retains codec staging allocation for
  * reuse. No pixel I/O.
  *
@@ -655,9 +655,10 @@ static int TWebPPreDecode(TIFF *tif, uint16_t s)
         return 0;
     }
 
-    if ((sp->state & LSTATE_INIT_DECODE) == 0)
+    if ((sp->state & LSTATE_INIT_DECODE) == 0 && !tif->tif_setupdecode(tif))
     {
-        tif->tif_setupdecode(tif);
+        tif->tif_flags &= ~TIFF_CODERSETUP;
+        return 0;
     }
 
     if (sp->psDecoder != NULL)
@@ -824,6 +825,7 @@ static int TWebPPreEncode(TIFF *tif, uint16_t s)
     assert(sp != NULL);
     if (sp->state != LSTATE_INIT_ENCODE && !tif->tif_setupencode(tif))
     {
+        tif->tif_flags &= ~TIFF_CODERSETUP;
         return 0;
     }
 

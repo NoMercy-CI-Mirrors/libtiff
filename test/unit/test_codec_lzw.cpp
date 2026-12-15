@@ -748,3 +748,157 @@ TEST_F(Lzw, WriteFaultFailsEncodedStrip)
     EXPECT_EQ(out, pixels);
     TIFFClose(r);
 }
+
+TEST_F(Lzw, ReadThenWriteFailsCleanlyWhenEncodeTableExceedsMemLimit)
+{
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 2;
+    const std::vector<uint8_t> pixels(static_cast<size_t>(kWidth) * kLength,
+                                      0x42);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, kLength);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint8_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(w);
+
+    /*
+     * Allow the open handle, raw buffer, and decode table (CSIZE *
+     * sizeof(code_t): 81,904 B on LP64/LLP64, 61,428 B on ILP32) plus the
+     * 8 KiB write buffer, while keeping the cumulated budget below adding
+     * enc_hashtab (HSIZE * sizeof(hash_t): 144,016 B on LP64, 72,008 B on
+     * LLP64/ILP32) while dec_codetab remains live. Switching from decode to
+     * encode on the same r+ handle calls LZWPreEncode() -> tif_setupencode()
+     * while TIFF_CODERSETUP is already set; LZWPreEncode() must fail cleanly
+     * instead of clearing a NULL enc_hashtab.
+     */
+    ErrorCapture capture;
+    TIFFOpenOptionsSetMaxCumulatedMemAlloc(capture.options(), 120000);
+    TIFF *u = mem.open("r+", capture.options());
+    ASSERT_NE(u, nullptr);
+    std::vector<uint8_t> out(pixels.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(u, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_EQ(out, pixels);
+
+    std::vector<uint8_t> updated(pixels.size(), 0x24);
+    EXPECT_EQ(TIFFWriteEncodedStrip(u, 0, updated.data(),
+                                    static_cast<tmsize_t>(updated.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_TRUE(capture.errorsContain("No space for LZW hash table"));
+    TIFFClose(u);
+    EXPECT_FALSE(capture.errorsContain("tif_cur_cumulated_mem_alloc"));
+}
+
+TEST_F(Lzw, RepeatedFailedPredictorSetupEncodeDoesNotLeak)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFFOpenOptionsSetMaxCumulatedMemAlloc(capture.options(), 1 << 20);
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, 8, 1, 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_BITSPERSAMPLE, uint16_t{4}), 1);
+    ASSERT_EQ(
+        TIFFSetField(w, TIFFTAG_PREDICTOR, uint16_t{PREDICTOR_HORIZONTAL}), 1);
+
+    std::vector<uint8_t> strip(4, 0x12);
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, strip.data(),
+                                    static_cast<tmsize_t>(strip.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, strip.data(),
+                                    static_cast<tmsize_t>(strip.size())),
+              static_cast<tmsize_t>(-1));
+    TIFFClose(w);
+    EXPECT_FALSE(capture.errorsContain("tif_cur_cumulated_mem_alloc"));
+}
+
+TEST_F(Lzw, ReadThenWritePropagatesPredictorSetupFailure)
+{
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 2;
+    const std::vector<uint8_t> pixels(static_cast<size_t>(kWidth) * kLength,
+                                      0x55);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, kLength);
+    ASSERT_EQ(
+        TIFFSetField(w, TIFFTAG_PREDICTOR, uint16_t{PREDICTOR_HORIZONTAL}), 1);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint8_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *u = mem.open("r+", capture.options());
+    ASSERT_NE(u, nullptr);
+    std::vector<uint8_t> out(pixels.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(u, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_EQ(out, pixels);
+
+    /* Horizontal differencing does not support 4-bit samples. */
+    ASSERT_EQ(TIFFSetField(u, TIFFTAG_BITSPERSAMPLE, uint16_t{4}), 1);
+    std::vector<uint8_t> badStrip(8, 0x33);
+    EXPECT_EQ(TIFFWriteEncodedStrip(u, 0, badStrip.data(),
+                                    static_cast<tmsize_t>(badStrip.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(TIFFWriteEncodedStrip(u, 0, badStrip.data(),
+                                    static_cast<tmsize_t>(badStrip.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_FALSE(capture.errors().empty());
+    TIFFClose(u);
+}
+
+TEST_F(Lzw, WriteThenReadPropagatesPredictorSetupFailure)
+{
+    constexpr uint32_t kWidth = 32;
+    constexpr uint32_t kLength = 4;
+    const std::vector<uint8_t> zeros(static_cast<size_t>(kWidth) * kLength, 0);
+    std::vector<uint8_t> varied(zeros.size());
+    for (size_t i = 0; i < varied.size(); i++)
+    {
+        varied[i] = static_cast<uint8_t>((i * 37 + (i >> 2) * 13) & 0xFF);
+    }
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, kLength);
+    ASSERT_EQ(
+        TIFFSetField(w, TIFFTAG_PREDICTOR, uint16_t{PREDICTOR_HORIZONTAL}), 1);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint8_t *>(zeros.data()),
+                                    static_cast<tmsize_t>(zeros.size())),
+              static_cast<tmsize_t>(zeros.size()));
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *u = mem.open("r+", capture.options());
+    ASSERT_NE(u, nullptr);
+    /* Writing less-compressible data relocates the strip so TIFFFlush()
+     * finishes the write (clearing TIFF_BEENWRITING) while keeping the codec
+     * set up for encoding (TIFF_CODERSETUP set, dec_codetab NULL). */
+    ASSERT_EQ(TIFFWriteEncodedStrip(u, 0, varied.data(),
+                                    static_cast<tmsize_t>(varied.size())),
+              static_cast<tmsize_t>(varied.size()));
+    ASSERT_EQ(TIFFFlush(u), 1);
+
+    /* Switch from encode to decode with an unsupported predictor bit depth. */
+    ASSERT_EQ(TIFFSetField(u, TIFFTAG_BITSPERSAMPLE, uint16_t{4}), 1);
+    std::vector<uint8_t> out(varied.size() / 2, 0);
+    EXPECT_EQ(TIFFReadEncodedStrip(u, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(TIFFReadEncodedStrip(u, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_FALSE(capture.errors().empty());
+    TIFFClose(u);
+}

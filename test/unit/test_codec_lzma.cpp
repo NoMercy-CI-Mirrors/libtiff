@@ -788,3 +788,42 @@ TEST_F(Lzma, ReadFaultFailsEncodedStrip)
     EXPECT_EQ(out, pixels);
     TIFFClose(r);
 }
+
+TEST_F(Lzma, ReadThenWritePropagatesPredictorSetupFailure)
+{
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 2;
+    const std::vector<uint8_t> pixels =
+        patternPixels(static_cast<size_t>(kWidth) * kLength);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, kLength);
+    ASSERT_EQ(
+        TIFFSetField(w, TIFFTAG_PREDICTOR, uint16_t{PREDICTOR_HORIZONTAL}), 1);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint8_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *u = mem.open("r+", capture.options());
+    ASSERT_NE(u, nullptr);
+    std::vector<uint8_t> out(pixels.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(u, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_EQ(out, pixels);
+
+    ASSERT_EQ(TIFFSetField(u, TIFFTAG_BITSPERSAMPLE, uint16_t{4}), 1);
+    std::vector<uint8_t> badStrip(8, 0x33);
+    EXPECT_EQ(TIFFWriteEncodedStrip(u, 0, badStrip.data(),
+                                    static_cast<tmsize_t>(badStrip.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(TIFFWriteEncodedStrip(u, 0, badStrip.data(),
+                                    static_cast<tmsize_t>(badStrip.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_FALSE(capture.errors().empty());
+    TIFFClose(u);
+}
