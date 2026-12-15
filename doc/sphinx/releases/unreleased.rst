@@ -402,6 +402,12 @@ Bug fixes:
 
 * tif_getimage: reject images where fromskew overflows int32_t
 
+* TIFFRGBAImageGet(): refuse a raster too wide for the skew to the next row
+  after a clipped right-edge tile, as for the left edge, instead of
+  overflowing a signed int (:issue:`953`); and add the row offset to the row
+  unsigned in the strip and separate-plane tile readers, which overflowed for
+  a row offset near INT_MAX (:issue:`973`)
+
 * tif_getimage: scale fromskew by SamplesPerPixel in the 8-bit grey and palette
   put routines
 
