@@ -41,6 +41,33 @@ static int gtTileContig(TIFFRGBAImage *, uint32_t *, uint32_t, uint32_t);
 static int gtTileSeparate(TIFFRGBAImage *, uint32_t *, uint32_t, uint32_t);
 static int gtStripContig(TIFFRGBAImage *, uint32_t *, uint32_t, uint32_t);
 static int gtStripSeparate(TIFFRGBAImage *, uint32_t *, uint32_t, uint32_t);
+
+/**
+ * @brief Return strile bytes delivered in the open mode's bit order to the
+ * MSB-first order the RGBA converters consume.
+ * @ingroup libtiff_private_image_transfers
+ *
+ * The strile readers deliver image data in the open mode's bit order:
+ * uncompressed data at any sample size, compressed data when packed more
+ * than one sample to the byte (#1179).  The converters consume MSB-first
+ * packed samples, so the built-in getters reverse their local copy back
+ * when the handle order is LSB-first.  Only this buffer is touched: the
+ * handle, and the strile cache a later read may reuse, keep the caller's
+ * order.
+ *
+ * @param[in] tif Non-NULL open TIFF handle with a current directory.
+ * @param[in,out] buf Non-NULL delivered strile bytes, converted in place.
+ * @param[in] size Non-negative byte count to convert.
+ */
+static void gtBitRev(TIFF *tif, unsigned char *buf, tmsize_t size)
+{
+    if (!isFillOrder(tif, FILLORDER_MSB2LSB) &&
+        (tif->tif_dir.td_compression == COMPRESSION_NONE ||
+         tif->tif_dir.td_bitspersample < 8))
+    {
+        TIFFReverseBits(buf, size);
+    }
+}
 static int PickContigCase(TIFFRGBAImage *);
 static int PickSeparateCase(TIFFRGBAImage *);
 
@@ -1248,6 +1275,7 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                 ret = 0;
                 break;
             }
+            gtBitRev(tif, buf, bufsize);
             /* Compute the tile-internal start offset in 64-bit so that it
              * cannot wrap on 32-bit builds, and reject a start offset that
              * lies outside the tile buffer. This only validates where the
@@ -1506,6 +1534,7 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                 ret = 0;
                 break;
             }
+            gtBitRev(tif, p0, tilesize);
             if (colorchannels > 1 &&
                 TIFFReadTile(tif, p1, col,
                              (uint32_t)((int32_t)row + img->row_offset), 0,
@@ -1524,6 +1553,11 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                 ret = 0;
                 break;
             }
+            if (colorchannels > 1)
+            {
+                gtBitRev(tif, p1, tilesize);
+                gtBitRev(tif, p2, tilesize);
+            }
             if (alpha &&
                 TIFFReadTile(tif, pa, col,
                              (uint32_t)((int32_t)row + img->row_offset), 0,
@@ -1532,6 +1566,10 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             {
                 ret = 0;
                 break;
+            }
+            if (alpha)
+            {
+                gtBitRev(tif, pa, tilesize);
             }
 
             /* For SEPARATE the pos-offset is per sample and should not be
@@ -1786,6 +1824,7 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             ret = 0;
             break;
         }
+        gtBitRev(tif, buf, size_to_read);
         /* pos = read offset into strip-buffer where to start reading.
          * Compute it in 64-bit so that it cannot wrap on 32-bit builds, and
          * reject a start offset that lies outside the strip buffer. This
@@ -2015,6 +2054,7 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
             ret = 0;
             break;
         }
+        gtBitRev(tif, p0, temp * scanline);
         if (colorchannels > 1 &&
             TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, offset_row, 1), p1,
                                  temp * scanline) == (tmsize_t)(-1) &&
@@ -2031,6 +2071,11 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
             ret = 0;
             break;
         }
+        if (colorchannels > 1)
+        {
+            gtBitRev(tif, p1, temp * scanline);
+            gtBitRev(tif, p2, temp * scanline);
+        }
         if (alpha &&
             TIFFReadEncodedStrip(
                 tif, TIFFComputeStrip(tif, offset_row, colorchannels), pa,
@@ -2039,6 +2084,10 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
         {
             ret = 0;
             break;
+        }
+        if (alpha)
+        {
+            gtBitRev(tif, pa, temp * scanline);
         }
 
         /* For SEPARATE the pos-offset is per sample and should not be

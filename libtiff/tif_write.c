@@ -433,6 +433,10 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
         return (-1);
     }
     tif->tif_postdecode(tif, (uint8_t *)buf, tif->tif_dir.td_scanlinesize);
+    if (needImageBitRev(tif))
+    {
+        TIFFReverseBits((uint8_t *)buf, tif->tif_dir.td_scanlinesize);
+    }
 
     /*
      * The strip has rows whose encoding the codec's post-encode step must
@@ -628,8 +632,7 @@ tmsize_t TIFFWriteEncodedStrip(TIFF *tif, uint32_t strip, void *data,
         }
         tif->tif_postdecode(tif, (uint8_t *)data, cc);
 
-        if (!isFillOrder(tif, td->td_fillorder) &&
-            (tif->tif_flags & TIFF_NOBITREV) == 0)
+        if (needRawBitRev(tif))
         {
             TIFFReverseBits((uint8_t *)data, cc);
         }
@@ -657,6 +660,10 @@ tmsize_t TIFFWriteEncodedStrip(TIFF *tif, uint32_t strip, void *data,
         return ((tmsize_t)(-1));
     }
     tif->tif_postdecode(tif, (uint8_t *)data, cc);
+    if (needImageBitRev(tif))
+    {
+        TIFFReverseBits((uint8_t *)data, cc);
+    }
 
     /* Encoders return 1 on success and 0 on failure; also treat a negative
      * value from an externally registered codec as failure. */
@@ -668,8 +675,7 @@ tmsize_t TIFFWriteEncodedStrip(TIFF *tif, uint32_t strip, void *data,
     {
         return ((tmsize_t)-1);
     }
-    if (!isFillOrder(tif, td->td_fillorder) &&
-        (tif->tif_flags & TIFF_NOBITREV) == 0)
+    if (needRawBitRev(tif))
     {
         TIFFReverseBits(tif->tif_rawdata, tif->tif_rawcc);
     }
@@ -918,8 +924,7 @@ tmsize_t TIFFWriteEncodedTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
         }
         tif->tif_postdecode(tif, (uint8_t *)data, cc);
 
-        if (!isFillOrder(tif, td->td_fillorder) &&
-            (tif->tif_flags & TIFF_NOBITREV) == 0)
+        if (needRawBitRev(tif))
         {
             TIFFReverseBits((uint8_t *)data, cc);
         }
@@ -942,6 +947,10 @@ tmsize_t TIFFWriteEncodedTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
         return ((tmsize_t)(-1));
     }
     tif->tif_postdecode(tif, (uint8_t *)data, cc);
+    if (needImageBitRev(tif))
+    {
+        TIFFReverseBits((uint8_t *)data, cc);
+    }
 
     /* Encoders return 1 on success and 0 on failure; also treat a negative
      * value from an externally registered codec as failure. */
@@ -953,8 +962,7 @@ tmsize_t TIFFWriteEncodedTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
     {
         return ((tmsize_t)(-1));
     }
-    if (!isFillOrder(tif, td->td_fillorder) &&
-        (tif->tif_flags & TIFF_NOBITREV) == 0)
+    if (needRawBitRev(tif))
     {
         TIFFReverseBits(tif->tif_rawdata, tif->tif_rawcc);
     }
@@ -1679,8 +1687,7 @@ int TIFFFlushData1(TIFF *tif)
                     (uint32_t)(held / tif->tif_dir.td_scanlinesize);
             }
         }
-        if (!isFillOrder(tif, tif->tif_dir.td_fillorder) &&
-            (tif->tif_flags & TIFF_NOBITREV) == 0)
+        if (needRawBitRev(tif))
         {
             TIFFReverseBits(tif->tif_rawdata, tif->tif_rawcc);
         }

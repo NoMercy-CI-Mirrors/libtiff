@@ -940,6 +940,58 @@ struct TIFFOpenOptions
  */
 #define isFillOrder(tif, o) (((tif)->tif_flags & (o)) != 0)
 /**
+ * @brief Test whether raw strile data needs bit reversal between the
+ * stored order and the order its consumer expects.
+ * @ingroup libtiff_private_state
+ *
+ * The stored bit order of raw strile data is the FillOrder tag's.  With a
+ * compression codec the consumer is the codec, and every codec consumes
+ * and produces MSB-first raw data, so the reversal depends on the tag
+ * alone; the open mode's bit order applies to the image data instead
+ * (#1179).  Uncompressed raw data is the image data itself, so there the
+ * consumer is the caller and the reversal converts between the tag's
+ * order and the open mode's.  A codec that handles the stored order
+ * itself suppresses the reversal with TIFF_NOBITREV.
+ *
+ * Reads handle state without modifying it. Use side-effect-free macro
+ * arguments.
+ *
+ * @param[in] tif Non-NULL TIFF handle with a current directory.
+ * @return Nonzero if raw strile data must be bit-reversed between the
+ * file and the codec or caller; zero otherwise.
+ */
+#define needRawBitRev(tif)                                                     \
+    (((tif)->tif_flags & TIFF_NOBITREV) == 0 &&                                \
+     ((tif)->tif_dir.td_compression == COMPRESSION_NONE                        \
+          ? !isFillOrder(tif, (tif)->tif_dir.td_fillorder)                     \
+          : (tif)->tif_dir.td_fillorder == FILLORDER_LSB2MSB))
+/**
+ * @brief Test whether decoded image data needs bit reversal between the
+ * codec and the caller.
+ * @ingroup libtiff_private_state
+ *
+ * Codecs consume and produce MSB-first image data; the 'L' open-mode flag
+ * asks for the caller's buffers to be LSB-first instead (#1179).  The
+ * conversion applies to data packed more than one pixel sample to the
+ * byte, where a bit fill order is defined; byte-aligned samples are not
+ * touched.  Uncompressed data is excluded: its single conversion, by
+ * needRawBitRev(), already spans the file and the caller, and reverses
+ * every data byte whatever the sample size, the library's behaviour
+ * since inception.
+ *
+ * Reads handle state without modifying it. Use side-effect-free macro
+ * arguments.  Call sites must skip the conversion when the destination
+ * buffer is NULL, as a decode through a custom fax fill function permits.
+ *
+ * @param[in] tif Non-NULL TIFF handle with a current directory.
+ * @return Nonzero if image data must be bit-reversed between the codec
+ * and the caller; zero otherwise.
+ */
+#define needImageBitRev(tif)                                                   \
+    (isFillOrder(tif, FILLORDER_LSB2MSB) &&                                    \
+     (tif)->tif_dir.td_compression != COMPRESSION_NONE &&                      \
+     (tif)->tif_dir.td_bitspersample < 8)
+/**
  * @brief Test whether the codec reports upsampled output.
  * @ingroup libtiff_private_state
  *

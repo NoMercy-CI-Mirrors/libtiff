@@ -446,6 +446,32 @@ Bug fixes:
   when they open them in the default mode; opened with the ``L`` mode flag
   (``"rL"``), they can
 
+* The ``L`` open-mode flag now gives the bit order of the caller's image
+  data with every compression scheme, as the :c:func:`TIFFOpen`
+  documentation says, instead of being applied to the raw strile bytes,
+  which corrupted data written or read in this mode by PackBits, LZW,
+  Deflate and the other byte-stream codecs, mangled CCITT encoding, and
+  left the flag ignored by the CCITT, JBIG and JPEG decoders.  The stored
+  bytes follow the ``FillOrder`` tag alone.  With a codec the conversion
+  applies to image data packed more than one sample to the byte;
+  uncompressed data behaves as before.  One class of old file loses its
+  reader: written by an earlier release in ``wL`` with ``FillOrder`` also
+  set to LSB2MSB and a byte-stream codec (PackBits, LZW, Deflate, LZMA or
+  ZSTD), the two inversions cancelled, leaving an MSB-first compressed
+  stream mislabelled as LSB2MSB that only those releases, only in ``rL``,
+  decoded correctly.  The tag is honoured now, so reading such a file
+  fails or, since a reversed stream can still parse (a PackBits run
+  survives it), decodes without error to incorrect samples.  Before
+  retagging, confirm the mismatch independently: check that the stored
+  bytes are MSB-first despite the tag, or compare a decode against a
+  known-good read made with the writing version.  Then correct the
+  ``FillOrder`` tag on a copy (for example with
+  :command:`tiffset -s 266 1 file.tif`) and verify the decoded result;
+  readers and modes that honour the corrected tag, this release's
+  included, then decode it.  An uncompressed file written in ``wL`` with
+  FillOrder=2 is correctly labelled and still reads; retagging it would
+  corrupt it (:issue:`1179`)
+
 * tif_jbig: validate the source extent before encoding (:issue:`866`)
 
 * TIFFClose(): release the mapping of a file opened for reading even after a

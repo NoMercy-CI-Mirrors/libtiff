@@ -2672,9 +2672,30 @@ TEST_P(JpegFillOrder, BitReversedStripsWithoutTablesDecode)
     EXPECT_EQ(decodeStrips(mem, GetParam()), expected);
 }
 
-/* "r" reads strips through the memory mapping, "rm" with reads. */
+/* "r" reads strips through the memory mapping, "rm" with reads; "rL"
+ * asks for LSB-first caller data, which does not touch byte-aligned
+ * JPEG samples and must not disturb the stored-order detection (#1179). */
 INSTANTIATE_TEST_SUITE_P(MappedAndUnmapped, JpegFillOrder,
-                         ::testing::Values("r", "rm"));
+                         ::testing::Values("r", "rm", "rL"));
+
+TEST_F(Jpeg, LsbOpenModeDoesNotChangeTheData)
+{
+    /* The 'L' open-mode flag gives the caller's bit order for data packed
+     * more than one sample to the byte.  JPEG samples are byte-aligned, so
+     * it changes nothing in either direction (#1179). */
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(
+        writeGreyJpeg(mem, "w", 32, 32, 16, greyRamp(32, 32)));
+    const std::vector<uint8_t> expected = decodeStrips(mem, "r");
+    ASSERT_FALSE(expected.empty());
+    EXPECT_EQ(decodeStrips(mem, "rL"), expected);
+
+    MemoryTiff lsb;
+    ASSERT_NO_FATAL_FAILURE(
+        writeGreyJpeg(lsb, "wL", 32, 32, 16, greyRamp(32, 32)));
+    EXPECT_EQ(rawStrip0(lsb), rawStrip0(mem));
+    EXPECT_EQ(decodeStrips(lsb, "r"), expected);
+}
 
 TEST_F(Jpeg, FillOrderLsbBitOrderIsDecidedPerDirectory)
 {

@@ -722,10 +722,9 @@ TEST_F(TiffFx, JbigLegacyLibtiffFilesStillDecode)
  * makes no difference.  The raw strip is decoded with jbig-kit directly,
  * without libtiff's decoder, which reads both orders.
  *
- * The decoded pixels are compared only in the default mode.  In 'L' mode
- * the caller's image data is LSB-first, but the codec passes it to jbig-kit
- * unchanged, as MSB-first (a separate, older defect), so for 'wL' only the
- * stored bit order and a successful decode are checked.
+ * In 'L' mode the caller's image data is LSB-first and the library
+ * reverses it around the codec (#1179), so the pixels jbig-kit sees are
+ * the same in both modes.
  */
 TEST_F(TiffFx, JbigEncoderFollowsFillOrder)
 {
@@ -749,7 +748,9 @@ TEST_F(TiffFx, JbigEncoderFollowsFillOrder)
                     1);
                 ASSERT_EQ(TIFFSetField(tif, TIFFTAG_FILLORDER, fillOrder), 1);
                 ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 32), 1);
-                std::vector<uint8_t> in = pixels;
+                /* The pixels in the caller bit order of the open mode. */
+                std::vector<uint8_t> in =
+                    std::string(mode) == "wL" ? reversed(pixels) : pixels;
                 ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, in.data(),
                                                 (tmsize_t)in.size()),
                           (tmsize_t)in.size());
@@ -779,18 +780,11 @@ TEST_F(TiffFx, JbigEncoderFollowsFillOrder)
             ASSERT_EQ(jbg_dec_getplanes(&dec), 1);
             const unsigned char *plane = jbg_dec_getimage(&dec, 0);
             ASSERT_NE(plane, nullptr);
-            const bool defaultMode = std::string(mode) == "w";
-            if (defaultMode)
-            {
-                EXPECT_EQ(std::vector<uint8_t>(plane, plane + pixels.size()),
-                          pixels);
-            }
+            EXPECT_EQ(std::vector<uint8_t>(plane, plane + pixels.size()),
+                      pixels);
             jbg_dec_free(&dec);
-            if (defaultMode)
-            {
-                /* And libtiff reads it back. */
-                EXPECT_EQ(decodeAll(mem), pixels);
-            }
+            /* And libtiff reads it back. */
+            EXPECT_EQ(decodeAll(mem), pixels);
         }
     }
 }

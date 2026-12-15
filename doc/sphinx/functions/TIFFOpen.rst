@@ -218,6 +218,21 @@ for some of its functions.
   Note that this is the opposite to the way the library has
   worked from its inception.
 
+  The flag names the bit order of the caller's image data only: the
+  bytes stored in the file keep the order the ``FillOrder`` tag gives.
+  With a compression scheme the conversion applies to image data packed
+  more than one pixel sample to the byte (``BitsPerSample`` less than
+  8), where a bit fill order is defined; byte-aligned samples are
+  returned and consumed unchanged.  Uncompressed data keeps the
+  library's historical behaviour: every data byte is reversed whenever
+  the mode's and the ``FillOrder`` tag's orders differ, whatever the
+  sample size.  When writing, the conversion is made in place and
+  alters the caller's buffer.  The RGBA interfaces
+  (:c:func:`TIFFReadRGBAImage` and related functions) return the same
+  raster whatever the mode.  Earlier releases applied the flag to the
+  raw strile bytes instead, which corrupted compressed data written or
+  read in this mode.
+
 ``B``:
 
   Force image data that is read or written to be treated with

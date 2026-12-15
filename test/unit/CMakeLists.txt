@@ -154,6 +154,7 @@ tiff_public_test(getimage_robustness)
 tiff_public_test(color)
 tiff_public_test(codec)
 tiff_public_test(codec_dumpmode)
+tiff_public_test(fillorder_mode)
 tiff_public_test(codec_fax)
 tiff_public_test(codec_jpeg)
 # 12-bit JPEG: libjpeg-turbo >= 3.0 dual mode, or a separate libjpeg12

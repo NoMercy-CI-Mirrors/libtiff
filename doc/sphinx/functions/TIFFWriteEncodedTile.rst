@@ -31,6 +31,12 @@ Correctly implemented TIFF readers are expected to do any necessary
 byte-swapping to correctly process image data with ``BitsPerSample``
 greater than 8.
 
+The caller supplies image data in the bit order of the open mode
+(MSB-to-LSB unless the file was opened with the ``L`` mode flag; see
+:doc:`TIFFOpen`); the stored data follows the ``FillOrder`` tag.  Any
+byte-swapping or bit reversal the library applies is done in place and
+alters the caller's buffer.
+
 Return values
 -------------
 
