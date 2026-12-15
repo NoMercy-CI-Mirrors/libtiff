@@ -1043,6 +1043,29 @@ TEST(CIELabFormats, Lab8TiledMatchesStripped)
     EXPECT_TRUE(cap.warnings().empty());
 }
 
+/*
+ * A WhitePoint whose y is so small that the reference white X is not
+ * finite (it can only be set on the handle: a RATIONAL in the file cannot
+ * be that small).  TIFFCIELabToRGBInit() refuses it, and the read fails
+ * cleanly.  initCIELabConversion() freed its conversion state without
+ * clearing the pointer, and TIFFRGBAImageEnd() then freed it again.
+ */
+TEST(CIELabFormats, NonFiniteReferenceWhiteIsRefused)
+{
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(
+        writeContigStrips(mt, {2, 2, 3, 8, PHOTOMETRIC_CIELAB, 0}, labBytes()));
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    float whitePoint[2] = {0.3457f, 1e-38f};
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_WHITEPOINT, whitePoint), 1);
+    std::vector<uint32_t> raster(4, kPoison);
+    EXPECT_EQ(TIFFReadRGBAImage(tif.get(), 2, 2, raster.data(), 1), 0);
+    EXPECT_TRUE(cap.errorsContain("Failed to initialize CIE L*a*b*"));
+    EXPECT_EQ(raster, std::vector<uint32_t>(4, kPoison));
+}
+
 /* ===================================================================
  * LogLuv and LogL (SGILog codec) through TIFFReadRGBAImage
  * =================================================================== */

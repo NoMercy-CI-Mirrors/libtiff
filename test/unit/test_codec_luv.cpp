@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -1917,4 +1918,169 @@ TEST_F(Luv, FractionalRowCountIsRejectedOnTileEncode)
 TEST_F(Luv, FractionalRowCountIsRejectedOnStripEncode)
 {
     ASSERT_NO_FATAL_FAILURE(fracCheckEncode(false));
+}
+
+/* Regression test for #1067: NaN float input must not reach tiff_itrunc()
+ * where (int)NaN is undefined behavior.  The fix negates the ordered
+ * comparisons so NaN takes the same early-return path as zero/negative. */
+
+TEST_F(Luv, NanFloatXyzPreservesValidLuminance)
+{
+    constexpr uint32_t kWidth = 5;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    for (const uint16_t compression :
+         {uint16_t{COMPRESSION_SGILOG}, uint16_t{COMPRESSION_SGILOG24}})
+    {
+        SCOPED_TRACE(compression);
+        /* At Y=1, X=-15 and Z=0 give a zero chromaticity denominator.
+         * This reference pixel uses the codec's neutral chroma fallback. */
+        float pixels[kWidth * 3] = {
+            -15.f, 1.f, 0.f, nan, 1.f, 0.f, 0.f, 1.f,
+            nan,   0.f, nan, 0.f, nan, nan, nan,
+        };
+
+        MemoryTiff mem;
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setLuvFields(w, kWidth, 1, 1, compression, SGILOGDATAFMT_FLOAT);
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_SGILOGENCODE, SGILOGENCODE_NODITHER),
+                  1);
+        EXPECT_EQ(TIFFWriteScanline(w, pixels, 0, 0), 1);
+        TIFFClose(w);
+
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        ASSERT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_FLOAT),
+                  1);
+        float out[kWidth * 3] = {};
+        const int result = TIFFReadScanline(r, out, 0, 0);
+        TIFFClose(r);
+        ASSERT_EQ(result, 1);
+
+        EXPECT_GT(out[1], 0.f);
+        for (uint32_t component = 0; component < 3; ++component)
+        {
+            EXPECT_EQ(out[3 + component], out[component]);
+            EXPECT_EQ(out[6 + component], out[component]);
+            EXPECT_EQ(out[9 + component], 0.f);
+            EXPECT_EQ(out[12 + component], 0.f);
+        }
+    }
+}
+
+/*
+ * A finite but tiny chromaticity denominator s = X + 15Y + 3Z makes
+ * u = 4X/s or v = 9Y/s huge, and both encoders converted it to int before
+ * any range check (the float-cast-overflow of #1067, without a NaN).  Huge
+ * chroma is now encoded as the largest value (SGILog) or out of gamut
+ * (SGILog24) before the conversion, and the luminance is kept.
+ */
+TEST_F(Luv, TinyChromaDenominatorIsEncoded)
+{
+    struct Case
+    {
+        uint16_t compression;
+        float xyz[3];
+        int ue; /* expected SGILog chroma bytes, or -1 for SGILog24 */
+        int ve;
+    };
+    /* v huge and u hugely negative; and, for SGILog, u huge with a negative
+     * luminance, which only SGILog encodes (it decodes to black XYZ). */
+    const Case cases[] = {
+        {COMPRESSION_SGILOG, {-15.f, 1.f, 1e-30f}, 0, 255},
+        {COMPRESSION_SGILOG, {15.f, -1.f, 1e-30f}, 255, 0},
+        {COMPRESSION_SGILOG24, {-15.f, 1.f, 1e-30f}, -1, -1},
+    };
+    for (const Case &c : cases)
+    {
+        SCOPED_TRACE(::testing::Message()
+                     << c.compression << " X=" << c.xyz[0] << " Y=" << c.xyz[1]
+                     << " Z=" << c.xyz[2]);
+        float pixels[3] = {c.xyz[0], c.xyz[1], c.xyz[2]};
+
+        MemoryTiff mem;
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setLuvFields(w, 1, 1, 1, c.compression, SGILOGDATAFMT_FLOAT);
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_SGILOGENCODE, SGILOGENCODE_NODITHER),
+                  1);
+        EXPECT_EQ(TIFFWriteScanline(w, pixels, 0, 0), 1);
+        TIFFClose(w);
+
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        ASSERT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_FLOAT),
+                  1);
+        float out[3] = {};
+        ASSERT_EQ(TIFFReadScanline(r, out, 0, 0), 1);
+        TIFFClose(r);
+        EXPECT_NEAR(out[1], c.xyz[1] > 0.f ? c.xyz[1] : 0.f, 0.02f);
+
+        if (c.ue >= 0)
+        {
+            r = mem.open("r", capture.options());
+            ASSERT_NE(r, nullptr);
+            ASSERT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_RAW),
+                      1);
+            uint32_t raw = 0;
+            ASSERT_EQ(TIFFReadScanline(r, &raw, 0, 0), 1);
+            TIFFClose(r);
+            EXPECT_EQ((int)(raw >> 8 & 0xff), c.ue);
+            EXPECT_EQ((int)(raw & 0xff), c.ve);
+        }
+        EXPECT_TRUE(capture.errors().empty())
+            << ::testing::PrintToString(capture.errors());
+    }
+}
+
+/*
+ * Dithering moves a chroma value by up to half a bin before truncation, so
+ * a value just past the end of an SGILog24 table row can still select the
+ * row's last bin.  Row 0 has four bins: at a scaled column of 4.25 (u' about
+ * 0.26254, v' about 0.01869, centred in row 0), about a quarter of the
+ * dithered encodings select bin 3 and the rest go out of gamut.  The check
+ * added for huge chroma sent every one out of gamut.
+ */
+TEST_F(Luv, DitheredChromaJustPastTheTableSelectsTheLastBin)
+{
+    constexpr uint32_t kWidth = 128;
+    /* Y = 1, s = 9Y / v' and X = u' s / 4 give the chromaticity above. */
+    const double v = 0.01869;
+    const double u = 0.262538;
+    const double s = 9. / v;
+    const float x = (float)(u * s / 4.);
+    const float z = (float)((s - u * s / 4. - 15.) / 3.);
+    std::vector<float> pixels;
+    for (uint32_t i = 0; i < kWidth; i++)
+    {
+        pixels.insert(pixels.end(), {x, 1.f, z});
+    }
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setLuvFields(w, kWidth, 1, 1, COMPRESSION_SGILOG24, SGILOGDATAFMT_FLOAT);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_SGILOGENCODE, SGILOGENCODE_RANDITHER), 1);
+    EXPECT_EQ(TIFFWriteScanline(w, pixels.data(), 0, 0), 1);
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_RAW), 1);
+    std::vector<uint32_t> raw(kWidth);
+    ASSERT_EQ(TIFFReadScanline(r, raw.data(), 0, 0), 1);
+    TIFFClose(r);
+
+    /* The 14-bit chroma code of each LogLuv24 pixel; bin 3 is code 3.  A
+     * dither below -0.25 selects it, so all 128 missing it has a chance of
+     * 0.75^128, about 1e-16. */
+    const auto lastBin = std::count_if(raw.begin(), raw.end(), [](uint32_t p)
+                                       { return (p & 0x3fff) == 3; });
+    EXPECT_GT(lastBin, 0);
+    EXPECT_LT(lastBin, (std::ptrdiff_t)kWidth);
+    EXPECT_TRUE(capture.errors().empty())
+        << ::testing::PrintToString(capture.errors());
 }
