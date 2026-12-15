@@ -1801,13 +1801,50 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 const char *mb;
                 if (fip->field_passcount)
                 {
-                    assert(fip->field_writecount == TIFF_VARIABLE2);
-                    ma = (uint32_t)va_arg(ap, uint32_t);
+                    if (fip->field_writecount == TIFF_VARIABLE2)
+                    {
+                        ma = (uint32_t)va_arg(ap, uint32_t);
+                    }
+                    else
+                    {
+                        ma = (uint16_t)va_arg(ap, uint16_vap);
+                    }
                     mb = (const char *)va_arg(ap, const char *);
+                    if (ma >= 0x80000000U)
+                    {
+                        status = 0;
+                        TIFFErrorExtR(tif, module,
+                                      "%s: Too long string value for \"%s\". "
+                                      "Maximum supported is 2147483647 bytes",
+                                      tif->tif_name, fip->field_name);
+                        restoreCustomValue(tif, td, iCustom, &old_custom_value,
+                                           old_custom_count, had_custom_entry);
+                        goto end;
+                    }
+                    if (ma > 0 && mb == NULL)
+                    {
+                        status = 0;
+                        TIFFErrorExtR(tif, module,
+                                      "%s: NULL value for \"%s\" tag",
+                                      tif->tif_name, fip->field_name);
+                        restoreCustomValue(tif, td, iCustom, &old_custom_value,
+                                           old_custom_count, had_custom_entry);
+                        goto end;
+                    }
                 }
                 else
                 {
                     mb = (const char *)va_arg(ap, const char *);
+                    if (mb == NULL)
+                    {
+                        status = 0;
+                        TIFFErrorExtR(tif, module,
+                                      "%s: NULL value for \"%s\" tag",
+                                      tif->tif_name, fip->field_name);
+                        restoreCustomValue(tif, td, iCustom, &old_custom_value,
+                                           old_custom_count, had_custom_entry);
+                        goto end;
+                    }
                     size_t len = strlen(mb) + 1;
                     if (len >= 0x80000000U)
                     {

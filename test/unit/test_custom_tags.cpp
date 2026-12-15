@@ -1959,4 +1959,170 @@ INSTANTIATE_TEST_SUITE_P(Formats, IfdTags, ::testing::ValuesIn(kIfdFormats),
                          [](const ::testing::TestParamInfo<IfdFormat> &info)
                          { return std::string(info.param.name); });
 
+/* ===================================================================
+ * Custom TIFF_ASCII tags: C16_ASCII, fixed-length ASCII, and bounds
+ * =================================================================== */
+
+constexpr uint32_t kC16AsciiTag = 65310;
+constexpr uint32_t kFixedAsciiTag = 65311;
+constexpr uint32_t kC32AsciiTag = 65312;
+
+const TIFFFieldInfo kCustomAsciiFields[] = {
+    {kC16AsciiTag, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_ASCII, FIELD_CUSTOM, 1, 1,
+     "UnitTestC16Ascii"},
+    {kFixedAsciiTag, 20, 20, TIFF_ASCII, FIELD_CUSTOM, 1, 0,
+     "UnitTestFixedAscii"},
+    {kC32AsciiTag, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_ASCII, FIELD_CUSTOM, 1,
+     1, "UnitTestC32Ascii"},
+};
+
+void customAsciiExtender(TIFF *tif)
+{
+    TIFFMergeFieldInfo(tif, kCustomAsciiFields, 3);
+}
+
+TEST(CustomAsciiTags, C16AsciiRoundTripsWithoutAbort)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    const char kPayload[] = "Alpha\0Beta";
+    const uint16_t kPayloadLen = static_cast<uint16_t>(sizeof(kPayload));
+
+    {
+        ExtenderGuard guard(&customAsciiExtender, nullptr);
+        TiffPtr w = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(w, nullptr);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_IMAGEWIDTH, uint32_t{2}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_IMAGELENGTH, uint32_t{1}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_BITSPERSAMPLE, uint16_t{8}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_SAMPLESPERPIXEL, uint16_t{1}),
+                  1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_PHOTOMETRIC,
+                               uint16_t{PHOTOMETRIC_MINISBLACK}),
+                  1);
+        ASSERT_EQ(TIFFSetField(w.get(), kC16AsciiTag, kPayloadLen, kPayload),
+                  1);
+        uint8_t row[2] = {1, 2};
+        ASSERT_EQ(TIFFWriteScanline(w.get(), row, 0, 0), 1);
+        ASSERT_EQ(TIFFWriteDirectory(w.get()), 1);
+    }
+
+    {
+        ExtenderGuard guard(&customAsciiExtender, nullptr);
+        TiffPtr r = adopt(mem.open("r", cap.options()));
+        ASSERT_NE(r, nullptr);
+        uint16_t count = 0;
+        const char *val = nullptr;
+        ASSERT_EQ(TIFFGetField(r.get(), kC16AsciiTag, &count, &val), 1);
+        ASSERT_EQ(count, kPayloadLen);
+        ASSERT_NE(val, nullptr);
+        EXPECT_EQ(std::memcmp(val, kPayload, kPayloadLen), 0);
+    }
+    EXPECT_TRUE(cap.errors().empty());
+}
+
+TEST(CustomAsciiTags, FixedLengthAsciiRoundTripsWithoutAbort)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    const char kStamp[] = "2026:12:15 12:00:00";
+
+    {
+        ExtenderGuard guard(&customAsciiExtender, nullptr);
+        TiffPtr w = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(w, nullptr);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_IMAGEWIDTH, uint32_t{2}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_IMAGELENGTH, uint32_t{1}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_BITSPERSAMPLE, uint16_t{8}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_SAMPLESPERPIXEL, uint16_t{1}),
+                  1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_PHOTOMETRIC,
+                               uint16_t{PHOTOMETRIC_MINISBLACK}),
+                  1);
+        ASSERT_EQ(TIFFSetField(w.get(), kFixedAsciiTag, kStamp), 1);
+        uint8_t row[2] = {1, 2};
+        ASSERT_EQ(TIFFWriteScanline(w.get(), row, 0, 0), 1);
+        ASSERT_EQ(TIFFWriteDirectory(w.get()), 1);
+    }
+
+    {
+        ExtenderGuard guard(&customAsciiExtender, nullptr);
+        TiffPtr r = adopt(mem.open("r", cap.options()));
+        ASSERT_NE(r, nullptr);
+        const char *val = nullptr;
+        ASSERT_EQ(TIFFGetField(r.get(), kFixedAsciiTag, &val), 1);
+        ASSERT_NE(val, nullptr);
+        EXPECT_STREQ(val, kStamp);
+    }
+    EXPECT_TRUE(cap.errors().empty());
+}
+
+TEST(CustomAsciiTags, NullAndOversizedAsciiValuesRejectedCleanly)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    ExtenderGuard guard(&customAsciiExtender, nullptr);
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFMergeFieldInfo(tif.get(), kCustomFields, 2), 0);
+
+    ASSERT_EQ(TIFFSetField(tif.get(), kAsciiTag, "keep"), 1);
+    EXPECT_EQ(
+        TIFFSetField(tif.get(), kAsciiTag, static_cast<const char *>(nullptr)),
+        0);
+    const char *got = nullptr;
+    ASSERT_EQ(TIFFGetField(tif.get(), kAsciiTag, &got), 1);
+    EXPECT_STREQ(got, "keep");
+
+    ASSERT_EQ(TIFFSetField(tif.get(), kC32AsciiTag, uint32_t{5}, "prev"), 1);
+    EXPECT_EQ(TIFFSetField(tif.get(), kC32AsciiTag, uint32_t{4},
+                           static_cast<const char *>(nullptr)),
+              0);
+    EXPECT_EQ(
+        TIFFSetField(tif.get(), kC32AsciiTag, uint32_t{0x80000000U}, "too-big"),
+        0);
+    uint32_t count32 = 0;
+    const char *got32 = nullptr;
+    ASSERT_EQ(TIFFGetField(tif.get(), kC32AsciiTag, &count32, &got32), 1);
+    EXPECT_EQ(count32, 5u);
+    EXPECT_STREQ(got32, "prev");
+    EXPECT_FALSE(cap.errors().empty());
+}
+
+TEST(CustomAsciiTags, C16AsciiUnterminated65535DoesNotWrapToZero)
+{
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint8_t pixels[4] = {1, 2, 3, 4};
+    const uint64_t stripOff = raw.addData(pixels, sizeof(pixels));
+    const std::string unterminated(0xFFFFu, 'A');
+
+    std::vector<RawTiff::Entry> entries = {
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {4}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(stripOff)}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {sizeof(pixels)}),
+        raw.entryAscii(static_cast<uint16_t>(kC16AsciiTag), unterminated,
+                       false),
+    };
+    raw.addIfd(entries);
+
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+    ErrorCapture cap;
+    ExtenderGuard guard(&customAsciiExtender, nullptr);
+    TiffPtr r = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(r, nullptr);
+
+    /* Must reject the overlong unterminated tag rather than truncating
+     * 0x10000 to (uint16_t)0 and silently installing a zero-length tag. */
+    uint16_t count = 99;
+    const char *val = nullptr;
+    EXPECT_EQ(TIFFGetField(r.get(), kC16AsciiTag, &count, &val), 0);
+    EXPECT_FALSE(cap.warnings().empty() && cap.errors().empty());
+}
+
 } // namespace

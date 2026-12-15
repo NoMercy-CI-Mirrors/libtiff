@@ -9990,6 +9990,18 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
                     if (data != 0 && dp->tdir_count > 0 &&
                         data[dp->tdir_count - 1] != '\0')
                     {
+                        if (dp->tdir_count >= 0xFFFF)
+                        {
+                            TIFFWarningExtR(
+                                tif, module,
+                                "ASCII value for ASCII array tag \"%s\" does "
+                                "not end in null byte and exceeds maximum "
+                                "16-bit count",
+                                fip->field_name);
+                            _TIFFfreeExt(tif, data);
+                            err = TIFFReadDirEntryErrCount;
+                            break;
+                        }
                         TIFFWarningExtR(tif, module,
                                         "ASCII value for ASCII array tag "
                                         "\"%s\" does not end in null "
@@ -10459,6 +10471,18 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
                 if (data != 0 && dp->tdir_count > 0 &&
                     data[dp->tdir_count - 1] != '\0')
                 {
+                    if (dp->tdir_count >= 0x7FFFFFFFU)
+                    {
+                        TIFFWarningExtR(
+                            tif, module,
+                            "ASCII value for ASCII array tag \"%s\" does not "
+                            "end in null byte and exceeds maximum supported "
+                            "count",
+                            fip->field_name);
+                        _TIFFfreeExt(tif, data);
+                        err = TIFFReadDirEntryErrCount;
+                        break;
+                    }
                     TIFFWarningExtR(
                         tif, module,
                         "ASCII value for ASCII array tag \"%s\" does not end "
