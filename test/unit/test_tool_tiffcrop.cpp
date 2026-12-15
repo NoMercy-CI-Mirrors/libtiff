@@ -1261,6 +1261,25 @@ TEST(TiffcropRegions, UnequalWidthsAreStillRejected)
     EXPECT_FALSE(std::ifstream(out).good());
 }
 
+TEST(TiffcropRegions, UnequalLengthsAreStillRejected)
+{
+    for (const char *edge : {"left", "right"})
+    {
+        tifftest::ScratchFiles scratch;
+        const std::string out = scratch.add(
+            std::string("tool_tiffcrop_regions_unequal_") + edge + ".tiff");
+        ToolResult result = runTool(
+            "tiffcrop", {"-U", "px", "-E", edge, "-z", "3,2,6,4:8,2,12,6",
+                         imagePath("rgb-3c-8b.tiff"), out});
+        EXPECT_NE(result.exitCode, 0) << edge;
+        EXPECT_NE(
+            result.errors.find("Only equal length regions can be combined"),
+            std::string::npos)
+            << edge << ": " << result.errors;
+        EXPECT_FALSE(std::ifstream(out).good()) << edge;
+    }
+}
+
 /* ------------------------- write failures ----------------------------- */
 
 /* #998: a failure while writing the image data (here a 1024x1024 output
