@@ -43,6 +43,7 @@ libtifftestsupport_la_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_REFS_DIR='"$(abs_top_srcdir)/test/refs"'
 
 check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_dirread_internals unit_dirread \
+	unit_getimage_internals \
 	unit_field_roundtrip \
 	unit_public_sanity unit_raw_tiff unit_api_signatures unit_open unit_open_options unit_error \
 	unit_get_set_field unit_field_info unit_custom_tags unit_query unit_size \
@@ -104,6 +105,10 @@ unit_aux_LDADD = libtifftestsupport.la \
 
 unit_dirread_internals_SOURCES = test_dirread_internals.cpp
 unit_dirread_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
+
+unit_getimage_internals_SOURCES = test_getimage_internals.cpp
+unit_getimage_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
 
 unit_dirread_SOURCES = test_dirread.cpp

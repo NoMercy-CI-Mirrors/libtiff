@@ -21,10 +21,12 @@
  */
 
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -1165,6 +1167,171 @@ TEST(GetImageOverflow, HugeDimensionsRejectedCleanlyBeforeAllocation)
     EXPECT_EQ(raster, std::vector<uint32_t>(16, kPoison));
     EXPECT_EQ(cap.warnings().size(), 1u); /* only the open-time warning */
 }
+
+/* ===================================================================
+ * Skew and row arithmetic near INT_MAX (#953, #973)
+ * =================================================================== */
+
+/* An RGBA raster entry for 8-bit RGB samples, as TIFFGetR/G/B/A read it. */
+uint32_t rgbaPixel(uint8_t r, uint8_t g, uint8_t b)
+{
+    return 0xFF000000u | (uint32_t{b} << 16) | (uint32_t{g} << 8) | r;
+}
+
+/*
+ * The right-edge skew of #953 needs a raster INT_MAX + 16 pixels wide,
+ * which cannot be allocated here; test_getimage_internals.cpp tests the
+ * checked sum (_TIFFAddRGBATileSkew()) directly.
+ */
+
+/*
+ * A window of 16 rows starting at row_offset INT_MAX, which crosses the
+ * boundary from the strip or tile holding row INT_MAX to the next one.
+ * gtStripContig(), gtStripSeparate() and gtTileSeparate() added the loop
+ * row to row_offset in int, which overflowed on the second strip or tile
+ * (#973; UndefinedBehaviorSanitizer reports it).  The rows read are those
+ * of the image.  The image is INT_MAX + 16 rows of one pixel in strips or
+ * tiles of 65536 rows; only the two read hold real data.
+ */
+struct RowOffsetCase
+{
+    const char *label;
+    bool tiled;
+    uint16_t planar;
+};
+
+void PrintTo(const RowOffsetCase &c, std::ostream *os) { *os << c.label; }
+
+class GetImageRowOffsetNearIntMax
+    : public ::testing::TestWithParam<RowOffsetCase>
+{
+};
+
+constexpr uint32_t kBigBlockRows = 65536;
+constexpr uint32_t kBigLength = static_cast<uint32_t>(INT_MAX) + 16u;
+/* The image width; tiles are 16 pixels wide. */
+constexpr uint32_t kBigWidth = 1;
+
+/* The value of sample s of image row y, for the rows read. */
+uint8_t bigSample(uint32_t y, uint16_t s)
+{
+    return static_cast<uint8_t>(y == static_cast<uint32_t>(INT_MAX)
+                                    ? 0x11 + s
+                                    : 0x20 + (y - 0x80000000u) * 4 + s);
+}
+
+TEST_P(GetImageRowOffsetNearIntMax, ReadsTheRowsAcrossTheBoundary)
+{
+    const RowOffsetCase &c = GetParam();
+    const bool separate = c.planar == PLANARCONFIG_SEPARATE;
+    const uint32_t blocks = (kBigLength + kBigBlockRows - 1) / kBigBlockRows;
+    const uint32_t intMaxBlock = static_cast<uint32_t>(INT_MAX) / kBigBlockRows;
+    MemoryTiff mt;
+    {
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kBigWidth), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kBigLength), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, c.planar), 1);
+        if (c.tiled)
+        {
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 16u), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, kBigBlockRows), 1);
+        }
+        else
+        {
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kBigBlockRows), 1);
+        }
+        /* Bytes per row of one block, and per sample within a row. */
+        const size_t pixels = c.tiled ? 16 : kBigWidth;
+        const size_t rowBytes = separate ? pixels : pixels * 3;
+        const uint16_t planes = separate ? 3 : 1;
+        const uint8_t junk = 0;
+        for (uint16_t p = 0; p < planes; p++)
+        {
+            for (uint32_t b = 0; b < blocks; b++)
+            {
+                const uint32_t index = p * blocks + b;
+                if (b < intMaxBlock)
+                {
+                    ASSERT_EQ(
+                        c.tiled
+                            ? TIFFWriteRawTile(t, index,
+                                               const_cast<uint8_t *>(&junk), 1)
+                            : TIFFWriteRawStrip(
+                                  t, index, const_cast<uint8_t *>(&junk), 1),
+                        1)
+                        << "block " << index;
+                    continue;
+                }
+                /* The last block holds 16 rows, unless it is a tile. */
+                const uint32_t first = b * kBigBlockRows;
+                const uint32_t rows = c.tiled || b == intMaxBlock
+                                          ? kBigBlockRows
+                                          : kBigLength - first;
+                std::vector<uint8_t> data(rows * rowBytes, 0);
+                for (uint32_t r = 0; r < rows; r++)
+                {
+                    const uint32_t y = first + r;
+                    if (y < static_cast<uint32_t>(INT_MAX) || y >= kBigLength)
+                    {
+                        continue;
+                    }
+                    for (uint16_t s = 0; s < 3; s++)
+                    {
+                        if (separate && s != p)
+                        {
+                            continue;
+                        }
+                        data[r * rowBytes + (separate ? 0 : s)] =
+                            bigSample(y, s);
+                    }
+                }
+                const auto size = static_cast<tmsize_t>(data.size());
+                ASSERT_EQ(c.tiled
+                              ? TIFFWriteRawTile(t, index, data.data(), size)
+                              : TIFFWriteRawStrip(t, index, data.data(), size),
+                          size)
+                    << "block " << index;
+            }
+        }
+        ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    }
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    char emsg[kEmsgSize] = "";
+    TIFFRGBAImage img;
+    ASSERT_EQ(TIFFRGBAImageBegin(&img, tif.get(), 1, emsg), 1) << emsg;
+    img.req_orientation = ORIENTATION_TOPLEFT;
+    img.row_offset = INT_MAX;
+    std::vector<uint32_t> raster(16, kPoison);
+    EXPECT_EQ(TIFFRGBAImageGet(&img, raster.data(), kBigWidth, 16), 1);
+    TIFFRGBAImageEnd(&img);
+    for (uint32_t i = 0; i < 16; i++)
+    {
+        const uint32_t y = static_cast<uint32_t>(INT_MAX) + i;
+        EXPECT_EQ(raster[i],
+                  rgbaPixel(bigSample(y, 0), bigSample(y, 1), bigSample(y, 2)))
+            << "raster row " << i;
+    }
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    GetImageOverflow, GetImageRowOffsetNearIntMax,
+    ::testing::Values(
+        RowOffsetCase{"StripContig", false, PLANARCONFIG_CONTIG},
+        RowOffsetCase{"StripSeparate", false, PLANARCONFIG_SEPARATE},
+        RowOffsetCase{"TileContig", true, PLANARCONFIG_CONTIG},
+        RowOffsetCase{"TileSeparate", true, PLANARCONFIG_SEPARATE}),
+    [](const ::testing::TestParamInfo<RowOffsetCase> &i)
+    { return i.param.label; });
 
 /* ===================================================================
  * Allocation limits
