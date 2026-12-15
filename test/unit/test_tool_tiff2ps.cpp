@@ -15,6 +15,7 @@
  */
 
 #include <algorithm>
+#include <cstdint>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -24,6 +25,7 @@
 #include <gtest/gtest.h>
 
 #include "tiff_image_compare.h"
+#include "tiffio.h"
 #include "tool_cli.h"
 #include "tool_runner.h"
 
@@ -137,6 +139,118 @@ INSTANTIATE_TEST_SUITE_P(
                     PsCase{"ps3", "-a -p -3", "o-tiff2ps-PS3.ps"},
                     PsCase{"eps1", "-e -1", "o-tiff2ps-EPS1.ps"}),
     psCaseName);
+
+/* ----------------------- ASCII85 encoding (#1148) --------------------- */
+
+/* The text after the first @p open and up to the following @p close. */
+std::string between(const std::string &s, const std::string &open,
+                    const std::string &close)
+{
+    const size_t start = s.find(open);
+    if (start == std::string::npos)
+    {
+        return std::string();
+    }
+    const size_t begin = start + open.size();
+    const size_t end = s.find(close, begin);
+    if (end == std::string::npos)
+    {
+        return std::string();
+    }
+    return s.substr(begin, end - begin);
+}
+
+/* Decode an ASCII85 stream: whitespace is ignored, 'z' is four zero
+ * bytes, and a final partial group is padded with 'u' and truncated. */
+std::vector<uint8_t> decodeAscii85(const std::string &text)
+{
+    std::vector<uint8_t> bytes;
+    std::string group;
+    auto emit = [&](const std::string &g, size_t keep)
+    {
+        uint32_t word = 0;
+        for (char c : g)
+        {
+            word = word * 85 + static_cast<uint32_t>(c - '!');
+        }
+        for (size_t b = 0; b < keep; b++)
+        {
+            bytes.push_back(static_cast<uint8_t>(word >> (24 - 8 * b)));
+        }
+    };
+    for (char c : text)
+    {
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r')
+        {
+            continue;
+        }
+        if (c == 'z' && group.empty())
+        {
+            bytes.insert(bytes.end(), 4, 0);
+            continue;
+        }
+        group.push_back(c);
+        if (group.size() == 5)
+        {
+            emit(group, 4);
+            group.clear();
+        }
+    }
+    if (!group.empty())
+    {
+        const size_t keep = group.size() - 1;
+        group.resize(5, 'u');
+        emit(group, keep);
+    }
+    return bytes;
+}
+
+/* The colour map bytes tiff2ps emits: 16-bit entries are scaled as its
+ * CVT() does when any entry is 256 or more, else taken as they are. */
+std::vector<uint8_t> expectedColormapBytes(const std::string &path)
+{
+    std::vector<uint8_t> bytes;
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return bytes;
+    }
+    uint16_t bps = 0;
+    uint16_t *r = nullptr;
+    uint16_t *g = nullptr;
+    uint16_t *b = nullptr;
+    if (TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bps) == 1 &&
+        TIFFGetField(tif, TIFFTAG_COLORMAP, &r, &g, &b) == 1)
+    {
+        const int colours = 1 << bps;
+        bool wide = false;
+        for (int i = 0; i < colours && !wide; i++)
+        {
+            wide = r[i] >= 256 || g[i] >= 256 || b[i] >= 256;
+        }
+        auto cvt = [wide](uint16_t v) -> uint8_t
+        { return static_cast<uint8_t>(wide ? (v * 255) / 65535 : v); };
+        for (int i = 0; i < colours; i++)
+        {
+            bytes.push_back(cvt(r[i]));
+            bytes.push_back(cvt(g[i]));
+            bytes.push_back(cvt(b[i]));
+        }
+    }
+    TIFFClose(tif);
+    return bytes;
+}
+
+TEST(Tiff2PsAscii85, PaletteColormapRoundTrips)
+{
+    const std::string src = imagePath("palette-1c-8b.tiff");
+    ToolResult r = runTool("tiff2ps", {"-2", src});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    const std::vector<uint8_t> got =
+        decodeAscii85(between(r.output, "[ /Indexed /DeviceRGB 255\n<~", "~>"));
+    ASSERT_EQ(got.size(), 768u);
+    EXPECT_EQ(got, expectedColormapBytes(src));
+}
 
 } /* namespace */
 

@@ -773,6 +773,9 @@ Bug fixes:
 * tiffcrop: combine several -z regions of equal width (or length, for
   -E left and right) instead of always rejecting them (:issue:`1170`)
 
+* tiff2ps: avoid a signed integer overflow in the ASCII85 encoder for
+  bytes of 0x80 and above (:issue:`1148`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 
