@@ -891,6 +891,8 @@ TEST_F(TiffFx, T43MalformedHeadersAreRejected)
 {
     const T43Case c{"Grey4", 32, {4}, 1, 4, PHOTOMETRIC_ITULAB, true};
     const std::vector<uint8_t> good = t43Strip(c);
+    /* .at(): GCC 14 at -O3 reports a false -Wstringop-overflow for the
+     * indexed writes into copies of good. */
     struct Mutation
     {
         const char *what;
@@ -898,19 +900,19 @@ TEST_F(TiffFx, T43MalformedHeadersAreRejected)
         const char *phrase;
     };
     std::vector<uint8_t> noMarker = good;
-    noMarker[1] = 0xA9;
+    noMarker.at(1) = 0xA9;
     std::vector<uint8_t> badEntry = good;
-    badEntry[3] = 0xE2;
+    badEntry.at(3) = 0xE2;
     std::vector<uint8_t> longLength = good;
-    longLength[4] = 0xFF; /* G3FAX0 length runs past the strip */
+    longLength.at(4) = 0xFF; /* G3FAX0 length runs past the strip */
     std::vector<uint8_t> badId = good;
-    badId[6] = 'X';
+    badId.at(6) = 'X';
     /* FF A8, FF E1, length(2), "G3FAX" 0, version(2), resolution(2),
      * coding method, image type, bit counts(4) */
     std::vector<uint8_t> badCoding = good;
-    badCoding[16] = 1;
+    badCoding.at(16) = 1;
     std::vector<uint8_t> badType = good;
-    badType[17] = 99;
+    badType.at(17) = 99;
     std::vector<uint8_t> truncated(good.begin(), good.begin() + 20);
     const std::vector<Mutation> mutations = {
         {"no BCIH marker", std::move(noMarker), "Missing BCIH marker"},
