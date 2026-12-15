@@ -1111,50 +1111,65 @@ SampleImage joinSamples(const SampleImage &left, const SampleImage &right)
     return dst;
 }
 
-/* Sub-byte -E left composites leave pending bits in the output byte at
- * each splice; the next region's extraction must keep exactly those
- * (#1180).  Region widths are chosen so the splice is mid-byte. */
-void runSubByteLeftComposite(uint16_t bps, const char *zones,
-                             const SampleImage &want, const char *outTag)
+/* Two regions, rows 1-4, joined with -E left; columns are 0-based. */
+struct LeftCompositeCase
 {
+    const char *name;
+    uint16_t bps;
+    uint32_t x0, w0; /* first region */
+    uint32_t x1, w1; /* second region */
+};
+
+/* -E left composites of single-sample images leave pending bits in the
+ * output byte at each splice unless the first region fills whole bytes;
+ * the next region's extraction must keep exactly those (#1180).  The
+ * first region's width puts the splice mid-byte, so each case runs the
+ * named shifted extractor with a nonzero shift:
+ *   bps 1: 8-bit, shift 3;   bps 4: 16-bit, shift 4;
+ *   bps 12: 24-bit, shift 4; bps 20: 32-bit, shift 4. */
+constexpr LeftCompositeCase kLeftCompositeCases[] = {
+    {"1b", 1, 0, 3, 8, 4},
+    {"4b", 4, 1, 1, 4, 2},
+    {"12b", 12, 1, 1, 4, 3},
+    {"20b", 20, 1, 1, 4, 3},
+};
+
+class TiffcropLeftComposite : public testing::TestWithParam<LeftCompositeCase>
+{
+};
+
+TEST_P(TiffcropLeftComposite, SplicesSamplesExactly)
+{
+    const LeftCompositeCase &c = GetParam();
     tifftest::ScratchFiles scratch;
     const std::string in =
-        scratch.add(std::string("tool_tiffcrop_subbyte_in_") + outTag + ".tif");
-    const std::string out = scratch.add(
-        std::string("tool_tiffcrop_subbyte_out_") + outTag + ".tif");
-    const PackedSpec spec{20, 12, bps, 1, PLANARCONFIG_CONTIG, false};
+        scratch.add(std::string("tool_tiffcrop_left_in_") + c.name + ".tif");
+    const std::string out =
+        scratch.add(std::string("tool_tiffcrop_left_out_") + c.name + ".tif");
+    const PackedSpec spec{20, 12, c.bps, 1, PLANARCONFIG_CONTIG, false};
     ASSERT_TRUE(writePackedImage(in, spec));
 
+    /* -z corners are 1-based and inclusive. */
+    const std::string zones = std::to_string(c.x0 + 1) + ",1," +
+                              std::to_string(c.x0 + c.w0) +
+                              ",4:" + std::to_string(c.x1 + 1) + ",1," +
+                              std::to_string(c.x1 + c.w1) + ",4";
     runTiffcropOk({"-U", "px", "-E", "left", "-z", zones, in, out});
 
     std::optional<SampleImage> got = readPackedImage(out);
     ASSERT_TRUE(got.has_value()) << out;
+    const SampleImage src = patternImage(spec);
+    const SampleImage want = joinSamples(cropSamples(src, c.x0, 0, c.w0, 4),
+                                         cropSamples(src, c.x1, 0, c.w1, 4));
     EXPECT_EQ(got->width, want.width);
     EXPECT_EQ(got->length, want.length);
     EXPECT_EQ(got->samples, want.samples);
 }
 
-TEST(TiffcropRegions, SubByteLeftCompositeOneBit)
-{
-    const PackedSpec spec{20, 12, 1, 1, PLANARCONFIG_CONTIG, false};
-    const SampleImage src = patternImage(spec);
-    /* 3 columns, then 4: the second region starts with 3 pending bits. */
-    runSubByteLeftComposite(
-        1, "1,1,3,4:9,1,12,4",
-        joinSamples(cropSamples(src, 0, 0, 3, 4), cropSamples(src, 8, 0, 4, 4)),
-        "1b");
-}
-
-TEST(TiffcropRegions, SubByteLeftCompositeFourBit)
-{
-    const PackedSpec spec{20, 12, 4, 1, PLANARCONFIG_CONTIG, false};
-    const SampleImage src = patternImage(spec);
-    /* 1 column, then 2: the second region starts with 4 pending bits. */
-    runSubByteLeftComposite(
-        4, "2,1,2,4:5,1,6,4",
-        joinSamples(cropSamples(src, 1, 0, 1, 4), cropSamples(src, 4, 0, 2, 4)),
-        "4b");
-}
+INSTANTIATE_TEST_SUITE_P(
+    Cases, TiffcropLeftComposite, testing::ValuesIn(kLeftCompositeCases),
+    [](const testing::TestParamInfo<LeftCompositeCase> &info)
+    { return std::string(info.param.name); });
 
 /* Write @p img as a single-plane packed image with explicit samples. */
 bool writeSamplesImage(const std::string &path, uint16_t bps,
