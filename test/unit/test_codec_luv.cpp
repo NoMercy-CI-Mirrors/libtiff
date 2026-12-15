@@ -2034,3 +2034,53 @@ TEST_F(Luv, TinyChromaDenominatorIsEncoded)
             << ::testing::PrintToString(capture.errors());
     }
 }
+
+/*
+ * Dithering moves a chroma value by up to half a bin before truncation, so
+ * a value just past the end of an SGILog24 table row can still select the
+ * row's last bin.  Row 0 has four bins: at a scaled column of 4.25 (u' about
+ * 0.26254, v' about 0.01869, centred in row 0), about a quarter of the
+ * dithered encodings select bin 3 and the rest go out of gamut.  The check
+ * added for huge chroma sent every one out of gamut.
+ */
+TEST_F(Luv, DitheredChromaJustPastTheTableSelectsTheLastBin)
+{
+    constexpr uint32_t kWidth = 128;
+    /* Y = 1, s = 9Y / v' and X = u' s / 4 give the chromaticity above. */
+    const double v = 0.01869;
+    const double u = 0.262538;
+    const double s = 9. / v;
+    const float x = (float)(u * s / 4.);
+    const float z = (float)((s - u * s / 4. - 15.) / 3.);
+    std::vector<float> pixels;
+    for (uint32_t i = 0; i < kWidth; i++)
+    {
+        pixels.insert(pixels.end(), {x, 1.f, z});
+    }
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setLuvFields(w, kWidth, 1, 1, COMPRESSION_SGILOG24, SGILOGDATAFMT_FLOAT);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_SGILOGENCODE, SGILOGENCODE_RANDITHER), 1);
+    EXPECT_EQ(TIFFWriteScanline(w, pixels.data(), 0, 0), 1);
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_RAW), 1);
+    std::vector<uint32_t> raw(kWidth);
+    ASSERT_EQ(TIFFReadScanline(r, raw.data(), 0, 0), 1);
+    TIFFClose(r);
+
+    /* The 14-bit chroma code of each LogLuv24 pixel; bin 3 is code 3.  A
+     * dither below -0.25 selects it, so all 128 missing it has a chance of
+     * 0.75^128, about 1e-16. */
+    const auto lastBin = std::count_if(raw.begin(), raw.end(), [](uint32_t p)
+                                       { return (p & 0x3fff) == 3; });
+    EXPECT_GT(lastBin, 0);
+    EXPECT_LT(lastBin, (std::ptrdiff_t)kWidth);
+    EXPECT_TRUE(capture.errors().empty())
+        << ::testing::PrintToString(capture.errors());
+}

@@ -1804,9 +1804,12 @@ static
         return oog_encode(u, v);
     }
     /* Check the row and column before converting them to int: a tiny
-     * chromaticity denominator makes u or v huge, or infinite. */
+     * chromaticity denominator makes u or v huge, or infinite.  Dithering
+     * in tiff_itrunc() moves a value by up to half a bin, so a value just
+     * past the table can still select its last bin: allow one more bin
+     * here, and let the checks after the conversion decide. */
     const double vs = (v - (double)UV_VSTART) * (1. / (double)UV_SQSIZ);
-    if (!(vs < (double)UV_NVS))
+    if (!(vs < (double)UV_NVS + 1.))
     {
         return oog_encode(u, v);
     }
@@ -1820,7 +1823,7 @@ static
         return oog_encode(u, v);
     }
     const double us = (u - (double)uv_row[vi].ustart) * (1. / (double)UV_SQSIZ);
-    if (!(us < (double)uv_row[vi].nus))
+    if (!(us < (double)uv_row[vi].nus + 1.))
     {
         return oog_encode(u, v);
     }
