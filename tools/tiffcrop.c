@@ -4654,7 +4654,9 @@ static int extractContigSamplesShifted8bits(uint8_t *in, uint8_t *out,
             buff1 = (uint8_t)(((*src) & matchbits) << (src_bit));
             if ((col == start) && (sindex == sample))
             {
-                buff2 = (uint8_t)(*src & ((uint8_t)-1) << (shift));
+                buff2 = (shift == 0)
+                            ? 0U
+                            : (uint8_t)((*dst >> (8 - shift)) << (8 - shift));
             }
 
             /* If we have a full buffer's worth, write it out */
@@ -4775,7 +4777,10 @@ static int extractContigSamplesShifted16bits(uint8_t *in, uint8_t *out,
 
             if ((col == start) && (sindex == sample))
             {
-                buff2 = (uint16_t)(buff1 & ((uint16_t)-1) << (8 - shift));
+                buff2 = (shift == 0)
+                            ? 0U
+                            : (uint16_t)((uint16_t)(*dst >> (8 - shift))
+                                         << (16 - shift));
             }
 
             buff1 = (uint16_t)((buff1 & matchbits) << (src_bit));
@@ -4913,7 +4918,9 @@ static int extractContigSamplesShifted24bits(uint8_t *in, uint8_t *out,
 
             if ((col == start) && (sindex == sample))
             {
-                buff2 = buff1 & ((uint32_t)-1) << (16 - shift);
+                buff2 = (shift == 0)
+                            ? 0U
+                            : ((uint32_t)(*dst >> (8 - shift)) << (32 - shift));
             }
 
             buff1 = (buff1 & matchbits) << (src_bit);
@@ -5053,7 +5060,9 @@ static int extractContigSamplesShifted32bits(uint8_t *in, uint8_t *out,
             buff3 = ((uint64_t)longbuff1 << 32) | longbuff2;
             if ((col == start) && (sindex == sample))
             {
-                buff2 = buff3 & ((uint64_t)-1) << (32 - shift);
+                buff2 = (shift == 0)
+                            ? 0U
+                            : ((uint64_t)(*dst >> (8 - shift)) << (64 - shift));
             }
 
             buff1 = (buff3 & matchbits) << (src_bit);

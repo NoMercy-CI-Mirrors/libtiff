@@ -757,6 +757,11 @@ Bug fixes:
 * tiffdump: dump directories with no entries, instead of failing with "No space
   for TIFF directory"
 
+* tiffcrop: seed the shifted sub-byte sample extraction from the output's
+  pending bits instead of the raw source word, which could set stray bits
+  in the first samples of -z selections and composite regions
+  (:issue:`1180`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 
