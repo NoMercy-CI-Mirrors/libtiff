@@ -2271,17 +2271,73 @@ gsave newpath clippath pathbbox grestore\n\
   dup 1 lt { dup scale } { pop } ifelse\n\
 ";
 
+/* Keep a DSC header text byte?  Control characters other than TAB would
+ * end or corrupt the comment line (DSC 3.0 limits raw text to printable
+ * characters); anything else, 8-bit bytes included, is passed through. */
+static int PSDSCTextByteKept(unsigned char c)
+{
+    return c == '\t' || !(c < 0x20 || c == 0x7f);
+}
+
+/* True when a kept byte of @p text is outside 7-bit ASCII. */
+static int PSTextHas8Bit(const char *text)
+{
+    for (; *text != '\0'; text++)
+    {
+        unsigned char c = (unsigned char)*text;
+        if (c >= 0x80 && PSDSCTextByteKept(c))
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Write "%%<keyword>: (<value>)\n" as a DSC text string: control
+ * characters other than TAB are dropped, the string delimiters and
+ * backslash are escaped, and the line is capped at the DSC limit of 255
+ * characters, never splitting an escape. */
+static void PSPutDSCTextLine(FILE *fd, const char *keyword, const char *value)
+{
+    int width = fprintf(fd, "%%%%%s: (", keyword);
+    for (; width > 0 && *value != '\0'; value++)
+    {
+        unsigned char c = (unsigned char)*value;
+        int need = (c == '(' || c == ')' || c == '\\') ? 2 : 1;
+        if (!PSDSCTextByteKept(c))
+        {
+            continue;
+        }
+        if (width + need > 254) /* leave room for the ')' */
+        {
+            break;
+        }
+        if (need == 2)
+        {
+            putc('\\', fd);
+        }
+        putc(c, fd);
+        width += need;
+    }
+    fputs(")\n", fd);
+}
+
 static void PSHead(FILE *fd, double pagewidth, double pageheight, double xoff,
                    double yoff)
 {
     time_t t;
+    const char *creator_text = creator ? creator : "tiff2ps";
+    const char *title_text = title ? title : filename;
 
     t = time(0);
     fprintf(fd, "%%!PS-Adobe-3.0%s\n", generateEPSF ? " EPSF-3.0" : "");
-    fprintf(fd, "%%%%Creator: %s\n", creator ? creator : "tiff2ps");
-    fprintf(fd, "%%%%Title: %s\n", title ? title : filename);
+    PSPutDSCTextLine(fd, "Creator", creator_text);
+    PSPutDSCTextLine(fd, "Title", title_text);
     fprintf(fd, "%%%%CreationDate: %s", ctime(&t));
-    fprintf(fd, "%%%%DocumentData: Clean7Bit\n");
+    fprintf(fd, "%%%%DocumentData: %s\n",
+            PSTextHas8Bit(creator_text) || PSTextHas8Bit(title_text)
+                ? "Clean8Bit"
+                : "Clean7Bit");
     /* NB: should use PageBoundingBox for each page instead of BoundingBox *
      * PageBoundingBox DSC added in PSPageSize function, R Nolde 09-01-2010
      */

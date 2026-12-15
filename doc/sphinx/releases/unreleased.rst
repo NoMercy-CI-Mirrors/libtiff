@@ -780,6 +780,11 @@ Bug fixes:
   interpretation needs, once extra samples are excluded, instead of
   reading alpha from the next pixel (:issue:`743`)
 
+* tiff2ps: write the %%Title and %%Creator header comments as DSC text
+  strings, dropping control characters, which could end the comment line;
+  8-bit text passes through and is declared with %%DocumentData: Clean8Bit
+  (:issue:`853`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

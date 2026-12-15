@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -325,6 +326,126 @@ TEST(Tiff2PsExtraSamples, RgbaIsMattedAgainstWhite)
     }
     EXPECT_NE(squashed.find("ffffff0a141e"), std::string::npos);
 }
+
+/* ---------------------- DSC header text (#853) ------------------------ */
+
+/* True when every line up to and including %%EndComments starts with
+ * '%', and %%EndComments is present. */
+bool dscHeaderIsAllComments(const std::string &ps)
+{
+    std::istringstream stream(ps);
+    std::string line;
+    while (std::getline(stream, line))
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        if (line.rfind("%%EndComments", 0) == 0)
+        {
+            return true;
+        }
+        if (line.empty() || line[0] != '%')
+        {
+            return false;
+        }
+    }
+    return false;
+}
+
+/* The first line starting with @p key. */
+std::string dscLine(const std::string &ps, const std::string &key)
+{
+    std::istringstream stream(ps);
+    std::string line;
+    while (std::getline(stream, line))
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        if (line.rfind(key, 0) == 0)
+        {
+            return line;
+        }
+    }
+    return std::string();
+}
+
+const char *const kDscImage = "minisblack-1c-8b.tiff";
+
+TEST(Tiff2PsDsc, TitleControlCharactersAreStripped)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", "a\nb\rc\td", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(dscHeaderIsAllComments(r.output));
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: (abc\td)");
+}
+
+TEST(Tiff2PsDsc, CreatorControlCharactersAreStripped)
+{
+    ToolResult r = runTool("tiff2ps", {"-C", "x\ny", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(dscHeaderIsAllComments(r.output));
+    EXPECT_EQ(dscLine(r.output, "%%Creator:"), "%%Creator: (xy)");
+}
+
+TEST(Tiff2PsDsc, PrintableTitleIsPreserved)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", "My title (1) %%", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: (My title \\(1\\) %%)");
+}
+
+TEST(Tiff2PsDsc, Utf8TitleIsPreserved)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", "caf\xc3\xa9", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(dscHeaderIsAllComments(r.output));
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: (caf\xc3\xa9)");
+    EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
+              "%%DocumentData: Clean8Bit");
+}
+
+TEST(Tiff2PsDsc, AsciiHeaderStaysClean7Bit)
+{
+    ToolResult r = runTool("tiff2ps", {"-t", "plain", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
+              "%%DocumentData: Clean7Bit");
+}
+
+TEST(Tiff2PsDsc, LongTitleIsTruncatedTo255)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", std::string(300, 'x'), imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    const std::string line = dscLine(r.output, "%%Title:");
+    EXPECT_EQ(line.size(), 255u);
+    EXPECT_EQ(line, std::string("%%Title: (") + std::string(244, 'x') + ")");
+}
+
+#ifndef _WIN32
+/* A newline in an argument survives quoteArgument() only on POSIX. */
+TEST(Tiff2PsDsc, FileNameControlCharactersAreStripped)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string src = scratch.add("tool_tiff2ps_dsc_a\nb.tif");
+    std::error_code ec;
+    std::filesystem::copy_file(imagePath(kDscImage), src,
+                               std::filesystem::copy_options::none, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    ToolResult r = runTool("tiff2ps", {src});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(dscHeaderIsAllComments(r.output));
+    EXPECT_EQ(dscLine(r.output, "%%Title:"),
+              "%%Title: (tool_tiff2ps_dsc_ab.tif)");
+}
+#endif
 
 } /* namespace */
 
