@@ -218,9 +218,10 @@ Return values
 any table if a *luma* value is not finite, the green *luma* value is not
 positive, or a *refBlackWhite* value is not finite or not in the open
 interval (-2147483520, 2147483648), that is, from -2147483392 to 2147483520
-as a ``float``.  Each *refBlackWhite* value, less 128 for the Cb and Cr
-pairs, is converted to ``int32_t`` and subtracted from an 8-bit code value;
-these bounds keep both steps in range.
+as a ``float``.  The black value of each pair, less 128 for Cb and Cr, is
+converted to ``int32_t`` and subtracted from an 8-bit code value, and these
+bounds keep both steps in range; the white value is used only in floating
+point, but is held to the same range.
 
 :c:func:`TIFFCIELabToRGBInit` returns 0 on success, or -1 if a *refWhite*
 value is not finite or its Y value is not positive.

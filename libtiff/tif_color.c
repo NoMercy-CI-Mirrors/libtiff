@@ -384,11 +384,13 @@ int TIFFYCbCrToRGBInit(TIFFYCbCrToRGB *ycbcr, float *luma, float *refBlackWhite)
         {
             return -1;
         }
-        /* Code2V() converts the value, less 128 for Cb and Cr, to int32_t
-         * and subtracts it from a code value (-128 to 127 for Cb and Cr, 0
-         * to 255 for Y).  As floats these bounds are -2147483520 and 2^31,
-         * so the values accepted run from -2147483392 to 2147483520, and
-         * both results fit. */
+        /* Code2V() converts the black value of each pair, less 128 for Cb
+         * and Cr, to int32_t and subtracts it from a code value (-128 to 127
+         * for Cb and Cr, 0 to 255 for Y); the white value is used only in
+         * the floating-point denominator.  As floats these bounds are
+         * -2147483520 and 2^31, so the values accepted run from -2147483392
+         * to 2147483520, and both integer results fit.  The white values are
+         * held to the same range. */
         if (!(refBlackWhite[i] > (float)(-0x7FFFFFFF + 128) &&
               refBlackWhite[i] < (float)0x7FFFFFFF))
         {

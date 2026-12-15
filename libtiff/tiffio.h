@@ -5842,9 +5842,10 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * must support finite division.
      * @param[in] refBlackWhite Borrowed six-float Y/Cb/Cr black-white endpoint
      * pairs; each value must be finite, greater than -2147483520.0 and less
-     * than 2147483648.0 (2^31), so that converting it to int32_t (less 128
-     * for the Cb and Cr pairs) and subtracting it from an 8-bit code value
-     * cannot overflow.
+     * than 2147483648.0 (2^31).  The black value of each pair (less 128 for
+     * Cb and Cr) is converted to int32_t and subtracted from an 8-bit code
+     * value, which these bounds keep from overflowing; the white value is
+     * used only in floating point, but is held to the same range.
      * @return Zero on success, -1 if any luma component is non-finite, green
      * luma is non-positive, or any refBlackWhite value is non-finite or out of
      * that range.
