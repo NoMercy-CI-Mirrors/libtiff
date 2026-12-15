@@ -1968,3 +1968,69 @@ TEST_F(Luv, NanFloatXyzPreservesValidLuminance)
         }
     }
 }
+
+/*
+ * A finite but tiny chromaticity denominator s = X + 15Y + 3Z makes
+ * u = 4X/s or v = 9Y/s huge, and both encoders converted it to int before
+ * any range check (the float-cast-overflow of #1067, without a NaN).  Huge
+ * chroma is now encoded as the largest value (SGILog) or out of gamut
+ * (SGILog24) before the conversion, and the luminance is kept.
+ */
+TEST_F(Luv, TinyChromaDenominatorIsEncoded)
+{
+    struct Case
+    {
+        uint16_t compression;
+        float xyz[3];
+        int ue; /* expected SGILog chroma bytes, or -1 for SGILog24 */
+        int ve;
+    };
+    /* v huge and u hugely negative; and, for SGILog, u huge with a negative
+     * luminance, which only SGILog encodes (it decodes to black XYZ). */
+    const Case cases[] = {
+        {COMPRESSION_SGILOG, {-15.f, 1.f, 1e-30f}, 0, 255},
+        {COMPRESSION_SGILOG, {15.f, -1.f, 1e-30f}, 255, 0},
+        {COMPRESSION_SGILOG24, {-15.f, 1.f, 1e-30f}, -1, -1},
+    };
+    for (const Case &c : cases)
+    {
+        SCOPED_TRACE(::testing::Message()
+                     << c.compression << " X=" << c.xyz[0] << " Y=" << c.xyz[1]
+                     << " Z=" << c.xyz[2]);
+        float pixels[3] = {c.xyz[0], c.xyz[1], c.xyz[2]};
+
+        MemoryTiff mem;
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setLuvFields(w, 1, 1, 1, c.compression, SGILOGDATAFMT_FLOAT);
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_SGILOGENCODE, SGILOGENCODE_NODITHER),
+                  1);
+        EXPECT_EQ(TIFFWriteScanline(w, pixels, 0, 0), 1);
+        TIFFClose(w);
+
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        ASSERT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_FLOAT),
+                  1);
+        float out[3] = {};
+        ASSERT_EQ(TIFFReadScanline(r, out, 0, 0), 1);
+        TIFFClose(r);
+        EXPECT_NEAR(out[1], c.xyz[1] > 0.f ? c.xyz[1] : 0.f, 0.02f);
+
+        if (c.ue >= 0)
+        {
+            r = mem.open("r", capture.options());
+            ASSERT_NE(r, nullptr);
+            ASSERT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_RAW),
+                      1);
+            uint32_t raw = 0;
+            ASSERT_EQ(TIFFReadScanline(r, &raw, 0, 0), 1);
+            TIFFClose(r);
+            EXPECT_EQ((int)(raw >> 8 & 0xff), c.ue);
+            EXPECT_EQ((int)(raw & 0xff), c.ve);
+        }
+        EXPECT_TRUE(capture.errors().empty())
+            << ::testing::PrintToString(capture.errors());
+    }
+}

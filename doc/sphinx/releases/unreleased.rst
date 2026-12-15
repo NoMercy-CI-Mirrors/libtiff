@@ -297,7 +297,9 @@ Bug fixes:
 
 * SGILog/LogLuv encoders: encode NaN float input as zero luminance or neutral
   chroma, as for zero or negative values, instead of converting NaN to an
-  integer (:issue:`1067`)
+  integer.  Likewise, the huge chroma that a tiny positive X + 15Y + 3Z gives
+  is encoded as the largest SGILog value, or out of gamut for SGILog24,
+  instead of overflowing the conversion to an integer (:issue:`1067`)
 
 * TIFFYCbCrToRGBInit(), TIFFCIELabToRGBInit(): return -1 for invalid input,
   which they used to accept, always returning 0: a non-finite luma, a green

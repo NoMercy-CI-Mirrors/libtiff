@@ -5683,10 +5683,10 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * @ingroup libtiff_public_logluv
      *
      * Maps NaN coordinates to neutral chromaticity, then selects a table bin.
-     * Out-of-gamut values map to a hue-indexed perimeter bin through a lazily
-     * initialised shared table. Require finite coordinates after NaN handling
-     * and representable quantisation arithmetic; infinities are not generally
-     * safe. Serialise first-use perimeter-table initialisation and dithering
+     * Out-of-gamut values, including huge or infinite ones, map to a
+     * hue-indexed perimeter bin through a lazily initialised shared table
+     * before any conversion to an integer. Serialise first-use perimeter-table
+     * initialisation and dithering
      * across threads. SGILOGENCODE_NODITHER truncates deterministically; other
      * method values use the shared pseudo-random dither state. Serialise
      * dithering across threads; state is seeded from time on first use and is
@@ -5695,8 +5695,8 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * pointers, or ownership transfer occurs. There is no separate error status
      * unless stated.
      *
-     * @param[in] u Finite CIE u-prime coordinate.
-     * @param[in] v Finite CIE v-prime coordinate.
+     * @param[in] u CIE u-prime coordinate; NaN means neutral.
+     * @param[in] v CIE v-prime coordinate; NaN means neutral.
      * @param[in] em Quantisation/dithering method; C++ default is no dither.
      * @return Quantised chromaticity code; no independent success/failure
      * channel.
@@ -5707,8 +5707,10 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * @ingroup libtiff_public_logluv
      *
      * Encodes luminance and derives u-prime/v-prime from X+15Y+3Z. Zero encoded
-     * luminance or nonpositive sum uses neutral chromaticity. Uses the
-     * irregular chromaticity table and hue-preserving perimeter fallback;
+     * luminance or a sum that is not positive (or is NaN) uses neutral
+     * chromaticity. Uses the irregular chromaticity table and hue-preserving
+     * perimeter fallback, also for the huge u-prime or v-prime a tiny sum
+     * gives;
      * serialise its first-use initialisation. SGILOGENCODE_NODITHER truncates
      * deterministically; other method values use the shared pseudo-random
      * dither state. Serialise dithering across threads; state is seeded from
@@ -5717,8 +5719,7 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * diagnostics, retained pointers, or ownership transfer occurs. There is no
      * separate error status unless stated.
      *
-     * @param[in] XYZ Borrowed readable three-float finite XYZ triplet;
-     * arithmetic/quantisation must remain representable.
+     * @param[in] XYZ Borrowed readable three-float XYZ triplet.
      * @param[in] em Quantisation/dithering method; C++ defaults to no dither.
      * @return Quantised packed code; upper eight bits zero for LogLuv24, no
      * independent error status.
@@ -5729,8 +5730,10 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * @ingroup libtiff_public_logluv
      *
      * Encodes luminance and derives u-prime/v-prime from X+15Y+3Z. Zero encoded
-     * luminance or nonpositive sum uses neutral chromaticity. Quantises scaled
-     * chromaticity components and clips codes to 0..255; signed luminance codes
+     * luminance or a sum that is not positive (or is NaN) uses neutral
+     * chromaticity. Quantises scaled chromaticity components and clips codes to
+     * 0..255 before converting them to integers, so a tiny sum giving huge
+     * u-prime or v-prime encodes as 255; signed luminance codes
      * are retained in the high word. SGILOGENCODE_NODITHER truncates
      * deterministically; other method values use the shared pseudo-random
      * dither state. Serialise dithering across threads; state is seeded from
@@ -5739,8 +5742,7 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * diagnostics, retained pointers, or ownership transfer occurs. There is no
      * separate error status unless stated.
      *
-     * @param[in] XYZ Borrowed readable three-float finite XYZ triplet;
-     * arithmetic/quantisation must remain representable.
+     * @param[in] XYZ Borrowed readable three-float XYZ triplet.
      * @param[in] em Quantisation/dithering method; C++ defaults to no dither.
      * @return Quantised packed code; upper eight bits zero for LogLuv24, no
      * independent error status.
