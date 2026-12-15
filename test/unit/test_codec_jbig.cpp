@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -697,30 +698,100 @@ TEST_F(TiffFx, JbigConformantBieWithFillOrder1Decodes)
 
 TEST_F(TiffFx, JbigLegacyLibtiffFilesStillDecode)
 {
-    /* libtiff's encoder writes the BIE bit-reversed under FillOrder=1 and
-     * in normal order under FillOrder=2; both keep decoding. */
-    const std::vector<uint8_t> pixels = packedPattern(32, 32, 1, 1);
+    /* libtiff 4.7.2 and earlier, writing in the default mode, wrote the BIE
+     * bit-reversed under FillOrder=1 and in normal order under
+     * FillOrder=2; both keep decoding. */
+    const Bilevel b = bilevel();
     for (const uint16_t fillOrder :
          {(uint16_t)FILLORDER_MSB2LSB, (uint16_t)FILLORDER_LSB2MSB})
     {
         MemoryTiff mem;
+        buildFile(mem,
+                  {COMPRESSION_JBIG, kW, kH, 1, 1, PHOTOMETRIC_MINISWHITE,
+                   fillOrder, kH},
+                  {fillOrder == FILLORDER_MSB2LSB ? reversed(b.bie) : b.bie});
+        EXPECT_EQ(decodeAll(mem), b.pixels) << "FillOrder " << fillOrder;
+    }
+}
+
+/*
+ * The encoder writes the BIE in the bit order the FillOrder tag gives
+ * (#894): as jbig-kit produces it under FillOrder=1, and bit-reversed
+ * under FillOrder=2.  It used to write the inverse.  The tag alone decides:
+ * opening with the 'L' mode flag, which sets the bit order of the open mode,
+ * makes no difference.  The raw strip is decoded with jbig-kit directly,
+ * without libtiff's decoder, which reads both orders.
+ *
+ * The decoded pixels are compared only in the default mode.  In 'L' mode
+ * the caller's image data is LSB-first, but the codec passes it to jbig-kit
+ * unchanged, as MSB-first (a separate, older defect), so for 'wL' only the
+ * stored bit order and a successful decode are checked.
+ */
+TEST_F(TiffFx, JbigEncoderFollowsFillOrder)
+{
+    const std::vector<uint8_t> pixels = packedPattern(32, 32, 1, 1);
+    for (const char *mode : {"w", "wL"})
+    {
+        for (const uint16_t fillOrder :
+             {(uint16_t)FILLORDER_MSB2LSB, (uint16_t)FILLORDER_LSB2MSB})
         {
-            TIFF *tif = mem.open("w");
-            ASSERT_NE(tif, nullptr);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 32), 1);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 32), 1);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1), 1);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JBIG),
-                      1);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_FILLORDER, fillOrder), 1);
-            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 32), 1);
-            std::vector<uint8_t> in = pixels;
-            ASSERT_EQ(
-                TIFFWriteEncodedStrip(tif, 0, in.data(), (tmsize_t)in.size()),
-                (tmsize_t)in.size());
-            TIFFClose(tif);
+            SCOPED_TRACE(std::string("mode ") + mode + ", FillOrder " +
+                         std::to_string(fillOrder));
+            MemoryTiff mem;
+            {
+                TIFF *tif = mem.open(mode);
+                ASSERT_NE(tif, nullptr);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 32), 1);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 32), 1);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1), 1);
+                ASSERT_EQ(
+                    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JBIG),
+                    1);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_FILLORDER, fillOrder), 1);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 32), 1);
+                std::vector<uint8_t> in = pixels;
+                ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, in.data(),
+                                                (tmsize_t)in.size()),
+                          (tmsize_t)in.size());
+                TIFFClose(tif);
+            }
+            std::vector<uint8_t> raw;
+            {
+                ErrorCapture cap;
+                TIFF *tif = mem.open("r", cap.options());
+                ASSERT_NE(tif, nullptr);
+                const tmsize_t size = TIFFRawStripSize(tif, 0);
+                ASSERT_GT(size, 4);
+                raw.resize((size_t)size);
+                ASSERT_EQ(TIFFReadRawStrip(tif, 0, raw.data(), size), size);
+                TIFFClose(tif);
+            }
+            if (fillOrder == FILLORDER_LSB2MSB)
+            {
+                raw = reversed(raw);
+            }
+            /* The BIH: DL = 0, D = 0, P = 1, fill byte 0. */
+            EXPECT_EQ(raw[2], 0x01);
+            struct jbg_dec_state dec;
+            jbg_dec_init(&dec);
+            size_t used = 0;
+            EXPECT_EQ(jbg_dec_in(&dec, raw.data(), raw.size(), &used), JBG_EOK);
+            ASSERT_EQ(jbg_dec_getplanes(&dec), 1);
+            const unsigned char *plane = jbg_dec_getimage(&dec, 0);
+            ASSERT_NE(plane, nullptr);
+            const bool defaultMode = std::string(mode) == "w";
+            if (defaultMode)
+            {
+                EXPECT_EQ(std::vector<uint8_t>(plane, plane + pixels.size()),
+                          pixels);
+            }
+            jbg_dec_free(&dec);
+            if (defaultMode)
+            {
+                /* And libtiff reads it back. */
+                EXPECT_EQ(decodeAll(mem), pixels);
+            }
         }
-        EXPECT_EQ(decodeAll(mem), pixels) << "FillOrder " << fillOrder;
     }
 }
 

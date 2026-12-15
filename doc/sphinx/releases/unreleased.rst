@@ -438,8 +438,13 @@ Bug fixes:
 
 * JBIG: take the bit order of the data from the BIE header, so that files
   following the FillOrder definition decode, as well as files written by
-  earlier libtiff releases, whose JBIG data has the opposite bit order to
-  their FillOrder (:issue:`894`).  The encoder is unchanged
+  earlier libtiff releases in the default mode, whose JBIG data has the
+  opposite bit order to their FillOrder (:issue:`894`).  **The encoder now writes the bit order
+  FillOrder gives**: a BIE as JBIG-KIT produces it under FillOrder=1 (the
+  default), and bit-reversed under FillOrder=2, whatever the open mode's bit
+  order.  libtiff 4.7.2 and earlier cannot read JBIG files written this way
+  when they open them in the default mode; opened with the ``L`` mode flag
+  (``"rL"``), they can
 
 * tif_jbig: validate the source extent before encoding (:issue:`866`)
 
