@@ -765,6 +765,11 @@ Bug fixes:
 * tiffcrop: avoid undefined signed left shifts when packing 24- and 32-bit
   groups of samples with the top bit set (:issue:`1106`)
 
+* tiffcrop: write JPEG-compressed YCbCr input converted to RGB as RGB,
+  without the YCbCr subsampling, positioning, coefficients and reference
+  black/white tags, when the output is not JPEG-compressed: the tile and
+  strip buffers were sized for subsampled data and overrun (:issue:`1144`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

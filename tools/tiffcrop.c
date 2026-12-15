@@ -555,6 +555,14 @@ static int writeSelections(TIFF *, TIFF **, struct crop_mask *,
 static int createImageSection(uint32_t, unsigned char **);
 static int extractImageSection(struct image_data *, struct pageseg *,
                                unsigned char *, unsigned char *);
+/* YCbCr-only tags misdescribe samples that have been converted to RGB. */
+static int isYCbCrOnlyTag(uint32_t tag)
+{
+    return tag == TIFFTAG_YCBCRCOEFFICIENTS ||
+           tag == TIFFTAG_YCBCRSUBSAMPLING || tag == TIFFTAG_YCBCRPOSITIONING ||
+           tag == TIFFTAG_REFERENCEBLACKWHITE;
+}
+
 static int writeSingleSection(TIFF *, TIFF *, struct image_data *,
                               struct dump_opts *, uint32_t, uint32_t, double,
                               double, unsigned char *);
@@ -10321,7 +10329,7 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
     int status;
     uint16_t input_compression, input_photometric;
     uint16_t input_planar;
-    int ycbcr_to_rgb = 0;
+    int rgb_from_ycbcr = 0;
     const struct cpTag *p;
 
     /*  Calling this seems to reset the compression mode on the TIFF *in file.
@@ -10383,6 +10391,7 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
             input_photometric == PHOTOMETRIC_YCBCR)
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+            rgb_from_ycbcr = 1;
         }
         else if (jpegcolormode == -1 && input_photometric == PHOTOMETRIC_RGB)
         {
@@ -10406,7 +10415,7 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
         {
             /* See writeCroppedImage(): the buffer holds full-size RGB. */
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
-            ycbcr_to_rgb = 1;
+            rgb_from_ycbcr = 1;
         }
         else
         {
@@ -10641,12 +10650,12 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
 
     for (p = tags; p < &tags[NTAGS]; p++)
     {
+        if (rgb_from_ycbcr && isYCbCrOnlyTag(p->tag))
+        {
+            /* The samples are no longer subsampled YCbCr. */
+            continue;
+        }
         CopyTag(p->tag, p->count, p->type);
-    }
-    if (ycbcr_to_rgb)
-    {
-        /* The samples are no longer subsampled YCbCr. */
-        TIFFUnsetField(out, TIFFTAG_YCBCRSUBSAMPLING);
     }
 
     /* Update these since they are overwritten from input res by loop above */
@@ -11330,7 +11339,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
     uint16_t bps, spp;
     uint16_t input_compression, input_photometric;
     uint16_t input_planar;
-    int ycbcr_to_rgb = 0;
+    int rgb_from_ycbcr = 0;
     const struct cpTag *p;
 
     input_compression = image->compression;
@@ -11385,6 +11394,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
             input_photometric == PHOTOMETRIC_YCBCR)
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+            rgb_from_ycbcr = 1;
         }
         else if (jpegcolormode == -1 && input_photometric == PHOTOMETRIC_RGB)
         {
@@ -11419,7 +11429,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
                  * RGB too: with PHOTOMETRIC_YCBCR libtiff sizes tiles and
                  * strips for subsampled data and the RGB rows overrun them. */
                 TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
-                ycbcr_to_rgb = 1;
+                rgb_from_ycbcr = 1;
             }
             else
             {
@@ -11636,12 +11646,12 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
 
     for (p = tags; p < &tags[NTAGS]; p++)
     {
+        if (rgb_from_ycbcr && isYCbCrOnlyTag(p->tag))
+        {
+            /* The samples are no longer subsampled YCbCr. */
+            continue;
+        }
         CopyTag(p->tag, p->count, p->type);
-    }
-    if (ycbcr_to_rgb)
-    {
-        /* The samples are no longer subsampled YCbCr. */
-        TIFFUnsetField(out, TIFFTAG_YCBCRSUBSAMPLING);
     }
 
     /* Compute the tile or strip dimensions and write to disk */

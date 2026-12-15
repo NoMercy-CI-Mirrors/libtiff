@@ -864,6 +864,27 @@ INSTANTIATE_TEST_SUITE_P(Cases, TiffcropSampleShift,
 
 /* ------------------- JPEG YCbCr input, other output ------------------- */
 
+/* True when directory 0 carries any YCbCr-only tag; the plain (not
+ * defaulted) reads see only what the file stores. */
+bool hasYcbcrTags(const std::string &path)
+{
+    bool found = false;
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif != nullptr)
+    {
+        uint16_t h = 0;
+        uint16_t v = 0;
+        uint16_t p = 0;
+        float *f = nullptr;
+        found = TIFFGetField(tif, TIFFTAG_YCBCRSUBSAMPLING, &h, &v) != 0 ||
+                TIFFGetField(tif, TIFFTAG_YCBCRPOSITIONING, &p) != 0 ||
+                TIFFGetField(tif, TIFFTAG_YCBCRCOEFFICIENTS, &f) != 0 ||
+                TIFFGetField(tif, TIFFTAG_REFERENCEBLACKWHITE, &f) != 0;
+        TIFFClose(tif);
+    }
+    return found;
+}
+
 /* #1144: loadImage() selects JPEGCOLORMODE_RGB for JPEG input, so the
  * buffer holds full-size RGB samples.  Writing them with a non-JPEG
  * compression used to copy PHOTOMETRIC_YCBCR and the 2:2 subsampling to
@@ -885,6 +906,7 @@ void checkJpegYcbcrRecompressed(const std::vector<std::string> &args,
 
     EXPECT_TRUE(structurallySound(out));
     EXPECT_EQ(readTag16(out, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_RGB);
+    EXPECT_FALSE(hasYcbcrTags(out));
 
     std::string error;
     std::optional<DecodedImage> expected = decodeRGBA(source, 0, &error);
@@ -906,6 +928,53 @@ TEST(TiffcropJpegYcbcr, RecompressedSectionsAreRgb)
 {
     checkJpegYcbcrRecompressed(
         {"-c", "none", "-H", "72", "-V", "72", "-S", "1:1"}, "section.tiff");
+}
+
+/* writeBufferToContigStrips() sizes its buffer from the same tags. */
+TEST(TiffcropJpegYcbcr, RecompressedStripsAreRgb)
+{
+    checkJpegYcbcrRecompressed({"-c", "zip", "-s"}, "strips.tiff");
+}
+
+/* -c jpeg:rgb already relabelled the output RGB; it must also drop the
+ * YCbCr tags. */
+TEST(TiffcropJpegYcbcr, JpegRgbOutputHasNoYcbcrTags)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+
+    tifftest::ScratchFiles scratch;
+    const std::string source = imagePath("quad-tile.jpg.tiff");
+    const std::string out =
+        scratch.add("tool_tiffcrop_jpeg_ycbcr_jpegrgb.tiff");
+
+    runTiffcropOk({"-c", "jpeg:rgb", source, out});
+
+    EXPECT_TRUE(structurallySound(out));
+    EXPECT_EQ(readTag16(out, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_RGB);
+    EXPECT_FALSE(hasYcbcrTags(out));
+}
+
+/* OJPEG input does not go through JPEGCOLORMODE_RGB: loadImage() sees
+ * the subsampling tag and refuses the copy outright.  Pin that clean
+ * refusal: were OJPEG input ever loaded here, it would need the same
+ * RGB relabelling as JPEG input, or mis-sized output buffers. */
+TEST(TiffcropJpegYcbcr, OjpegSubsampledInputIsRefusedCleanly)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_OJPEG, "OJPEG");
+
+    tifftest::ScratchFiles scratch;
+    for (const ToolImage &image : tifftest::kOjpegImages)
+    {
+        const std::string out = scratch.add(
+            std::string("tool_tiffcrop_jpeg_ycbcr_ojpeg_") + image.name);
+        ToolResult result =
+            runTool("tiffcrop", {"-c", "lzw", imagePath(image.name), out});
+        EXPECT_NE(result.exitCode, 0) << image.name;
+        EXPECT_NE(result.errors.find("Can't copy/convert subsampled image"),
+                  std::string::npos)
+            << image.name << ": " << result.errors;
+        EXPECT_FALSE(std::ifstream(out).good()) << image.name;
+    }
 }
 
 /* ------------------------- write failures ----------------------------- */
