@@ -853,6 +853,9 @@ Bug fixes:
 * tiff2bw, pal2rgb: copy the WhitePoint tag, which was always dropped
   (:issue:`1145`)
 
+* tiffcp: keep the TransferFunction of images with extra samples, such as
+  greyscale with alpha, which was dropped with an error (:issue:`1149`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

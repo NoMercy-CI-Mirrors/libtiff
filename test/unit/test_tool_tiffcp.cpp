@@ -823,6 +823,201 @@ TEST(TiffcpConvert, JpegRgbOptionConvertsJpegYCbCr)
     (void)std::remove(rgb.c_str());
 }
 
+/* -------------------- TransferFunction (#1149) ----------------------- */
+
+/* An image layout for the TransferFunction tests: @c samples samples per
+ * pixel, of which @c extras are unassociated alpha. */
+struct TransferCase
+{
+    const char *name;
+    uint16_t samples;
+    uint16_t extras;
+};
+
+constexpr uint32_t kTransferSize = 4;
+constexpr uint32_t kTransferEntries = 256; /* 1 << BitsPerSample */
+
+/* The number of TransferFunction curves libtiff expects for a layout. */
+int transferCurveCount(uint16_t samples, uint16_t extras)
+{
+    return samples - extras > 1 ? 3 : 1;
+}
+
+/* Write a 4x4 8-bit contiguous image in one strip with a TransferFunction
+ * of one or three curves (as many as libtiff expects), each curve
+ * distinct, and @p extras unassociated alpha samples. */
+void writeTransferFunctionImage(const std::string &path, uint16_t samples,
+                                uint16_t extras)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kTransferSize), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kTransferSize), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, samples), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC,
+                           samples - extras == 1 ? PHOTOMETRIC_MINISBLACK
+                                                 : PHOTOMETRIC_RGB),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kTransferSize), 1);
+    if (extras > 0)
+    {
+        std::vector<uint16_t> kinds(extras, EXTRASAMPLE_UNASSALPHA);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, extras, kinds.data()),
+                  1);
+    }
+    std::vector<uint16_t> curves[3];
+    for (unsigned c = 0; c < 3; c++)
+    {
+        curves[c].resize(kTransferEntries);
+        for (uint32_t i = 0; i < kTransferEntries; i++)
+        {
+            curves[c][i] = static_cast<uint16_t>((i * 257U) ^ (c * 0x0101U));
+        }
+    }
+    if (transferCurveCount(samples, extras) == 1)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, curves[0].data()),
+                  1);
+    }
+    else
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, curves[0].data(),
+                               curves[1].data(), curves[2].data()),
+                  1);
+    }
+    std::vector<uint8_t> pixels(static_cast<size_t>(kTransferSize) *
+                                kTransferSize * samples);
+    for (size_t i = 0; i < pixels.size(); i++)
+    {
+        pixels[i] = static_cast<uint8_t>(17 + 13 * i);
+    }
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(tif);
+}
+
+/* @p out has the TransferFunction and ExtraSamples of @p source. */
+void expectSameTransferFunction(const std::string &source,
+                                const std::string &out)
+{
+    TIFF *src = TIFFOpen(source.c_str(), "r");
+    ASSERT_NE(src, nullptr);
+    TIFF *dst = TIFFOpen(out.c_str(), "r");
+    if (dst == nullptr)
+    {
+        TIFFClose(src);
+        FAIL() << "cannot open " << out;
+    }
+
+    uint16_t samples = 0;
+    uint16_t srcCount = 0;
+    uint16_t *srcKinds = nullptr;
+    uint16_t dstCount = 0;
+    uint16_t *dstKinds = nullptr;
+    (void)TIFFGetFieldDefaulted(src, TIFFTAG_SAMPLESPERPIXEL, &samples);
+    (void)TIFFGetFieldDefaulted(src, TIFFTAG_EXTRASAMPLES, &srcCount,
+                                &srcKinds);
+    (void)TIFFGetFieldDefaulted(dst, TIFFTAG_EXTRASAMPLES, &dstCount,
+                                &dstKinds);
+    EXPECT_EQ(dstCount, srcCount);
+    for (uint16_t i = 0; i < srcCount && i < dstCount; i++)
+    {
+        EXPECT_EQ(dstKinds[i], srcKinds[i]) << "extra sample " << i;
+    }
+
+    uint16_t *srcCurves[3] = {nullptr, nullptr, nullptr};
+    uint16_t *dstCurves[3] = {nullptr, nullptr, nullptr};
+    const bool srcHas =
+        TIFFGetField(src, TIFFTAG_TRANSFERFUNCTION, &srcCurves[0],
+                     &srcCurves[1], &srcCurves[2]) == 1;
+    const bool dstHas =
+        TIFFGetField(dst, TIFFTAG_TRANSFERFUNCTION, &dstCurves[0],
+                     &dstCurves[1], &dstCurves[2]) == 1;
+    EXPECT_TRUE(srcHas) << source << " has no TransferFunction";
+    EXPECT_TRUE(dstHas) << out << " has no TransferFunction";
+    if (srcHas && dstHas)
+    {
+        const int curves = transferCurveCount(samples, srcCount);
+        for (int c = 0; c < curves; c++)
+        {
+            ASSERT_NE(srcCurves[c], nullptr);
+            ASSERT_NE(dstCurves[c], nullptr) << "curve " << c;
+            EXPECT_TRUE(std::equal(
+                srcCurves[c], srcCurves[c] + kTransferEntries, dstCurves[c]))
+                << "curve " << c << " differs";
+        }
+    }
+    TIFFClose(src);
+    TIFFClose(dst);
+}
+
+class TiffcpTransferFunction : public testing::TestWithParam<TransferCase>
+{
+};
+
+/* TransferFunction is kept, with its ExtraSamples, and without a
+ * TransferFunction diagnostic: before #1149 was fixed, tiffcp set it
+ * before ExtraSamples, so libtiff asked for three curves of a grey image
+ * with alpha and dropped the tag with an error (but exit status 0). */
+TEST_P(TiffcpTransferFunction, CurvesAndExtraSamplesAreKept)
+{
+    const TransferCase &tc = GetParam();
+    tifftest::ScratchFiles scratch;
+    const std::string in =
+        scratch.add(std::string("tool_tiffcp_transfer_") + tc.name + "_in.tif");
+    const std::string out = scratch.add(std::string("tool_tiffcp_transfer_") +
+                                        tc.name + "_out.tif");
+    writeTransferFunctionImage(in, tc.samples, tc.extras);
+    if (HasFatalFailure())
+    {
+        return;
+    }
+
+    const ToolResult r = runTiffcp({in, out});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(r.errors.find("TransferFunction"), std::string::npos) << r.errors;
+    expectSameTransferFunction(in, out);
+
+    std::vector<uint8_t> expected;
+    std::vector<uint8_t> actual;
+    uint32_t width = 0;
+    uint32_t length = 0;
+    ASSERT_TRUE(readScanlines(in, expected, width, length));
+    ASSERT_TRUE(readScanlines(out, actual, width, length));
+    EXPECT_EQ(actual, expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(Layouts, TiffcpTransferFunction,
+                         testing::Values(TransferCase{"grey", 1, 0},
+                                         TransferCase{"grey_alpha", 2, 1},
+                                         TransferCase{"rgb_alpha", 4, 1}),
+                         [](const testing::TestParamInfo<TransferCase> &info)
+                         { return std::string(info.param.name); });
+
+/* The same with separate planes in the output. */
+TEST(TiffcpTransferFunctionPlanar, GreyAlphaSeparatePlanesKeepCurve)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in =
+        scratch.add("tool_tiffcp_transfer_separate_grey_alpha_in.tif");
+    const std::string out =
+        scratch.add("tool_tiffcp_transfer_separate_grey_alpha_out.tif");
+    writeTransferFunctionImage(in, 2, 1);
+    if (HasFatalFailure())
+    {
+        return;
+    }
+
+    const ToolResult r = runTiffcp({"-p", "separate", in, out});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(r.errors.find("TransferFunction"), std::string::npos) << r.errors;
+    expectSameTransferFunction(in, out);
+    EXPECT_EQ(readTag16(out, TIFFTAG_PLANARCONFIG), PLANARCONFIG_SEPARATE);
+}
+
 /* ------------------------ split / join pipeline ---------------------- */
 
 /* The seven uncompressed images conjoined by tiffcp-split{,-join}.sh and
