@@ -235,6 +235,26 @@ linux-fuzzers:
     - '! find /usr -name GTestConfig.cmake | grep .'
     - sh build/gitlab-ci-fuzz
 
+# Build and test libtiff exactly as Anthropic's oss-scanner does
+# (.oss-scanner/Dockerfile runs build/oss-scanner in this image), so that a
+# change which breaks the scanner build fails here instead.  The scanner
+# image lets tests fail; this job does not.
+linux-oss-scanner:
+  stage: build
+  dependencies: []
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  script:
+    - sh build/oss-scanner build
+    - sh build/oss-scanner test
+  artifacts:
+    name: $CI_PROJECT_NAME-$CI_JOB_NAME
+    when: on_failure
+    paths:
+    - cmake-build-oss-scanner/fuzz/logs/
+    - cmake-build-oss-scanner/release/Testing/Temporary/LastTest.log
+    - cmake-build-oss-scanner/asan/Testing/Temporary/LastTest.log
+
 # Run the whole test suite under AddressSanitizer and
 # UndefinedBehaviorSanitizer, in the Debug and Release builds, with the
 # counted_by annotations enabled for bounds checking.  Any report fails the
