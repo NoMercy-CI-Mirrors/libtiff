@@ -2184,8 +2184,9 @@ static
 {
     unsigned int Le, ue, ve;
     double u, v, s;
-    /* encode luminance */
-    Le = (unsigned int)LogL16fromY((double)XYZ[1], em);
+    /* encode luminance: the 16-bit code, whose top bit is the sign (a
+     * negative Y gives a negative int, with the sign bits set above it) */
+    Le = (unsigned int)LogL16fromY((double)XYZ[1], em) & 0xffffU;
     /* encode color */
     s = (double)XYZ[0] + 15. * (double)XYZ[1] + 3. * (double)XYZ[2];
     if (!Le || !(s > 0.))
