@@ -211,6 +211,20 @@ and at the second step we will convert *CIE XYZ* to *RGB* using
     /* Don't forget to free the state structure */
     _TIFFfree(cielab);
 
+Return values
+-------------
+
+:c:func:`TIFFYCbCrToRGBInit` returns 0 on success, or -1 without building
+any table if a *luma* value is not finite, the green *luma* value is not
+positive, or a *refBlackWhite* value is not finite or too large for the
+conversion to integer.
+
+:c:func:`TIFFCIELabToRGBInit` returns 0 on success, or -1 if a *refWhite*
+value is not finite or its Y value is not positive.
+
+In libtiff 4.7.2 and earlier, both functions returned 0 unconditionally,
+and invalid values made the conversion undefined.
+
 See also
 --------
 
