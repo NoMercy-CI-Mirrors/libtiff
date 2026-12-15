@@ -920,6 +920,7 @@ void checkJpegYcbcrRecompressed(const std::vector<std::string> &args,
 
 TEST(TiffcropJpegYcbcr, RecompressedTilesAreRgb)
 {
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
     checkJpegYcbcrRecompressed({"-c", "lzw"}, "tiles.tiff");
 }
 
@@ -933,6 +934,7 @@ TEST(TiffcropJpegYcbcr, RecompressedSectionsAreRgb)
 /* writeBufferToContigStrips() sizes its buffer from the same tags. */
 TEST(TiffcropJpegYcbcr, RecompressedStripsAreRgb)
 {
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
     checkJpegYcbcrRecompressed({"-c", "zip", "-s"}, "strips.tiff");
 }
 
@@ -968,7 +970,7 @@ TEST(TiffcropJpegYcbcr, OjpegSubsampledInputIsRefusedCleanly)
         const std::string out = scratch.add(
             std::string("tool_tiffcrop_jpeg_ycbcr_ojpeg_") + image.name);
         ToolResult result =
-            runTool("tiffcrop", {"-c", "lzw", imagePath(image.name), out});
+            runTool("tiffcrop", {"-c", "none", imagePath(image.name), out});
         EXPECT_NE(result.exitCode, 0) << image.name;
         EXPECT_NE(result.errors.find("Can't copy/convert subsampled image"),
                   std::string::npos)
