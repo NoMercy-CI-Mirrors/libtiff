@@ -12,6 +12,7 @@ if(tiff-install)
           "${PROJECT_SOURCE_DIR}/LICENSE.md"
           "${PROJECT_SOURCE_DIR}/README.md"
           "${PROJECT_SOURCE_DIR}/RELEASE-DATE"
+          "${PROJECT_SOURCE_DIR}/SECURITY.md"
           "${PROJECT_SOURCE_DIR}/TODO"
           "${PROJECT_SOURCE_DIR}/VERSION"
           DESTINATION "${CMAKE_INSTALL_DOCDIR}"

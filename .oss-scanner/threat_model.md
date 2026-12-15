@@ -48,6 +48,12 @@ the API, for example by passing a buffer smaller than the size it gives,
 or by setting tags to values the documentation says are invalid without
 checking the return value.
 
+The application calling the API is trusted to use it as documented and
+as real applications do. A problem reached only through API misuse, such
+as an unusual or invalid sequence of calls, is a bug but not a
+vulnerability, even if it corrupts memory: do not report it as a
+security problem.
+
 Command-line arguments to the tools are trusted: they come from the user
 who runs the tool, not from the file.
 
@@ -153,13 +159,15 @@ option or codec it needs.
   program reads many files or many directories.
 - Excessive memory or CPU use that the allocation limits above, or a
   tool's memory-limit option, already stop.
+- Problems reached only through API misuse (see above).
 - A tool trusting its own command-line arguments.
 - Problems that only exist in `archive/` or `contrib/`.
 
 ## Disclosure
 
-The project's policy for security reports is in
-`doc/sphinx/project/bugs.rst`. It is maintained by volunteers and does
-not follow fixed disclosure timelines; a fix is disclosed when it is
-committed. AI-assisted reports and patches are subject to
+The project's security policy is in `SECURITY.md`; the scope and
+severity ratings above follow it, and the two should be changed
+together. libtiff is maintained by volunteers and does not follow fixed
+disclosure timelines; a fix is disclosed when it is committed.
+AI-assisted reports and patches are subject to
 `doc/sphinx/project/ai-policy.rst`.

@@ -42,6 +42,12 @@ Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md) for information about contributing
 changes to libtiff.
 
+Security
+--------
+
+See [SECURITY.md](SECURITY.md) for how to report a security problem,
+and which problems are in scope.
+
 AI policy
 ---------
 
