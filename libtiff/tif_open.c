@@ -850,6 +850,8 @@ TIFF *TIFFClientOpenExt(const char *name, const char *mode,
                 }
                 else
                 {
+                    /* tif_base is non-NULL only while a mapping is held. */
+                    tif->tif_base = NULL;
                     tif->tif_flags &= ~TIFF_MAPPED;
                 }
             }

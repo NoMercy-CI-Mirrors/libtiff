@@ -473,7 +473,8 @@ struct tiff
  * Set during opening for read-only modes (unless 'm' is given) before mapping
  * is attempted, and cleared if mapping fails, so it can be set while tif_base
  * is still NULL. After a successful open it is set only while tif_base and
- * tif_size describe a view. TIFFInitJBIG() clears it without unmapping.
+ * tif_size describe a view. TIFFInitJBIG() clears it to stop using the view,
+ * which TIFFCleanup() still releases.
  */
 #define TIFF_MAPPED 0x00800U
 /**
@@ -764,9 +765,10 @@ struct tiff
     tmsize_t tif_rawcc;
     /* memory-mapped file support */
     /**
-     * @brief Mapped-file base provided by tif_mapproc; released through
-     * tif_unmapproc by TIFFCleanup() only while TIFF_MAPPED is set, so clearing
-     * that flag (as TIFFInitJBIG() does) leaves the view unreleased.
+     * @brief Mapped-file base provided by tif_mapproc, or NULL when no view
+     * is held; released through tif_unmapproc by TIFFCleanup() whenever it
+     * is non-NULL, including after TIFF_MAPPED has been cleared (as
+     * TIFFInitJBIG() does) to stop using it.
      */
     uint8_t *tif_base TIFF_COUNTED_BY_OR_NULL(tif_size);
     /** @brief Mapped-file region length in bytes. */

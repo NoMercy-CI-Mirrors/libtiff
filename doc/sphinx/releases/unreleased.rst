@@ -443,6 +443,12 @@ Bug fixes:
 
 * tif_jbig: validate the source extent before encoding (:issue:`866`)
 
+* TIFFClose(): release the mapping of a file opened for reading even after a
+  JBIG directory was read.  The JBIG codec stops using the mapping, and the
+  close released it only while it was in use, so every JBIG file read leaked
+  a mapping of the whole file (:issue:`975`).  The client unmap procedure is
+  no longer called with a NULL base when a read open fails before mapping
+
 * tif_predict: avoid aligned access to caller buffers (:issue:`866`)
 
 * PixarLog, SGILog: avoid typed access to caller buffers (:issue:`866`)

@@ -918,9 +918,11 @@ int TIFFInitJBIG(TIFF *tif, int scheme)
      * bits and when not to and to allow the jbig decoder and bit reverser
      * to write to memory when necessary.
      *
-     * Clearing TIFF_MAPPED does not unmap tif_base. TIFFCleanup() calls
-     * tif_unmapproc only while TIFF_MAPPED is set, so a view mapped when the
-     * file was opened is never released (known defect; behaviour unchanged).
+     * Clearing TIFF_MAPPED stops the use of the mapping made when the file
+     * was opened, without releasing it: TIFFCleanup() releases it at close,
+     * as it releases any mapping held (#975).  If an init that delegates to
+     * this one fails, TIFFSetField() restores the flag, and the mapping is
+     * used again.
      */
     tif->tif_flags |= TIFF_NOBITREV;
     tif->tif_flags &= ~TIFF_MAPPED;

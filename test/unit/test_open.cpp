@@ -426,6 +426,24 @@ TEST(ClientOpen, ReadModeWithLowercaseMDoesNotMap)
     EXPECT_EQ(s.mapCalls, 0);
 }
 
+/*
+ * A read open that fails before the file is mapped, here on a truncated
+ * header, does not call the unmap procedure.  It used to call it with a
+ * NULL base and zero size: the close released the mapping whenever
+ * TIFF_MAPPED was set, which happens before the mapping is attempted.
+ * It now releases a mapping only if one is held (#975).
+ */
+TEST(ClientOpen, FailedReadOpenBeforeMappingDoesNotUnmap)
+{
+    GlobalDiagnostics diag;
+    CountingStream s;
+    s.data = {'I', 'I'};
+    s.map = CountingStream::Map::whole;
+    EXPECT_EQ(s.open("r", /*withMapProcs=*/true), nullptr);
+    EXPECT_EQ(s.mapCalls, 0);
+    EXPECT_EQ(s.unmapCalls, 0);
+}
+
 TEST(ClientOpenExt, FailingOpenReportsThroughOptionsHandler)
 {
     MemoryTiff mem;

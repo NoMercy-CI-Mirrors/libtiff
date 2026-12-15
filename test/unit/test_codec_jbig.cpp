@@ -120,6 +120,87 @@ TEST_F(Jbig, BilevelStripRoundTrips)
         << "the decoded strip differs from the encoded data";
 }
 
+/*
+ * A file opened for reading is mapped, and TIFFClose() released the mapping
+ * only while the handle still said it was mapped.  The JBIG codec clears
+ * that flag, to decode in a buffer it can write, so the mapping was never
+ * released (#975).  It is now released at close, whether or not TIFF_MAPPED
+ * is still set: one unmap for the one map.
+ */
+TEST_F(Jbig, MappedFileIsUnmappedOnce)
+{
+    unsigned char data[kJbigWidth * kJbigHeight / 8];
+    for (size_t i = 0; i < sizeof(data); i++)
+    {
+        data[i] = (unsigned char)(i * 7u);
+    }
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeJbigFile(mem, data, sizeof(data)));
+    mem.enableMap(true);
+    unsigned char out[sizeof(data)];
+    ASSERT_EQ(readJbigStrip(mem, out, (tmsize_t)sizeof(out)),
+              (tmsize_t)sizeof(out));
+    EXPECT_EQ(memcmp(out, data, sizeof(data)), 0);
+    EXPECT_EQ(mem.mapCalls(), 1u);
+    EXPECT_EQ(mem.unmapCalls(), 1u);
+}
+
+/*
+ * The same when the JBIG directory follows an uncompressed one, read
+ * through the mapping first: the JBIG directory stops using the mapping,
+ * both directories decode, and the mapping is released once, at close.
+ */
+TEST_F(Jbig, MappedFileIsUnmappedOnceAfterAnUncompressedDirectory)
+{
+    unsigned char data[kJbigWidth * kJbigHeight / 8];
+    for (size_t i = 0; i < sizeof(data); i++)
+    {
+        data[i] = (unsigned char)(i * 13u + 1u);
+    }
+    MemoryTiff mem;
+    {
+        ErrorCapture cap;
+        TIFF *tif = mem.open("w", cap.options());
+        ASSERT_NE(tif, nullptr);
+        for (const uint16_t compression :
+             {uint16_t{COMPRESSION_NONE}, uint16_t{COMPRESSION_JBIG}})
+        {
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kJbigWidth), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kJbigHeight), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1), 1);
+            ASSERT_EQ(
+                TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE),
+                1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, compression), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kJbigHeight), 1);
+            ASSERT_EQ(
+                TIFFWriteEncodedStrip(tif, 0, data, (tmsize_t)sizeof(data)),
+                (tmsize_t)sizeof(data));
+            ASSERT_EQ(TIFFWriteDirectory(tif), 1);
+        }
+        TIFFClose(tif);
+        ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    }
+    mem.enableMap(true);
+    ErrorCapture cap;
+    TIFF *tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    unsigned char out[sizeof(data)];
+    for (tdir_t dir = 0; dir < 2; dir++)
+    {
+        ASSERT_EQ(TIFFSetDirectory(tif, dir), 1) << "directory " << dir;
+        memset(out, 0x5A, sizeof(out));
+        EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out, (tmsize_t)sizeof(out)),
+                  (tmsize_t)sizeof(out))
+            << "directory " << dir;
+        EXPECT_EQ(memcmp(out, data, sizeof(data)), 0) << "directory " << dir;
+    }
+    TIFFClose(tif);
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+    EXPECT_EQ(mem.mapCalls(), 1u);
+    EXPECT_EQ(mem.unmapCalls(), 1u);
+}
+
 /* ===================================================================== */
 /* ported from test/test_jbig_decoded_size.c                             */
 /*                                                                       */

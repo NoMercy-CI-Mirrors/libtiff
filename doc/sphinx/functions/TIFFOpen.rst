@@ -136,9 +136,12 @@ routines passed as parameters to :c:func:`TIFFClientOpen`.
   *mapproc* returns TRUE for success and FALSE if mapping is unavailable or
   fails. It supplies the view address and byte length through its output
   arguments. *unmapproc* returns void and has no status result.
-  During early read-open failure cleanup, the current implementation may invoke
-  *unmapproc* with a NULL base and zero length before any mapping call. Custom
-  unmapping callbacks must tolerate that no-view case.
+  *unmapproc* is called once for each successful mapping, with the view
+  *mapproc* returned, when the file is closed (or at open, if the library
+  cannot use the view).  libtiff 4.7.2 and earlier could also call it with a
+  NULL base and zero length when a read open failed before any mapping call,
+  so callbacks meant for those versions should tolerate that case; and they
+  did not release the view of a file once a JBIG directory had been read.
   ``libtiff`` built in functions :c:func:`_tiffMapProc` and :c:func:`_tiffUnmapProc`
   can be found in tif_unix.c as well as in tif_win32.c.
 
