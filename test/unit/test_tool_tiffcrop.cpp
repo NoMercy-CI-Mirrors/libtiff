@@ -788,12 +788,12 @@ struct ShiftCase
     uint16_t bps;
     uint16_t inPlanar;
     bool inTiled;
-    std::vector<std::string> args;
+    const char *args[4]; /* unused trailing entries are null */
 };
 
 /* With spp 3, bps 4 reaches the 24-bit routines (shift_width 2) and
  * bps 12 the 32-bit ones (shift_width 3); see rotateImage(). */
-const ShiftCase kShiftCases[] = {
+constexpr ShiftCase kShiftCases[] = {
     {"r90_4", 4, PLANARCONFIG_CONTIG, false, {"-R", "90"}},
     {"r90_12", 12, PLANARCONFIG_CONTIG, false, {"-R", "90"}},
     {"fliph_4", 4, PLANARCONFIG_CONTIG, false, {"-F", "horiz"}},
@@ -844,7 +844,14 @@ TEST_P(TiffcropSampleShift, PreservesHighSampleBits)
     const PackedSpec spec{20, 12, c.bps, 3, c.inPlanar, c.inTiled};
     ASSERT_TRUE(writePackedImage(in, spec));
 
-    std::vector<std::string> argv = c.args;
+    std::vector<std::string> argv;
+    for (const char *arg : c.args)
+    {
+        if (arg != nullptr)
+        {
+            argv.push_back(arg);
+        }
+    }
     argv.push_back(in);
     argv.push_back(out);
     runTiffcropOk(argv);
