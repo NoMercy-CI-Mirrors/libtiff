@@ -3226,6 +3226,67 @@ TEST_F(Jpeg, ModeSwitchDecodeSetupFailureIsRejectedAndNotBypassed)
     EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), stripSize),
               static_cast<tmsize_t>(-1));
     EXPECT_EQ(countBogus(), 2u);
+    /* Only those: the second setup must not reuse the decompressor the
+     * first left ready to decode the tables' image, which made libjpeg
+     * report "Improper call to JPEG library in state 202" as well. */
+    EXPECT_EQ(cap.errors().size(), 2u)
+        << ::testing::PrintToString(cap.errors());
+}
+
+TEST_F(Jpeg, RejectedJpegTablesDoNotBlockValidTables)
+{
+    /* JPEGTables holding a whole image are rejected.  The decompressor was
+     * left ready to decode that image and was reused by the next setup, so
+     * the first read after valid tables were set still failed, with
+     * "Improper call to JPEG library in state 202".  It now decodes. */
+    constexpr uint32_t kDim = 16;
+    const std::vector<uint8_t> pixels = greyRamp(kDim, kDim);
+
+    MemoryTiff frameSource;
+    writeGreyJpeg(frameSource, "wl", kDim, kDim, kDim, pixels, -1, 0);
+    const std::vector<uint8_t> fullFrame = rawStrip0(frameSource);
+    ASSERT_FALSE(fullFrame.empty());
+
+    MemoryTiff mem;
+    writeGreyJpeg(mem, "wl", kDim, kDim, kDim, pixels);
+    const tmsize_t stripSize = static_cast<tmsize_t>(pixels.size());
+    std::vector<uint8_t> expected(pixels.size());
+    {
+        TiffPtr tif = adopt(mem.open("r"));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(
+            TIFFReadEncodedStrip(tif.get(), 0, expected.data(), stripSize),
+            stripSize);
+    }
+
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    uint32_t count = 0;
+    void *data = nullptr;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_JPEGTABLES, &count, &data), 1);
+    const std::vector<uint8_t> tables(static_cast<uint8_t *>(data),
+                                      static_cast<uint8_t *>(data) + count);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEGTABLES,
+                           static_cast<uint32_t>(fullFrame.size()),
+                           fullFrame.data()),
+              1);
+
+    std::vector<uint8_t> out(pixels.size(), 0xCC);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), stripSize),
+              static_cast<tmsize_t>(-1));
+    ASSERT_EQ(cap.errors().size(), 1u);
+    EXPECT_TRUE(
+        isDiag(cap.errors()[0], "JPEGSetupDecode", {"Bogus JPEGTables field"}));
+
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEGTABLES,
+                           static_cast<uint32_t>(tables.size()), tables.data()),
+              1);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), stripSize),
+              stripSize);
+    EXPECT_EQ(out, expected);
+    EXPECT_EQ(cap.errors().size(), 1u)
+        << ::testing::PrintToString(cap.errors());
 }
 
 TEST_F(Jpeg, ModeSwitchDecodeAndEncodeSucceedsOnUpdateHandle)

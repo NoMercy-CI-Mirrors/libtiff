@@ -642,6 +642,12 @@ Bug fixes:
   codec state (heap use-after-free) and leaked the libjpeg context
   (:issue:`1167`)
 
+* JPEG codec: start a new decompressor after rejecting JPEGTables that hold an
+  image ("Bogus JPEGTables field").  The rejected tables left the decompressor
+  ready to decode that image, and the next read reused it and failed with
+  "Improper call to JPEG library in state 202", even once valid tables were
+  set
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

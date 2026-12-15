@@ -2633,9 +2633,11 @@ JPEGFixupTagsSubsamplingSkip(struct JPEGFixupTagsSubsamplingData *data,
  * TIFFReInitJPEG_12. Otherwise creates/switches dependency mode, parses
  * JPEGTables as a tables-only stream when present, caches
  * photometric/sampling, installs raw input manager and disables ordinary
- * postdecode swapping. Dependency allocations/diagnostics and changed
- * methods/state can remain after failure; tables/state retain codec
- * ownership. No direct pixel decoding.
+ * postdecode swapping. JPEGTables that are not tables only are rejected,
+ * and the decompressor is destroyed, so that the next setup starts afresh.
+ * Dependency allocations/diagnostics and changed methods/state can remain
+ * after other failures; tables/state retain codec ownership. No direct
+ * pixel decoding.
  *
  * @param[in,out] tif Non-NULL live JPEG handle with compatible current
  * directory/state; serialise operations.
@@ -2704,6 +2706,12 @@ static int JPEGSetupDecode(TIFF *tif)
         if (TIFFjpeg_read_header(sp, FALSE) != JPEG_HEADER_TABLES_ONLY)
         {
             TIFFErrorExtR(tif, "JPEGSetupDecode", "Bogus JPEGTables field");
+            /* Tables holding an image leave the decompressor ready to
+             * decode it, and JPEGInitializeLibJPEG() would reuse it: the
+             * next setup would read the tables in that state and fail,
+             * even once valid tables are set.  Start afresh then. */
+            TIFFjpeg_destroy(sp);
+            sp->cinfo_initialized = FALSE;
             return (0);
         }
     }
