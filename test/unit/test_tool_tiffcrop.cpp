@@ -977,6 +977,190 @@ TEST(TiffcropJpegYcbcr, OjpegSubsampledInputIsRefusedCleanly)
     }
 }
 
+/* -------------------- composite -z regions (#1170) -------------------- */
+
+DecodedImage subImage(const DecodedImage &src, uint32_t x0, uint32_t y0,
+                      uint32_t w, uint32_t h)
+{
+    DecodedImage dst;
+    dst.width = w;
+    dst.height = h;
+    dst.pixels.resize(static_cast<size_t>(w) * h);
+    for (uint32_t y = 0; y < h; y++)
+    {
+        for (uint32_t x = 0; x < w; x++)
+        {
+            dst.pixels[static_cast<size_t>(y) * w + x] =
+                src.pixels[static_cast<size_t>(y0 + y) * src.width + (x0 + x)];
+        }
+    }
+    return dst;
+}
+
+DecodedImage stackRows(const DecodedImage &top, const DecodedImage &bottom)
+{
+    DecodedImage dst;
+    dst.width = top.width;
+    dst.height = top.height + bottom.height;
+    dst.pixels = top.pixels;
+    dst.pixels.insert(dst.pixels.end(), bottom.pixels.begin(),
+                      bottom.pixels.end());
+    return dst;
+}
+
+DecodedImage joinColumns(const DecodedImage &left, const DecodedImage &right)
+{
+    DecodedImage dst;
+    dst.width = left.width + right.width;
+    dst.height = left.height;
+    dst.pixels.resize(static_cast<size_t>(dst.width) * dst.height);
+    for (uint32_t y = 0; y < dst.height; y++)
+    {
+        for (uint32_t x = 0; x < left.width; x++)
+        {
+            dst.pixels[static_cast<size_t>(y) * dst.width + x] =
+                left.pixels[static_cast<size_t>(y) * left.width + x];
+        }
+        for (uint32_t x = 0; x < right.width; x++)
+        {
+            dst.pixels[static_cast<size_t>(y) * dst.width + left.width + x] =
+                right.pixels[static_cast<size_t>(y) * right.width + x];
+        }
+    }
+    return dst;
+}
+
+/* Run "tiffcrop <args...> <rgb-3c-8b.tiff> <out>" and compare the
+ * composite against the expected rendering. */
+void runRegionCase(const std::vector<std::string> &args, const char *outTag,
+                   const DecodedImage &expected)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string source = imagePath("rgb-3c-8b.tiff");
+    const std::string out =
+        scratch.add(std::string("tool_tiffcrop_regions_") + outTag + ".tiff");
+
+    std::vector<std::string> argv = args;
+    argv.push_back(source);
+    argv.push_back(out);
+    runTiffcropOk(argv);
+
+    std::string error;
+    std::optional<DecodedImage> outImage = decodeRGBA(out, 0, &error);
+    ASSERT_TRUE(outImage.has_value()) << out << ": " << error;
+    EXPECT_EQ(outImage->width, expected.width);
+    EXPECT_EQ(outImage->height, expected.height);
+    EXPECT_TRUE(imagesIdentical(expected, *outImage));
+}
+
+/* -z corners are 1-based and inclusive. */
+TEST(TiffcropRegions, TopEdgeStacksEqualWidthRegions)
+{
+    std::string error;
+    std::optional<DecodedImage> src =
+        decodeRGBA(imagePath("rgb-3c-8b.tiff"), 0, &error);
+    ASSERT_TRUE(src.has_value()) << error;
+    runRegionCase(
+        {"-U", "px", "-z", "3,2,10,4:3,5,10,6"}, "top",
+        stackRows(subImage(*src, 2, 1, 8, 3), subImage(*src, 2, 4, 8, 2)));
+}
+
+TEST(TiffcropRegions, LeftEdgeSplicesEqualLengthRegions)
+{
+    std::string error;
+    std::optional<DecodedImage> src =
+        decodeRGBA(imagePath("rgb-3c-8b.tiff"), 0, &error);
+    ASSERT_TRUE(src.has_value()) << error;
+    runRegionCase(
+        {"-U", "px", "-E", "left", "-z", "3,2,6,4:8,2,12,4"}, "left",
+        joinColumns(subImage(*src, 2, 1, 4, 3), subImage(*src, 7, 1, 5, 3)));
+}
+
+SampleImage joinSamples(const SampleImage &left, const SampleImage &right)
+{
+    SampleImage dst;
+    dst.width = left.width + right.width;
+    dst.length = left.length;
+    dst.spp = left.spp;
+    dst.samples.resize(static_cast<size_t>(dst.width) * dst.length * dst.spp);
+    for (uint32_t y = 0; y < dst.length; y++)
+    {
+        for (uint32_t x = 0; x < dst.width; x++)
+        {
+            for (uint16_t s = 0; s < dst.spp; s++)
+            {
+                const SampleImage &src = x < left.width ? left : right;
+                const uint32_t sx = x < left.width ? x : x - left.width;
+                dst.samples[(static_cast<size_t>(y) * dst.width + x) * dst.spp +
+                            s] =
+                    src.samples[(static_cast<size_t>(y) * src.width + sx) *
+                                    src.spp +
+                                s];
+            }
+        }
+    }
+    return dst;
+}
+
+/* Sub-byte -E left composites leave pending bits in the output byte at
+ * each splice; the next region's extraction must keep exactly those
+ * (#1180).  Region widths are chosen so the splice is mid-byte. */
+void runSubByteLeftComposite(uint16_t bps, const char *zones,
+                             const SampleImage &want, const char *outTag)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in =
+        scratch.add(std::string("tool_tiffcrop_subbyte_in_") + outTag + ".tif");
+    const std::string out = scratch.add(
+        std::string("tool_tiffcrop_subbyte_out_") + outTag + ".tif");
+    const PackedSpec spec{20, 12, bps, 1, PLANARCONFIG_CONTIG, false};
+    ASSERT_TRUE(writePackedImage(in, spec));
+
+    runTiffcropOk({"-U", "px", "-E", "left", "-z", zones, in, out});
+
+    std::optional<SampleImage> got = readPackedImage(out);
+    ASSERT_TRUE(got.has_value()) << out;
+    EXPECT_EQ(got->width, want.width);
+    EXPECT_EQ(got->length, want.length);
+    EXPECT_EQ(got->samples, want.samples);
+}
+
+TEST(TiffcropRegions, SubByteLeftCompositeOneBit)
+{
+    const PackedSpec spec{20, 12, 1, 1, PLANARCONFIG_CONTIG, false};
+    const SampleImage src = patternImage(spec);
+    /* 3 columns, then 4: the second region starts with 3 pending bits. */
+    runSubByteLeftComposite(
+        1, "1,1,3,4:9,1,12,4",
+        joinSamples(cropSamples(src, 0, 0, 3, 4), cropSamples(src, 8, 0, 4, 4)),
+        "1b");
+}
+
+TEST(TiffcropRegions, SubByteLeftCompositeFourBit)
+{
+    const PackedSpec spec{20, 12, 4, 1, PLANARCONFIG_CONTIG, false};
+    const SampleImage src = patternImage(spec);
+    /* 1 column, then 2: the second region starts with 4 pending bits. */
+    runSubByteLeftComposite(
+        4, "2,1,2,4:5,1,6,4",
+        joinSamples(cropSamples(src, 1, 0, 1, 4), cropSamples(src, 4, 0, 2, 4)),
+        "4b");
+}
+
+TEST(TiffcropRegions, UnequalWidthsAreStillRejected)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiffcrop_regions_unequal.tiff");
+    ToolResult result =
+        runTool("tiffcrop", {"-U", "px", "-z", "3,2,10,4:3,5,12,6",
+                             imagePath("rgb-3c-8b.tiff"), out});
+    EXPECT_NE(result.exitCode, 0);
+    EXPECT_NE(result.errors.find("Only equal width regions can be combined"),
+              std::string::npos)
+        << result.errors;
+    EXPECT_FALSE(std::ifstream(out).good());
+}
+
 /* ------------------------- write failures ----------------------------- */
 
 /* #998: a failure while writing the image data (here a 1024x1024 output

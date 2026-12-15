@@ -770,6 +770,9 @@ Bug fixes:
   black/white tags, when the output is not JPEG-compressed: the tile and
   strip buffers were sized for subsampled data and overrun (:issue:`1144`)
 
+* tiffcrop: combine several -z regions of equal width (or length, for
+  -E left and right) instead of always rejecting them (:issue:`1170`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

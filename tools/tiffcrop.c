@@ -9240,15 +9240,6 @@ static int extractCompositeRegions(struct image_data *image,
             default:
             case EDGE_TOP:
             case EDGE_BOTTOM:
-                if ((crop->selections > i + 1) &&
-                    (crop_width != crop->regionlist[i + 1].width))
-                {
-                    TIFFError("extractCompositeRegions",
-                              "Only equal width regions can be combined for -E "
-                              "top or bottom");
-                    return (1);
-                }
-
                 crop->combined_width = crop_width;
                 crop->combined_length += crop_length;
 
@@ -9365,14 +9356,6 @@ static int extractCompositeRegions(struct image_data *image,
             case EDGE_LEFT: /* splice the pieces of each row together, side by
                                side */
             case EDGE_RIGHT:
-                if ((crop->selections > i + 1) &&
-                    (crop_length != crop->regionlist[i + 1].length))
-                {
-                    TIFFError("extractCompositeRegions",
-                              "Only equal length regions can be combined for "
-                              "-E left or right");
-                    return (1);
-                }
                 crop->combined_width += crop_width;
                 crop->combined_length = crop_length;
                 if (computeRowSize32(&dst_rowsize, composite_width, count, bps,
