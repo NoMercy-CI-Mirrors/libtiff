@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -450,6 +451,416 @@ TEST(TiffcropConvert, FailedJpegEncodeFails)
 
     (void)std::remove(out.c_str());
 }
+
+/* ---------------- sub-byte sample packing (#1106) --------------------- */
+
+/* Geometry of a synthetic packed test image. */
+struct PackedSpec
+{
+    uint32_t width;
+    uint32_t length;
+    uint16_t bps;
+    uint16_t spp;
+    uint16_t planar; /* PLANARCONFIG_CONTIG or PLANARCONFIG_SEPARATE */
+    bool tiled;
+};
+
+/* Every sample keeps its top bit set, so every packed byte is >= 0x80
+ * and an int-promoted shift of a sample byte would reach the sign bit. */
+uint32_t patternSample(uint32_t x, uint32_t y, uint16_t s, uint16_t bps)
+{
+    if (bps < 3)
+    {
+        /* An aperiodic hash, so columns a byte apart differ somewhere. */
+        return (x * 2654435761u + y * 2246822519u + s) >> (32 - bps);
+    }
+    return ((1u << bps) - 1) - ((x * 7 + y * 3 + s) % 5);
+}
+
+/* Image data as one value per sample, in pixel order. */
+struct SampleImage
+{
+    uint32_t width = 0;
+    uint32_t length = 0;
+    uint16_t spp = 0;
+    std::vector<uint32_t> samples; /* [(y * width + x) * spp + s] */
+};
+
+/* Pack @p count samples of @p bps bits each, MSB first, fetched from
+ * @p sample(i); the row is padded to a whole byte. */
+std::vector<uint8_t> packRow(uint32_t count, uint16_t bps,
+                             const std::function<uint32_t(uint32_t)> &sample)
+{
+    std::vector<uint8_t> bytes((static_cast<size_t>(count) * bps + 7) / 8, 0);
+    size_t bitpos = 0;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const uint32_t value = sample(i);
+        for (int b = bps - 1; b >= 0; b--, bitpos++)
+        {
+            if ((value >> b) & 1u)
+            {
+                bytes[bitpos / 8] |=
+                    static_cast<uint8_t>(0x80u >> (bitpos % 8));
+            }
+        }
+    }
+    return bytes;
+}
+
+/* The sample at @p index in a packed buffer, MSB first. */
+uint32_t unpackSample(const uint8_t *buf, size_t index, uint16_t bps)
+{
+    uint32_t value = 0;
+    size_t bitpos = index * bps;
+    for (uint16_t b = 0; b < bps; b++, bitpos++)
+    {
+        value = (value << 1) | ((buf[bitpos / 8] >> (7 - (bitpos % 8))) & 1u);
+    }
+    return value;
+}
+
+/* Write uncompressed RGB data with the pattern samples; rows are packed
+ * MSB first and padded to a byte, tiles are 16x16. */
+bool writePackedImage(const std::string &path, const PackedSpec &spec)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return false;
+    }
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, spec.width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, spec.length);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, spec.bps);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, spec.spp);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC,
+                 spec.spp >= 3 ? PHOTOMETRIC_RGB : PHOTOMETRIC_MINISBLACK);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, spec.planar);
+    TIFFSetField(tif, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
+
+    const bool contig = spec.planar == PLANARCONFIG_CONTIG;
+    const uint16_t planes = contig ? 1 : spec.spp;
+    bool ok = true;
+    if (spec.tiled)
+    {
+        TIFFSetField(tif, TIFFTAG_TILEWIDTH, 16);
+        TIFFSetField(tif, TIFFTAG_TILELENGTH, 16);
+        const uint32_t rowSamples = 16u * (contig ? spec.spp : 1);
+        for (uint16_t s = 0; ok && s < planes; s++)
+        {
+            for (uint32_t ty = 0; ok && ty < spec.length; ty += 16)
+            {
+                for (uint32_t tx = 0; ok && tx < spec.width; tx += 16)
+                {
+                    std::vector<uint8_t> tile;
+                    for (uint32_t ry = 0; ry < 16; ry++)
+                    {
+                        const uint32_t y = ty + ry;
+                        std::vector<uint8_t> row = packRow(
+                            rowSamples, spec.bps,
+                            [&](uint32_t i) -> uint32_t
+                            {
+                                const uint32_t x =
+                                    tx + (contig ? i / spec.spp : i);
+                                const uint16_t ps =
+                                    contig ? static_cast<uint16_t>(i % spec.spp)
+                                           : s;
+                                if (x >= spec.width || y >= spec.length)
+                                {
+                                    return 0; /* tile padding */
+                                }
+                                return patternSample(x, y, ps, spec.bps);
+                            });
+                        tile.insert(tile.end(), row.begin(), row.end());
+                    }
+                    if (TIFFWriteEncodedTile(
+                            tif, TIFFComputeTile(tif, tx, ty, 0, s),
+                            tile.data(),
+                            static_cast<tmsize_t>(tile.size())) < 0)
+                    {
+                        ok = false;
+                    }
+                }
+            }
+        }
+    }
+    else
+    {
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 4);
+        const uint32_t rowSamples = spec.width * (contig ? spec.spp : 1);
+        for (uint16_t s = 0; ok && s < planes; s++)
+        {
+            for (uint32_t y = 0; ok && y < spec.length; y++)
+            {
+                std::vector<uint8_t> row = packRow(
+                    rowSamples, spec.bps,
+                    [&](uint32_t i) -> uint32_t
+                    {
+                        const uint32_t x = contig ? i / spec.spp : i;
+                        const uint16_t ps =
+                            contig ? static_cast<uint16_t>(i % spec.spp) : s;
+                        return patternSample(x, y, ps, spec.bps);
+                    });
+                if (TIFFWriteScanline(tif, row.data(), y, s) < 0)
+                {
+                    ok = false;
+                }
+            }
+        }
+    }
+    TIFFClose(tif);
+    return ok;
+}
+
+/* Read a stripped image's samples back; tiled images and read errors
+ * give nullopt. */
+std::optional<SampleImage> readPackedImage(const std::string &path)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return std::nullopt;
+    }
+    if (TIFFIsTiled(tif))
+    {
+        TIFFClose(tif);
+        return std::nullopt;
+    }
+    SampleImage img;
+    uint16_t bps = 0;
+    uint16_t planar = 0;
+    TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &img.width);
+    TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &img.length);
+    TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &img.spp);
+    TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bps);
+    TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &planar);
+    bool ok = img.width != 0 && img.length != 0 && img.spp != 0;
+    if (ok)
+    {
+        img.samples.assign(
+            static_cast<size_t>(img.width) * img.length * img.spp, 0);
+        const bool separate = planar == PLANARCONFIG_SEPARATE;
+        const uint16_t planes = separate ? img.spp : 1;
+        std::vector<uint8_t> buf(static_cast<size_t>(TIFFScanlineSize(tif)), 0);
+        for (uint16_t s = 0; ok && s < planes; s++)
+        {
+            for (uint32_t y = 0; ok && y < img.length; y++)
+            {
+                if (TIFFReadScanline(tif, buf.data(), y, s) < 0)
+                {
+                    ok = false;
+                    break;
+                }
+                for (uint32_t x = 0; x < img.width; x++)
+                {
+                    if (separate)
+                    {
+                        img.samples[(static_cast<size_t>(y) * img.width + x) *
+                                        img.spp +
+                                    s] = unpackSample(buf.data(), x, bps);
+                    }
+                    else
+                    {
+                        for (uint16_t c = 0; c < img.spp; c++)
+                        {
+                            img.samples[(static_cast<size_t>(y) * img.width +
+                                         x) *
+                                            img.spp +
+                                        c] =
+                                unpackSample(
+                                    buf.data(),
+                                    static_cast<size_t>(x) * img.spp + c, bps);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    TIFFClose(tif);
+    if (!ok)
+    {
+        return std::nullopt;
+    }
+    return img;
+}
+
+SampleImage patternImage(const PackedSpec &spec)
+{
+    SampleImage img;
+    img.width = spec.width;
+    img.length = spec.length;
+    img.spp = spec.spp;
+    img.samples.resize(static_cast<size_t>(spec.width) * spec.length *
+                       spec.spp);
+    for (uint32_t y = 0; y < spec.length; y++)
+    {
+        for (uint32_t x = 0; x < spec.width; x++)
+        {
+            for (uint16_t s = 0; s < spec.spp; s++)
+            {
+                img.samples[(static_cast<size_t>(y) * spec.width + x) *
+                                spec.spp +
+                            s] = patternSample(x, y, s, spec.bps);
+            }
+        }
+    }
+    return img;
+}
+
+/* Rotate 90 degrees clockwise at the sample level. */
+SampleImage rotate90Samples(const SampleImage &src)
+{
+    SampleImage dst;
+    dst.width = src.length;
+    dst.length = src.width;
+    dst.spp = src.spp;
+    dst.samples.resize(src.samples.size());
+    for (uint32_t y = 0; y < dst.length; y++)
+    {
+        for (uint32_t x = 0; x < dst.width; x++)
+        {
+            for (uint16_t s = 0; s < dst.spp; s++)
+            {
+                dst.samples[(static_cast<size_t>(y) * dst.width + x) * dst.spp +
+                            s] =
+                    src.samples[(static_cast<size_t>(src.length - 1 - x) *
+                                     src.width +
+                                 y) *
+                                    src.spp +
+                                s];
+            }
+        }
+    }
+    return dst;
+}
+
+/* Mirror left-right at the sample level. */
+SampleImage flipHorizontalSamples(const SampleImage &src)
+{
+    SampleImage dst = src;
+    for (uint32_t y = 0; y < src.length; y++)
+    {
+        for (uint32_t x = 0; x < src.width; x++)
+        {
+            for (uint16_t s = 0; s < src.spp; s++)
+            {
+                dst.samples[(static_cast<size_t>(y) * src.width + x) * src.spp +
+                            s] =
+                    src.samples[(static_cast<size_t>(y) * src.width +
+                                 (src.width - 1 - x)) *
+                                    src.spp +
+                                s];
+            }
+        }
+    }
+    return dst;
+}
+
+SampleImage cropSamples(const SampleImage &src, uint32_t x0, uint32_t y0,
+                        uint32_t w, uint32_t h)
+{
+    SampleImage dst;
+    dst.width = w;
+    dst.length = h;
+    dst.spp = src.spp;
+    dst.samples.resize(static_cast<size_t>(w) * h * src.spp);
+    for (uint32_t y = 0; y < h; y++)
+    {
+        for (uint32_t x = 0; x < w; x++)
+        {
+            for (uint16_t s = 0; s < src.spp; s++)
+            {
+                dst.samples[(static_cast<size_t>(y) * w + x) * dst.spp + s] =
+                    src.samples[(static_cast<size_t>(y0 + y) * src.width +
+                                 (x0 + x)) *
+                                    src.spp +
+                                s];
+            }
+        }
+    }
+    return dst;
+}
+
+struct ShiftCase
+{
+    const char *name;
+    uint16_t bps;
+    uint16_t inPlanar;
+    bool inTiled;
+    std::vector<std::string> args;
+};
+
+/* With spp 3, bps 4 reaches the 24-bit routines (shift_width 2) and
+ * bps 12 the 32-bit ones (shift_width 3); see rotateImage(). */
+const ShiftCase kShiftCases[] = {
+    {"r90_4", 4, PLANARCONFIG_CONTIG, false, {"-R", "90"}},
+    {"r90_12", 12, PLANARCONFIG_CONTIG, false, {"-R", "90"}},
+    {"fliph_4", 4, PLANARCONFIG_CONTIG, false, {"-F", "horiz"}},
+    {"fliph_12", 12, PLANARCONFIG_CONTIG, false, {"-F", "horiz"}},
+    {"region_4", 4, PLANARCONFIG_CONTIG, false, {"-U", "px", "-z", "2,2,9,5"}},
+    {"region_12",
+     12,
+     PLANARCONFIG_CONTIG,
+     false,
+     {"-U", "px", "-z", "2,2,9,5"}},
+    {"sepout_4", 4, PLANARCONFIG_CONTIG, false, {"-p", "separate"}},
+    {"sepout_12", 12, PLANARCONFIG_CONTIG, false, {"-p", "separate"}},
+    {"septiles_4", 4, PLANARCONFIG_SEPARATE, true, {"-s", "-p", "contig"}},
+    {"septiles_12", 12, PLANARCONFIG_SEPARATE, true, {"-s", "-p", "contig"}},
+};
+
+SampleImage expectedFor(const ShiftCase &c, const SampleImage &src)
+{
+    const std::string name(c.name);
+    if (name.rfind("r90", 0) == 0)
+    {
+        return rotate90Samples(src);
+    }
+    if (name.rfind("fliph", 0) == 0)
+    {
+        return flipHorizontalSamples(src);
+    }
+    if (name.rfind("region", 0) == 0)
+    {
+        /* -z corners are 1-based and inclusive. */
+        return cropSamples(src, 1, 1, 8, 4);
+    }
+    return src;
+}
+
+class TiffcropSampleShift : public testing::TestWithParam<ShiftCase>
+{
+};
+
+TEST_P(TiffcropSampleShift, PreservesHighSampleBits)
+{
+    const ShiftCase &c = GetParam();
+    tifftest::ScratchFiles scratch;
+    const std::string in =
+        scratch.add(std::string("tool_tiffcrop_shift_in_") + c.name + ".tif");
+    const std::string out =
+        scratch.add(std::string("tool_tiffcrop_shift_out_") + c.name + ".tif");
+    const PackedSpec spec{20, 12, c.bps, 3, c.inPlanar, c.inTiled};
+    ASSERT_TRUE(writePackedImage(in, spec));
+
+    std::vector<std::string> argv = c.args;
+    argv.push_back(in);
+    argv.push_back(out);
+    runTiffcropOk(argv);
+
+    std::optional<SampleImage> got = readPackedImage(out);
+    ASSERT_TRUE(got.has_value()) << out;
+    const SampleImage want = expectedFor(c, patternImage(spec));
+    EXPECT_EQ(got->width, want.width);
+    EXPECT_EQ(got->length, want.length);
+    EXPECT_EQ(got->samples, want.samples);
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, TiffcropSampleShift,
+                         testing::ValuesIn(kShiftCases),
+                         [](const testing::TestParamInfo<ShiftCase> &info)
+                         { return std::string(info.param.name); });
 
 /* ------------------------- write failures ----------------------------- */
 

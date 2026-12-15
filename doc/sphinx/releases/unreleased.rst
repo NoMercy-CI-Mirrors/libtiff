@@ -762,6 +762,9 @@ Bug fixes:
   in the first samples of -z selections and composite regions
   (:issue:`1180`)
 
+* tiffcrop: avoid undefined signed left shifts when packing 24- and 32-bit
+  groups of samples with the top bit set (:issue:`1106`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

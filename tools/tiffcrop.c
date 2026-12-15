@@ -4392,7 +4392,7 @@ static int extractContigSamples24bits(uint8_t *in, uint8_t *out, uint32_t cols,
                 }
                 if (matchbits & 0x00ff0000)
                 {
-                    buff1 |= (uint32_t)(src[2] << 16);
+                    buff1 |= (uint32_t)src[2] << 16;
                 }
                 if (matchbits & 0xff000000)
                 {
@@ -4414,7 +4414,7 @@ static int extractContigSamples24bits(uint8_t *in, uint8_t *out, uint32_t cols,
                 ready_bits -= 16;
 
                 /* shift in new bits */
-                buff2 = ((buff2 << 16) | (buff1 >> ready_bits));
+                buff2 = (((buff2 & 0xffffU) << 16) | (buff1 >> ready_bits));
             }
             ready_bits += bps;
         }
@@ -4426,7 +4426,7 @@ static int extractContigSamples24bits(uint8_t *in, uint8_t *out, uint32_t cols,
         bytebuff1 = (uint8_t)(buff2 >> 24);
         *dst++ = bytebuff1;
 
-        buff2 = (buff2 << 8);
+        buff2 = (buff2 & 0xffffffU) << 8;
         ready_bits -= 8;
     }
 
@@ -4549,7 +4549,7 @@ static int extractContigSamples32bits(uint8_t *in, uint8_t *out, uint32_t cols,
                 ready_bits -= 32;
 
                 /* shift in new bits */
-                buff2 = ((buff2 << 32) | (buff1 >> ready_bits));
+                buff2 = (((buff2 & 0xffffffffU) << 32) | (buff1 >> ready_bits));
             }
             else
             { /* add another bps bits to the buffer */
@@ -4562,7 +4562,7 @@ static int extractContigSamples32bits(uint8_t *in, uint8_t *out, uint32_t cols,
     {
         bytebuff1 = (uint8_t)(buff2 >> 56);
         *dst++ = bytebuff1;
-        buff2 = (buff2 << 8);
+        buff2 = (buff2 & 0xffffffffffffffU) << 8;
         ready_bits -= 8;
     }
 
@@ -4938,7 +4938,7 @@ static int extractContigSamplesShifted24bits(uint8_t *in, uint8_t *out,
                 ready_bits -= 16;
 
                 /* shift in new bits */
-                buff2 = ((buff2 << 16) | (buff1 >> ready_bits));
+                buff2 = (((buff2 & 0xffffU) << 16) | (buff1 >> ready_bits));
             }
             ready_bits += bps;
         }
@@ -4950,7 +4950,7 @@ static int extractContigSamplesShifted24bits(uint8_t *in, uint8_t *out,
         bytebuff1 = (uint8_t)(buff2 >> 24);
         *dst++ = bytebuff1;
 
-        buff2 = (buff2 << 8);
+        buff2 = (buff2 & 0xffffffU) << 8;
         ready_bits -= 8;
     }
 
@@ -5084,7 +5084,7 @@ static int extractContigSamplesShifted32bits(uint8_t *in, uint8_t *out,
                 ready_bits -= 32;
 
                 /* shift in new bits */
-                buff2 = ((buff2 << 32) | (buff1 >> ready_bits));
+                buff2 = (((buff2 & 0xffffffffU) << 32) | (buff1 >> ready_bits));
             }
             ready_bits += bps;
         }
@@ -5093,7 +5093,7 @@ static int extractContigSamplesShifted32bits(uint8_t *in, uint8_t *out,
     {
         bytebuff1 = (uint8_t)(buff2 >> 56);
         *dst++ = bytebuff1;
-        buff2 = (buff2 << 8);
+        buff2 = (buff2 & 0xffffffffffffffU) << 8;
         ready_bits -= 8;
     }
 
@@ -5903,7 +5903,7 @@ static int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out,
                     ready_bits -= 16;
 
                     /* shift in new bits */
-                    buff2 = ((buff2 << 16) | (buff1 >> ready_bits));
+                    buff2 = (((buff2 & 0xffffU) << 16) | (buff1 >> ready_bits));
                     strcpy(action, "Flush");
                 }
                 else
@@ -5940,7 +5940,7 @@ static int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out,
             bytebuff1 = (uint8_t)(buff2 >> 24);
             *dst++ = bytebuff1;
 
-            buff2 = (buff2 << 8);
+            buff2 = (buff2 & 0xffffffU) << 8;
             bytebuff2 = bytebuff1;
             ready_bits -= 8;
         }
@@ -6084,7 +6084,8 @@ static int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out,
                     ready_bits -= 32;
 
                     /* shift in new bits */
-                    buff2 = ((buff2 << 32) | (buff1 >> ready_bits));
+                    buff2 =
+                        (((buff2 & 0xffffffffU) << 32) | (buff1 >> ready_bits));
                     strcpy(action, "Flush");
                 }
                 else
@@ -6115,7 +6116,7 @@ static int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out,
         {
             bytebuff1 = (uint8_t)(buff2 >> 56);
             *dst++ = bytebuff1;
-            buff2 = (buff2 << 8);
+            buff2 = (buff2 & 0xffffffffffffffU) << 8;
             ready_bits -= 8;
         }
 
@@ -6635,7 +6636,7 @@ static int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out,
                     ready_bits -= 16;
 
                     /* shift in new bits */
-                    buff2 = ((buff2 << 16) | (buff1 >> ready_bits));
+                    buff2 = (((buff2 & 0xffffU) << 16) | (buff1 >> ready_bits));
                     strcpy(action, "Flush");
                 }
                 else
@@ -6672,7 +6673,7 @@ static int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out,
             bytebuff1 = (uint8_t)(buff2 >> 24);
             *dst++ = bytebuff1;
 
-            buff2 = (buff2 << 8);
+            buff2 = (buff2 & 0xffffffU) << 8;
             bytebuff2 = bytebuff1;
             ready_bits -= 8;
         }
@@ -6818,7 +6819,8 @@ static int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out,
                     ready_bits -= 32;
 
                     /* shift in new bits */
-                    buff2 = ((buff2 << 32) | (buff1 >> ready_bits));
+                    buff2 =
+                        (((buff2 & 0xffffffffU) << 32) | (buff1 >> ready_bits));
                     strcpy(action, "Flush");
                 }
                 else
@@ -6849,7 +6851,7 @@ static int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out,
         {
             bytebuff1 = (uint8_t)(buff2 >> 56);
             *dst++ = bytebuff1;
-            buff2 = (buff2 << 8);
+            buff2 = (buff2 & 0xffffffffffffffU) << 8;
             ready_bits -= 8;
         }
 
@@ -11975,7 +11977,7 @@ static int rotateContigSamples24bits(uint16_t rotation, uint16_t spp,
                 ready_bits -= 16;
 
                 /* shift in new bits */
-                buff2 = ((buff2 << 16) | (buff1 >> ready_bits));
+                buff2 = (((buff2 & 0xffffU) << 16) | (buff1 >> ready_bits));
             }
             else
             { /* add another bps bits to the buffer */
@@ -11991,7 +11993,7 @@ static int rotateContigSamples24bits(uint16_t rotation, uint16_t spp,
         bytebuff1 = (uint8_t)(buff2 >> 24);
         *dst++ = bytebuff1;
 
-        buff2 = (buff2 << 8);
+        buff2 = (buff2 & 0xffffffU) << 8;
         ready_bits -= 8;
     }
 
@@ -12108,7 +12110,7 @@ static int rotateContigSamples32bits(uint16_t rotation, uint16_t spp,
                 ready_bits -= 32;
 
                 /* shift in new bits */
-                buff2 = ((buff2 << 32) | (buff1 >> ready_bits));
+                buff2 = (((buff2 & 0xffffffffU) << 32) | (buff1 >> ready_bits));
             }
             ready_bits += bps;
         }
@@ -12117,7 +12119,7 @@ static int rotateContigSamples32bits(uint16_t rotation, uint16_t spp,
     {
         bytebuff1 = (uint8_t)(buff2 >> 56);
         *dst++ = bytebuff1;
-        buff2 = (buff2 << 8);
+        buff2 = (buff2 & 0xffffffffffffffU) << 8;
         ready_bits -= 8;
     }
 
@@ -12816,7 +12818,7 @@ static int reverseSamples24bits(uint16_t spp, uint16_t bps, uint32_t width,
                 ready_bits -= 16;
 
                 /* shift in new bits */
-                buff2 = ((buff2 << 16) | (buff1 >> ready_bits));
+                buff2 = (((buff2 & 0xffffU) << 16) | (buff1 >> ready_bits));
             }
             ready_bits += bps;
         }
@@ -12828,7 +12830,7 @@ static int reverseSamples24bits(uint16_t spp, uint16_t bps, uint32_t width,
         bytebuff1 = (uint8_t)(buff2 >> 24);
         *dst++ = bytebuff1;
 
-        buff2 = (buff2 << 8);
+        buff2 = (buff2 & 0xffffffU) << 8;
         ready_bits -= 8;
     }
 
@@ -12910,7 +12912,7 @@ static int reverseSamples32bits(uint16_t spp, uint16_t bps, uint32_t width,
                 ready_bits -= 32;
 
                 /* shift in new bits */
-                buff2 = ((buff2 << 32) | (buff1 >> ready_bits));
+                buff2 = (((buff2 & 0xffffffffU) << 32) | (buff1 >> ready_bits));
             }
             ready_bits += bps;
         }
@@ -12919,7 +12921,7 @@ static int reverseSamples32bits(uint16_t spp, uint16_t bps, uint32_t width,
     {
         bytebuff1 = (uint8_t)(buff2 >> 56);
         *dst++ = bytebuff1;
-        buff2 = (buff2 << 8);
+        buff2 = (buff2 & 0xffffffffffffffU) << 8;
         ready_bits -= 8;
     }
 
