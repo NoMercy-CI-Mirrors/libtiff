@@ -4449,7 +4449,7 @@ static int extractContigSamples32bits(uint8_t *in, uint8_t *out, uint32_t cols,
 {
     int ready_bits = 0, sindex = 0 /*, shift_width = 0 */;
     uint32_t col, src_byte, src_bit, bit_offset, numcols;
-    uint32_t longbuff1 = 0, longbuff2 = 0;
+    uint32_t longbuff1 = 0;
     uint64_t maskbits = 0, matchbits = 0;
     uint64_t buff1 = 0, buff2 = 0, buff3 = 0;
     uint8_t bytebuff1 = 0, bytebuff2 = 0, bytebuff3 = 0, bytebuff4 = 0;
@@ -4531,17 +4531,21 @@ static int extractContigSamples32bits(uint8_t *in, uint8_t *out, uint32_t cols,
                 longbuff1 = ((uint32_t)src[0] << 24) |
                             ((uint32_t)src[1] << 16) | ((uint32_t)src[2] << 8) |
                             src[3];
-                longbuff2 = longbuff1;
             }
             else
             {
                 longbuff1 = ((uint32_t)src[3] << 24) |
                             ((uint32_t)src[2] << 16) | ((uint32_t)src[1] << 8) |
                             src[0];
-                longbuff2 = longbuff1;
             }
 
-            buff3 = ((uint64_t)longbuff1 << 32) | longbuff2;
+            /* A sample can start 7 bits into src[0] and be 31 bits long,
+             * so it can end in src[4]: read that byte only when it does. */
+            buff3 = (uint64_t)longbuff1 << 32;
+            if (little_endian && (src_bit + bps > 32))
+            {
+                buff3 |= (uint64_t)src[4] << 24;
+            }
             buff1 = (buff3 & matchbits) << (src_bit);
 
             /* If we have a full buffer's worth, write it out */
@@ -4975,7 +4979,7 @@ static int extractContigSamplesShifted32bits(uint8_t *in, uint8_t *out,
 {
     int ready_bits = 0, sindex = 0 /*, shift_width = 0 */;
     uint32_t col, src_byte, src_bit, bit_offset, numcols;
-    uint32_t longbuff1 = 0, longbuff2 = 0;
+    uint32_t longbuff1 = 0;
     uint64_t maskbits = 0, matchbits = 0;
     uint64_t buff1 = 0, buff2 = 0, buff3 = 0;
     uint8_t bytebuff1 = 0, bytebuff2 = 0, bytebuff3 = 0, bytebuff4 = 0;
@@ -5057,17 +5061,21 @@ static int extractContigSamplesShifted32bits(uint8_t *in, uint8_t *out,
                 longbuff1 =
                     (((uint32_t)src[0] << 24) | ((uint32_t)src[1] << 16) |
                      ((uint32_t)src[2] << 8) | src[3]);
-                longbuff2 = longbuff1;
             }
             else
             {
                 longbuff1 =
                     (((uint32_t)src[3] << 24) | ((uint32_t)src[2] << 16) |
                      ((uint32_t)src[1] << 8) | src[0]);
-                longbuff2 = longbuff1;
             }
 
-            buff3 = ((uint64_t)longbuff1 << 32) | longbuff2;
+            /* A sample can start 7 bits into src[0] and be 31 bits long,
+             * so it can end in src[4]: read that byte only when it does. */
+            buff3 = (uint64_t)longbuff1 << 32;
+            if (little_endian && (src_bit + bps > 32))
+            {
+                buff3 |= (uint64_t)src[4] << 24;
+            }
             if ((col == start) && (sindex == sample))
             {
                 buff2 = (shift == 0)
@@ -5993,7 +6001,7 @@ static int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out,
     uint32_t src_rowsize, dst_rowsize, bit_offset, src_offset;
     uint32_t src_byte = 0, src_bit = 0;
     uint32_t row, col;
-    uint32_t longbuff1 = 0, longbuff2 = 0;
+    uint32_t longbuff1 = 0;
     uint64_t maskbits = 0, matchbits = 0;
     uint64_t buff1 = 0, buff2 = 0, buff3 = 0;
     uint8_t bytebuff1 = 0, bytebuff2 = 0, bytebuff3 = 0, bytebuff4 = 0;
@@ -6068,16 +6076,20 @@ static int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out,
                     longbuff1 = ((uint32_t)src[0] << 24) |
                                 ((uint32_t)src[1] << 16) |
                                 ((uint32_t)src[2] << 8) | src[3];
-                    longbuff2 = longbuff1;
                 }
                 else
                 {
                     longbuff1 = ((uint32_t)src[3] << 24) |
                                 ((uint32_t)src[2] << 16) |
                                 ((uint32_t)src[1] << 8) | src[0];
-                    longbuff2 = longbuff1;
                 }
-                buff3 = ((uint64_t)longbuff1 << 32) | longbuff2;
+                /* A sample can start 7 bits into src[0] and be 31 bits long,
+                 * so it can end in src[4]: read that byte only when it does. */
+                buff3 = (uint64_t)longbuff1 << 32;
+                if (little_endian && (src_bit + bps > 32))
+                {
+                    buff3 |= (uint64_t)src[4] << 24;
+                }
                 buff1 = (buff3 & matchbits) << (src_bit);
 
                 /* If we have a full buffer's worth, write it out */
@@ -6728,7 +6740,7 @@ static int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out,
     uint32_t src_rowsize, dst_rowsize, bit_offset, src_offset;
     uint32_t src_byte = 0, src_bit = 0;
     uint32_t row, col;
-    uint32_t longbuff1 = 0, longbuff2 = 0;
+    uint32_t longbuff1 = 0;
     uint64_t maskbits = 0, matchbits = 0;
     uint64_t buff1 = 0, buff2 = 0, buff3 = 0;
     uint8_t bytebuff1 = 0, bytebuff2 = 0, bytebuff3 = 0, bytebuff4 = 0;
@@ -6802,17 +6814,21 @@ static int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out,
                     longbuff1 =
                         (((uint32_t)src[0] << 24) | ((uint32_t)src[1] << 16) |
                          ((uint32_t)src[2] << 8) | src[3]);
-                    longbuff2 = longbuff1;
                 }
                 else
                 {
                     longbuff1 =
                         (((uint32_t)src[3] << 24) | ((uint32_t)src[2] << 16) |
                          ((uint32_t)src[1] << 8) | src[0]);
-                    longbuff2 = longbuff1;
                 }
 
-                buff3 = ((uint64_t)longbuff1 << 32) | longbuff2;
+                /* A sample can start 7 bits into src[0] and be 31 bits long,
+                 * so it can end in src[4]: read that byte only when it does. */
+                buff3 = (uint64_t)longbuff1 << 32;
+                if (little_endian && (src_bit + bps > 32))
+                {
+                    buff3 |= (uint64_t)src[4] << 24;
+                }
                 buff1 = (buff3 & matchbits) << (src_bit);
 
                 /* If we have a full buffer's worth, write it out */
@@ -12033,7 +12049,7 @@ static int rotateContigSamples32bits(uint16_t rotation, uint16_t spp,
     /* int    bytes_per_sample, bytes_per_pixel; */
     uint32_t row, rowsize, bit_offset;
     uint32_t src_byte, src_bit;
-    uint32_t longbuff1 = 0, longbuff2 = 0;
+    uint32_t longbuff1 = 0;
     uint64_t maskbits = 0, matchbits = 0;
     uint64_t buff1 = 0, buff2 = 0, buff3 = 0;
     uint8_t bytebuff1 = 0, bytebuff2 = 0, bytebuff3 = 0, bytebuff4 = 0;
@@ -12104,17 +12120,21 @@ static int rotateContigSamples32bits(uint16_t rotation, uint16_t spp,
                 longbuff1 = ((uint32_t)next[0] << 24) |
                             ((uint32_t)next[1] << 16) |
                             ((uint32_t)next[2] << 8) | (uint32_t)next[3];
-                longbuff2 = longbuff1;
             }
             else
             {
                 longbuff1 = ((uint32_t)next[3] << 24) |
                             ((uint32_t)next[2] << 16) |
                             ((uint32_t)next[1] << 8) | (uint32_t)next[0];
-                longbuff2 = longbuff1;
             }
 
-            buff3 = ((uint64_t)longbuff1 << 32) | longbuff2;
+            /* A sample can start 7 bits into next[0] and be 31 bits long,
+             * so it can end in next[4]: read that byte only when it does. */
+            buff3 = (uint64_t)longbuff1 << 32;
+            if (little_endian && (src_bit + bps > 32))
+            {
+                buff3 |= (uint64_t)next[4] << 24;
+            }
             buff1 = (buff3 & matchbits) << (src_bit);
 
             if (ready_bits < 32)
@@ -12869,7 +12889,7 @@ static int reverseSamples32bits(uint16_t spp, uint16_t bps, uint32_t width,
     uint32_t bit_offset;
     uint32_t src_byte = 0, high_bit = 0;
     uint32_t col;
-    uint32_t longbuff1 = 0, longbuff2 = 0;
+    uint32_t longbuff1 = 0;
     uint64_t mask_bits = 0, match_bits = 0;
     uint64_t buff1 = 0, buff2 = 0, buff3 = 0;
     uint8_t bytebuff1 = 0, bytebuff2 = 0, bytebuff3 = 0, bytebuff4 = 0;
@@ -12907,16 +12927,20 @@ static int reverseSamples32bits(uint16_t spp, uint16_t bps, uint32_t width,
                 longbuff1 = ((uint32_t)src[0] << 24) |
                             ((uint32_t)src[1] << 16) | ((uint32_t)src[2] << 8) |
                             (uint32_t)src[3];
-                longbuff2 = longbuff1;
             }
             else
             {
                 longbuff1 = ((uint32_t)src[3] << 24) |
                             ((uint32_t)src[2] << 16) | ((uint32_t)src[1] << 8) |
                             (uint32_t)src[0];
-                longbuff2 = longbuff1;
             }
-            buff3 = ((uint64_t)longbuff1 << 32) | longbuff2;
+            /* A sample can start 7 bits into src[0] and be 31 bits long,
+             * so it can end in src[4]: read that byte only when it does. */
+            buff3 = (uint64_t)longbuff1 << 32;
+            if (little_endian && (high_bit + bps > 32))
+            {
+                buff3 |= (uint64_t)src[4] << 24;
+            }
             buff1 = (buff3 & match_bits) << (high_bit);
 
             if (ready_bits < 32)

@@ -792,22 +792,34 @@ struct ShiftCase
 };
 
 /* With spp 3, bps 4 reaches the 24-bit routines (shift_width 2) and
- * bps 12 the 32-bit ones (shift_width 3); see rotateImage(). */
+ * bps 12 the 32-bit ones (shift_width 3); see rotateImage().  bps 29 also
+ * reaches the 32-bit ones (shift_width 5), with samples that start late
+ * enough in a byte to span five bytes. */
 constexpr ShiftCase kShiftCases[] = {
     {"r90_4", 4, PLANARCONFIG_CONTIG, false, {"-R", "90"}},
     {"r90_12", 12, PLANARCONFIG_CONTIG, false, {"-R", "90"}},
+    {"r90_29", 29, PLANARCONFIG_CONTIG, false, {"-R", "90"}},
     {"fliph_4", 4, PLANARCONFIG_CONTIG, false, {"-F", "horiz"}},
     {"fliph_12", 12, PLANARCONFIG_CONTIG, false, {"-F", "horiz"}},
+    {"fliph_29", 29, PLANARCONFIG_CONTIG, false, {"-F", "horiz"}},
     {"region_4", 4, PLANARCONFIG_CONTIG, false, {"-U", "px", "-z", "2,2,9,5"}},
     {"region_12",
      12,
      PLANARCONFIG_CONTIG,
      false,
      {"-U", "px", "-z", "2,2,9,5"}},
+    {"region_29",
+     29,
+     PLANARCONFIG_CONTIG,
+     false,
+     {"-U", "px", "-z", "2,2,9,5"}},
     {"sepout_4", 4, PLANARCONFIG_CONTIG, false, {"-p", "separate"}},
     {"sepout_12", 12, PLANARCONFIG_CONTIG, false, {"-p", "separate"}},
+    {"sepout_29", 29, PLANARCONFIG_CONTIG, false, {"-p", "separate"}},
     {"septiles_4", 4, PLANARCONFIG_SEPARATE, true, {"-s", "-p", "contig"}},
     {"septiles_12", 12, PLANARCONFIG_SEPARATE, true, {"-s", "-p", "contig"}},
+    {"septiles_29", 29, PLANARCONFIG_SEPARATE, true, {"-s", "-p", "contig"}},
+    {"sepstrips_29", 29, PLANARCONFIG_SEPARATE, false, {"-p", "contig"}},
 };
 
 SampleImage expectedFor(const ShiftCase &c, const SampleImage &src)
@@ -1126,12 +1138,12 @@ struct LeftCompositeCase
  * first region's width puts the splice mid-byte, so each case runs the
  * named shifted extractor with a nonzero shift:
  *   bps 1: 8-bit, shift 3;   bps 4: 16-bit, shift 4;
- *   bps 12: 24-bit, shift 4; bps 20: 32-bit, shift 4. */
+ *   bps 12: 24-bit, shift 4; bps 20: 32-bit, shift 4;
+ *   bps 29 and 31: 32-bit, shift 5 and 7, where the second region's
+ *   samples start late enough in a byte to span five bytes. */
 constexpr LeftCompositeCase kLeftCompositeCases[] = {
-    {"1b", 1, 0, 3, 8, 4},
-    {"4b", 4, 1, 1, 4, 2},
-    {"12b", 12, 1, 1, 4, 3},
-    {"20b", 20, 1, 1, 4, 3},
+    {"1b", 1, 0, 3, 8, 4},   {"4b", 4, 1, 1, 4, 2},   {"12b", 12, 1, 1, 4, 3},
+    {"20b", 20, 1, 1, 4, 3}, {"29b", 29, 0, 1, 1, 2}, {"31b", 31, 0, 1, 1, 3},
 };
 
 class TiffcropLeftComposite : public testing::TestWithParam<LeftCompositeCase>
