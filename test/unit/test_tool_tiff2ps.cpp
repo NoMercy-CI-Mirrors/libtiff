@@ -15,6 +15,8 @@
  */
 
 #include <algorithm>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -24,6 +26,7 @@
 #include <gtest/gtest.h>
 
 #include "tiff_image_compare.h"
+#include "tiffio.h"
 #include "tool_cli.h"
 #include "tool_runner.h"
 
@@ -137,6 +140,422 @@ INSTANTIATE_TEST_SUITE_P(
                     PsCase{"ps3", "-a -p -3", "o-tiff2ps-PS3.ps"},
                     PsCase{"eps1", "-e -1", "o-tiff2ps-EPS1.ps"}),
     psCaseName);
+
+/* ----------------------- ASCII85 encoding (#1148) --------------------- */
+
+/* The text after the first @p open and up to the following @p close. */
+std::string between(const std::string &s, const std::string &open,
+                    const std::string &close)
+{
+    const size_t start = s.find(open);
+    if (start == std::string::npos)
+    {
+        return std::string();
+    }
+    const size_t begin = start + open.size();
+    const size_t end = s.find(close, begin);
+    if (end == std::string::npos)
+    {
+        return std::string();
+    }
+    return s.substr(begin, end - begin);
+}
+
+/* Decode an ASCII85 stream: whitespace is ignored, 'z' is four zero
+ * bytes, and a final partial group is padded with 'u' and truncated. */
+std::vector<uint8_t> decodeAscii85(const std::string &text)
+{
+    std::vector<uint8_t> bytes;
+    std::string group;
+    auto emit = [&](const std::string &g, size_t keep)
+    {
+        uint32_t word = 0;
+        for (char c : g)
+        {
+            word = word * 85 + static_cast<uint32_t>(c - '!');
+        }
+        for (size_t b = 0; b < keep; b++)
+        {
+            bytes.push_back(static_cast<uint8_t>(word >> (24 - 8 * b)));
+        }
+    };
+    for (char c : text)
+    {
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r')
+        {
+            continue;
+        }
+        if (c == 'z' && group.empty())
+        {
+            bytes.insert(bytes.end(), 4, 0);
+            continue;
+        }
+        group.push_back(c);
+        if (group.size() == 5)
+        {
+            emit(group, 4);
+            group.clear();
+        }
+    }
+    if (!group.empty())
+    {
+        const size_t keep = group.size() - 1;
+        group.resize(5, 'u');
+        emit(group, keep);
+    }
+    return bytes;
+}
+
+/* The colour map bytes tiff2ps emits: 16-bit entries are scaled as its
+ * CVT() does when any entry is 256 or more, else taken as they are. */
+std::vector<uint8_t> expectedColormapBytes(const std::string &path)
+{
+    std::vector<uint8_t> bytes;
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return bytes;
+    }
+    uint16_t bps = 0;
+    uint16_t *r = nullptr;
+    uint16_t *g = nullptr;
+    uint16_t *b = nullptr;
+    if (TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bps) == 1 &&
+        TIFFGetField(tif, TIFFTAG_COLORMAP, &r, &g, &b) == 1)
+    {
+        const int colours = 1 << bps;
+        bool wide = false;
+        for (int i = 0; i < colours && !wide; i++)
+        {
+            wide = r[i] >= 256 || g[i] >= 256 || b[i] >= 256;
+        }
+        auto cvt = [wide](uint16_t v) -> uint8_t
+        { return static_cast<uint8_t>(wide ? (v * 255) / 65535 : v); };
+        for (int i = 0; i < colours; i++)
+        {
+            bytes.push_back(cvt(r[i]));
+            bytes.push_back(cvt(g[i]));
+            bytes.push_back(cvt(b[i]));
+        }
+    }
+    TIFFClose(tif);
+    return bytes;
+}
+
+TEST(Tiff2PsAscii85, PaletteColormapRoundTrips)
+{
+    const std::string src = imagePath("palette-1c-8b.tiff");
+    ToolResult r = runTool("tiff2ps", {"-2", src});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    const std::vector<uint8_t> got =
+        decodeAscii85(between(r.output, "[ /Indexed /DeviceRGB 255\n<~", "~>"));
+    ASSERT_EQ(got.size(), 768u);
+    EXPECT_EQ(got, expectedColormapBytes(src));
+}
+
+/* --------------------- colour sample counts (#743) -------------------- */
+
+/* Write one row of 8-bit contiguous RGB data with one associated-alpha
+ * extra sample declared; @p spp counts all samples per pixel. */
+bool writeRgbExtra(const std::string &path, uint16_t spp,
+                   const std::vector<uint8_t> &pixels, uint32_t width)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return false;
+    }
+    const uint16_t extra[] = {EXTRASAMPLE_ASSOCALPHA};
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, spp);
+    TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, extra);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
+    const bool ok =
+        TIFFWriteScanline(tif, const_cast<uint8_t *>(pixels.data()), 0, 0) == 1;
+    TIFFClose(tif);
+    return ok;
+}
+
+/* The #743 file shape: RGB with one alpha sample declared but only two
+ * colour samples left.  tiff2ps used to read "alpha" from the next
+ * pixel's red sample; it must reject the page like its other "Can not
+ * handle" cases (one rejected page leaves np == 0, so usage() exits 1). */
+TEST(Tiff2PsExtraSamples, RgbWithTooFewColourSamplesIsRejected)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string src = scratch.add("tool_tiff2ps_extra_short.tif");
+    std::vector<uint8_t> pixels(static_cast<size_t>(16) * 3);
+    for (size_t i = 0; i < pixels.size(); i++)
+    {
+        pixels[i] = static_cast<uint8_t>(i);
+    }
+    ASSERT_TRUE(writeRgbExtra(src, 3, pixels, 16));
+
+    for (const std::vector<std::string> &args :
+         {std::vector<std::string>{src}, std::vector<std::string>{"-2", src}})
+    {
+        ToolResult r = runTool("tiff2ps", args);
+        EXPECT_EQ(r.exitCode, 1) << r.errors;
+        EXPECT_NE(r.errors.find("colour samples"), std::string::npos)
+            << r.errors;
+        EXPECT_EQ(r.output.find("colorimage"), std::string::npos);
+    }
+}
+
+/* A true RGBA image must still be matted against white. */
+TEST(Tiff2PsExtraSamples, RgbaIsMattedAgainstWhite)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string src = scratch.add("tool_tiff2ps_extra_rgba.tif");
+    ASSERT_TRUE(writeRgbExtra(src, 4, {0, 0, 0, 0, 10, 20, 30, 255}, 2));
+
+    ToolResult r = runTool("tiff2ps", {src});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    std::string squashed;
+    for (char c : r.output)
+    {
+        if (c != ' ' && c != '\t' && c != '\n' && c != '\r')
+        {
+            squashed.push_back(c);
+        }
+    }
+    EXPECT_NE(squashed.find("ffffff0a141e"), std::string::npos);
+}
+
+/* ---------------------- DSC header text (#853) ------------------------ */
+
+/* True when every line up to and including %%EndComments starts with
+ * '%', and %%EndComments is present. */
+bool dscHeaderIsAllComments(const std::string &ps)
+{
+    std::istringstream stream(ps);
+    std::string line;
+    while (std::getline(stream, line))
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        if (line.rfind("%%EndComments", 0) == 0)
+        {
+            return true;
+        }
+        if (line.empty() || line[0] != '%')
+        {
+            return false;
+        }
+    }
+    return false;
+}
+
+/* The first line starting with @p key. */
+std::string dscLine(const std::string &ps, const std::string &key)
+{
+    std::istringstream stream(ps);
+    std::string line;
+    while (std::getline(stream, line))
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        if (line.rfind(key, 0) == 0)
+        {
+            return line;
+        }
+    }
+    return std::string();
+}
+
+const char *const kDscImage = "minisblack-1c-8b.tiff";
+
+TEST(Tiff2PsDsc, TitleControlCharactersAreStripped)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", "a\nb\rc\td", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(dscHeaderIsAllComments(r.output));
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: abc\td");
+}
+
+TEST(Tiff2PsDsc, CreatorControlCharactersAreStripped)
+{
+    ToolResult r = runTool("tiff2ps", {"-C", "x\ny", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(dscHeaderIsAllComments(r.output));
+    EXPECT_EQ(dscLine(r.output, "%%Creator:"), "%%Creator: xy");
+}
+
+/* Plain text is written as is, delimiters and backslashes included. */
+TEST(Tiff2PsDsc, PrintableTitleIsPreserved)
+{
+    ToolResult r = runTool(
+        "tiff2ps", {"-t", "My title (1) %% a\\b", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: My title (1) %% a\\b");
+}
+
+TEST(Tiff2PsDsc, DefaultCreatorIsPlain)
+{
+    ToolResult r = runTool("tiff2ps", {imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Creator:"), "%%Creator: tiff2ps");
+}
+
+/* Text that would read as a string, or lose its leading or trailing
+ * blanks, is written as a parenthesised string with the delimiters and
+ * backslash escaped. */
+TEST(Tiff2PsDsc, LeadingParenthesisIsQuoted)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", "(draft) a\\b", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(dscHeaderIsAllComments(r.output));
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: (\\(draft\\) a\\\\b)");
+}
+
+TEST(Tiff2PsDsc, LeadingParenthesisAfterControlCharacterIsQuoted)
+{
+    ToolResult r = runTool("tiff2ps", {"-C", "\n(x", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Creator:"), "%%Creator: (\\(x)");
+}
+
+TEST(Tiff2PsDsc, SurroundingBlanksAreQuoted)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", " a", "-C", "b\t", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: ( a)");
+    EXPECT_EQ(dscLine(r.output, "%%Creator:"), "%%Creator: (b\t)");
+}
+
+TEST(Tiff2PsDsc, EmptyTitleIsQuoted)
+{
+    ToolResult r = runTool("tiff2ps", {"-t", "\r", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: ()");
+}
+
+TEST(Tiff2PsDsc, Utf8TitleIsPreserved)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", "caf\xc3\xa9", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(dscHeaderIsAllComments(r.output));
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: caf\xc3\xa9");
+    EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
+              "%%DocumentData: Clean8Bit");
+}
+
+TEST(Tiff2PsDsc, AsciiHeaderStaysClean7Bit)
+{
+    ToolResult r = runTool("tiff2ps", {"-t", "plain", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
+              "%%DocumentData: Clean7Bit");
+}
+
+/* Truncation must not split a UTF-8 sequence: with 245 leading bytes
+ * only the first byte of a two-byte character would fit, so the whole
+ * character is dropped and the emitted line is pure ASCII. */
+TEST(Tiff2PsDsc, TruncationDropsSplitUtf8Sequence)
+{
+    ToolResult r = runTool("tiff2ps", {"-t", std::string(245, 'a') + "\xc3\xa9",
+                                       imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"),
+              std::string("%%Title: ") + std::string(245, 'a'));
+    EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
+              "%%DocumentData: Clean7Bit");
+}
+
+/* A two-byte character that just fits is kept whole. */
+TEST(Tiff2PsDsc, TruncationKeepsWholeUtf8Sequence)
+{
+    ToolResult r = runTool("tiff2ps", {"-t", std::string(244, 'a') + "\xc3\xa9",
+                                       imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"),
+              std::string("%%Title: ") + std::string(244, 'a') + "\xc3\xa9");
+    EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
+              "%%DocumentData: Clean8Bit");
+}
+
+/* When every 8-bit byte is truncated away, the emitted document is
+ * 7-bit clean and must say so. */
+TEST(Tiff2PsDsc, DroppedUtf8DoesNotForceClean8Bit)
+{
+    ToolResult r = runTool("tiff2ps", {"-t", std::string(246, 'a') + "\xc3\xa9",
+                                       imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"),
+              std::string("%%Title: ") + std::string(246, 'a'));
+    EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
+              "%%DocumentData: Clean7Bit");
+}
+
+TEST(Tiff2PsDsc, LongTitleIsTruncatedTo255)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", std::string(300, 'x'), imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    const std::string line = dscLine(r.output, "%%Title:");
+    EXPECT_EQ(line.size(), 255u);
+    EXPECT_EQ(line, std::string("%%Title: ") + std::string(246, 'x'));
+}
+
+/* A quoted line is capped at 255 characters too, and never splits an
+ * escape: 122 escaped parentheses fill it. */
+TEST(Tiff2PsDsc, LongQuotedTitleIsTruncatedTo255)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", std::string(300, '('), imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    std::string escaped;
+    for (int i = 0; i < 122; i++)
+    {
+        escaped += "\\(";
+    }
+    const std::string line = dscLine(r.output, "%%Title:");
+    EXPECT_EQ(line.size(), 255u);
+    EXPECT_EQ(line, "%%Title: (" + escaped + ")");
+}
+
+/* Truncation that would leave a trailing blank quotes the line, so the
+ * blank cannot be lost. */
+TEST(Tiff2PsDsc, TruncationToTrailingBlankIsQuoted)
+{
+    ToolResult r = runTool(
+        "tiff2ps", {"-t", std::string(245, 'a') + " b", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"),
+              std::string("%%Title: (") + std::string(244, 'a') + ")");
+}
+
+#ifndef _WIN32
+/* A newline in an argument survives quoteArgument() only on POSIX. */
+TEST(Tiff2PsDsc, FileNameControlCharactersAreStripped)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string src = scratch.add("tool_tiff2ps_dsc_a\nb.tif");
+    std::error_code ec;
+    std::filesystem::copy_file(imagePath(kDscImage), src,
+                               std::filesystem::copy_options::none, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    ToolResult r = runTool("tiff2ps", {src});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(dscHeaderIsAllComments(r.output));
+    EXPECT_EQ(dscLine(r.output, "%%Title:"),
+              "%%Title: tool_tiff2ps_dsc_ab.tif");
+}
+#endif
 
 } /* namespace */
 

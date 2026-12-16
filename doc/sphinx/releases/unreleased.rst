@@ -805,6 +805,51 @@ Bug fixes:
 * tiffdump: dump directories with no entries, instead of failing with "No space
   for TIFF directory"
 
+* tiffcrop: seed the shifted sub-byte sample extraction from the output's
+  pending bits instead of the raw source word, which could set stray bits
+  in the first samples of -z selections and composite regions
+  (:issue:`1180`)
+
+* tiffcrop: avoid undefined signed left shifts when packing 24- and 32-bit
+  groups of samples with the top bit set (:issue:`1106`)
+
+* tiffcrop: write JPEG-compressed YCbCr input converted to RGB as RGB,
+  without the YCbCr subsampling, positioning, coefficients and reference
+  black/white tags, when the output is not JPEG-compressed: the tile and
+  strip buffers were sized for subsampled data and overrun (:issue:`1144`)
+
+* tiffcrop: combine several -z regions of equal width (or length, for
+  -E left and right) instead of always rejecting them (:issue:`1170`)
+
+* tiffcrop: advance the 16-bit sub-byte packing buffer between trailing
+  flush bytes, which repeated the first byte whenever more than eight
+  bits were pending at the end of a line or region
+
+* tiffcrop: read the fifth byte of 26- to 31-bit samples that span five
+  bytes, instead of reusing the first byte, which changed the low bits of
+  such samples in region crops, composite -z selections, -R, -F and
+  planar-separate input (:issue:`1185`)
+
+* tiffcrop: read packed samples in file byte order on big-endian hosts,
+  where their bytes were reversed, corrupting mirroring, rotation, region
+  extraction, composites and planar-separate input for 1-bit and other
+  depths that are not a whole number of bytes (:issue:`1188`)
+
+* tiff2ps: avoid a signed integer overflow in the ASCII85 encoder for
+  bytes of 0x80 and above (:issue:`1148`)
+
+* tiff2ps: reject images with fewer colour samples than their photometric
+  interpretation needs, once extra samples are excluded, instead of
+  reading alpha from the next pixel (:issue:`743`)
+
+* tiff2ps: drop control characters from the %%Title and %%Creator header
+  comments, where they could end the comment line, and cap the lines at 255
+  characters; text that is empty, starts with a parenthesis or starts or
+  ends with a blank is written as a parenthesised DSC string.  8-bit text
+  passes through, truncation keeps UTF-8 characters whole, and
+  %%DocumentData declares Clean8Bit when 8-bit text was written
+  (:issue:`853`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 
