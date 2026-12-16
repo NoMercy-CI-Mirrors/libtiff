@@ -220,7 +220,8 @@ TEST_F(Jpeg2000, StripsAndRandomScanlines)
         ASSERT_EQ(TIFFReadScanline(tif.get(), pixels.data(), row, 0), 1) << row;
         for (size_t i = 0; i < 48; ++i)
         {
-            EXPECT_EQ(pixels[i], expectedRgb((row % 16) * 48 + i))
+            EXPECT_EQ(pixels[i],
+                      expectedRgb((static_cast<size_t>(row) % 16) * 48 + i))
                 << row << ", " << i;
         }
     }
@@ -434,7 +435,7 @@ TEST_F(Jpeg2000, LosslessSigned16BitScanlinesWithDynamicLength)
     {
         for (size_t i = 0; i < pixels.size(); ++i)
         {
-            pixels[i] = expectedGray((row * 4 + i) % 12);
+            pixels[i] = expectedGray((static_cast<size_t>(row) * 4 + i) % 12);
         }
         const auto expected = pixels;
         ASSERT_EQ(TIFFWriteScanline(tif.get(), pixels.data(), row, 0), 1)
@@ -450,7 +451,8 @@ TEST_F(Jpeg2000, LosslessSigned16BitScanlinesWithDynamicLength)
         ASSERT_EQ(TIFFReadScanline(tif.get(), pixels.data(), row, 0), 1) << row;
         for (size_t i = 0; i < pixels.size(); ++i)
         {
-            EXPECT_EQ(pixels[i], expectedGray((row * 4 + i) % 12));
+            EXPECT_EQ(pixels[i],
+                      expectedGray((static_cast<size_t>(row) * 4 + i) % 12));
         }
     }
 }
