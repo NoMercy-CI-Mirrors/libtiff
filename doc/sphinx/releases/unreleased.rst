@@ -864,6 +864,10 @@ Changes to contributed and unsupported tools
 * thumbnail: copy the WhitePoint tag to the copy of the original image
   (:issue:`1145`)
 
+* thumbnail: fix a signed integer overflow when scaling images close to 2^31
+  pixels wide or high, and fail when a strip cannot be read instead of
+  scaling a partly read image (:issue:`950`)
+
 * rgb2ycbcr, addtiffo, dbs, iptcutil, pds, ras2tiff, sgi2tiff, sgisv, ycbcr,
   tif2ras: check allocation failures (:issue:`872`)
 

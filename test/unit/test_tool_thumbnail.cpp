@@ -21,6 +21,7 @@
 
 #include <gtest/gtest.h>
 
+#include "raw_tiff.h"
 #include "tiff_image_compare.h"
 #include "tiffio.h"
 #include "tool_cli.h"
@@ -29,6 +30,7 @@
 using tifftest::directoryCount;
 using tifftest::failsWith;
 using tifftest::imagePath;
+using tifftest::RawTiff;
 using tifftest::runTool;
 using tifftest::ScratchFiles;
 using tifftest::showsUsage;
@@ -92,6 +94,14 @@ std::vector<uint8_t> scanlines(TIFF *tif)
         all.insert(all.end(), line.begin(), line.end());
     }
     return all;
+}
+
+/* Write the file that @p raw describes to @p path. */
+bool writeRawTiff(const std::string &path, const RawTiff &raw)
+{
+    const std::vector<uint8_t> &bytes = raw.bytes();
+    return tifftest::writeTextFile(path,
+                                   std::string(bytes.begin(), bytes.end()));
 }
 
 void runThumbnailOk(const std::vector<std::string> &args)
@@ -210,6 +220,51 @@ TEST(ThumbnailCli, NonBilevelInputIsReported)
     EXPECT_FALSE(tifftest::fileExists(out));
 }
 
+/* Issue #950: a strip that cannot be decoded is an error, not a thumbnail
+ * of a partly filled raster.  The second PackBits strip holds one row of
+ * its eight, so decoding it fails while copying its raw bytes to the
+ * SubIFD would succeed. */
+TEST(ThumbnailCli, UndecodableStripFailsWithoutOutput)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
+        GTEST_SKIP() << "PackBits support is not configured";
+    }
+    ScratchFiles scratch;
+    const std::string in = scratch.add("tool_thumbnail_bad_strip_in.tif");
+    const std::string out = scratch.add("tool_thumbnail_bad_strip_out.tif");
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    /* 0xf9 repeats the next byte eight times: one 64-pixel row. */
+    std::vector<uint8_t> full;
+    for (int row = 0; row < 8; row++)
+    {
+        full.push_back(0xf9);
+        full.push_back(0xaa);
+    }
+    const std::vector<uint8_t> shortStrip = {0xf9, 0xaa};
+    const uint32_t offset0 =
+        static_cast<uint32_t>(raw.addData(full.data(), full.size()));
+    const uint32_t offset1 = static_cast<uint32_t>(
+        raw.addData(shortStrip.data(), shortStrip.size()));
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {64}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {16}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {1}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_PACKBITS}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISWHITE}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {offset0, offset1}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {8}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS,
+                      {static_cast<uint32_t>(full.size()),
+                       static_cast<uint32_t>(shortStrip.size())}),
+    });
+    ASSERT_TRUE(writeRawTiff(in, raw));
+    EXPECT_TRUE(
+        failsWith(runTool("thumbnail", {in, out}), 1, "Not enough data"));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
 TEST(ThumbnailCli, SuccessIsQuiet)
 {
     ScratchFiles scratch;
@@ -302,6 +357,70 @@ TEST(ThumbnailConvert, SolidBlackIsUniformForWideWindows)
 {
     /* One window covering more than 255 whole bytes. */
     expectSolidBlackIsUniform(3000, 50, 1, 10);
+}
+
+/* Issue #950: the horizontal scaling error term overflowed int for
+ * widths close to 2^31.  A 2147483647 x 1 page, black on the left half and
+ * white on the right, must give a thumbnail that is black on the left and
+ * white on the right.  thumbnail allocates a 256 MiB raster for this page
+ * (watch this test on 32-bit hosts); the input's PackBits strip is only
+ * 4 MiB. */
+TEST(ThumbnailConvert, WidestImageScalesAcrossTheWholeWidth)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
+        GTEST_SKIP() << "PackBits support is not configured";
+    }
+    ScratchFiles scratch;
+    const std::string in = scratch.add("tool_thumbnail_widest_in.tif");
+    const std::string out = scratch.add("tool_thumbnail_widest_out.tif");
+    const uint32_t width = 2147483647U;
+    /* (width + 7) / 8 = 268435456 bytes: 134217728 of black (0xff, 1 is
+     * black in min-is-white) then 134217728 of white, as PackBits runs of
+     * 128 bytes. */
+    const size_t runs = 134217728U / 128U;
+    std::vector<uint8_t> strip;
+    strip.reserve(runs * 4);
+    for (const uint8_t value : {uint8_t{0xff}, uint8_t{0x00}})
+    {
+        for (size_t i = 0; i < runs; i++)
+        {
+            strip.push_back(0x81); /* repeat the next byte 128 times */
+            strip.push_back(value);
+        }
+    }
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint32_t offset =
+        static_cast<uint32_t>(raw.addData(strip.data(), strip.size()));
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {width}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {1}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_PACKBITS}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISWHITE}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {offset}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS,
+                      {static_cast<uint32_t>(strip.size())}),
+    });
+    ASSERT_TRUE(writeRawTiff(in, raw));
+    runThumbnailOk({"-w", "40000", "-h", "1", in, out});
+
+    TIFF *tif = TIFFOpen(out.c_str(), "r");
+    ASSERT_NE(tif, nullptr);
+    const std::vector<uint8_t> pixels = scanlines(tif);
+    TIFFClose(tif);
+    ASSERT_EQ(pixels.size(), 40000u);
+    for (size_t x = 0; x < 19990; x++)
+    {
+        ASSERT_EQ(pixels[x], 255) << "x " << x;
+    }
+    EXPECT_NE(pixels[39999], 255);
+    for (size_t x = 20010; x < 40000; x++)
+    {
+        ASSERT_EQ(pixels[x], pixels[39999]) << "x " << x;
+    }
 }
 
 TEST(ThumbnailConvert, DefaultThumbnailIs216By274Grey)
