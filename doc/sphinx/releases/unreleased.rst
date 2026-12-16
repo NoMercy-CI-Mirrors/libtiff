@@ -873,6 +873,12 @@ Bug fixes:
   them to RGB also reordered their pixels, so they came out mirrored or
   upside down for orientations other than 1 and 5 (:issue:`1198`)
 
+* tiff2pdf: convert old-style JPEG (OJPEG) images by decoding them.  Passing
+  their data through, which tiff2pdf attempted instead, has failed for every
+  such image since libtiff 3.9.0, as the JPEG table tags hold file offsets
+  rather than the tables.  Without ``-j`` or ``-z`` the output is
+  uncompressed (:issue:`1146`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

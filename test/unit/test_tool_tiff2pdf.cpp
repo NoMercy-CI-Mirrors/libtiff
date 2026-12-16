@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <optional>
 #include <sstream>
@@ -41,12 +42,14 @@
 #include "tiffio.h"
 #include "tool_cli.h"
 #include "tool_runner.h"
+#include "tool_test_images.h"
 
 using tifftest::DecodedImage;
 using tifftest::decodeRGBA;
 using tifftest::imagePath;
 using tifftest::runTool;
 using tifftest::runToolRaw;
+using tifftest::ToolImage;
 using tifftest::ToolResult;
 
 namespace
@@ -1283,6 +1286,289 @@ TEST(Tiff2PdfDeflatePassthrough, RgbStripStillPassesThrough)
     ASSERT_FALSE(raw.empty());
     EXPECT_EQ(streams[0].compare(0, raw.size(), raw), 0)
         << "the strip is not passed through";
+}
+
+/* ------------------------- old-style JPEG ---------------------------- */
+
+std::string imageTestName(const testing::TestParamInfo<ToolImage> &info)
+{
+    std::string name = info.param.name;
+    for (char &c : name)
+    {
+        if (c == '.' || c == '-')
+        {
+            c = '_';
+        }
+    }
+    return name;
+}
+
+class Tiff2PdfOjpeg : public testing::TestWithParam<ToolImage>
+{
+};
+
+/* tiff2pdf passed OJPEG data through by default, and that failed for
+ * every image with "Bad JPEGQTables field" (#1146).  The image is now
+ * decoded: the default output is uncompressed RGB, which must be the
+ * RGBA rendering of the source. */
+TEST_P(Tiff2PdfOjpeg, DecodesToTheRgbaRenderingOfTheSource)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_OJPEG, "OJPEG");
+    tifftest::ScratchFiles scratch;
+    const std::string out =
+        scratch.add(std::string("tool_tiff2pdf_") + GetParam().name + ".pdf");
+    checkRgbConversion(imagePath(GetParam().name), out, {});
+}
+
+/* Fill @p layout for wrapJpegStream() from the SOF marker of the
+ * baseline JPEG stream @p d: its size, and the sampling of the first
+ * component as the YCbCr subsampling. */
+bool readJpegFrame(const unsigned char *d, size_t len, StripLayout &layout)
+{
+    for (size_t i = 2; i + 9 < len;)
+    {
+        if (d[i] != 0xff)
+        {
+            return false;
+        }
+        const unsigned char marker = d[i + 1];
+        const size_t seglen = (static_cast<size_t>(d[i + 2]) << 8) | d[i + 3];
+        if (marker == 0xc0 || marker == 0xc1)
+        {
+            if (seglen < 11 || i + 2 + seglen > len || d[i + 9] != 3)
+            {
+                return false;
+            }
+            layout.height = (static_cast<uint32_t>(d[i + 5]) << 8) | d[i + 6];
+            layout.width = (static_cast<uint32_t>(d[i + 7]) << 8) | d[i + 8];
+            layout.bps = 8;
+            layout.spp = 3;
+            layout.photometric = PHOTOMETRIC_YCBCR;
+            layout.planar = PLANARCONFIG_CONTIG;
+            layout.rowsPerStrip = layout.height;
+            layout.strips = 1;
+            layout.subsampling[0] = static_cast<uint16_t>(d[i + 11] >> 4);
+            layout.subsampling[1] = static_cast<uint16_t>(d[i + 11] & 0x0f);
+            return true;
+        }
+        if (marker == 0xda)
+        {
+            return false;
+        }
+        i += 2 + seglen;
+    }
+    return false;
+}
+
+/* Convert @p source with -j, which re-encodes the decoded data as one JPEG
+ * stream, and check that the stream is valid and decodes to the pixels of
+ * @p expectedSource.  @p prefix names the scratch files. */
+void checkJpegOutput(const std::string &source,
+                     const std::string &expectedSource,
+                     const std::string &prefix)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add(prefix + ".pdf");
+    const ToolResult result = runTool("tiff2pdf", {"-j", "-o", out, source});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_FALSE(result.signalled);
+    EXPECT_FALSE(tifftest::contains(result.errors, "JPEGQTables"))
+        << result.errors;
+
+    const std::string pdf = slurpFile(out);
+    size_t start = 0;
+    size_t length = 0;
+    ASSERT_TRUE(findJpegInPdf(pdf, start, length));
+    const auto *jpeg =
+        reinterpret_cast<const unsigned char *>(pdf.data()) + start;
+    EXPECT_TRUE(checkJpegStructure(jpeg, length, 1, false));
+
+    /* The stream must decode to the source's pixels, within the loss of
+     * a JPEG re-encoding.  Converting packed subsampled data as if it
+     * were pixels (partial right-edge tiles) or dropping the source's
+     * ReferenceBlackWhite shows as a much larger mean difference. */
+    StripLayout layout;
+    ASSERT_TRUE(readJpegFrame(jpeg, length, layout));
+    const std::string wrapped = scratch.add(prefix + "-wrapped.tiff");
+    ASSERT_TRUE(wrapJpegStream(wrapped, layout, jpeg, length));
+    std::string error;
+    const std::optional<DecodedImage> expected =
+        decodeRGBA(expectedSource, 0, &error);
+    ASSERT_TRUE(expected.has_value()) << error;
+    const std::optional<DecodedImage> actual = decodeRGBA(wrapped, 0, &error);
+    ASSERT_TRUE(actual.has_value()) << error;
+    ASSERT_EQ(actual->width, expected->width);
+    ASSERT_EQ(actual->height, expected->height);
+    uint64_t total = 0;
+    for (size_t i = 0; i < expected->pixels.size(); i++)
+    {
+        const uint32_t a = expected->pixels[i];
+        const uint32_t b = actual->pixels[i];
+        total += static_cast<uint64_t>(std::abs(static_cast<int>(TIFFGetR(a)) -
+                                                static_cast<int>(TIFFGetR(b))) +
+                                       std::abs(static_cast<int>(TIFFGetG(a)) -
+                                                static_cast<int>(TIFFGetG(b))) +
+                                       std::abs(static_cast<int>(TIFFGetB(a)) -
+                                                static_cast<int>(TIFFGetB(b))));
+    }
+    const double mean = static_cast<double>(total) /
+                        (3.0 * static_cast<double>(expected->pixels.size()));
+    EXPECT_LE(mean, 4.0) << "mean channel difference from the source";
+}
+
+/* -j re-encodes the decoded data as one JPEG stream. */
+TEST_P(Tiff2PdfOjpeg, JpegOutputIsAValidJpegStream)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_OJPEG, "OJPEG");
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    const std::string source = imagePath(GetParam().name);
+    checkJpegOutput(source, source,
+                    std::string("tool_tiff2pdf_j_") + GetParam().name);
+}
+
+INSTANTIATE_TEST_SUITE_P(Images, Tiff2PdfOjpeg,
+                         testing::ValuesIn(tifftest::kOjpegImages),
+                         imageTestName);
+
+/* Set the Orientation of the classic TIFF file @p path to @p orientation,
+ * by rewriting the value of the entry in its first directory in place:
+ * tiffset cannot rewrite an OJPEG directory, as libtiff cannot write its
+ * JPEGInterchangeFormat tags. */
+testing::AssertionResult setOrientationInPlace(const std::string &path,
+                                               uint16_t orientation)
+{
+    std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+    unsigned char header[8] = {};
+    file.read(reinterpret_cast<char *>(header), sizeof(header));
+    if (!file.good() || (header[0] != 'I' && header[0] != 'M'))
+    {
+        return testing::AssertionFailure() << path << " is not a TIFF file";
+    }
+    const bool big = header[0] == 'M';
+    const auto get16 = [big](const unsigned char *p)
+    {
+        return static_cast<uint16_t>(big ? (p[0] << 8) | p[1]
+                                         : (p[1] << 8) | p[0]);
+    };
+    const auto get32 = [big](const unsigned char *p)
+    {
+        return big ? (static_cast<uint32_t>(p[0]) << 24) |
+                         (static_cast<uint32_t>(p[1]) << 16) |
+                         (static_cast<uint32_t>(p[2]) << 8) | p[3]
+                   : (static_cast<uint32_t>(p[3]) << 24) |
+                         (static_cast<uint32_t>(p[2]) << 16) |
+                         (static_cast<uint32_t>(p[1]) << 8) | p[0];
+    };
+    if (get16(header + 2) != 42)
+    {
+        return testing::AssertionFailure() << path << " is not classic TIFF";
+    }
+    const uint32_t ifd = get32(header + 4);
+    unsigned char countBytes[2] = {};
+    file.seekg(ifd);
+    file.read(reinterpret_cast<char *>(countBytes), sizeof(countBytes));
+    const uint16_t count = get16(countBytes);
+    for (uint16_t i = 0; file.good() && i < count; i++)
+    {
+        unsigned char entry[12] = {};
+        file.read(reinterpret_cast<char *>(entry), sizeof(entry));
+        if (get16(entry) != TIFFTAG_ORIENTATION)
+        {
+            continue;
+        }
+        if (get16(entry + 2) != TIFF_SHORT || get32(entry + 4) != 1)
+        {
+            return testing::AssertionFailure()
+                   << path << " has an unexpected Orientation entry";
+        }
+        const unsigned char value[2] = {
+            static_cast<unsigned char>(big ? orientation >> 8
+                                           : orientation & 0xff),
+            static_cast<unsigned char>(big ? orientation & 0xff
+                                           : orientation >> 8)};
+        file.seekp(static_cast<std::streamoff>(ifd) + 2 +
+                   static_cast<std::streamoff>(i) * 12 + 8);
+        file.write(reinterpret_cast<const char *>(value), sizeof(value));
+        return file.good()
+                   ? testing::AssertionSuccess()
+                   : testing::AssertionFailure() << "cannot write " << path;
+    }
+    return testing::AssertionFailure() << path << " has no Orientation entry";
+}
+
+/* An OJPEG image (2x1 subsampled, in strips) with Orientation
+ * GetParam(): one of each flip class, H, V, transpose and H, transpose
+ * and V. */
+class Tiff2PdfOjpegOrientation : public testing::TestWithParam<uint16_t>
+{
+  protected:
+    static constexpr const char *kImage =
+        "ojpeg_chewey_subsamp21_multi_strip.tiff";
+
+    /* Copy kImage to @p path with Orientation GetParam(). */
+    testing::AssertionResult writeOriented(const std::string &path) const
+    {
+        std::error_code ec;
+        std::filesystem::copy_file(
+            imagePath(kImage), path,
+            std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec)
+        {
+            return testing::AssertionFailure()
+                   << "cannot copy " << kImage << ": " << ec.message();
+        }
+        return setOrientationInPlace(path, GetParam());
+    }
+};
+
+/* OJPEG is decoded since !1200, and so took the untiled conversion that
+ * applied the orientation twice (#1198). */
+TEST_P(Tiff2PdfOjpegOrientation, DefaultOutputIsInFileOrder)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_OJPEG, "OJPEG");
+    tifftest::ScratchFiles scratch;
+    const std::string prefix =
+        "tool_tiff2pdf_ojpeg_o" + std::to_string(GetParam());
+    const std::string in = scratch.add(prefix + ".tiff");
+    const std::string out = scratch.add(prefix + ".pdf");
+    ASSERT_TRUE(writeOriented(in));
+    checkRgbConversion(in, out, {}, imagePath(kImage));
+    checkPlacedLikeRgb(scratch, in, out, prefix);
+}
+
+/* -j re-encodes from the same conversion. */
+TEST_P(Tiff2PdfOjpegOrientation, JpegOutputIsInFileOrder)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_OJPEG, "OJPEG");
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    tifftest::ScratchFiles scratch;
+    const std::string prefix =
+        "tool_tiff2pdf_ojpeg_j_o" + std::to_string(GetParam());
+    const std::string in = scratch.add(prefix + ".tiff");
+    ASSERT_TRUE(writeOriented(in));
+    checkJpegOutput(in, imagePath(kImage), prefix);
+}
+
+INSTANTIATE_TEST_SUITE_P(Orientations, Tiff2PdfOjpegOrientation,
+                         testing::Values<uint16_t>(2, 4, 6, 8),
+                         orientationTestName);
+
+/* OJPEG with separate planes stays refused, without reaching the
+ * decoder. */
+TEST(Tiff2PdfOjpegSeparate, SeparatePlanesFailCleanly)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_OJPEG, "OJPEG");
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiff2pdf_ojpeg_separate.pdf");
+    const ToolResult result = runTool(
+        "tiff2pdf",
+        {"-o", out, imagePath("ojpeg_separate_planes_missing_sos.tiff")});
+    EXPECT_FALSE(result.signalled) << result.errors;
+    EXPECT_EQ(result.exitCode, 1) << result.errors;
+    EXPECT_TRUE(tifftest::contains(
+        result.errors,
+        "with OJPEG compression and separated planar configuration"))
+        << result.errors;
 }
 
 } /* namespace */
