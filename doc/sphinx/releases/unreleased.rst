@@ -865,6 +865,10 @@ Bug fixes:
   of the vertical subsampling to RGB, when the output is not JPEG-compressed,
   instead of failing to decode their last strip (:issue:`1146`)
 
+* tiff2pdf: convert tiled YCbCr images to RGB when the output is not
+  JPEG-compressed, instead of refusing them with "No support for YCbCr to RGB
+  in tile" (:issue:`1146`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

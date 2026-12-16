@@ -340,6 +340,7 @@ static int t2p_tile_is_right_edge(T2P_TILES, ttile_t);
 static int t2p_tile_is_bottom_edge(T2P_TILES, ttile_t);
 static tsize_t t2p_readwrite_pdf_image(T2P *, TIFF *, TIFF *);
 static tsize_t t2p_readwrite_pdf_image_tile(T2P *, TIFF *, TIFF *, ttile_t);
+static unsigned char *t2p_read_tile_ycbcr_to_rgb(T2P *, TIFF *, ttile_t);
 #ifdef OJPEG_SUPPORT
 static int t2p_process_ojpeg_tables(T2P *, TIFF *);
 #endif
@@ -3662,6 +3663,115 @@ dataready:
 }
 
 /*
+ * This function decodes tile @tile of a YCbCr image to RGB with the RGBA
+ * interface.  It returns a buffer holding the part of the tile inside the
+ * image, cropped at the right and bottom edges, in the row order of the
+ * file (the page applies the orientation), and sets t2p->tiff_datasize to
+ * its size.  It returns NULL on error.
+ */
+
+static unsigned char *t2p_read_tile_ycbcr_to_rgb(T2P *t2p, TIFF *input,
+                                                 ttile_t tile)
+{
+    const T2P_TILES *tiles = &t2p->tiff_tiles[t2p->pdf_page];
+    TIFFRGBAImage img;
+    char emsg[1024] = "";
+    uint64_t col64;
+    uint64_t row64;
+    uint32_t width;
+    uint32_t length;
+    uint64_t samplecount64;
+    uint64_t raster_size64;
+    tmsize_t raster_size;
+    uint32_t samplecount;
+    uint32_t *raster;
+
+    if (tiles->tiles_tilecountx == 0 || tiles->tiles_tilewidth == 0 ||
+        tiles->tiles_tilelength == 0)
+    {
+        TIFFError(TIFF2PDF_MODULE, "Invalid tile geometry in %s",
+                  TIFFFileName(input));
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+    col64 = (uint64_t)(tile % tiles->tiles_tilecountx) * tiles->tiles_tilewidth;
+    row64 =
+        (uint64_t)(tile / tiles->tiles_tilecountx) * tiles->tiles_tilelength;
+    if (col64 >= t2p->tiff_width || row64 >= t2p->tiff_length ||
+        col64 > INT_MAX || row64 > INT_MAX)
+    {
+        TIFFError(TIFF2PDF_MODULE, "Tile %" PRIu32 " is outside %s", tile,
+                  TIFFFileName(input));
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+    width = (uint32_t)TIFFmin(tiles->tiles_tilewidth,
+                              (uint64_t)t2p->tiff_width - col64);
+    length = (uint32_t)TIFFmin(tiles->tiles_tilelength,
+                               (uint64_t)t2p->tiff_length - row64);
+
+    samplecount64 =
+        _TIFFMultiply64(input, width, length, "RGBA tile raster size");
+    raster_size64 = _TIFFMultiply64(input, samplecount64, sizeof(uint32_t),
+                                    "RGBA tile raster size");
+    samplecount =
+        _TIFFCastUInt64ToUInt32(input, samplecount64, "tile sample count");
+    raster_size =
+        _TIFFCastUInt64ToSSize(input, raster_size64, "RGBA tile raster size");
+    if (samplecount == 0 || raster_size == 0)
+    {
+        TIFFError(TIFF2PDF_MODULE,
+                  "Integer overflow while allocating RGBA tile raster for %s",
+                  TIFFFileName(input));
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+    raster = (uint32_t *)_TIFFmalloc(raster_size);
+    if (raster == NULL)
+    {
+        TIFFError(TIFF2PDF_MODULE,
+                  "Can't allocate %" TIFF_SSIZE_FORMAT
+                  " bytes of memory for t2p_read_tile_ycbcr_to_rgb, %s",
+                  raster_size, TIFFFileName(input));
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+
+    /* Stop on a decoding error, as the tile is not decoded otherwise. */
+    if (!TIFFRGBAImageBegin(&img, input, 1, emsg))
+    {
+        TIFFError(TIFF2PDF_MODULE, "Can't convert %s to RGB: %s",
+                  TIFFFileName(input), emsg);
+        _TIFFfree(raster);
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+    img.req_orientation = img.orientation;
+    img.col_offset = (int)col64;
+    img.row_offset = (int)row64;
+    if (!TIFFRGBAImageGet(&img, raster, width, length))
+    {
+        TIFFRGBAImageEnd(&img);
+        TIFFError(TIFF2PDF_MODULE,
+                  "Can't convert tile %" PRIu32 " of %s to RGB", tile,
+                  TIFFFileName(input));
+        _TIFFfree(raster);
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+    TIFFRGBAImageEnd(&img);
+
+    t2p->tiff_datasize = t2p_sample_abgr_to_rgb((tdata_t)raster, samplecount);
+    if (t2p->tiff_datasize == 0)
+    {
+        _TIFFfree(raster);
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+    return (unsigned char *)raster;
+}
+
+/*
  * This function reads the raster image data from the input TIFF for an image
  * tile and writes the data to the output PDF XObject image dictionary stream
  * for the tile.  It returns the amount written or zero on error.
@@ -3998,6 +4108,15 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
             _TIFFfree(samplebuffer);
         }
 
+        if (t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB)
+        {
+            buffer = t2p_read_tile_ycbcr_to_rgb(t2p, input, tile);
+            if (buffer == NULL)
+            {
+                return (0);
+            }
+        }
+
         if (buffer == NULL)
         {
             buffer = (unsigned char *)_TIFFmalloc(t2p->tiff_datasize);
@@ -4068,16 +4187,6 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
                 t2p_sample_rgbaa_to_rgb((tdata_t)buffer, samplecount);
         }
 
-        if (t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB)
-        {
-            TIFFError(TIFF2PDF_MODULE,
-                      "No support for YCbCr to RGB in tile for %s",
-                      TIFFFileName(input));
-            _TIFFfree(buffer);
-            t2p->t2p_error = T2P_ERR_ERROR;
-            return (0);
-        }
-
         if (t2p->pdf_sample & T2P_SAMPLE_LAB_SIGNED_TO_UNSIGNED)
         {
             uint64_t samplecount64 = _TIFFMultiply64(
@@ -4100,7 +4209,9 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
         }
     }
 
-    if (t2p_tile_is_right_edge(t2p->tiff_tiles[t2p->pdf_page], tile) != 0)
+    /* t2p_read_tile_ycbcr_to_rgb() returns edge tiles already cropped. */
+    if (t2p_tile_is_right_edge(t2p->tiff_tiles[t2p->pdf_page], tile) != 0 &&
+        !(t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB))
     {
         if ((uint64_t)t2p->tiff_datasize <
             (uint64_t)TIFFTileRowSize(input) *
@@ -4130,7 +4241,11 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
     }
 
     t2p_disable(output);
-    TIFFSetField(output, TIFFTAG_PHOTOMETRIC, t2p->tiff_photometric);
+    /* A tile converted from YCbCr holds RGB, which is not subsampled. */
+    TIFFSetField(output, TIFFTAG_PHOTOMETRIC,
+                 (t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB)
+                     ? PHOTOMETRIC_RGB
+                     : t2p->tiff_photometric);
     TIFFSetField(output, TIFFTAG_BITSPERSAMPLE, t2p->tiff_bitspersample);
     TIFFSetField(output, TIFFTAG_SAMPLESPERPIXEL, t2p->tiff_samplesperpixel);
     if (t2p_tile_is_right_edge(t2p->tiff_tiles[t2p->pdf_page], tile) == 0)

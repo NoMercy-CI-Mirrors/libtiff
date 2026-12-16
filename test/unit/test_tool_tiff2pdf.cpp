@@ -693,6 +693,35 @@ void checkRgbConversion(const std::string &source, const std::string &pdfFile,
     EXPECT_TRUE(rgbStreamsMatch(pdf, *expected, tileWidth, tileLength));
 }
 
+/* Overwrite the first 16 bytes of strip or tile @p index of the TIFF file
+ * at @p path with zeros, so that a JPEG strip or tile loses its SOI marker
+ * and no longer decodes. */
+testing::AssertionResult corruptStrile(const std::string &path, uint32_t index)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return testing::AssertionFailure() << "cannot open " << path;
+    }
+    const uint64_t offset = TIFFGetStrileOffset(tif, index);
+    const uint64_t length = TIFFGetStrileByteCount(tif, index);
+    TIFFClose(tif);
+    if (offset == 0 || length < 16)
+    {
+        return testing::AssertionFailure()
+               << path << " has no strip or tile " << index;
+    }
+    std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+    file.seekp(static_cast<std::streamoff>(offset));
+    const std::string zeros(16, '\0');
+    file.write(zeros.data(), static_cast<std::streamsize>(zeros.size()));
+    if (!file.good())
+    {
+        return testing::AssertionFailure() << "cannot write " << path;
+    }
+    return testing::AssertionSuccess();
+}
+
 /* A subsampled YCbCr image whose length is not a multiple of the vertical
  * subsampling ends in a fractional block row.  tiff2pdf decoded the
  * strips into a buffer sized for whole rows before converting the image
@@ -710,6 +739,42 @@ TEST(Tiff2PdfYcbcrToRgb, OddLengthSubsampledStripsConvert)
     checkRgbConversion(in, out, {"-n"});
 }
 
+/* Tiled YCbCr images were refused with "No support for YCbCr to RGB in
+ * tile" (#1146).  The right and bottom tiles are partial. */
+TEST(Tiff2PdfYcbcrToRgb, TiledImageConverts)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_ycbcr_tiled.tiff");
+    const std::string out = scratch.add("tool_tiff2pdf_ycbcr_tiled.pdf");
+    /* 157x151 in 64x64 tiles, YCbCr subsampled 2x2 */
+    const ToolResult cp =
+        runTool("tiffcp", {"-c", "jpeg", "-t", "-w", "64", "-l", "64",
+                           imagePath("rgb-3c-8b.tiff"), in});
+    ASSERT_EQ(cp.exitCode, 0) << cp.errors;
+    checkRgbConversion(in, out, {"-n"});
+}
+
+/* A YCbCr tile that does not decode fails the conversion. */
+TEST(Tiff2PdfYcbcrToRgb, UndecodableTileFails)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_ycbcr_badtile.tiff");
+    const std::string out = scratch.add("tool_tiff2pdf_ycbcr_badtile.pdf");
+    const ToolResult cp =
+        runTool("tiffcp", {"-c", "jpeg", "-t", "-w", "64", "-l", "64",
+                           imagePath("rgb-3c-8b.tiff"), in});
+    ASSERT_EQ(cp.exitCode, 0) << cp.errors;
+    ASSERT_TRUE(corruptStrile(in, 4));
+
+    const ToolResult result = runTool("tiff2pdf", {"-n", "-o", out, in});
+    EXPECT_FALSE(result.signalled) << result.errors;
+    EXPECT_EQ(result.exitCode, 1) << result.errors;
+    EXPECT_TRUE(tifftest::contains(result.errors, "tiff2pdf:"))
+        << result.errors;
+}
+
 /* A YCbCr strip that does not decode still fails the conversion, rather
  * than leaving a hole in the image. */
 TEST(Tiff2PdfYcbcrToRgb, UndecodableStripFails)
@@ -721,22 +786,7 @@ TEST(Tiff2PdfYcbcrToRgb, UndecodableStripFails)
     const ToolResult cp = runTool(
         "tiffcp", {"-c", "jpeg", "-r", "16", imagePath("rgb-3c-8b.tiff"), in});
     ASSERT_EQ(cp.exitCode, 0) << cp.errors;
-
-    /* Overwrite the start of strip 1, SOI marker included. */
-    uint64_t offset = 0;
-    TIFF *tif = TIFFOpen(in.c_str(), "r");
-    ASSERT_NE(tif, nullptr);
-    offset = TIFFGetStrileOffset(tif, 1);
-    TIFFClose(tif);
-    ASSERT_NE(offset, 0u);
-    {
-        std::fstream file(in, std::ios::in | std::ios::out | std::ios::binary);
-        ASSERT_TRUE(file.is_open());
-        file.seekp(static_cast<std::streamoff>(offset));
-        const std::string zeros(16, '\0');
-        file.write(zeros.data(), static_cast<std::streamsize>(zeros.size()));
-        ASSERT_TRUE(file.good());
-    }
+    ASSERT_TRUE(corruptStrile(in, 1));
 
     const ToolResult result = runTool("tiff2pdf", {"-n", "-o", out, in});
     EXPECT_FALSE(result.signalled) << result.errors;
@@ -873,16 +923,111 @@ TEST(Tiff2PdfDeflateYcbcrJpeg, StripIsReencodedAsJpeg)
 }
 
 constexpr PackedYcbcr kPackedYcbcrImages[] = {
+    /* one full and three partial tiles (the review case of !1200) */
+    {"TiledMixedFullAndPartial", 25, 21, 16, 2, 2, COMPRESSION_ADOBE_DEFLATE},
+    /* full tiles only: passed through on master as well */
+    {"TiledAllFull", 32, 32, 16, 2, 2, COMPRESSION_ADOBE_DEFLATE},
+    {"TiledMixed21", 25, 21, 16, 2, 1, COMPRESSION_ADOBE_DEFLATE},
+    /* the right size, but YCbCr */
+    {"TiledNotSubsampled", 25, 21, 16, 1, 1, COMPRESSION_ADOBE_DEFLATE},
     {"StripSubsampled", 24, 20, 0, 2, 2, COMPRESSION_ADOBE_DEFLATE},
     /* a fractional block row at the bottom */
     {"StripOddSubsampled", 25, 21, 0, 2, 2, COMPRESSION_ADOBE_DEFLATE},
     {"StripNotSubsampled", 25, 21, 0, 1, 1, COMPRESSION_ADOBE_DEFLATE},
+    /* the other Deflate tag value */
+    {"DeflateTiledMixedFullAndPartial", 25, 21, 16, 2, 2, COMPRESSION_DEFLATE},
+    /* codecs that are never passed through take the same conversion */
+    {"LzwTiledMixedFullAndPartial", 25, 21, 16, 2, 2, COMPRESSION_LZW},
+    {"PackBitsTiledMixedFullAndPartial", 25, 21, 16, 2, 2,
+     COMPRESSION_PACKBITS},
 };
 
 INSTANTIATE_TEST_SUITE_P(Images, Tiff2PdfDeflateYcbcr,
                          testing::ValuesIn(kPackedYcbcrImages),
                          [](const testing::TestParamInfo<PackedYcbcr> &info)
                          { return std::string(info.param.name); });
+
+/* Inflate the zlib stream @p data, which must hold at least @p size bytes,
+ * by reading it back as the one strip of a Deflate TIFF written to
+ * @p path: the unit tests do not link zlib themselves. */
+std::optional<std::string> inflatePdfStream(const std::string &path,
+                                            const std::string &data,
+                                            uint32_t size)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return std::nullopt;
+    }
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, size);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_ADOBE_DEFLATE);
+    std::string raw = data;
+    const bool written =
+        TIFFWriteRawStrip(tif, 0, raw.data(),
+                          static_cast<tmsize_t>(raw.size())) >= 0;
+    TIFFClose(tif);
+    if (!written)
+    {
+        return std::nullopt;
+    }
+    tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return std::nullopt;
+    }
+    std::string inflated(size, '\0');
+    const tmsize_t read = TIFFReadEncodedStrip(tif, 0, inflated.data(),
+                                               static_cast<tmsize_t>(size));
+    TIFFClose(tif);
+    if (read != static_cast<tmsize_t>(size))
+    {
+        return std::nullopt;
+    }
+    return inflated;
+}
+
+/* With -z, the converted tiles are Deflate-compressed by tiff2pdf, and
+ * each must inflate to the RGB of its part of the image. */
+TEST(Tiff2PdfDeflateYcbcrZip, CompressedOutputInflatesToTheRgbaRendering)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
+    const PackedYcbcr &image = kPackedYcbcrImages[0];
+    const uint32_t tile = image.tile;
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_ycbcr_zip.tiff");
+    const std::string out = scratch.add("tool_tiff2pdf_ycbcr_zip.pdf");
+    const std::string wrapper = scratch.add("tool_tiff2pdf_ycbcr_zip-w.tiff");
+    ASSERT_TRUE(writePackedYcbcr(in, image));
+    const ToolResult result = runTool("tiff2pdf", {"-z", "-o", out, in});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+
+    const std::string pdf = slurpFile(out);
+    const std::vector<std::string> streams = imageStreams(pdf);
+    const uint32_t across = (image.width + tile - 1) / tile;
+    std::vector<std::string> tiles;
+    for (size_t t = 0; t < streams.size(); t++)
+    {
+        const uint32_t x0 = static_cast<uint32_t>(t % across) * tile;
+        const uint32_t y0 = static_cast<uint32_t>(t / across) * tile;
+        const uint32_t size = std::min(tile, image.width - x0) *
+                              std::min(tile, image.length - y0) * 3;
+        const std::optional<std::string> inflated =
+            inflatePdfStream(wrapper, streams[t], size);
+        ASSERT_TRUE(inflated.has_value())
+            << "image stream " << t << " does not inflate to " << size
+            << " bytes";
+        tiles.push_back(*inflated);
+    }
+    std::string error;
+    const std::optional<DecodedImage> expected = decodeRGBA(in, 0, &error);
+    ASSERT_TRUE(expected.has_value()) << error;
+    EXPECT_TRUE(rgbTilesMatch(tiles, *expected, tile, tile));
+}
 
 /* Read the raw data of strip or tile @p index of @p path. */
 std::string readRawStrile(const std::string &path, uint32_t index)
