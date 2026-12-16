@@ -54,6 +54,13 @@ Options
 
   Display any JPEG-related tags that are present.
 
+.. option:: -A size
+
+  Limit the total live memory tracked by libtiff's checked allocators for
+  each open TIFF, in MiB. The default is 0 (unlimited). This limit applies
+  in addition to -M and does not cover memory mappings, buffers allocated
+  directly by the tool, or other untracked allocations.
+
 .. option:: -M size
 
   Set the memory allocation limit in MiB.

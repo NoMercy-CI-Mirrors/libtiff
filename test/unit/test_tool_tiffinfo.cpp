@@ -1270,3 +1270,37 @@ TEST(TiffinfoReader, SubIfdChainsAreTraversed)
 }
 
 } // namespace
+
+TEST(TiffinfoCli, CumulatedAllocationLimit)
+{
+    const TempFile input("tool_tiffinfo_cumulated_allocation.tif");
+    constexpr uint32_t rows = 80000;
+    ASSERT_NO_FATAL_FAILURE(
+        writeGreyFile(input.path(), 1, rows, 1, std::vector<uint8_t>(rows, 7)));
+
+    const auto unrestricted = runTiffinfo({"-M", "1", input.path()});
+    ASSERT_EQ(unrestricted.exitCode, 0) << unrestricted.errors;
+
+    const auto limited = runTiffinfo({"-M", "1", "-A", "1", input.path()});
+    EXPECT_EQ(limited.exitCode, 1) << limited.errors;
+    EXPECT_NE(limited.errors.find("cumulated byte limit"), std::string::npos)
+        << limited.errors;
+
+    for (const char *budget : {"0", "4"})
+    {
+        const auto result =
+            runTiffinfo({"-M", "1", "-A", budget, input.path()});
+        EXPECT_EQ(result.exitCode, 0) << result.errors;
+    }
+}
+
+TEST(TiffinfoCli, RejectsInvalidCumulatedAllocationLimits)
+{
+    for (const char *budget : {"", "-1", "1x", "999999999999999999999999"})
+    {
+        const auto result = runTiffinfo({"-A", budget, "unused.tiff"});
+        EXPECT_EQ(result.exitCode, 1) << budget;
+        EXPECT_NE(result.errors.find("usage: tiffinfo"), std::string::npos)
+            << result.errors;
+    }
+}

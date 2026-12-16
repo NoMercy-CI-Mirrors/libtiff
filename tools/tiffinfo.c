@@ -61,6 +61,7 @@ static void tiffinfo(TIFF *, uint16_t, long, int);
 /* malloc size limit (in bytes)
  * disabled when set to 0 */
 static tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
+static tmsize_t maxCumulatedMalloc = 0;
 
 static void PrivateErrorHandler(const char *module, const char *fmt, va_list ap)
 {
@@ -100,7 +101,7 @@ int main(int argc, char *argv[])
     int more_letters = 0; /* letters remain in argv[arg_index] */
     int in_dirnum = 0;    /* the previous option was a digit of -# */
 
-    while ((c = getopt(argc, argv, "f:o:M:cdDjirswz0123456789hW")) != -1)
+    while ((c = getopt(argc, argv, "A:f:o:M:cdDjirswz0123456789hW")) != -1)
     {
         int continue_dirnum = in_dirnum;
 
@@ -177,6 +178,12 @@ int main(int argc, char *argv[])
             case 'i':
                 stoponerr = 0;
                 break;
+            case 'A':
+                if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxCumulatedMalloc))
+                {
+                    usage(EXIT_FAILURE);
+                }
+                break;
             case 'M':
                 if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
                 {
@@ -240,6 +247,7 @@ int main(int argc, char *argv[])
             break;
         }
         TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, maxCumulatedMalloc);
         TIFFOpenOptionsSetWarnAboutUnknownTags(opts, warn_about_unknown_tags);
         tif = TIFFOpenExt(argv[optind], chopstrips ? "rC" : "rc", opts);
         TIFFOpenOptionsFree(opts);
@@ -386,6 +394,7 @@ static const char usage_info[] =
     " -s		display strip offsets and byte counts\n"
     " -w		display raw data in words rather than bytes\n"
     " -z		enable strip chopping\n"
+    " -A size\tset the cumulative checked allocation limit per TIFF in MiB\n"
     " -M size	set the memory allocation limit in MiB. 0 to disable limit\n"
     " -#		set initial directory (first directory is # 0)\n"
     " -W		warn about unknown tags\n";
