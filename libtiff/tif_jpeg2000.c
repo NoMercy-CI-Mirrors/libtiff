@@ -234,6 +234,22 @@ static OPJ_BOOL JPEG2000SeekInput(OPJ_OFF_T position, void *user_data)
     return OPJ_TRUE;
 }
 
+/** @brief Measure an OpenJPEG diagnostic without trailing line endings.
+ *  @ingroup libtiff_private_jpeg2000
+ *  @param[in] message OpenJPEG diagnostic.
+ *  @return Length to pass as a printf string precision.
+ */
+static int JPEG2000DiagnosticLength(const char *message)
+{
+    size_t length = strlen(message);
+    while (length > 0 &&
+           (message[length - 1] == '\r' || message[length - 1] == '\n'))
+    {
+        --length;
+    }
+    return (int)TIFFmin(length, (size_t)INT_MAX);
+}
+
 /** @brief Relay an OpenJPEG diagnostic through the TIFF error handler.
  *  @ingroup libtiff_private_jpeg2000
  *  @param[in] message OpenJPEG diagnostic.
@@ -241,7 +257,8 @@ static OPJ_BOOL JPEG2000SeekInput(OPJ_OFF_T position, void *user_data)
  */
 static void JPEG2000Error(const char *message, void *user_data)
 {
-    TIFFErrorExtR((TIFF *)user_data, jpeg2000_module, "%s", message);
+    TIFFErrorExtR((TIFF *)user_data, jpeg2000_module, "%.*s",
+                  JPEG2000DiagnosticLength(message), message);
 }
 
 /** @brief Relay an OpenJPEG diagnostic through the TIFF warning handler.
@@ -251,7 +268,8 @@ static void JPEG2000Error(const char *message, void *user_data)
  */
 static void JPEG2000Warning(const char *message, void *user_data)
 {
-    TIFFWarningExtR((TIFF *)user_data, jpeg2000_module, "%s", message);
+    TIFFWarningExtR((TIFF *)user_data, jpeg2000_module, "%.*s",
+                    JPEG2000DiagnosticLength(message), message);
 }
 
 /** @brief Validate TIFF sample layout and select native-endian samples.

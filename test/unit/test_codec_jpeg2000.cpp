@@ -361,6 +361,15 @@ TEST_F(Jpeg2000, TruncatedStripFailsOnRetryAndNextStripDecodes)
     {
         EXPECT_EQ(TIFFReadScanline(tif.get(), row.data(), 0, 0), -1);
     }
+    ASSERT_FALSE(diag.errors().empty());
+    for (const auto *messages : {&diag.errors(), &diag.warnings()})
+    {
+        for (const auto &message : *messages)
+        {
+            EXPECT_FALSE(message.ends_with('\n') || message.ends_with('\r'))
+                << message;
+        }
+    }
     ASSERT_EQ(TIFFReadScanline(tif.get(), row.data(), 16, 0), 1);
     for (size_t i = 0; i < row.size(); ++i)
     {
