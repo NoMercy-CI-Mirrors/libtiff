@@ -354,6 +354,50 @@ TEST(ThumbnailConvert, OriginalImageIsCopiedToTheSubIfd)
     TIFFClose(result);
 }
 
+/* WhitePoint is copied to the copy of the original image in the SubIFD
+ * (#1145).  The thumbnail directory itself copies only a few ASCII tags,
+ * so it is not checked. */
+TEST(ThumbnailConvert, WhitePointIsCopiedToTheSubIfd)
+{
+    ScratchFiles scratch;
+    const std::string in = scratch.add("tool_thumbnail_whitepoint_in.tif");
+    const std::string out = scratch.add("tool_thumbnail_whitepoint_out.tif");
+    ASSERT_TRUE(
+        tifftest::copyWithWhitePoint(imagePath(kBilevel), in, 0.3127F, 0.329F));
+    float ex = 0.0F;
+    float ey = 0.0F;
+    {
+        TIFF *tif = TIFFOpen(in.c_str(), "r");
+        ASSERT_NE(tif, nullptr);
+        const bool found = tifftest::readWhitePoint(tif, ex, ey);
+        TIFFClose(tif);
+        ASSERT_TRUE(found);
+    }
+
+    runThumbnailOk({in, out});
+
+    TIFF *tif = TIFFOpen(out.c_str(), "r");
+    ASSERT_NE(tif, nullptr);
+    uint16_t count = 0;
+    toff_t *offsets = nullptr;
+    float x = 0.0F;
+    float y = 0.0F;
+    bool found = false;
+    if (TIFFGetField(tif, TIFFTAG_SUBIFD, &count, &offsets) == 1 &&
+        count == 1 && TIFFSetSubDirectory(tif, offsets[0]) == 1)
+    {
+        found = tifftest::readWhitePoint(tif, x, y);
+    }
+    else
+    {
+        ADD_FAILURE() << "no SubIFD holding the original image";
+    }
+    TIFFClose(tif);
+    ASSERT_TRUE(found);
+    EXPECT_EQ(x, ex);
+    EXPECT_EQ(y, ey);
+}
+
 TEST(ThumbnailConvert, OneThumbnailPerDirectory)
 {
     ScratchFiles scratch;

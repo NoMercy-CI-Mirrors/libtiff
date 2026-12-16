@@ -228,6 +228,55 @@ TEST(Tiff2BwOptions, CompressionOptionSetsTheTag)
     (void)std::remove(out.c_str());
 }
 
+/* ------------------------------- tags -------------------------------- */
+
+/* WhitePoint is copied with the value the input stores (#1145). */
+TEST(Tiff2BwTags, WhitePointIsCopied)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2bw_whitepoint_in.tif");
+    const std::string out = scratch.add("tool_tiff2bw_whitepoint_out.tif");
+    ASSERT_TRUE(tifftest::copyWithWhitePoint(imagePath("rgb-3c-8b.tiff"), in,
+                                             0.3127F, 0.329F));
+    float ex = 0.0F;
+    float ey = 0.0F;
+    {
+        TIFF *tif = TIFFOpen(in.c_str(), "r");
+        ASSERT_NE(tif, nullptr);
+        const bool found = tifftest::readWhitePoint(tif, ex, ey);
+        TIFFClose(tif);
+        ASSERT_TRUE(found);
+    }
+
+    runTiff2BwOk({in, out});
+
+    TIFF *tif = TIFFOpen(out.c_str(), "r");
+    ASSERT_NE(tif, nullptr);
+    float x = 0.0F;
+    float y = 0.0F;
+    const bool found = tifftest::readWhitePoint(tif, x, y);
+    TIFFClose(tif);
+    ASSERT_TRUE(found);
+    EXPECT_EQ(x, ex);
+    EXPECT_EQ(y, ey);
+}
+
+/* An input without WhitePoint gives an output without one. */
+TEST(Tiff2BwTags, NoWhitePointInInputGivesNone)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiff2bw_no_whitepoint_out.tif");
+
+    runTiff2BwOk({imagePath("rgb-3c-8b.tiff"), out});
+
+    TIFF *tif = TIFFOpen(out.c_str(), "r");
+    ASSERT_NE(tif, nullptr);
+    float x = 0.0F;
+    float y = 0.0F;
+    EXPECT_FALSE(tifftest::readWhitePoint(tif, x, y));
+    TIFFClose(tif);
+}
+
 } /* namespace */
 
 /* ---------------------- command-line argument tests ---------------------- */

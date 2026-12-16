@@ -850,10 +850,19 @@ Bug fixes:
   %%DocumentData declares Clean8Bit when 8-bit text was written
   (:issue:`853`)
 
+* tiff2bw, pal2rgb: copy the WhitePoint tag, which was always dropped
+  (:issue:`1145`)
+
+* tiffcp: keep the TransferFunction of images with extra samples, such as
+  greyscale with alpha, which was dropped with an error (:issue:`1149`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 
 * thumbnail: reject filter widths that overflow uint16_t
+
+* thumbnail: copy the WhitePoint tag to the copy of the original image
+  (:issue:`1145`)
 
 * rgb2ycbcr, addtiffo, dbs, iptcutil, pds, ras2tiff, sgi2tiff, sgisv, ycbcr,
   tif2ras: check allocation failures (:issue:`872`)
