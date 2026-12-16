@@ -70,10 +70,12 @@ Options
 
 .. option:: -o offset
 
-  Set the initial TIFF directory according to the specified file offset.
+  Display only the TIFF directory at the specified file offset.
   The file offset may be specified using the usual C-style syntax;
   i.e. a leading ``0x`` for hexadecimal and a leading ``0`` for octal.
   It is an error if no directory can be read at that offset.
+  An offset of ``0`` is ignored, and a directory number given as
+  :option:`-\<number>` takes precedence over this option.
 
 .. option:: -r
 
@@ -93,9 +95,9 @@ Options
 
   Enable strip chopping when reading image data.
 
-.. option:: -#
+.. option:: -<number>
 
-  Display only TIFF directory *#*, where the first directory is ``0``
+  Display only TIFF directory *number*, where the first directory is ``0``
   (for example, ``-2`` for the third directory).
   It is an error if the directory does not exist.
 

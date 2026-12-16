@@ -788,6 +788,10 @@ Bug fixes:
 
 * tiffgt: check the TIFFReadDirectory() return value (:issue:`883`)
 
+* tiffinfo: describe the -<number> and -o options in the usage text as
+  displaying only the directory selected, not as an option named -#
+  (:issue:`471`)
+
 * tiffgt: accept the documented -c and -r options, and document them and -f as
   having no effect, since tiffgt always uses a full colour window and runs in
   the foreground; remove the unimplemented c and r keys from the manual page

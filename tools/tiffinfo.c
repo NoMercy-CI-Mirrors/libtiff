@@ -398,14 +398,14 @@ static const char usage_info[] =
     " -f msb2lsb	force msb-to-lsb FillOrder for input\n"
     " -h		display this help and exit\n"
     " -j		show JPEG tables\n"
-    " -o offset	set initial directory offset\n"
+    " -o offset	display only the directory at offset\n"
     " -r		read/display raw image data instead of decoded data\n"
     " -s		display strip offsets and byte counts\n"
     " -w		display raw data in words rather than bytes\n"
     " -z		enable strip chopping\n"
     " -A size\tset the cumulative checked allocation limit per TIFF in MiB\n"
     " -M size	set the memory allocation limit in MiB. 0 to disable limit\n"
-    " -#		set initial directory (first directory is # 0)\n"
+    " -<number>	display only directory <number> (the first is 0)\n"
     " -W		warn about unknown tags\n";
 
 static void usage(int code)

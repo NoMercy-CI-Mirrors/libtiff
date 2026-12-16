@@ -298,6 +298,15 @@ TEST(TiffinfoUsage, HelpOptionPrintsUsageOnStdoutAndSucceeds)
                                  "allocation limit per TIFF in MiB"),
               std::string::npos)
         << result.output;
+    EXPECT_NE(result.output.find(" -<number>\tdisplay only directory <number> "
+                                 "(the first is 0)"),
+              std::string::npos)
+        << result.output;
+    EXPECT_EQ(result.output.find(" -#"), std::string::npos) << result.output;
+    EXPECT_NE(result.output.find(" -o offset\tdisplay only the directory at "
+                                 "offset"),
+              std::string::npos)
+        << result.output;
 }
 
 TEST(TiffinfoUsage, UnknownOptionFailsWithUsage)
