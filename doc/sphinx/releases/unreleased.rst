@@ -861,6 +861,10 @@ Bug fixes:
   and for subsampled images an image stream too short for its size
   (:issue:`1199`)
 
+* tiff2pdf: convert subsampled YCbCr images whose length is not a multiple
+  of the vertical subsampling to RGB, when the output is not JPEG-compressed,
+  instead of failing to decode their last strip (:issue:`1146`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

@@ -693,6 +693,58 @@ void checkRgbConversion(const std::string &source, const std::string &pdfFile,
     EXPECT_TRUE(rgbStreamsMatch(pdf, *expected, tileWidth, tileLength));
 }
 
+/* A subsampled YCbCr image whose length is not a multiple of the vertical
+ * subsampling ends in a fractional block row.  tiff2pdf decoded the
+ * strips into a buffer sized for whole rows before converting the image
+ * with the RGBA interface, and that failed (#1146). */
+TEST(Tiff2PdfYcbcrToRgb, OddLengthSubsampledStripsConvert)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_ycbcr_odd.tiff");
+    const std::string out = scratch.add("tool_tiff2pdf_ycbcr_odd.pdf");
+    /* 157x151, YCbCr subsampled 2x2 */
+    const ToolResult cp = runTool(
+        "tiffcp", {"-c", "jpeg", "-r", "16", imagePath("rgb-3c-8b.tiff"), in});
+    ASSERT_EQ(cp.exitCode, 0) << cp.errors;
+    checkRgbConversion(in, out, {"-n"});
+}
+
+/* A YCbCr strip that does not decode still fails the conversion, rather
+ * than leaving a hole in the image. */
+TEST(Tiff2PdfYcbcrToRgb, UndecodableStripFails)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_ycbcr_bad.tiff");
+    const std::string out = scratch.add("tool_tiff2pdf_ycbcr_bad.pdf");
+    const ToolResult cp = runTool(
+        "tiffcp", {"-c", "jpeg", "-r", "16", imagePath("rgb-3c-8b.tiff"), in});
+    ASSERT_EQ(cp.exitCode, 0) << cp.errors;
+
+    /* Overwrite the start of strip 1, SOI marker included. */
+    uint64_t offset = 0;
+    TIFF *tif = TIFFOpen(in.c_str(), "r");
+    ASSERT_NE(tif, nullptr);
+    offset = TIFFGetStrileOffset(tif, 1);
+    TIFFClose(tif);
+    ASSERT_NE(offset, 0u);
+    {
+        std::fstream file(in, std::ios::in | std::ios::out | std::ios::binary);
+        ASSERT_TRUE(file.is_open());
+        file.seekp(static_cast<std::streamoff>(offset));
+        const std::string zeros(16, '\0');
+        file.write(zeros.data(), static_cast<std::streamsize>(zeros.size()));
+        ASSERT_TRUE(file.good());
+    }
+
+    const ToolResult result = runTool("tiff2pdf", {"-n", "-o", out, in});
+    EXPECT_FALSE(result.signalled) << result.errors;
+    EXPECT_EQ(result.exitCode, 1) << result.errors;
+    EXPECT_TRUE(tifftest::contains(result.errors, "tiff2pdf:"))
+        << result.errors;
+}
+
 /* ------------------------ Deflate pass-through ------------------------ */
 
 /* A YCbCr image written by writePackedYcbcr(). */
