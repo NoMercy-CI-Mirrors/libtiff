@@ -484,7 +484,6 @@ static int jpegcolormode = -1; /* means YCbCr or to not convert */
 static uint16_t defcompression = (uint16_t)-1;
 static uint16_t defpredictor = (uint16_t)-1;
 static int pageNum = 0;
-static int little_endian = 1;
 static tmsize_t check_buffsize = 0;
 
 /* Functions adapted from tiffcp with additions or significant modifications */
@@ -3236,8 +3235,6 @@ int main(int argc, char *argv[])
 
     assert(NUM_BUFF_OVERSIZE_BYTES >= 3);
 
-    little_endian = *((unsigned char *)&little_endian) & '1';
-
     initImageData(&image);
     initCropMasks(&crop);
     initPageSetup(&page, sections, seg_buffs);
@@ -4256,14 +4253,7 @@ static int extractContigSamples16bits(uint8_t *in, uint8_t *out, uint32_t cols,
             src = in + src_byte;
             matchbits = (uint16_t)(maskbits << (16 - src_bit - bps));
 
-            if (little_endian)
-            {
-                buff1 = (uint16_t)((src[0] << 8) | src[1]);
-            }
-            else
-            {
-                buff1 = (uint16_t)((src[1] << 8) | src[0]);
-            }
+            buff1 = (uint16_t)((src[0] << 8) | src[1]);
 
             buff1 = (uint16_t)((buff1 & matchbits) << (src_bit));
             if (ready_bits < 8) /* add another bps bits to the buffer */
@@ -4376,37 +4366,18 @@ static int extractContigSamples24bits(uint8_t *in, uint8_t *out, uint32_t cols,
 
             src = in + src_byte;
             matchbits = maskbits << (32 - src_bit - bps);
-            if (little_endian)
+            buff1 = (uint32_t)src[0] << 24;
+            if (matchbits & 0x00ff0000)
             {
-                buff1 = (uint32_t)src[0] << 24;
-                if (matchbits & 0x00ff0000)
-                {
-                    buff1 |= (uint32_t)src[1] << 16;
-                }
-                if (matchbits & 0x0000ff00)
-                {
-                    buff1 |= (uint32_t)src[2] << 8;
-                }
-                if (matchbits & 0x000000ff)
-                {
-                    buff1 |= (uint32_t)src[3];
-                }
+                buff1 |= (uint32_t)src[1] << 16;
             }
-            else
+            if (matchbits & 0x0000ff00)
             {
-                buff1 = (uint32_t)src[0];
-                if (matchbits & 0x0000ff00)
-                {
-                    buff1 |= (uint32_t)(src[1] << 8);
-                }
-                if (matchbits & 0x00ff0000)
-                {
-                    buff1 |= (uint32_t)src[2] << 16;
-                }
-                if (matchbits & 0xff000000)
-                {
-                    buff1 |= (uint32_t)src[3] << 24;
-                }
+                buff1 |= (uint32_t)src[2] << 8;
+            }
+            if (matchbits & 0x000000ff)
+            {
+                buff1 |= (uint32_t)src[3];
             }
             buff1 = (buff1 & matchbits) << (src_bit);
 
@@ -4767,14 +4738,7 @@ static int extractContigSamplesShifted16bits(uint8_t *in, uint8_t *out,
 
             src = in + src_byte;
             matchbits = (uint16_t)(maskbits << (16 - src_bit - bps));
-            if (little_endian)
-            {
-                buff1 = (uint16_t)((src[0] << 8) | src[1]);
-            }
-            else
-            {
-                buff1 = (uint16_t)((src[1] << 8) | src[0]);
-            }
+            buff1 = (uint16_t)((src[0] << 8) | src[1]);
 
             if ((col == start) && (sindex == sample))
             {
@@ -4907,16 +4871,8 @@ static int extractContigSamplesShifted24bits(uint8_t *in, uint8_t *out,
 
             src = in + src_byte;
             matchbits = maskbits << (32 - src_bit - bps);
-            if (little_endian)
-            {
-                buff1 = (((uint32_t)src[0] << 24) | ((uint32_t)src[1] << 16) |
-                         ((uint32_t)src[2] << 8) | src[3]);
-            }
-            else
-            {
-                buff1 = (((uint32_t)src[3] << 24) | ((uint32_t)src[2] << 16) |
-                         ((uint32_t)src[1] << 8) | src[0]);
-            }
+            buff1 = (((uint32_t)src[0] << 24) | ((uint32_t)src[1] << 16) |
+                     ((uint32_t)src[2] << 8) | src[3]);
 
             if ((col == start) && (sindex == sample))
             {
@@ -5719,14 +5675,7 @@ static int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out,
                     }
                     src = in[s] + total_src_offset;
                 }
-                if (little_endian)
-                {
-                    buff1 = (uint16_t)((src[0] << 8) | src[1]);
-                }
-                else
-                {
-                    buff1 = (uint16_t)((src[1] << 8) | src[0]);
-                }
+                buff1 = (uint16_t)((src[0] << 8) | src[1]);
 
                 buff1 = (uint16_t)((buff1 & matchbits) << (src_bit));
 
@@ -5873,18 +5822,8 @@ static int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out,
                     }
                     src = in[s] + total_src_offset;
                 }
-                if (little_endian)
-                {
-                    buff1 = ((uint32_t)src[0] << 24) |
-                            ((uint32_t)src[1] << 16) | ((uint32_t)src[2] << 8) |
-                            (uint32_t)src[3];
-                }
-                else
-                {
-                    buff1 = ((uint32_t)src[3] << 24) |
-                            ((uint32_t)src[2] << 16) | ((uint32_t)src[1] << 8) |
-                            (uint32_t)src[0];
-                }
+                buff1 = ((uint32_t)src[0] << 24) | ((uint32_t)src[1] << 16) |
+                        ((uint32_t)src[2] << 8) | (uint32_t)src[3];
                 buff1 = (buff1 & matchbits) << (src_bit);
 
                 /* If we have a full buffer's worth, write it out */
@@ -6445,14 +6384,7 @@ static int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out,
                     }
                     src = in[s] + total_src_offset;
                 }
-                if (little_endian)
-                {
-                    buff1 = (uint16_t)((src[0] << 8) | src[1]);
-                }
-                else
-                {
-                    buff1 = (uint16_t)((src[1] << 8) | src[0]);
-                }
+                buff1 = (uint16_t)((src[0] << 8) | src[1]);
                 buff1 = (uint16_t)((buff1 & matchbits) << (src_bit));
 
                 /* If we have a full buffer's worth, write it out */
@@ -6599,18 +6531,8 @@ static int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out,
                     }
                     src = in[s] + total_src_offset;
                 }
-                if (little_endian)
-                {
-                    buff1 =
-                        (((uint32_t)src[0] << 24) | ((uint32_t)src[1] << 16) |
+                buff1 = (((uint32_t)src[0] << 24) | ((uint32_t)src[1] << 16) |
                          ((uint32_t)src[2] << 8) | src[3]);
-                }
-                else
-                {
-                    buff1 =
-                        (((uint32_t)src[3] << 24) | ((uint32_t)src[2] << 16) |
-                         ((uint32_t)src[1] << 8) | src[0]);
-                }
                 buff1 = (buff1 & matchbits) << (src_bit);
 
                 /* If we have a full buffer's worth, write it out */
@@ -11838,14 +11760,7 @@ static int rotateContigSamples16bits(uint16_t rotation, uint16_t spp,
                     return (1);
             }
             matchbits = (uint16_t)(maskbits << (16 - src_bit - bps));
-            if (little_endian)
-            {
-                buff1 = (uint16_t)((next[0] << 8) | next[1]);
-            }
-            else
-            {
-                buff1 = (uint16_t)((next[1] << 8) | next[0]);
-            }
+            buff1 = (uint16_t)((next[0] << 8) | next[1]);
 
             buff1 = (uint16_t)((buff1 & matchbits) << (src_bit));
 
@@ -11948,16 +11863,8 @@ static int rotateContigSamples24bits(uint16_t rotation, uint16_t spp,
                     return (1);
             }
             matchbits = maskbits << (32 - src_bit - bps);
-            if (little_endian)
-            {
-                buff1 = ((uint32_t)next[0] << 24) | ((uint32_t)next[1] << 16) |
-                        ((uint32_t)next[2] << 8) | (uint32_t)next[3];
-            }
-            else
-            {
-                buff1 = ((uint32_t)next[3] << 24) | ((uint32_t)next[2] << 16) |
-                        ((uint32_t)next[1] << 8) | (uint32_t)next[0];
-            }
+            buff1 = ((uint32_t)next[0] << 24) | ((uint32_t)next[1] << 16) |
+                    ((uint32_t)next[2] << 8) | (uint32_t)next[3];
             buff1 = (buff1 & matchbits) << (src_bit);
 
             /* If we have a full buffer's worth, write it out */
@@ -12705,14 +12612,7 @@ static int reverseSamples16bits(uint16_t spp, uint16_t bps, uint32_t width,
 
             src = ibuff + src_byte;
             match_bits = (uint16_t)(mask_bits << (16 - high_bit - bps));
-            if (little_endian)
-            {
-                buff1 = (uint16_t)((src[0] << 8) | src[1]);
-            }
-            else
-            {
-                buff1 = (uint16_t)((src[1] << 8) | src[0]);
-            }
+            buff1 = (uint16_t)((src[0] << 8) | src[1]);
             buff1 = (uint16_t)((buff1 & match_bits) << (high_bit));
 
             if (ready_bits < 8)
@@ -12778,16 +12678,8 @@ static int reverseSamples24bits(uint16_t spp, uint16_t bps, uint32_t width,
 
             src = ibuff + src_byte;
             match_bits = mask_bits << (32 - high_bit - bps);
-            if (little_endian)
-            {
-                buff1 = (((uint32_t)src[0] << 24) | ((uint32_t)src[1] << 16) |
-                         ((uint32_t)src[2] << 8) | src[3]);
-            }
-            else
-            {
-                buff1 = (((uint32_t)src[3] << 24) | ((uint32_t)src[2] << 16) |
-                         ((uint32_t)src[1] << 8) | src[0]);
-            }
+            buff1 = (((uint32_t)src[0] << 24) | ((uint32_t)src[1] << 16) |
+                     ((uint32_t)src[2] << 8) | src[3]);
             buff1 = (buff1 & match_bits) << (high_bit);
 
             if (ready_bits < 16)
