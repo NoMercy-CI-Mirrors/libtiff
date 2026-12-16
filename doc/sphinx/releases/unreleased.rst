@@ -777,6 +777,16 @@ Bug fixes:
   flush bytes, which repeated the first byte whenever more than eight
   bits were pending at the end of a line or region
 
+* tiffcrop: read the fifth byte of 26- to 31-bit samples that span five
+  bytes, instead of reusing the first byte, which changed the low bits of
+  such samples in region crops, composite -z selections, -R, -F and
+  planar-separate input (:issue:`1185`)
+
+* tiffcrop: read packed samples in file byte order on big-endian hosts,
+  where their bytes were reversed, corrupting mirroring, rotation, region
+  extraction, composites and planar-separate input for 1-bit and other
+  depths that are not a whole number of bytes (:issue:`1188`)
+
 * tiff2ps: avoid a signed integer overflow in the ASCII85 encoder for
   bytes of 0x80 and above (:issue:`1148`)
 
