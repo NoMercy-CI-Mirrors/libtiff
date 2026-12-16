@@ -2279,20 +2279,20 @@ static int PSDSCTextByteKept(unsigned char c)
     return c == '\t' || !(c < 0x20 || c == 0x7f);
 }
 
-/* Write "%%<keyword>: (<value>)\n" as a DSC text string: control
- * characters other than TAB are dropped, the string delimiters and
- * backslash are escaped, and the line is capped at the DSC limit of 255
- * characters, never splitting an escape or a UTF-8 character.  Returns 1
- * when a byte of 0x80 or above was written. */
-static int PSPutDSCTextLine(FILE *fd, const char *keyword, const char *value)
+/* Copy the kept bytes of @p value to @p out, at most @p avail of them,
+ * never splitting a UTF-8 character or an escape.  When @p quoted, the
+ * string delimiters and backslash are escaped.  Returns the length, and
+ * sets *has8bit when a byte of 0x80 or above was copied. */
+static size_t PSFormatDSCText(char *out, size_t avail, const char *value,
+                              int quoted, int *has8bit)
 {
-    int width = fprintf(fd, "%%%%%s: (", keyword);
-    int has8bit = 0;
-    while (width > 0 && *value != '\0')
+    size_t len = 0;
+    *has8bit = 0;
+    while (*value != '\0')
     {
         unsigned char c = (unsigned char)*value;
-        int seq = 1; /* bytes written as one unit */
-        int need;
+        size_t seq = 1; /* bytes copied as one unit */
+        size_t need;
         if (!PSDSCTextByteKept(c))
         {
             value++;
@@ -2302,9 +2302,9 @@ static int PSPutDSCTextLine(FILE *fd, const char *keyword, const char *value)
         {
             /* A UTF-8 lead byte keeps its continuation bytes with it,
              * so that truncation cannot split a character; a lead
-             * without them is written on its own. */
-            int cont = c >= 0xf0 ? 3 : (c >= 0xe0 ? 2 : 1);
-            int i;
+             * without them is copied on its own. */
+            size_t cont = c >= 0xf0 ? 3 : (c >= 0xe0 ? 2 : 1);
+            size_t i;
             for (i = 1; i <= cont; i++)
             {
                 unsigned char cc = (unsigned char)value[i];
@@ -2318,28 +2318,52 @@ static int PSPutDSCTextLine(FILE *fd, const char *keyword, const char *value)
                 seq = cont + 1;
             }
         }
-        need = (c == '(' || c == ')' || c == '\\') ? 2 : seq;
-        if (width + need > 254) /* leave room for the ')' */
+        need = (quoted && (c == '(' || c == ')' || c == '\\')) ? 2 : seq;
+        if (len + need > avail)
         {
             break;
         }
-        if (need == 2 && seq == 1)
+        if (need > seq)
         {
-            putc('\\', fd);
+            out[len++] = '\\';
         }
-        for (int i = 0; i < seq; i++)
+        for (size_t i = 0; i < seq; i++)
         {
-            unsigned char cc = (unsigned char)value[i];
-            if (cc >= 0x80)
+            if ((unsigned char)value[i] >= 0x80)
             {
-                has8bit = 1;
+                *has8bit = 1;
             }
-            putc(cc, fd);
+            out[len++] = value[i];
         }
-        width += need;
         value += seq;
     }
-    fputs(")\n", fd);
+    return len;
+}
+
+/* Write "%%<keyword>: <value>\n" with control characters other than TAB
+ * dropped from the value, capped at the DSC limit of 255 characters.
+ * Text that is empty, starts with "(" or starts or ends with a blank
+ * would not read back as written, so it is written as a parenthesised
+ * DSC string instead, with the delimiters and backslash escaped.
+ * Returns 1 when a byte of 0x80 or above was written. */
+static int PSPutDSCTextLine(FILE *fd, const char *keyword, const char *value)
+{
+    char text[256];
+    /* Room left after "%%<keyword>: "; keywords are short literals. */
+    const size_t avail = 255 - (strlen(keyword) + 4);
+    int has8bit;
+    int quoted;
+    size_t len = PSFormatDSCText(text, avail, value, 0, &has8bit);
+
+    quoted = len == 0 || text[0] == '(' || text[0] == ' ' || text[0] == '\t' ||
+             text[len - 1] == ' ' || text[len - 1] == '\t';
+    if (quoted)
+    {
+        len = PSFormatDSCText(text, avail - 2, value, 1, &has8bit);
+    }
+    fprintf(fd, "%%%%%s: %s", keyword, quoted ? "(" : "");
+    fwrite(text, 1, len, fd);
+    fputs(quoted ? ")\n" : "\n", fd);
     return has8bit;
 }
 

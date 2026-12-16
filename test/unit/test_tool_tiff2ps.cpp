@@ -380,7 +380,7 @@ TEST(Tiff2PsDsc, TitleControlCharactersAreStripped)
         runTool("tiff2ps", {"-t", "a\nb\rc\td", imagePath(kDscImage)});
     ASSERT_EQ(r.exitCode, 0) << r.errors;
     EXPECT_TRUE(dscHeaderIsAllComments(r.output));
-    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: (abc\td)");
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: abc\td");
 }
 
 TEST(Tiff2PsDsc, CreatorControlCharactersAreStripped)
@@ -388,15 +388,58 @@ TEST(Tiff2PsDsc, CreatorControlCharactersAreStripped)
     ToolResult r = runTool("tiff2ps", {"-C", "x\ny", imagePath(kDscImage)});
     ASSERT_EQ(r.exitCode, 0) << r.errors;
     EXPECT_TRUE(dscHeaderIsAllComments(r.output));
-    EXPECT_EQ(dscLine(r.output, "%%Creator:"), "%%Creator: (xy)");
+    EXPECT_EQ(dscLine(r.output, "%%Creator:"), "%%Creator: xy");
 }
 
+/* Plain text is written as is, delimiters and backslashes included. */
 TEST(Tiff2PsDsc, PrintableTitleIsPreserved)
 {
-    ToolResult r =
-        runTool("tiff2ps", {"-t", "My title (1) %%", imagePath(kDscImage)});
+    ToolResult r = runTool(
+        "tiff2ps", {"-t", "My title (1) %% a\\b", imagePath(kDscImage)});
     ASSERT_EQ(r.exitCode, 0) << r.errors;
-    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: (My title \\(1\\) %%)");
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: My title (1) %% a\\b");
+}
+
+TEST(Tiff2PsDsc, DefaultCreatorIsPlain)
+{
+    ToolResult r = runTool("tiff2ps", {imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Creator:"), "%%Creator: tiff2ps");
+}
+
+/* Text that would read as a string, or lose its leading or trailing
+ * blanks, is written as a parenthesised string with the delimiters and
+ * backslash escaped. */
+TEST(Tiff2PsDsc, LeadingParenthesisIsQuoted)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", "(draft) a\\b", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(dscHeaderIsAllComments(r.output));
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: (\\(draft\\) a\\\\b)");
+}
+
+TEST(Tiff2PsDsc, LeadingParenthesisAfterControlCharacterIsQuoted)
+{
+    ToolResult r = runTool("tiff2ps", {"-C", "\n(x", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Creator:"), "%%Creator: (\\(x)");
+}
+
+TEST(Tiff2PsDsc, SurroundingBlanksAreQuoted)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", " a", "-C", "b\t", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: ( a)");
+    EXPECT_EQ(dscLine(r.output, "%%Creator:"), "%%Creator: (b\t)");
+}
+
+TEST(Tiff2PsDsc, EmptyTitleIsQuoted)
+{
+    ToolResult r = runTool("tiff2ps", {"-t", "\r", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: ()");
 }
 
 TEST(Tiff2PsDsc, Utf8TitleIsPreserved)
@@ -405,7 +448,7 @@ TEST(Tiff2PsDsc, Utf8TitleIsPreserved)
         runTool("tiff2ps", {"-t", "caf\xc3\xa9", imagePath(kDscImage)});
     ASSERT_EQ(r.exitCode, 0) << r.errors;
     EXPECT_TRUE(dscHeaderIsAllComments(r.output));
-    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: (caf\xc3\xa9)");
+    EXPECT_EQ(dscLine(r.output, "%%Title:"), "%%Title: caf\xc3\xa9");
     EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
               "%%DocumentData: Clean8Bit");
 }
@@ -418,16 +461,16 @@ TEST(Tiff2PsDsc, AsciiHeaderStaysClean7Bit)
               "%%DocumentData: Clean7Bit");
 }
 
-/* Truncation must not split a UTF-8 sequence: with 243 leading bytes
+/* Truncation must not split a UTF-8 sequence: with 245 leading bytes
  * only the first byte of a two-byte character would fit, so the whole
  * character is dropped and the emitted line is pure ASCII. */
 TEST(Tiff2PsDsc, TruncationDropsSplitUtf8Sequence)
 {
-    ToolResult r = runTool("tiff2ps", {"-t", std::string(243, 'a') + "\xc3\xa9",
+    ToolResult r = runTool("tiff2ps", {"-t", std::string(245, 'a') + "\xc3\xa9",
                                        imagePath(kDscImage)});
     ASSERT_EQ(r.exitCode, 0) << r.errors;
     EXPECT_EQ(dscLine(r.output, "%%Title:"),
-              std::string("%%Title: (") + std::string(243, 'a') + ")");
+              std::string("%%Title: ") + std::string(245, 'a'));
     EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
               "%%DocumentData: Clean7Bit");
 }
@@ -435,11 +478,11 @@ TEST(Tiff2PsDsc, TruncationDropsSplitUtf8Sequence)
 /* A two-byte character that just fits is kept whole. */
 TEST(Tiff2PsDsc, TruncationKeepsWholeUtf8Sequence)
 {
-    ToolResult r = runTool("tiff2ps", {"-t", std::string(242, 'a') + "\xc3\xa9",
+    ToolResult r = runTool("tiff2ps", {"-t", std::string(244, 'a') + "\xc3\xa9",
                                        imagePath(kDscImage)});
     ASSERT_EQ(r.exitCode, 0) << r.errors;
     EXPECT_EQ(dscLine(r.output, "%%Title:"),
-              std::string("%%Title: (") + std::string(242, 'a') + "\xc3\xa9)");
+              std::string("%%Title: ") + std::string(244, 'a') + "\xc3\xa9");
     EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
               "%%DocumentData: Clean8Bit");
 }
@@ -448,11 +491,11 @@ TEST(Tiff2PsDsc, TruncationKeepsWholeUtf8Sequence)
  * 7-bit clean and must say so. */
 TEST(Tiff2PsDsc, DroppedUtf8DoesNotForceClean8Bit)
 {
-    ToolResult r = runTool("tiff2ps", {"-t", std::string(244, 'a') + "\xc3\xa9",
+    ToolResult r = runTool("tiff2ps", {"-t", std::string(246, 'a') + "\xc3\xa9",
                                        imagePath(kDscImage)});
     ASSERT_EQ(r.exitCode, 0) << r.errors;
     EXPECT_EQ(dscLine(r.output, "%%Title:"),
-              std::string("%%Title: (") + std::string(244, 'a') + ")");
+              std::string("%%Title: ") + std::string(246, 'a'));
     EXPECT_EQ(dscLine(r.output, "%%DocumentData:"),
               "%%DocumentData: Clean7Bit");
 }
@@ -464,7 +507,35 @@ TEST(Tiff2PsDsc, LongTitleIsTruncatedTo255)
     ASSERT_EQ(r.exitCode, 0) << r.errors;
     const std::string line = dscLine(r.output, "%%Title:");
     EXPECT_EQ(line.size(), 255u);
-    EXPECT_EQ(line, std::string("%%Title: (") + std::string(244, 'x') + ")");
+    EXPECT_EQ(line, std::string("%%Title: ") + std::string(246, 'x'));
+}
+
+/* A quoted line is capped at 255 characters too, and never splits an
+ * escape: 122 escaped parentheses fill it. */
+TEST(Tiff2PsDsc, LongQuotedTitleIsTruncatedTo255)
+{
+    ToolResult r =
+        runTool("tiff2ps", {"-t", std::string(300, '('), imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    std::string escaped;
+    for (int i = 0; i < 122; i++)
+    {
+        escaped += "\\(";
+    }
+    const std::string line = dscLine(r.output, "%%Title:");
+    EXPECT_EQ(line.size(), 255u);
+    EXPECT_EQ(line, "%%Title: (" + escaped + ")");
+}
+
+/* Truncation that would leave a trailing blank quotes the line, so the
+ * blank cannot be lost. */
+TEST(Tiff2PsDsc, TruncationToTrailingBlankIsQuoted)
+{
+    ToolResult r = runTool(
+        "tiff2ps", {"-t", std::string(245, 'a') + " b", imagePath(kDscImage)});
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(dscLine(r.output, "%%Title:"),
+              std::string("%%Title: (") + std::string(244, 'a') + ")");
 }
 
 #ifndef _WIN32
@@ -482,7 +553,7 @@ TEST(Tiff2PsDsc, FileNameControlCharactersAreStripped)
     ASSERT_EQ(r.exitCode, 0) << r.errors;
     EXPECT_TRUE(dscHeaderIsAllComments(r.output));
     EXPECT_EQ(dscLine(r.output, "%%Title:"),
-              "%%Title: (tool_tiff2ps_dsc_ab.tif)");
+              "%%Title: tool_tiff2ps_dsc_ab.tif");
 }
 #endif
 

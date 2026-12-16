@@ -794,9 +794,11 @@ Bug fixes:
   interpretation needs, once extra samples are excluded, instead of
   reading alpha from the next pixel (:issue:`743`)
 
-* tiff2ps: write the %%Title and %%Creator header comments as DSC text
-  strings, dropping control characters, which could end the comment line;
-  8-bit text passes through, truncation keeps UTF-8 characters whole, and
+* tiff2ps: drop control characters from the %%Title and %%Creator header
+  comments, where they could end the comment line, and cap the lines at 255
+  characters; text that is empty, starts with a parenthesis or starts or
+  ends with a blank is written as a parenthesised DSC string.  8-bit text
+  passes through, truncation keeps UTF-8 characters whole, and
   %%DocumentData declares Clean8Bit when 8-bit text was written
   (:issue:`853`)
 
