@@ -125,6 +125,35 @@ static int TIFFOverviewToSize(uint64_t value, size_t *out)
     return 1;
 }
 
+/* Round *value up to a multiple of align (not zero); return 0 if the
+ * result does not fit in 32 bits. */
+static int TIFFOverviewRoundUp(uint32_t *value, uint32_t align)
+{
+    uint32_t nRemainder = *value % align;
+
+    if (nRemainder != 0)
+    {
+        uint32_t nAdjust = align - nRemainder;
+        if (*value > UINT32_MAX - nAdjust)
+        {
+            return 0;
+        }
+        *value += nAdjust;
+    }
+    return 1;
+}
+
+/* Return 1 if both YCbCr subsampling factors are 1, 2 or 4, the values
+ * that the TIFF specification and libtiff allow. */
+static int TIFFOverviewValidSubsampling(uint16_t nHorSubsampling,
+                                        uint16_t nVerSubsampling)
+{
+    return (nHorSubsampling == 1 || nHorSubsampling == 2 ||
+            nHorSubsampling == 4) &&
+           (nVerSubsampling == 1 || nVerSubsampling == 2 ||
+            nVerSubsampling == 4);
+}
+
 static int TIFFOverviewPackedOffset(uint32_t y, uint32_t x, uint32_t hSub,
                                     uint32_t vSub, uint32_t sampleRowSize,
                                     uint32_t sampleBlockSize, size_t *out)
@@ -296,7 +325,11 @@ uint32_t TIFF_WriteOverview(TIFF *hTIFF, uint32_t nXSize, uint32_t nYSize,
 
     TIFFSetField(hTIFF, TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE);
 
-    if (nPhotometric == PHOTOMETRIC_YCBCR)
+    /* For ITULAB, zero factors mean that the source has no valid explicit
+     * subsampling to copy. */
+    if (nPhotometric == PHOTOMETRIC_YCBCR ||
+        (nPhotometric == PHOTOMETRIC_ITULAB && nHorSubsampling > 0 &&
+         nVerSubsampling > 0))
     {
         TIFFSetField(hTIFF, TIFFTAG_YCBCRSUBSAMPLING, nHorSubsampling,
                      nVerSubsampling);
@@ -1736,10 +1769,7 @@ int TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
         bSubsampled = 1;
         TIFFGetFieldDefaulted(hTIFF, TIFFTAG_YCBCRSUBSAMPLING, &nHorSubsampling,
                               &nVerSubsampling);
-        if ((nHorSubsampling != 1 && nHorSubsampling != 2 &&
-             nHorSubsampling != 4) ||
-            (nVerSubsampling != 1 && nVerSubsampling != 2 &&
-             nVerSubsampling != 4))
+        if (!TIFFOverviewValidSubsampling(nHorSubsampling, nVerSubsampling))
         {
             TIFFErrorExt(
                 TIFFClientdata(hTIFF), "TIFFBuildOverviews",
@@ -1750,20 +1780,40 @@ int TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
     }
     else
     {
-        if (nBitsPerPixel < 8)
+        /* TIFF_BuildOverviewsFromBands() needs whole-byte samples.  Refuse
+         * others here, before any overview directory is written, so that
+         * the file is left unchanged. */
+        if (nBitsPerPixel < 8 || (nBitsPerPixel % 8) != 0)
         {
             /* TODO: use of TIFFError is inconsistent with use of fprintf in
              * addtiffo.c, sort out */
             TIFFErrorExt(
                 TIFFClientdata(hTIFF), "TIFFBuildOverviews",
                 "File `%s' has samples of %d bits per sample.  Sample\n"
-                "sizes of less than 8 bits per sample are not supported.\n",
+                "sizes that are not a multiple of 8 bits are not supported.\n",
                 TIFFFileName(hTIFF), nBitsPerPixel);
             goto cleanup;
         }
         bSubsampled = 0;
         nHorSubsampling = 1;
         nVerSubsampling = 1;
+        if (nPhotometric == PHOTOMETRIC_ITULAB)
+        {
+            /* libtiff sizes, reads and writes ITULAB strips and tiles
+             * unsubsampled, whatever YCbCrSubSampling says (the JPEG codec
+             * up-samples a*b* on decoding and downsamples them on
+             * encoding), so the overviews are built band by band.  A valid
+             * explicit YCbCrSubSampling is copied to each overview so that
+             * a TIFF-FX JPEG overview is encoded subsampled like its
+             * source; any other value is not copied. */
+            if (!TIFFGetField(hTIFF, TIFFTAG_YCBCRSUBSAMPLING, &nHorSubsampling,
+                              &nVerSubsampling) ||
+                !TIFFOverviewValidSubsampling(nHorSubsampling, nVerSubsampling))
+            {
+                nHorSubsampling = 0;
+                nVerSubsampling = 0;
+            }
+        }
     }
 
     /* -------------------------------------------------------------------- */
@@ -1906,24 +1956,23 @@ int TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
 
         if (bTiled)
         {
-            if ((nOBlockXSize % 16) != 0)
-            {
-                uint32_t nAdjust = 16 - (nOBlockXSize % 16);
-                if (nOBlockXSize > UINT32_MAX - nAdjust)
-                {
-                    goto cleanup;
-                }
-                nOBlockXSize = nOBlockXSize + 16 - (nOBlockXSize % 16);
-            }
+            /* Tiles must be multiples of 16 (TIFF 6.0).  The JPEG encoder
+             * also needs multiples of 8 times the sampling factors written
+             * to the overview (JPEGSetupEncode()), i.e. 32 for a factor
+             * of 4. */
+            uint32_t nXAlign = 16;
+            uint32_t nYAlign = 16;
 
-            if ((nOBlockYSize % 16) != 0)
+            if (nCompressFlag == COMPRESSION_JPEG && nHorSubsampling > 0 &&
+                nVerSubsampling > 0)
             {
-                uint32_t nAdjust = 16 - (nOBlockYSize % 16);
-                if (nOBlockYSize > UINT32_MAX - nAdjust)
-                {
-                    goto cleanup;
-                }
-                nOBlockYSize = nOBlockYSize + 16 - (nOBlockYSize % 16);
+                nXAlign = MAX(nXAlign, 8U * nHorSubsampling);
+                nYAlign = MAX(nYAlign, 8U * nVerSubsampling);
+            }
+            if (!TIFFOverviewRoundUp(&nOBlockXSize, nXAlign) ||
+                !TIFFOverviewRoundUp(&nOBlockYSize, nYAlign))
+            {
+                goto cleanup;
             }
         }
         if (nOBlockXSize > INT_MAX || nOBlockYSize > INT_MAX)
