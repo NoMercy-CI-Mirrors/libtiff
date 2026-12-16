@@ -57,8 +57,8 @@ Options
 .. option:: -A size
 
   Limit the total live memory tracked by libtiff's checked allocators for
-  each open TIFF, in MiB. The default is 0 (unlimited). This limit applies
-  in addition to -M and does not cover memory mappings, buffers allocated
+  each file, in MiB. The default is 0 (unlimited). This limit applies
+  in addition to :option:`-M` and does not cover memory mappings, buffers allocated
   directly by the tool, or other untracked allocations.
 
 .. option:: -M size
@@ -116,7 +116,7 @@ Exit status
 
   An error occurred: an invalid option, a file that could not be opened
   or read, a selected directory that does not exist, or a data read
-  that failed or was refused by the :option:`-M` limit.
+  that failed or was refused by the :option:`-M` or :option:`-A` limit.
 
 See also
 --------

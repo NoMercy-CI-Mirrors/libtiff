@@ -772,6 +772,10 @@ New/improved functionality:
 * tiffcp: compress 16-bit images with lossless JPEG, keeping their photometric
   interpretation (:issue:`635`)
 
+* tiffinfo: add the -A option, which limits the memory libtiff allocates for
+  each file, as the cumulated allocation limit of TIFFOpenOptions does
+  (:issue:`1137`)
+
 Bug fixes:
 
 * tiffcp: copy YCbCr images that are not JPEG-compressed as YCbCr, with their

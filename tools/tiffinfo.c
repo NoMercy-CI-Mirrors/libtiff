@@ -326,8 +326,17 @@ int main(int argc, char *argv[])
                         {
                             break;
                         }
-                        subIFDoffsets = (uint64_t *)_TIFFCheckMalloc(
-                            tif, nCount, sizeof(uint64_t), "SubIFD offsets");
+                        /* Not _TIFFCheckMalloc(): under the -A budget it
+                         * returns a block that only libtiff can free. */
+                        if (maxMalloc != 0 && subIFDoffsets_size > maxMalloc)
+                        {
+                            MemoryLimitExceeded(subIFDoffsets_size);
+                        }
+                        else
+                        {
+                            subIFDoffsets =
+                                (uint64_t *)_TIFFmalloc(subIFDoffsets_size);
+                        }
                         if (subIFDoffsets != NULL)
                         {
                             memcpy(subIFDoffsets, vPtr,
