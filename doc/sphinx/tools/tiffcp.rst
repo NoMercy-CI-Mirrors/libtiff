@@ -56,16 +56,28 @@ Options
   :command:`-c lzw` for Lempel-Ziv & Welch compression,
   :command:`-c zip` for Deflate compression,
   :command:`-c lzma` for LZMA2 compression,
+  :command:`-c zstd` for Zstandard compression,
+  :command:`-c webp` for WebP compression,
+  :command:`-c lerc` for LERC compression,
   :command:`-c jpeg` for baseline JPEG compression,
+  :command:`-c jbig` for ISO JBIG compression,
   :command:`-c g3` for CCITT Group 3 (T.4) compression,
   :command:`-c g4` for CCITT Group 4 (T.6) compression, or
   :command:`-c sgilog` for SGILOG compression.
+  Each scheme is available only if libtiff was built with support for it;
+  :command:`tiffcp -h` lists the schemes available.
 
   By default :program:`tiffcp` will compress data according to the
   value of the ``Compression`` tag found in the source file.
 
-  The CCITT Group 3 and Group 4 compression algorithms can only
-  be used with bilevel data.
+  The CCITT Group 3 and Group 4 and the JBIG compression algorithms can
+  only be used with bilevel data.  JBIG compression has no options.
+
+  JPEG compression can be specified together with a quality level, a
+  number from 0 to 100 (the default is 75), and with ``r`` to compress a
+  colour image as RGB rather than YCbCr.  JPEG-specific options are
+  specified by appending a ``:``-separated list to the ``jpeg`` option;
+  e.g. :command:`-c jpeg:r:50` for RGB data compressed with quality 50.
 
   Images with 16 bits per sample are JPEG-compressed losslessly, keeping
   their photometric interpretation, if libtiff was built with
@@ -91,11 +103,12 @@ Options
   list to the ``g3`` option; e.g. :command:`-c g3:2d:fill`
   to get 2D-encoded data with byte-aligned EOL codes.
 
-  LZW, Deflate and LZMA2 compression can be specified together with a 
-  ``predictor`` value. A predictor value of 2 causes each scanline of the output image to
-  undergo horizontal differencing before it is encoded; a value of 1 forces each
-  scanline to be encoded without differencing. A value 3 is for floating point
-  predictor which you can use if the encoded data are in floating point format.
+  LZW, Deflate, LZMA2 and Zstandard compression can be specified together
+  with a ``predictor`` value. A predictor value of 2 causes each scanline of
+  the output image to undergo horizontal differencing before it is encoded;
+  a value of 1 forces each scanline to be encoded without differencing. A
+  value 3 is for floating point predictor which you can use if the encoded
+  data are in floating point format.
   LZW-specific options are specified by appending a ``:``-separated list to the
   ``lzw`` option; e.g. :command:`-c lzw:2` for LZW compression with horizontal differencing.
 
@@ -104,6 +117,8 @@ Options
   compression ratio and ``p9`` is the slowest but with the best possible ratio;
   e.g. :command:`-c zip:3:p9` for
   Deflate encoding with maximum compression level and floating point predictor.
+  The Zstandard encoder takes a level from ``p1`` to ``p22``, the slowest with
+  the best ratio; the default is ``p9``.
 
   For the Deflate codec, and in a libtiff build with libdeflate enabled, ``p12`` is
   actually the maximum level.
@@ -111,6 +126,26 @@ Options
   For the Deflate codec, and in a libtiff build with libdeflate enabled, ``s0`` can be used to
   require zlib to be used, and ``s1`` for libdeflate (defaults to libdeflate when
   it is available).
+
+  WebP compression can only be used with 8-bit unsigned RGB or RGBA data
+  stored contiguously.  The WebP encoder takes a lossy quality level from
+  ``p1``, the lowest quality, to ``p99``; the default is ``p75``.  ``p100``
+  selects lossless compression instead; e.g. :command:`-c webp:p100` for
+  lossless WebP compression.
+
+  LERC compression can be specified together with these options:
+
+  * a number, the maximum error allowed in each value (the default, 0, is
+    lossless),
+  * ``s`` and the additional compression applied after LERC: ``s0`` for
+    none (the default), ``s1`` for Deflate, or ``s2`` for Zstandard (if
+    libtiff was built with Zstandard support), and
+  * ``p`` and the level of that additional compression, as for Deflate
+    and Zstandard above.
+
+  LERC-specific options are specified by appending a ``:``-separated list
+  to the ``lerc`` option; e.g. :command:`-c lerc:0.5:s2:p22` for a maximum
+  error of 0.5 and Zstandard additional compression at its highest level.
 
 .. option:: -f fillorder
 

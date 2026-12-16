@@ -764,6 +764,11 @@ Documentation
   LONG8 tags are passed and returned as uint64_t in ClassicTIFF as well as in
   BigTIFF (:issue:`745`)
 
+* tiffcp: document the ZSTD, WebP, LERC and JBIG compression options and the
+  JPEG quality and RGB options in the manual page, including WebP lossless
+  compression with -c webp:p100, and list p100 in the usage text instead of a
+  predictor value, which WebP compression does not use (:issue:`851`)
+
 Tools changes
 -------------
 

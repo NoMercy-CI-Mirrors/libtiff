@@ -1263,6 +1263,28 @@ TEST(TiffcpConvert, NoneFromLosslessWebp)
     (void)std::remove(out.c_str());
 }
 
+/* -c webp:p100 selects lossless WebP, so the pixels round-trip exactly. */
+TEST(TiffcpConvert, WebpP100IsLossless)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_WEBP, "WebP");
+    const std::string source = imagePath("rgb-3c-8b.tiff");
+    const std::string out = "tool_tiffcp_webp_lossless.tiff";
+
+    runTiffcpOk({"-c", "webp:p100", source, out});
+
+    EXPECT_TRUE(structurallySound(out));
+    EXPECT_EQ(readTag16(out, TIFFTAG_COMPRESSION), COMPRESSION_WEBP);
+
+    std::string error;
+    std::optional<DecodedImage> sourceImage = decodeRGBA(source, 0, &error);
+    ASSERT_TRUE(sourceImage.has_value()) << error;
+    std::optional<DecodedImage> outImage = decodeRGBA(out, 0, &error);
+    ASSERT_TRUE(outImage.has_value()) << error;
+    EXPECT_TRUE(imagesIdentical(*sourceImage, *outImage));
+
+    (void)std::remove(out.c_str());
+}
+
 /* ------------- separate-planar multi-byte copy regression ------------- */
 /*
  * Ported from test/test_tiffcp_multibyte_separate.c (Doron Gal):
@@ -2395,6 +2417,22 @@ TEST(TiffcpCli, HelpPrintsUsageOnStdoutAndSucceeds)
 {
     EXPECT_TRUE(tifftest::showsUsage(runTool("tiffcp", {"-h"}), 0,
                                      tifftest::Stream::Out, kCliUsage));
+}
+
+/* The WebP usage lists the quality level and p100 for lossless, and no
+ * predictor value, which WebP compression does not use. */
+TEST(TiffcpCli, HelpDescribesWebpLossless)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_WEBP, "WebP");
+    const ToolResult result = runTool("tiffcp", {"-h"});
+    EXPECT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_NE(result.output.find(
+                  " -c webp[:opts]  compress output with WEBP encoding\n"
+                  "    p#           set lossy quality level (1-99, default "
+                  "75)\n"
+                  "    p100         use lossless compression\n"),
+              std::string::npos)
+        << result.output;
 }
 
 TEST(TiffcpCli, UnknownOptionShowsUsageAndFails)
