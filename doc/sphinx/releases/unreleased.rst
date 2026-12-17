@@ -869,6 +869,10 @@ Bug fixes:
   JPEG-compressed, instead of refusing them with "No support for YCbCr to RGB
   in tile" (:issue:`1146`)
 
+* tiff2pdf: apply the Orientation of untiled YCbCr images once.  Converting
+  them to RGB also reordered their pixels, so they came out mirrored or
+  upside down for orientations other than 1 and 5 (:issue:`1198`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

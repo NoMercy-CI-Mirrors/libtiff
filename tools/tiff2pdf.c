@@ -340,6 +340,8 @@ static int t2p_tile_is_right_edge(T2P_TILES, ttile_t);
 static int t2p_tile_is_bottom_edge(T2P_TILES, ttile_t);
 static tsize_t t2p_readwrite_pdf_image(T2P *, TIFF *, TIFF *);
 static tsize_t t2p_readwrite_pdf_image_tile(T2P *, TIFF *, TIFF *, ttile_t);
+static int t2p_read_rgba_file_order(T2P *, TIFF *, uint32_t *, uint32_t,
+                                    uint32_t, uint32_t, uint32_t);
 static unsigned char *t2p_read_tile_ycbcr_to_rgb(T2P *, TIFF *, ttile_t);
 #ifdef OJPEG_SUPPORT
 static int t2p_process_ojpeg_tables(T2P *, TIFF *);
@@ -3317,7 +3319,7 @@ static tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
         }
         memset(buffer, 0, (size_t)t2p->tiff_datasize);
         stripsize = TIFFStripSize(input);
-        /* TIFFReadRGBAImageOriented() below decodes YCbCr images itself.
+        /* t2p_read_rgba_file_order() below decodes YCbCr images itself.
          * Decoding their strips here as well would fail when the image
          * length is not a multiple of the vertical subsampling: the buffer
          * holds whole rows, but the last strip ends in a whole block row. */
@@ -3473,20 +3475,15 @@ static tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
             {
                 buffer = samplebuffer;
             }
-            /* Stop on a decoding error: the strips are not decoded
-             * beforehand, so this is the only check of their data. */
-            if (!TIFFReadRGBAImageOriented(
-                    input, t2p->tiff_width, t2p->tiff_length,
-                    /* reallocated above */
-                    TIFF_ALIGNED_CAST(uint32_t *, buffer), ORIENTATION_TOPLEFT,
-                    1))
+            /* The strips are not decoded beforehand, so this is the only
+             * check of their data. */
+            if (!t2p_read_rgba_file_order(t2p, input,
+                                          /* reallocated above */
+                                          TIFF_ALIGNED_CAST(uint32_t *, buffer),
+                                          0, 0, t2p->tiff_width,
+                                          t2p->tiff_length))
             {
-                TIFFError(TIFF2PDF_MODULE,
-                          "Can't use TIFFReadRGBAImageOriented to extract RGB "
-                          "image from %s",
-                          TIFFFileName(input));
                 _TIFFfree(buffer);
-                t2p->t2p_error = T2P_ERR_ERROR;
                 return (0);
             }
             t2p->tiff_datasize =
@@ -3663,19 +3660,57 @@ dataready:
 }
 
 /*
- * This function decodes tile @tile of a YCbCr image to RGB with the RGBA
- * interface.  It returns a buffer holding the part of the tile inside the
- * image, cropped at the right and bottom edges, in the row order of the
- * file (the page applies the orientation), and sets t2p->tiff_datasize to
- * its size.  It returns NULL on error.
+ * This function reads the @width by @length area at column @col and row
+ * @row of the image into @raster as ABGR with the RGBA interface, in the
+ * order of the file: the page applies the TIFF orientation
+ * (t2p_compose_pdf_page()), so it must not be applied here as well.  The
+ * callers check that @col and @row are at most INT_MAX.  It stops at the
+ * first decoding error.  It returns 1 on success, and 0 after reporting an
+ * error.
+ */
+
+static int t2p_read_rgba_file_order(T2P *t2p, TIFF *input, uint32_t *raster,
+                                    uint32_t col, uint32_t row, uint32_t width,
+                                    uint32_t length)
+{
+    TIFFRGBAImage img;
+    char emsg[1024] = "";
+    int ok;
+
+    if (!TIFFRGBAImageBegin(&img, input, 1, emsg))
+    {
+        TIFFError(TIFF2PDF_MODULE, "Can't convert %s to RGB: %s",
+                  TIFFFileName(input), emsg);
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return 0;
+    }
+    img.req_orientation = img.orientation;
+    img.col_offset = (int)col;
+    img.row_offset = (int)row;
+    ok = TIFFRGBAImageGet(&img, raster, width, length);
+    TIFFRGBAImageEnd(&img);
+    if (!ok)
+    {
+        TIFFError(TIFF2PDF_MODULE,
+                  "Can't convert %s to RGB at column %" PRIu32 ", row %" PRIu32,
+                  TIFFFileName(input), col, row);
+        t2p->t2p_error = T2P_ERR_ERROR;
+    }
+    return ok;
+}
+
+/*
+ * This function decodes tile @tile of a YCbCr image to RGB with
+ * t2p_read_rgba_file_order().  It returns a buffer holding the part of
+ * the tile inside the image, cropped at the right and bottom edges, in the
+ * order of the file, and sets t2p->tiff_datasize to its size.  It returns
+ * NULL on error.
  */
 
 static unsigned char *t2p_read_tile_ycbcr_to_rgb(T2P *t2p, TIFF *input,
                                                  ttile_t tile)
 {
     const T2P_TILES *tiles = &t2p->tiff_tiles[t2p->pdf_page];
-    TIFFRGBAImage img;
-    char emsg[1024] = "";
     uint64_t col64;
     uint64_t row64;
     uint32_t width;
@@ -3737,29 +3772,14 @@ static unsigned char *t2p_read_tile_ycbcr_to_rgb(T2P *t2p, TIFF *input,
         return NULL;
     }
 
-    /* Stop on a decoding error, as the tile is not decoded otherwise. */
-    if (!TIFFRGBAImageBegin(&img, input, 1, emsg))
+    /* The tile is not decoded otherwise, so this is the only check of its
+     * data. */
+    if (!t2p_read_rgba_file_order(t2p, input, raster, (uint32_t)col64,
+                                  (uint32_t)row64, width, length))
     {
-        TIFFError(TIFF2PDF_MODULE, "Can't convert %s to RGB: %s",
-                  TIFFFileName(input), emsg);
         _TIFFfree(raster);
-        t2p->t2p_error = T2P_ERR_ERROR;
         return NULL;
     }
-    img.req_orientation = img.orientation;
-    img.col_offset = (int)col64;
-    img.row_offset = (int)row64;
-    if (!TIFFRGBAImageGet(&img, raster, width, length))
-    {
-        TIFFRGBAImageEnd(&img);
-        TIFFError(TIFF2PDF_MODULE,
-                  "Can't convert tile %" PRIu32 " of %s to RGB", tile,
-                  TIFFFileName(input));
-        _TIFFfree(raster);
-        t2p->t2p_error = T2P_ERR_ERROR;
-        return NULL;
-    }
-    TIFFRGBAImageEnd(&img);
 
     t2p->tiff_datasize = t2p_sample_abgr_to_rgb((tdata_t)raster, samplecount);
     if (t2p->tiff_datasize == 0)

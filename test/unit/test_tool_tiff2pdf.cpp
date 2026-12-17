@@ -654,9 +654,13 @@ testing::AssertionResult rgbStreamsMatch(const std::string &pdf,
 
 /* Convert @p source with tiff2pdf and @p options into the PDF @p pdfFile,
  * and check that the uncompressed RGB it holds is the RGBA rendering of
- * the source, tiled as the source is. */
+ * @p expectedSource (by default the source itself), tiled as the source
+ * is.  The RGBA rendering is in top-left order, which is the file order
+ * of an image with orientation 1: for a source with another orientation,
+ * pass an orientation-1 copy of it, as the PDF holds the file order. */
 void checkRgbConversion(const std::string &source, const std::string &pdfFile,
-                        const std::vector<std::string> &options)
+                        const std::vector<std::string> &options,
+                        const std::string &expectedSource = std::string())
 {
     uint32_t tileWidth = 0;
     uint32_t tileLength = 0;
@@ -687,9 +691,12 @@ void checkRgbConversion(const std::string &source, const std::string &pdfFile,
     const std::string pdf = slurpFile(pdfFile);
     EXPECT_EQ(pdf.rfind("%PDF-", 0), 0u);
     EXPECT_FALSE(tifftest::contains(pdf, "/DCTDecode"));
+    const std::string &reference =
+        expectedSource.empty() ? source : expectedSource;
     std::string error;
-    const std::optional<DecodedImage> expected = decodeRGBA(source, 0, &error);
-    ASSERT_TRUE(expected.has_value()) << source << ": " << error;
+    const std::optional<DecodedImage> expected =
+        decodeRGBA(reference, 0, &error);
+    ASSERT_TRUE(expected.has_value()) << reference << ": " << error;
     EXPECT_TRUE(rgbStreamsMatch(pdf, *expected, tileWidth, tileLength));
 }
 
@@ -794,6 +801,185 @@ TEST(Tiff2PdfYcbcrToRgb, UndecodableStripFails)
     EXPECT_TRUE(tifftest::contains(result.errors, "tiff2pdf:"))
         << result.errors;
 }
+
+/* ---------------------------- orientation ---------------------------- */
+
+/* The image placements of the uncompressed page content streams of
+ * @p pdf, in order: the "q ... cm /Im... Do Q" lines, each giving the
+ * transformation that places an image or a tile on the page. */
+std::vector<std::string> pagePlacements(const std::string &pdf)
+{
+    static const std::string kDo = " Do Q";
+    std::vector<std::string> placements;
+    for (size_t at = pdf.find("\nq "); at != std::string::npos;
+         at = pdf.find("\nq ", at + 1))
+    {
+        const size_t end = pdf.find('\n', at + 1);
+        if (end == std::string::npos)
+        {
+            break;
+        }
+        const std::string line = pdf.substr(at + 1, end - at - 1);
+        if (tifftest::contains(line, " cm /Im") && line.size() > kDo.size() &&
+            line.compare(line.size() - kDo.size(), kDo.size(), kDo) == 0)
+        {
+            placements.push_back(line);
+        }
+    }
+    return placements;
+}
+
+/* Write an uncompressed RGB image of @p width by @p length with
+ * Orientation @p orientation, in tiles of @p tileWidth by @p tileLength,
+ * or in one strip if @p tileWidth is 0.  Its pixels do not matter: it is
+ * a control whose placement on the page tiff2pdf is known to get right. */
+testing::AssertionResult
+writeRgbControl(const std::string &path, uint32_t width, uint32_t length,
+                uint32_t tileWidth, uint32_t tileLength, uint16_t orientation)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return testing::AssertionFailure() << "cannot create " << path;
+    }
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+    TIFFSetField(tif, TIFFTAG_ORIENTATION, orientation);
+    bool written = true;
+    if (tileWidth != 0)
+    {
+        TIFFSetField(tif, TIFFTAG_TILEWIDTH, tileWidth);
+        TIFFSetField(tif, TIFFTAG_TILELENGTH, tileLength);
+        std::vector<unsigned char> tile(static_cast<size_t>(TIFFTileSize(tif)));
+        for (uint32_t t = 0; t < TIFFNumberOfTiles(tif); t++)
+        {
+            written = written && TIFFWriteEncodedTile(
+                                     tif, t, tile.data(),
+                                     static_cast<tmsize_t>(tile.size())) >= 0;
+        }
+    }
+    else
+    {
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, length);
+        std::vector<unsigned char> strip(
+            static_cast<size_t>(TIFFStripSize(tif)));
+        written =
+            TIFFWriteEncodedStrip(tif, 0, strip.data(),
+                                  static_cast<tmsize_t>(strip.size())) >= 0;
+    }
+    TIFFClose(tif);
+    if (!written)
+    {
+        return testing::AssertionFailure() << "cannot write " << path;
+    }
+    return testing::AssertionSuccess();
+}
+
+/* Check that tiff2pdf placed the image @p source on the page of the PDF
+ * @p pdfFile as it places an RGB image of the same size, tiling and
+ * orientation, so that the orientation is applied once, by the page.
+ * @p prefix names the scratch files. */
+void checkPlacedLikeRgb(tifftest::ScratchFiles &scratch,
+                        const std::string &source, const std::string &pdfFile,
+                        const std::string &prefix)
+{
+    uint32_t width = 0;
+    uint32_t length = 0;
+    uint32_t tileWidth = 0;
+    uint32_t tileLength = 0;
+    uint16_t orientation = ORIENTATION_TOPLEFT;
+    TIFF *tif = TIFFOpen(source.c_str(), "r");
+    ASSERT_NE(tif, nullptr) << source;
+    TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &width);
+    TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &length);
+    if (TIFFIsTiled(tif))
+    {
+        TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tileWidth);
+        TIFFGetField(tif, TIFFTAG_TILELENGTH, &tileLength);
+    }
+    TIFFGetFieldDefaulted(tif, TIFFTAG_ORIENTATION, &orientation);
+    TIFFClose(tif);
+
+    const std::string control = scratch.add(prefix + "-control.tiff");
+    const std::string controlPdf = scratch.add(prefix + "-control.pdf");
+    ASSERT_TRUE(writeRgbControl(control, width, length, tileWidth, tileLength,
+                                orientation));
+    const ToolResult result = runTool("tiff2pdf", {"-o", controlPdf, control});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    const std::vector<std::string> expected =
+        pagePlacements(slurpFile(controlPdf));
+    ASSERT_FALSE(expected.empty()) << "no image placements in the control";
+    EXPECT_EQ(pagePlacements(slurpFile(pdfFile)), expected);
+}
+
+std::string orientationTestName(const testing::TestParamInfo<uint16_t> &info)
+{
+    return "Orientation" + std::to_string(info.param);
+}
+
+/* JPEG YCbCr data of rgb-3c-8b.tiff, written by tiffcp with
+ * @p cpOptions and given Orientation @p orientation, is converted to RGB
+ * with -n.  The PDF must hold the data in file order, which is the RGBA
+ * rendering of an orientation-1 copy, and place it on the page like RGB
+ * data: the page applies the orientation, so the conversion must not
+ * apply it as well (#1198). */
+void checkOrientedYcbcr(const std::string &layout,
+                        const std::vector<std::string> &cpOptions,
+                        uint16_t orientation)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string prefix =
+        "tool_tiff2pdf_orient_" + layout + "_" + std::to_string(orientation);
+    const std::string topLeft = scratch.add(prefix + "_o1.tiff");
+    const std::string oriented = scratch.add(prefix + ".tiff");
+    const std::string out = scratch.add(prefix + ".pdf");
+    for (const std::string &file : {topLeft, oriented})
+    {
+        std::vector<std::string> args = cpOptions;
+        args.push_back(imagePath("rgb-3c-8b.tiff"));
+        args.push_back(file);
+        const ToolResult cp = runTool("tiffcp", args);
+        ASSERT_EQ(cp.exitCode, 0) << cp.errors;
+    }
+    const ToolResult set =
+        runTool("tiffset",
+                {"-s", "Orientation", std::to_string(orientation), oriented});
+    ASSERT_EQ(set.exitCode, 0) << set.errors;
+
+    checkRgbConversion(oriented, out, {"-n"}, topLeft);
+    checkPlacedLikeRgb(scratch, oriented, out, prefix);
+}
+
+class Tiff2PdfYcbcrOrientation : public testing::TestWithParam<uint16_t>
+{
+};
+
+/* Untiled YCbCr images were converted with the RGBA interface in top-left
+ * order, and the page then applied the orientation again: mirrored or
+ * upside down for 2-4 and 6-8.  5 was right only by accident, since the
+ * RGBA interface cannot transpose. */
+TEST_P(Tiff2PdfYcbcrOrientation, UntiledStreamIsInFileOrder)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    checkOrientedYcbcr("strips", {"-c", "jpeg", "-r", "16"}, GetParam());
+}
+
+/* Tiled YCbCr images are converted in file order. */
+TEST_P(Tiff2PdfYcbcrOrientation, TiledStreamIsInFileOrder)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    checkOrientedYcbcr("tiles", {"-c", "jpeg", "-t", "-w", "64", "-l", "64"},
+                       GetParam());
+}
+
+INSTANTIATE_TEST_SUITE_P(Orientations, Tiff2PdfYcbcrOrientation,
+                         testing::Values<uint16_t>(2, 3, 4, 5, 6, 7, 8),
+                         orientationTestName);
 
 /* ------------------------ Deflate pass-through ------------------------ */
 
