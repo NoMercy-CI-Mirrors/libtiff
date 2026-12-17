@@ -353,6 +353,8 @@ freebsd-graphicsmagick:
     paths:
       - graphicsmagick-build/config.log
       - graphicsmagick-build/test-suite.log
+      - graphicsmagick-build/genimages/*/genimages.log
+      - graphicsmagick-build/genimages/*/summary.txt
 
 # Select corpus runners by tag. Each runner supplies TIFF_CORPUS_CACHE
 # to the job at runtime through its own config.toml.

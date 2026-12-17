@@ -1,0 +1,93 @@
+#!/bin/sh
+# Run one combination of GraphicsMagick's TIFF format generator.
+# Usage: sh build/graphicsmagick-genimages <gm> <genimages> <masters>
+#            <output directory> <compression> <fill order> <byte order>
+#            <format>
+#
+# genimages writes the GraphicsMagick test image as a TIFF file in each
+# photometric interpretation, sample format and depth, strip and tile
+# layout and planar configuration that GraphicsMagick supports, reads each
+# file back and compares it with the original.  It runs every compression,
+# fill order, byte order and format (TIFF or BigTIFF) in turn.  This runs
+# only the one given, so that the combinations can run in parallel, and
+# the files written are removed once they all compare equal.
+#
+# The test image, sunrise.miff, must be in the parent of <output
+# directory>: genimages reads it as ../sunrise.miff.  genimages first
+# creates master images from it, unless they are present: they are copied
+# from <masters> if it holds them, and are otherwise created and kept in
+# the output directory, to be given as <masters> to the other runs.
+#
+# genimages reports a failed comparison only in its summary, so fail if
+# the summary has any.
+
+set -eu
+
+gm=${1:?gm path required}
+genimages=${2:?genimages path required}
+masters=${3:?masters directory required}
+output=${4:?output directory required}
+compression=${5:?compression required}
+fill_order=${6:?fill order required}
+byte_order=${7:?byte order required}
+format=${8:?format required}
+
+mkdir "$output"
+cd "$output"
+copied=no
+if [ -f "$masters/master_rgb.miff" ]; then
+    cp "$masters"/master_*.miff .
+    copied=yes
+fi
+
+# Restrict each loop over the combinations to the one given.  Check that
+# each loop was found, so that a change to the script cannot run all of
+# them, or none, without notice.
+sed -e "s/^for compress in .*/for compress in $compression/" \
+    -e "s/^\( *\)for fillorder in .*/\1for fillorder in $fill_order/" \
+    -e "s/^\( *\)for endian in .*/\1for endian in $byte_order/" \
+    -e "s/^\( *\)for magick in .*/\1for magick in $format/" \
+    "$genimages" > genimages
+for loop in "compress in $compression" "fillorder in $fill_order" \
+            "endian in $byte_order" "magick in $format"; do
+    if [ "$(grep -c "^ *for $loop\$" genimages)" -ne 1 ]; then
+        echo "genimages: cannot restrict the loop 'for $loop'" >&2
+        exit 1
+    fi
+done
+
+GM=$gm sh ./genimages > genimages.log 2>&1 || {
+    cat genimages.log
+    echo "genimages failed for $compression $fill_order $byte_order $format" >&2
+    exit 1
+}
+
+# genimages does not stop on errors, so it can exit 0 without having
+# written its summary.
+[ -f summary.txt ] || {
+    cat genimages.log
+    echo "genimages $compression $fill_order $byte_order $format:" \
+        "no summary.txt written" >&2
+    exit 1
+}
+
+# Each line of the summary names a file; a failed comparison adds a line
+# "Error!" after it.
+files=$(grep -c ':img-' summary.txt || true)
+failures=$(grep -B1 -x 'Error!' summary.txt | grep ':img-' || true)
+if [ -n "$failures" ]; then
+    printf '%s\n' "$failures"
+    echo "genimages $compression $fill_order $byte_order $format:" \
+        "$(printf '%s\n' "$failures" | wc -l | tr -d ' ') of $files" \
+        "files differ from the original" >&2
+    exit 1
+fi
+if [ "${files:-0}" -eq 0 ]; then
+    echo "genimages $compression $fill_order $byte_order $format: no files written" >&2
+    exit 1
+fi
+echo "genimages $compression $fill_order $byte_order $format: $files files compared"
+rm -f img-*.tif
+if [ "$copied" = yes ]; then
+    rm -f master_*.miff
+fi

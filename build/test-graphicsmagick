@@ -141,3 +141,35 @@ for samples in uint16 uint32 float32; do
         done
     done
 done
+
+# Run GraphicsMagick's TIFF format generator, which writes and reads back
+# a TIFF file for each layout, sample format and depth that GraphicsMagick
+# supports.  Running every compression, fill order, byte order and format
+# takes too long, so pair each compression with two combinations of the
+# others, chosen so that each value is run with each compression and each
+# combination with some compression.  Each runs in its own directory, as
+# build/graphicsmagick-genimages describes; the first also creates the
+# master images used by the others.
+genimages=$PWD/GraphicsMagick-$version/utilities/tests/gen-tiff-images/genimages
+mkdir genimages
+cp "GraphicsMagick-$version/utilities/tests/sunrise.miff" genimages/
+masters=$PWD/genimages/none-msb2lsb-lsb-tiff
+sh "$source_dir/build/graphicsmagick-genimages" "$PWD/$gm" "$genimages" \
+    "$masters" "$masters" none msb2lsb lsb tiff
+{
+    echo none lsb2msb msb bigtiff
+    echo rle msb2lsb lsb bigtiff
+    echo rle lsb2msb msb tiff
+    echo lzw msb2lsb msb tiff
+    echo lzw lsb2msb lsb bigtiff
+    echo zip msb2lsb msb bigtiff
+    echo zip lsb2msb lsb tiff
+    echo zstd msb2lsb lsb tiff
+    echo zstd lsb2msb msb bigtiff
+    echo lzma msb2lsb lsb bigtiff
+    echo lzma lsb2msb msb tiff
+} | while read -r compression fill_order byte_order format; do
+    printf '%s\n' "$PWD/genimages/$compression-$fill_order-$byte_order-$format" \
+        "$compression" "$fill_order" "$byte_order" "$format"
+done | xargs -n 5 -P "$jobs" sh "$source_dir/build/graphicsmagick-genimages" \
+    "$PWD/$gm" "$genimages" "$masters"
