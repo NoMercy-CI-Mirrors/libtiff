@@ -25,6 +25,7 @@
  * across strips and up to 64 of channel difference is allowed.
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -535,6 +536,370 @@ TEST(Tiff2PdfJpegPassthrough, DegenerateStripDoesNotCrash)
 
     (void)std::remove(tiffFile.c_str());
     (void)std::remove(pdfFile.c_str());
+}
+
+/* --------------------------- YCbCr to RGB ---------------------------- */
+
+/* The byte offsets of the data of the image XObject streams in @p pdf, in
+ * the order tiff2pdf writes them: one per tile, or one for an untiled
+ * page. */
+std::vector<size_t> imageStreamOffsets(const std::string &pdf)
+{
+    std::vector<size_t> offsets;
+    for (size_t at = pdf.find("/Subtype /Image"); at != std::string::npos;
+         at = pdf.find("/Subtype /Image", at + 1))
+    {
+        size_t i = pdf.find("stream", at);
+        if (i == std::string::npos)
+        {
+            break;
+        }
+        i += 6;
+        if (i < pdf.size() && pdf[i] == '\r')
+        {
+            i++;
+        }
+        if (i < pdf.size() && pdf[i] == '\n')
+        {
+            i++;
+        }
+        offsets.push_back(i);
+    }
+    return offsets;
+}
+
+/* The data of the image XObject streams in @p pdf, as imageStreamOffsets()
+ * finds them, each up to its endstream keyword (so possibly with the end
+ * of line that precedes it). */
+std::vector<std::string> imageStreams(const std::string &pdf)
+{
+    std::vector<std::string> streams;
+    for (const size_t offset : imageStreamOffsets(pdf))
+    {
+        const size_t end = pdf.find("endstream", offset);
+        if (end == std::string::npos)
+        {
+            break;
+        }
+        streams.push_back(pdf.substr(offset, end - offset));
+    }
+    return streams;
+}
+
+/* Check that the image data @p tiles hold the RGB of @p expected, cut into
+ * tiles of @p tileWidth by @p tileLength (the image size for an untiled
+ * image), each tile cropped at the right and bottom edges of the image. */
+testing::AssertionResult rgbTilesMatch(const std::vector<std::string> &tiles,
+                                       const DecodedImage &expected,
+                                       uint32_t tileWidth, uint32_t tileLength)
+{
+    const uint32_t across = (expected.width + tileWidth - 1) / tileWidth;
+    const uint32_t down = (expected.height + tileLength - 1) / tileLength;
+    if (tiles.size() != static_cast<size_t>(across) * down)
+    {
+        return testing::AssertionFailure()
+               << tiles.size() << " image streams instead of "
+               << static_cast<size_t>(across) * down;
+    }
+    for (size_t t = 0; t < tiles.size(); t++)
+    {
+        const uint32_t x0 = static_cast<uint32_t>(t % across) * tileWidth;
+        const uint32_t y0 = static_cast<uint32_t>(t / across) * tileLength;
+        const uint32_t w = std::min(tileWidth, expected.width - x0);
+        const uint32_t h = std::min(tileLength, expected.height - y0);
+        if (tiles[t].size() < static_cast<size_t>(w) * h * 3)
+        {
+            return testing::AssertionFailure()
+                   << "image stream " << t << " holds " << tiles[t].size()
+                   << " bytes instead of " << static_cast<size_t>(w) * h * 3;
+        }
+        const auto *bytes =
+            reinterpret_cast<const unsigned char *>(tiles[t].data());
+        for (uint32_t y = 0; y < h; y++)
+        {
+            for (uint32_t x = 0; x < w; x++)
+            {
+                const uint32_t p =
+                    expected
+                        .pixels[static_cast<size_t>(y0 + y) * expected.width +
+                                x0 + x];
+                const unsigned char *d =
+                    bytes + (static_cast<size_t>(y) * w + x) * 3;
+                if (d[0] != TIFFGetR(p) || d[1] != TIFFGetG(p) ||
+                    d[2] != TIFFGetB(p))
+                {
+                    return testing::AssertionFailure()
+                           << "pixel (" << x0 + x << ", " << y0 + y
+                           << ") differs from the RGBA rendering";
+                }
+            }
+        }
+    }
+    return testing::AssertionSuccess();
+}
+
+/* Check that the uncompressed DeviceRGB image streams of a one-page PDF
+ * hold the RGB of @p expected, as rgbTilesMatch() describes. */
+testing::AssertionResult rgbStreamsMatch(const std::string &pdf,
+                                         const DecodedImage &expected,
+                                         uint32_t tileWidth,
+                                         uint32_t tileLength)
+{
+    if (!tifftest::contains(pdf, "/DeviceRGB"))
+    {
+        return testing::AssertionFailure() << "no /DeviceRGB colour space";
+    }
+    return rgbTilesMatch(imageStreams(pdf), expected, tileWidth, tileLength);
+}
+
+/* Convert @p source with tiff2pdf and @p options into the PDF @p pdfFile,
+ * and check that the uncompressed RGB it holds is the RGBA rendering of
+ * the source, tiled as the source is. */
+void checkRgbConversion(const std::string &source, const std::string &pdfFile,
+                        const std::vector<std::string> &options)
+{
+    uint32_t tileWidth = 0;
+    uint32_t tileLength = 0;
+    TIFF *tif = TIFFOpen(source.c_str(), "r");
+    ASSERT_NE(tif, nullptr) << source;
+    if (TIFFIsTiled(tif))
+    {
+        TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tileWidth);
+        TIFFGetField(tif, TIFFTAG_TILELENGTH, &tileLength);
+    }
+    else
+    {
+        TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &tileWidth);
+        TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &tileLength);
+    }
+    TIFFClose(tif);
+    ASSERT_NE(tileWidth, 0u);
+    ASSERT_NE(tileLength, 0u);
+
+    std::vector<std::string> args = options;
+    args.emplace_back("-o");
+    args.push_back(pdfFile);
+    args.push_back(source);
+    const ToolResult result = runTool("tiff2pdf", args);
+    ASSERT_EQ(result.exitCode, 0) << "stderr:\n" << result.errors;
+    EXPECT_FALSE(result.signalled);
+
+    const std::string pdf = slurpFile(pdfFile);
+    EXPECT_EQ(pdf.rfind("%PDF-", 0), 0u);
+    EXPECT_FALSE(tifftest::contains(pdf, "/DCTDecode"));
+    std::string error;
+    const std::optional<DecodedImage> expected = decodeRGBA(source, 0, &error);
+    ASSERT_TRUE(expected.has_value()) << source << ": " << error;
+    EXPECT_TRUE(rgbStreamsMatch(pdf, *expected, tileWidth, tileLength));
+}
+
+/* ------------------------ Deflate pass-through ------------------------ */
+
+/* A YCbCr image written by writePackedYcbcr(). */
+struct PackedYcbcr
+{
+    const char *name;
+    uint32_t width;
+    uint32_t length;
+    uint32_t tile; /* square tile size, or 0 for one strip */
+    uint16_t hs;   /* horizontal subsampling */
+    uint16_t vs;   /* vertical subsampling */
+    uint16_t compression;
+};
+
+/* Name the image in the failure messages of the parameterised tests. */
+void PrintTo(const PackedYcbcr &image, std::ostream *os) { *os << image.name; }
+
+/* Write an 8-bit contiguous YCbCr image with the geometry and compression
+ * of @p image.  Each strip or tile holds packed blocks of hs * vs luma
+ * and two chroma samples, which vary with the position in the strip or
+ * tile and between strips or tiles.  The luma stays within 16-235 and the
+ * chroma away from the extremes, so that little of the RGB is clipped. */
+testing::AssertionResult writePackedYcbcr(const std::string &path,
+                                          const PackedYcbcr &image)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return testing::AssertionFailure() << "cannot create " << path;
+    }
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, image.width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, image.length);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, image.hs, image.vs);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, image.compression);
+    const bool tiled = image.tile != 0;
+    if (tiled)
+    {
+        TIFFSetField(tif, TIFFTAG_TILEWIDTH, image.tile);
+        TIFFSetField(tif, TIFFTAG_TILELENGTH, image.tile);
+    }
+    else
+    {
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, image.length);
+    }
+    const tmsize_t size = tiled ? TIFFTileSize(tif) : TIFFStripSize(tif);
+    const uint32_t count =
+        tiled ? TIFFNumberOfTiles(tif) : TIFFNumberOfStrips(tif);
+    const size_t luma = static_cast<size_t>(image.hs) * image.vs;
+    std::vector<unsigned char> data(static_cast<size_t>(size));
+    bool written = size > 0;
+    for (uint32_t s = 0; written && s < count; s++)
+    {
+        const size_t strile = s;
+        for (size_t i = 0; i < data.size(); i++)
+        {
+            data[i] = static_cast<unsigned char>(
+                i % (luma + 2) < luma ? 16 + (strile * 37 + i * 7) % 220
+                                      : 64 + (strile * 11 + i * 5) % 128);
+        }
+        written =
+            (tiled ? TIFFWriteEncodedTile(tif, s, data.data(), size)
+                   : TIFFWriteEncodedStrip(tif, s, data.data(), size)) >= 0;
+    }
+    TIFFClose(tif);
+    if (!written)
+    {
+        return testing::AssertionFailure() << "cannot write " << path;
+    }
+    return testing::AssertionSuccess();
+}
+
+class Tiff2PdfDeflateYcbcr : public testing::TestWithParam<PackedYcbcr>
+{
+};
+
+/* tiff2pdf passed tiled and single-strip Deflate data through into image
+ * streams declared as RGB, also for YCbCr images, whose data is packed,
+ * possibly subsampled YCbCr (#1199).  Such images are converted to RGB
+ * like those of the other codecs, which are never passed through: the
+ * default output is then uncompressed. */
+TEST_P(Tiff2PdfDeflateYcbcr, DefaultOutputIsTheRgbaRendering)
+{
+    const PackedYcbcr &image = GetParam();
+    if (!TIFFIsCODECConfigured(image.compression))
+    {
+        GTEST_SKIP() << "compression " << image.compression
+                     << " is not configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string prefix = std::string("tool_tiff2pdf_ycbcr_") + image.name;
+    const std::string in = scratch.add(prefix + ".tiff");
+    const std::string out = scratch.add(prefix + ".pdf");
+    ASSERT_TRUE(writePackedYcbcr(in, image));
+    checkRgbConversion(in, out, {});
+    EXPECT_FALSE(tifftest::contains(slurpFile(out), "/FlateDecode"));
+}
+
+/* With -j, a YCbCr image is re-encoded from its YCbCr samples, and its
+ * Deflate data must not be passed through either: it was, into a
+ * FlateDecode stream declared as RGB (#1199). */
+TEST(Tiff2PdfDeflateYcbcrJpeg, StripIsReencodedAsJpeg)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_ycbcr_zip_j.tiff");
+    const std::string out = scratch.add("tool_tiff2pdf_ycbcr_zip_j.pdf");
+    const PackedYcbcr image = {"StripSubsampledJpeg",    24, 20, 0, 2, 2,
+                               COMPRESSION_ADOBE_DEFLATE};
+    ASSERT_TRUE(writePackedYcbcr(in, image));
+    const ToolResult result = runTool("tiff2pdf", {"-j", "-o", out, in});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+
+    const std::string pdf = slurpFile(out);
+    EXPECT_FALSE(tifftest::contains(pdf, "/FlateDecode"));
+    size_t start = 0;
+    size_t length = 0;
+    ASSERT_TRUE(findJpegInPdf(pdf, start, length));
+    EXPECT_TRUE(checkJpegStructure(
+        reinterpret_cast<const unsigned char *>(pdf.data()) + start, length, 1,
+        false));
+}
+
+constexpr PackedYcbcr kPackedYcbcrImages[] = {
+    {"StripSubsampled", 24, 20, 0, 2, 2, COMPRESSION_ADOBE_DEFLATE},
+    /* a fractional block row at the bottom */
+    {"StripOddSubsampled", 25, 21, 0, 2, 2, COMPRESSION_ADOBE_DEFLATE},
+    {"StripNotSubsampled", 25, 21, 0, 1, 1, COMPRESSION_ADOBE_DEFLATE},
+};
+
+INSTANTIATE_TEST_SUITE_P(Images, Tiff2PdfDeflateYcbcr,
+                         testing::ValuesIn(kPackedYcbcrImages),
+                         [](const testing::TestParamInfo<PackedYcbcr> &info)
+                         { return std::string(info.param.name); });
+
+/* Read the raw data of strip or tile @p index of @p path. */
+std::string readRawStrile(const std::string &path, uint32_t index)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return std::string();
+    }
+    std::string raw(static_cast<size_t>(TIFFGetStrileByteCount(tif, index)),
+                    '\0');
+    const tmsize_t size = static_cast<tmsize_t>(raw.size());
+    const tmsize_t read = TIFFIsTiled(tif)
+                              ? TIFFReadRawTile(tif, index, raw.data(), size)
+                              : TIFFReadRawStrip(tif, index, raw.data(), size);
+    TIFFClose(tif);
+    return read == size ? raw : std::string();
+}
+
+/* RGB Deflate data needs no conversion and is still passed through: the
+ * stream of each full tile is the tile's raw data. */
+TEST(Tiff2PdfDeflatePassthrough, RgbTilesStillPassThrough)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_rgb_zip_tiled.tiff");
+    const std::string out = scratch.add("tool_tiff2pdf_rgb_zip_tiled.pdf");
+    /* 157x151 in 64x64 tiles: tiles 0, 1, 3 and 4 are full */
+    const ToolResult cp =
+        runTool("tiffcp", {"-c", "zip", "-t", "-w", "64", "-l", "64",
+                           imagePath("rgb-3c-8b.tiff"), in});
+    ASSERT_EQ(cp.exitCode, 0) << cp.errors;
+    const ToolResult result = runTool("tiff2pdf", {"-o", out, in});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+
+    const std::string pdf = slurpFile(out);
+    EXPECT_TRUE(tifftest::contains(pdf, "/FlateDecode"));
+    const std::vector<std::string> streams = imageStreams(pdf);
+    ASSERT_EQ(streams.size(), 9u);
+    for (const uint32_t t : {0u, 1u, 3u, 4u})
+    {
+        const std::string raw = readRawStrile(in, t);
+        ASSERT_FALSE(raw.empty()) << "tile " << t;
+        EXPECT_EQ(streams[t].compare(0, raw.size(), raw), 0)
+            << "tile " << t << " is not passed through";
+    }
+}
+
+/* The same for a single-strip image. */
+TEST(Tiff2PdfDeflatePassthrough, RgbStripStillPassesThrough)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_rgb_zip_strip.tiff");
+    const std::string out = scratch.add("tool_tiff2pdf_rgb_zip_strip.pdf");
+    const ToolResult cp = runTool(
+        "tiffcp", {"-c", "zip", "-r", "1000", imagePath("rgb-3c-8b.tiff"), in});
+    ASSERT_EQ(cp.exitCode, 0) << cp.errors;
+    const ToolResult result = runTool("tiff2pdf", {"-o", out, in});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+
+    const std::string pdf = slurpFile(out);
+    EXPECT_TRUE(tifftest::contains(pdf, "/FlateDecode"));
+    const std::vector<std::string> streams = imageStreams(pdf);
+    ASSERT_EQ(streams.size(), 1u);
+    const std::string raw = readRawStrile(in, 0);
+    ASSERT_FALSE(raw.empty());
+    EXPECT_EQ(streams[0].compare(0, raw.size(), raw), 0)
+        << "the strip is not passed through";
 }
 
 } /* namespace */

@@ -856,6 +856,11 @@ Bug fixes:
 * tiffcp: keep the TransferFunction of images with extra samples, such as
   greyscale with alpha, which was dropped with an error (:issue:`1149`)
 
+* tiff2pdf: decode Deflate-compressed YCbCr images instead of passing their
+  data through into an image declared as RGB, which gave wrong colours,
+  and for subsampled images an image stream too short for its size
+  (:issue:`1199`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

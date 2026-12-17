@@ -2152,8 +2152,14 @@ static void t2p_read_tiff_data(T2P *t2p, TIFF *input)
         }
 #endif
 #ifdef ZIP_SUPPORT
-        if (t2p->tiff_compression == COMPRESSION_ADOBE_DEFLATE ||
-            t2p->tiff_compression == COMPRESSION_DEFLATE)
+        /* Deflate data is passed through only when its samples are what
+         * the PDF colour space declares.  YCbCr is not, whether it is
+         * converted to RGB or re-encoded as JPEG (-j): the raw strip or
+         * tile holds packed, possibly subsampled YCbCr, so it must be
+         * decoded like the data of any other codec. */
+        if ((t2p->tiff_compression == COMPRESSION_ADOBE_DEFLATE ||
+             t2p->tiff_compression == COMPRESSION_DEFLATE) &&
+            t2p->tiff_photometric != PHOTOMETRIC_YCBCR)
         {
             if (TIFFIsTiled(input) || (TIFFNumberOfStrips(input) == 1))
             {
