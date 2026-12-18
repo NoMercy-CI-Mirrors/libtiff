@@ -8,7 +8,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -190,6 +192,139 @@ void setFields(TIFF *tif, uint32_t width, uint32_t height, uint16_t samples,
         1);
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, planar), 1);
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JP2000), 1);
+}
+
+void setYCbCrFields(TIFF *tif, uint32_t width, uint32_t height, uint16_t bits,
+                    uint16_t subX, uint16_t subY)
+{
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, height), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bits), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, subX, subY), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JP2000), 1);
+}
+
+/* Deterministic sample generators. Each takes the largest and the smallest
+ * value at least once over a small image. */
+uint32_t sampleMax(uint16_t bits) { return (1U << bits) - 1U; }
+
+uint32_t sampleY(uint32_t x, uint32_t y, uint16_t bits)
+{
+    if (y == 0 && x == 0)
+    {
+        return 0;
+    }
+    if (y == 0 && x == 1)
+    {
+        return sampleMax(bits);
+    }
+    return ((x * 37U + y * 101U + 5U) * 977U) % (sampleMax(bits) + 1U);
+}
+
+uint32_t sampleCb(uint32_t bx, uint32_t by, uint16_t bits)
+{
+    if (by == 0 && bx == 0)
+    {
+        return 0;
+    }
+    if (by == 0 && bx == 1)
+    {
+        return sampleMax(bits);
+    }
+    return ((bx * 53U + by * 29U + 5U) * 761U) % (sampleMax(bits) + 1U);
+}
+
+uint32_t sampleCr(uint32_t bx, uint32_t by, uint16_t bits)
+{
+    if (by == 0 && bx == 0)
+    {
+        return sampleMax(bits);
+    }
+    if (by == 0 && bx == 1)
+    {
+        return 0;
+    }
+    return ((bx * 17U + by * 71U + 5U) * 653U) % (sampleMax(bits) + 1U);
+}
+
+void putSample(uint8_t *dest, uint32_t value, uint16_t bits)
+{
+    if (bits == 8)
+    {
+        *dest = static_cast<uint8_t>(value);
+    }
+    else
+    {
+        const uint16_t v = static_cast<uint16_t>(value);
+        std::memcpy(dest, &v, sizeof(v));
+    }
+}
+
+/* Packed TIFF YCbCr data units for an image of the given width and number
+ * of rows. Padding Y samples, which lie outside the image, are set to
+ * paddingValue when it is not negative, otherwise replicated from the
+ * nearest image sample. */
+std::vector<uint8_t> packYCbCr(uint32_t width, uint32_t rows, uint16_t subX,
+                               uint16_t subY, uint16_t bits, int paddingValue)
+{
+    const size_t bytes = bits / 8;
+    const uint32_t unitsAcross = (width + subX - 1) / subX;
+    const uint32_t unitRows = (rows + subY - 1) / subY;
+    const size_t unitSamples = static_cast<size_t>(subX) * subY + 2;
+    std::vector<uint8_t> out(static_cast<size_t>(unitsAcross) * unitRows *
+                             unitSamples * bytes);
+    uint8_t *p = out.data();
+    for (uint32_t by = 0; by < unitRows; ++by)
+    {
+        for (uint32_t bx = 0; bx < unitsAcross; ++bx)
+        {
+            for (uint32_t j = 0; j < subY; ++j)
+            {
+                for (uint32_t i = 0; i < subX; ++i)
+                {
+                    const uint32_t x = bx * subX + i;
+                    const uint32_t y = by * subY + j;
+                    uint32_t v;
+                    if (x < width && y < rows)
+                    {
+                        v = sampleY(x, y, bits);
+                    }
+                    else if (paddingValue >= 0)
+                    {
+                        v = static_cast<uint32_t>(paddingValue);
+                    }
+                    else
+                    {
+                        v = sampleY(std::min(x, width - 1),
+                                    std::min(y, rows - 1), bits);
+                    }
+                    putSample(p, v, bits);
+                    p += bytes;
+                }
+            }
+            putSample(p, sampleCb(bx, by, bits), bits);
+            p += bytes;
+            putSample(p, sampleCr(bx, by, bits), bits);
+            p += bytes;
+        }
+    }
+    return out;
+}
+
+/* XRsiz and YRsiz of components 0 to 2 of a raw codestream's SIZ marker. */
+std::array<std::pair<uint8_t, uint8_t>, 3> sizFactors(const uint8_t *codestream)
+{
+    std::array<std::pair<uint8_t, uint8_t>, 3> factors{};
+    for (size_t c = 0; c < factors.size(); ++c)
+    {
+        factors[c] = {codestream[43 + 3 * c], codestream[44 + 3 * c]};
+    }
+    return factors;
 }
 
 TEST_F(Jpeg2000, StripsAndRandomScanlines)
@@ -1087,6 +1222,231 @@ TEST_F(Jpeg2000, RejectsTruncatedJp2Boxes)
         std::array<uint8_t, 768> pixels{};
         EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, pixels.data(), -1), -1);
         EXPECT_TRUE(diag.errorsContain("Cannot decode JPEG 2000 strile"));
+    }
+}
+
+/* TIFFWriteScanline() passes TIFFScanlineSize() bytes, a 1/v share of a row
+ * of data units, as the core does for the other codecs. The strips are those
+ * that TIFFWriteEncodedStrip() writes. */
+TEST_F(Jpeg2000, YCbCrScanlineWritesRoundTrip)
+{
+    constexpr uint32_t width = 16;
+    constexpr uint32_t height = 8;
+    constexpr uint32_t rowsPerStrip = 4;
+    constexpr uint32_t strips = height / rowsPerStrip;
+    for (uint16_t v : {1, 2})
+    {
+        SCOPED_TRACE(testing::Message() << "2x" << v);
+        const std::vector<uint8_t> data =
+            packYCbCr(width, rowsPerStrip, 2, v, 8, -1);
+        MemoryTiff byScanline;
+        MemoryTiff byStrip;
+        {
+            TiffPtr tif(byScanline.open("wl"), TIFFClose);
+            ASSERT_NO_FATAL_FAILURE(
+                setYCbCrFields(tif.get(), width, height, 8, 2, v));
+            ASSERT_EQ(
+                TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, rowsPerStrip), 1);
+            const tmsize_t scanline = TIFFScanlineSize(tif.get());
+            ASSERT_EQ(static_cast<size_t>(scanline) * rowsPerStrip,
+                      data.size());
+            std::vector<uint8_t> row(static_cast<size_t>(scanline));
+            for (uint32_t y = 0; y < height; ++y)
+            {
+                const size_t offset =
+                    static_cast<size_t>(y % rowsPerStrip) * row.size();
+                std::copy_n(data.begin() + static_cast<std::ptrdiff_t>(offset),
+                            row.size(), row.begin());
+                ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), y, 0), 1)
+                    << y;
+            }
+        }
+        {
+            TiffPtr tif(byStrip.open("wl"), TIFFClose);
+            ASSERT_NO_FATAL_FAILURE(
+                setYCbCrFields(tif.get(), width, height, 8, 2, v));
+            ASSERT_EQ(
+                TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, rowsPerStrip), 1);
+            for (uint32_t s = 0; s < strips; ++s)
+            {
+                std::vector<uint8_t> strip(data);
+                ASSERT_EQ(
+                    TIFFWriteEncodedStrip(tif.get(), s, strip.data(),
+                                          static_cast<tmsize_t>(strip.size())),
+                    static_cast<tmsize_t>(strip.size()))
+                    << s;
+            }
+        }
+        TiffPtr scan(byScanline.open("r"), TIFFClose);
+        TiffPtr reference(byStrip.open("r"), TIFFClose);
+        ASSERT_NE(scan, nullptr);
+        ASSERT_NE(reference, nullptr);
+        for (uint32_t s = 0; s < strips; ++s)
+        {
+            const tmsize_t size = TIFFRawStripSize(reference.get(), s);
+            ASSERT_GT(size, 0) << s;
+            ASSERT_EQ(TIFFRawStripSize(scan.get(), s), size) << s;
+            std::vector<uint8_t> expected(static_cast<size_t>(size));
+            std::vector<uint8_t> actual(static_cast<size_t>(size));
+            ASSERT_EQ(
+                TIFFReadRawStrip(reference.get(), s, expected.data(), size),
+                size);
+            ASSERT_EQ(TIFFReadRawStrip(scan.get(), s, actual.data(), size),
+                      size);
+            EXPECT_EQ(actual, expected) << s;
+        }
+    }
+}
+
+TEST_F(Jpeg2000, YCbCrWritesChromaAtSubsamplingFactors)
+{
+    for (uint16_t h : {1, 2, 4})
+    {
+        for (uint16_t v : {1, 2, 4})
+        {
+            MemoryTiff mem;
+            TiffPtr tif(mem.open("wl"), TIFFClose);
+            ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif.get(), 13, 10, 8, h, v));
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 10), 1);
+            const std::vector<uint8_t> data = packYCbCr(13, 10, h, v, 8, 0xEE);
+            ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0,
+                                            const_cast<uint8_t *>(data.data()),
+                                            static_cast<tmsize_t>(data.size())),
+                      static_cast<tmsize_t>(data.size()))
+                << h << "x" << v;
+            tif.reset();
+            tif.reset(mem.open("r"));
+            ASSERT_NE(tif, nullptr);
+            const tmsize_t size = TIFFRawStripSize(tif.get(), 0);
+            ASSERT_GT(size, 44 + 6);
+            std::vector<uint8_t> raw(static_cast<size_t>(size));
+            ASSERT_EQ(TIFFReadRawStrip(tif.get(), 0, raw.data(), size), size);
+            EXPECT_EQ((raw[40] << 8) | raw[41], 3) << h << "x" << v;
+            const auto factors = sizFactors(raw.data());
+            const std::pair<uint8_t, uint8_t> luma(1, 1);
+            const std::pair<uint8_t, uint8_t> chroma(h, v);
+            EXPECT_EQ(factors[0], luma);
+            EXPECT_EQ(factors[1], chroma) << h << "x" << v;
+            EXPECT_EQ(factors[2], chroma) << h << "x" << v;
+        }
+    }
+}
+
+TEST_F(Jpeg2000, SampleGeneratorsReachExtremes)
+{
+    for (uint16_t bits : {8, 16})
+    {
+        const uint32_t max = (1U << bits) - 1U;
+        const uint32_t y[2] = {sampleY(0, 0, bits), sampleY(1, 0, bits)};
+        const uint32_t cb[2] = {sampleCb(0, 0, bits), sampleCb(1, 0, bits)};
+        const uint32_t cr[2] = {sampleCr(0, 0, bits), sampleCr(1, 0, bits)};
+        for (const uint32_t *g : {y, cb, cr})
+        {
+            EXPECT_EQ(std::min(g[0], g[1]), 0U) << bits;
+            EXPECT_EQ(std::max(g[0], g[1]), max) << bits;
+        }
+        EXPECT_NE(cb[0], cr[0]) << bits;
+    }
+}
+
+/* A full-resolution codestream in a subsampled YCbCr strip must be refused,
+ * not decoded into a buffer sized for the packed data units. */
+TEST_F(Jpeg2000, YCbCrFullResolutionCodestreamIsNotOverrun)
+{
+    for (uint16_t bits : {8, 16})
+    {
+        MemoryTiff source;
+        TiffPtr src(source.open("wl"), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(
+            setFields(src.get(), 8, 8, 3, bits, SAMPLEFORMAT_UINT));
+        ASSERT_EQ(TIFFSetField(src.get(), TIFFTAG_ROWSPERSTRIP, 8), 1);
+        const tmsize_t size = TIFFStripSize(src.get());
+        std::vector<uint8_t> pixels(static_cast<size_t>(size));
+        for (size_t i = 0; i < pixels.size(); ++i)
+        {
+            pixels[i] = static_cast<uint8_t>(i * 7);
+        }
+        ASSERT_EQ(TIFFWriteEncodedStrip(src.get(), 0, pixels.data(), size),
+                  size);
+        src.reset();
+        src.reset(source.open("r"));
+        ASSERT_NE(src, nullptr);
+        const tmsize_t rawSize = TIFFRawStripSize(src.get(), 0);
+        ASSERT_GT(rawSize, 0);
+        std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
+        ASSERT_EQ(TIFFReadRawStrip(src.get(), 0, raw.data(), rawSize), rawSize);
+
+        MemoryTiff mem;
+        TiffPtr tif(mem.open("wl"), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif.get(), 8, 8, bits, 2, 2));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 8), 1);
+        ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, raw.data(), rawSize),
+                  rawSize);
+        ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+        tif.reset();
+        ErrorCapture diag;
+        tif.reset(mem.open("r", diag.options()));
+        ASSERT_NE(tif, nullptr);
+        std::vector<uint8_t> out(static_cast<size_t>(TIFFStripSize(tif.get())));
+        EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), -1), -1)
+            << bits;
+    }
+}
+
+TEST_F(Jpeg2000, YCbCrWriteRefusesUnsupportedLayouts)
+{
+    enum Case
+    {
+        OneSample,
+        Separate,
+        SignedSamples,
+        Scanline
+    };
+    for (Case c : {OneSample, Separate, SignedSamples, Scanline})
+    {
+        MemoryTiff mem;
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+        /* A 6-pixel row of 2 x 4 data units is 30 bytes, which the core
+         * truncates to 7-byte scanlines: four of them are not a row of data
+         * units. */
+        ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif.get(), c == Scanline ? 6 : 8,
+                                               8, 8, 2, c == Scanline ? 4 : 1));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 8), 1);
+        if (c == OneSample)
+        {
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        }
+        else if (c == Separate)
+        {
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_PLANARCONFIG,
+                                   PLANARCONFIG_SEPARATE),
+                      1);
+        }
+        else if (c == SignedSamples)
+        {
+            ASSERT_EQ(
+                TIFFSetField(tif.get(), TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_INT),
+                1);
+        }
+        std::array<uint8_t, 512> buffer{};
+        if (c == Scanline)
+        {
+            EXPECT_EQ(TIFFWriteScanline(tif.get(), buffer.data(), 0, 0), -1);
+            EXPECT_TRUE(diag.errorsContain("cannot be written by scanline"));
+        }
+        else
+        {
+            const tmsize_t size = std::min<tmsize_t>(
+                TIFFStripSize(tif.get()), static_cast<tmsize_t>(buffer.size()));
+            EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, buffer.data(), size),
+                      -1)
+                << c;
+        }
+        if (c != OneSample)
+        {
+            EXPECT_TRUE(diag.errorsContain("YCbCr")) << c;
+        }
     }
 }
 

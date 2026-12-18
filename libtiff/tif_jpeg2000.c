@@ -58,6 +58,17 @@ typedef struct
     OPJ_OFF_T position;  /**< @brief Current stream offset. */
 } JPEG2000Input;
 
+/** @brief How the samples of a strile are arranged in TIFF and in J2K.
+ *  @ingroup libtiff_private_jpeg2000
+ */
+typedef enum
+{
+    JPEG2000_INTERLEAVED,  /**< @brief Interleaved samples, full resolution. */
+    JPEG2000_YCBCR_PACKED, /**< @brief Packed YCbCr data units, subsampled
+                                chroma. */
+    JPEG2000_YCBCR_TO_RGB  /**< @brief Aperio YCbCr decoded to RGB. */
+} JPEG2000Mode;
+
 /** @brief TIFF dimensions and sample counts for one J2K codestream.
  *  @ingroup libtiff_private_jpeg2000
  */
@@ -68,7 +79,14 @@ typedef struct
     uint16_t samples;          /**< @brief Number of components. */
     uint16_t bytes_per_sample; /**< @brief Size of each native TIFF sample. */
     tmsize_t pixels;           /**< @brief Number of pixels per component. */
-    tmsize_t size; /**< @brief Total bytes of native TIFF samples. */
+    tmsize_t size;          /**< @brief Total bytes of native TIFF samples. */
+    JPEG2000Mode mode;      /**< @brief Sample arrangement of the strile. */
+    uint16_t sub_x;         /**< @brief Horizontal chroma subsampling factor. */
+    uint16_t sub_y;         /**< @brief Vertical chroma subsampling factor. */
+    uint32_t chroma_width;  /**< @brief Width of a chroma component. */
+    uint32_t chroma_height; /**< @brief Height of a chroma component. */
+    tmsize_t block_row_size; /**< @brief Bytes of one row, or of one row of
+                                  YCbCr data units. */
 } JPEG2000Layout;
 
 /** @brief Seekable memory stream for a complete encoded strile.
@@ -118,6 +136,10 @@ static int JPEG2000Reserve(TIFF *tif, uint8_t **buffer, tmsize_t *capacity,
 
 /** @brief Calculate the TIFF strile layout with checked size arithmetic.
  *  @ingroup libtiff_private_jpeg2000
+ *
+ *  For YCbCr the size is that of the packed TIFF data units, and the chroma
+ *  dimensions are those of the subsampled components.
+ *
  *  @param[in,out] tif TIFF handle.
  *  @param[in] row First row of the strip, unused for tiles.
  *  @param[out] layout Dimensions and sample sizes.
@@ -144,6 +166,11 @@ static int JPEG2000GetLayout(TIFF *tif, uint32_t row, JPEG2000Layout *layout)
                       "Invalid JPEG 2000 strile dimensions");
         return 0;
     }
+    layout->mode = JPEG2000_INTERLEAVED;
+    layout->sub_x = 1;
+    layout->sub_y = 1;
+    layout->chroma_width = layout->width;
+    layout->chroma_height = layout->height;
     layout->pixels =
         _TIFFMultiplySSize(tif, (tmsize_t)layout->width,
                            (tmsize_t)layout->height, jpeg2000_module);
@@ -151,9 +178,47 @@ static int JPEG2000GetLayout(TIFF *tif, uint32_t row, JPEG2000Layout *layout)
     {
         return 0;
     }
+    if (td->td_photometric == PHOTOMETRIC_YCBCR)
+    {
+        const uint16_t sub_x = td->td_ycbcrsubsampling[0];
+        const uint16_t sub_y = td->td_ycbcrsubsampling[1];
+        if (layout->samples != 3 || sub_x == 0 || sub_y == 0)
+        {
+            TIFFErrorExtR(tif, jpeg2000_module,
+                          "Invalid JPEG 2000 YCbCr subsampling");
+            return 0;
+        }
+        layout->mode = JPEG2000_YCBCR_PACKED;
+        layout->sub_x = sub_x;
+        layout->sub_y = sub_y;
+        layout->chroma_width =
+            layout->width / sub_x + (layout->width % sub_x != 0);
+        layout->chroma_height =
+            layout->height / sub_y + (layout->height % sub_y != 0);
+        /* A data unit holds sub_x * sub_y luma samples and one each of Cb
+         * and Cr. */
+        const tmsize_t unit_samples =
+            _TIFFMultiplySSize(tif, (tmsize_t)sub_x, (tmsize_t)sub_y,
+                               jpeg2000_module) +
+            2;
+        const tmsize_t unit_bytes = _TIFFMultiplySSize(
+            tif, unit_samples, layout->bytes_per_sample, jpeg2000_module);
+        layout->block_row_size =
+            unit_bytes == 0
+                ? 0
+                : _TIFFMultiplySSize(tif, (tmsize_t)layout->chroma_width,
+                                     unit_bytes, jpeg2000_module);
+        layout->size = layout->block_row_size == 0
+                           ? 0
+                           : _TIFFMultiplySSize(tif, layout->block_row_size,
+                                                (tmsize_t)layout->chroma_height,
+                                                jpeg2000_module);
+        return layout->size != 0;
+    }
     layout->size = _TIFFMultiplySSize(
         tif, layout->pixels,
         (tmsize_t)layout->samples * layout->bytes_per_sample, jpeg2000_module);
+    layout->block_row_size = layout->size / layout->height;
     return layout->size != 0;
 }
 
@@ -294,11 +359,42 @@ static int JPEG2000Setup(TIFF *tif, int encode)
          td->td_sampleformat != SAMPLEFORMAT_INT) ||
         (td->td_photometric != PHOTOMETRIC_MINISBLACK &&
          td->td_photometric != PHOTOMETRIC_MINISWHITE &&
-         td->td_photometric != PHOTOMETRIC_RGB) ||
+         td->td_photometric != PHOTOMETRIC_RGB &&
+         td->td_photometric != PHOTOMETRIC_YCBCR) ||
         (isTiled(tif) && td->td_tiledepth != 1))
     {
         TIFFErrorExtR(tif, jpeg2000_module, "Unsupported TIFF sample layout");
         return 0;
+    }
+    if (td->td_photometric == PHOTOMETRIC_YCBCR)
+    {
+        const uint16_t sub_x = td->td_ycbcrsubsampling[0];
+        const uint16_t sub_y = td->td_ycbcrsubsampling[1];
+        if (td->td_compression == COMPRESSION_APERIO_JP2000_RGB)
+        {
+            TIFFErrorExtR(tif, jpeg2000_module,
+                          "JPEG 2000 YCbCr is not supported with Aperio RGB "
+                          "(compression %d)",
+                          COMPRESSION_APERIO_JP2000_RGB);
+            return 0;
+        }
+        if (td->td_samplesperpixel != 3 ||
+            td->td_planarconfig != PLANARCONFIG_CONTIG ||
+            td->td_sampleformat != SAMPLEFORMAT_UINT)
+        {
+            TIFFErrorExtR(tif, jpeg2000_module,
+                          "JPEG 2000 YCbCr requires 3 unsigned contiguous "
+                          "samples");
+            return 0;
+        }
+        if ((sub_x != 1 && sub_x != 2 && sub_x != 4) ||
+            (sub_y != 1 && sub_y != 2 && sub_y != 4))
+        {
+            TIFFErrorExtR(tif, jpeg2000_module,
+                          "Unsupported JPEG 2000 YCbCr subsampling %u,%u",
+                          (unsigned)sub_x, (unsigned)sub_y);
+            return 0;
+        }
     }
     if (td->td_compression == COMPRESSION_APERIO_JP2000_YCBCR)
     {
@@ -456,6 +552,12 @@ static int JPEG2000PreDecode(TIFF *tif, uint16_t sample)
     if (!JPEG2000Setup(tif, 0) ||
         !JPEG2000GetLayout(tif, tif->tif_dir.td_row, &layout))
     {
+        return 0;
+    }
+    if (layout.mode != JPEG2000_INTERLEAVED)
+    {
+        TIFFErrorExtR(tif, jpeg2000_module,
+                      "Decoding JPEG 2000 YCbCr is not supported");
         return 0;
     }
     if (input.data == NULL || input.size <= 0)
@@ -665,11 +767,27 @@ static int JPEG2000Encode(TIFF *tif, uint8_t *buffer, tmsize_t count,
         return 0;
     }
 
+    /* TIFFWriteScanline() passes td_scanlinesize bytes. For subsampled
+     * YCbCr, that is a 1/sub_y share of a row of data units, rounded down,
+     * as for the other codecs; the strip is only complete if the shares add
+     * up to whole rows of data units. */
+    if ((tif->tif_flags & TIFF_SCANLINESTRIP) &&
+        layout.mode == JPEG2000_YCBCR_PACKED &&
+        td->td_scanlinesize * layout.sub_y != layout.block_row_size)
+    {
+        TIFFErrorExtR(tif, jpeg2000_module,
+                      "JPEG 2000 YCbCr with subsampling %u,%u cannot be "
+                      "written by scanline: a row of data units is not a "
+                      "whole number of scanlines",
+                      (unsigned)layout.sub_x, (unsigned)layout.sub_y);
+        return 0;
+    }
+
     /* For scanline writes, the next row may have extended ImageLength. */
     if ((tif->tif_flags & TIFF_SCANLINESTRIP) &&
         (td->td_row >= td->td_imagelength ||
          state->size != (tmsize_t)(td->td_row % td->td_rowsperstrip) *
-                            (layout.size / layout.height)))
+                            td->td_scanlinesize))
     {
         TIFFErrorExtR(tif, jpeg2000_module,
                       "JPEG 2000 scanlines must be consecutive");
@@ -798,6 +916,59 @@ static OPJ_INT32 JPEG2000LoadSample(const uint8_t *source, uint16_t bits,
     return value;
 }
 
+/** @brief Fill the component planes of a YCbCr image from packed data units.
+ *  @ingroup libtiff_private_jpeg2000
+ *
+ *  Each data unit holds sub_x * sub_y luma samples in raster order within the
+ *  block, then one Cb and one Cr sample. Luma samples that lie outside the
+ *  strile, where the width or height is not a multiple of the subsampling
+ *  factors, are padding and are dropped.
+ *
+ *  @param[in] packed TIFF data units in native byte order.
+ *  @param[in] layout Strile layout, which must be JPEG2000_YCBCR_PACKED.
+ *  @param[in,out] image Image whose component planes are filled.
+ */
+static void JPEG2000LoadPackedYCbCr(const uint8_t *packed,
+                                    const JPEG2000Layout *layout,
+                                    opj_image_t *image)
+{
+    const uint16_t bits = (uint16_t)(layout->bytes_per_sample * 8);
+    const tmsize_t bytes = layout->bytes_per_sample;
+    const uint32_t luma_stride = layout->width;
+    const uint32_t chroma_stride = layout->chroma_width;
+    OPJ_INT32 *luma = image->comps[0].data;
+    OPJ_INT32 *cb = image->comps[1].data;
+    OPJ_INT32 *cr = image->comps[2].data;
+    const uint8_t *unit = packed;
+
+    for (uint32_t by = 0; by < layout->chroma_height; ++by)
+    {
+        for (uint32_t bx = 0; bx < layout->chroma_width; ++bx)
+        {
+            for (uint32_t j = 0; j < layout->sub_y; ++j)
+            {
+                for (uint32_t i = 0; i < layout->sub_x; ++i)
+                {
+                    const uint32_t x = bx * layout->sub_x + i;
+                    const uint32_t y = by * layout->sub_y + j;
+                    if (x < layout->width && y < layout->height)
+                    {
+                        luma[(size_t)y * luma_stride + x] =
+                            JPEG2000LoadSample(unit, bits, 0);
+                    }
+                    unit += bytes;
+                }
+            }
+            cb[(size_t)by * chroma_stride + bx] =
+                JPEG2000LoadSample(unit, bits, 0);
+            unit += bytes;
+            cr[(size_t)by * chroma_stride + bx] =
+                JPEG2000LoadSample(unit, bits, 0);
+            unit += bytes;
+        }
+    }
+}
+
 /** @brief Flush an encoded strile through libtiff's normal raw output path.
  *  @ingroup libtiff_private_jpeg2000
  *  @param[in,out] tif TIFF handle.
@@ -862,19 +1033,21 @@ static int JPEG2000PostEncode(TIFF *tif)
     }
     for (uint16_t c = 0; c < layout.samples; ++c)
     {
-        components[c].dx = 1;
-        components[c].dy = 1;
-        components[c].w = layout.width;
-        components[c].h = layout.height;
+        const int chroma = layout.mode == JPEG2000_YCBCR_PACKED && c > 0;
+        components[c].dx = chroma ? layout.sub_x : 1;
+        components[c].dy = chroma ? layout.sub_y : 1;
+        components[c].w = chroma ? layout.chroma_width : layout.width;
+        components[c].h = chroma ? layout.chroma_height : layout.height;
         components[c].prec = td->td_bitspersample;
         components[c].sgnd =
             (OPJ_UINT32)(td->td_sampleformat == SAMPLEFORMAT_INT);
     }
-    image = opj_image_create(layout.samples, components,
-                             td->td_photometric == PHOTOMETRIC_RGB &&
-                                     layout.samples >= 3
-                                 ? OPJ_CLRSPC_SRGB
-                                 : OPJ_CLRSPC_GRAY);
+    image = opj_image_create(
+        layout.samples, components,
+        layout.mode == JPEG2000_YCBCR_PACKED ? OPJ_CLRSPC_SYCC
+        : td->td_photometric == PHOTOMETRIC_RGB && layout.samples >= 3
+            ? OPJ_CLRSPC_SRGB
+            : OPJ_CLRSPC_GRAY);
     codec = opj_create_compress(OPJ_CODEC_J2K);
     stream = opj_stream_default_create(OPJ_STREAM_WRITE);
     if (image == NULL || codec == NULL || stream == NULL)
@@ -883,15 +1056,22 @@ static int JPEG2000PostEncode(TIFF *tif)
     }
     image->x1 = layout.width;
     image->y1 = layout.height;
-    for (uint16_t c = 0; c < layout.samples; ++c)
+    if (layout.mode == JPEG2000_YCBCR_PACKED)
     {
-        OPJ_INT32 *samples = image->comps[c].data;
-        for (tmsize_t i = 0; i < layout.pixels; ++i)
+        JPEG2000LoadPackedYCbCr(state->pixels, &layout, image);
+    }
+    else
+    {
+        for (uint16_t c = 0; c < layout.samples; ++c)
         {
-            samples[i] =
-                JPEG2000LoadSample(state->pixels + (i * layout.samples + c) *
-                                                       layout.bytes_per_sample,
-                                   td->td_bitspersample, components[c].sgnd);
+            OPJ_INT32 *samples = image->comps[c].data;
+            for (tmsize_t i = 0; i < layout.pixels; ++i)
+            {
+                samples[i] = JPEG2000LoadSample(
+                    state->pixels +
+                        (i * layout.samples + c) * layout.bytes_per_sample,
+                    td->td_bitspersample, components[c].sgnd);
+            }
         }
     }
 
@@ -903,8 +1083,10 @@ static int JPEG2000PostEncode(TIFF *tif)
     parameters.tcp_mct =
         (char)(td->td_photometric == PHOTOMETRIC_RGB && layout.samples == 3);
     /* A short strip or narrow image may need fewer than the default six
-     * wavelet resolutions. */
+     * wavelet resolutions. Chroma components can be smaller still. */
     short_side = TIFFmin(layout.width, layout.height);
+    short_side = TIFFmin(short_side, layout.chroma_width);
+    short_side = TIFFmin(short_side, layout.chroma_height);
     while (parameters.numresolution > 1 &&
            short_side < (1U << (parameters.numresolution - 1)))
     {
