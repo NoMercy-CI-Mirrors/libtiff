@@ -99,6 +99,11 @@ systems provide these libraries as packages.
       - JPEG
       - ``old-jpeg``
       - ``old-jpeg``
+    * - JPEG 2000
+      - `OpenJPEG <https://www.openjpeg.org/>`_ 2.5 or later
+      -
+      - ``jpeg2000``
+      - ``jpeg2000``
     * - JBIG
       - `JBIG-KIT <https://www.cl.cam.ac.uk/~mgk25/jbigkit/>`_
       -
@@ -453,7 +458,7 @@ same name, which is a boolean (``ON`` or ``OFF``):
 
     Enable the built-in codecs (default is ``ON``)
 
-``zlib``, ``libdeflate``, ``pixarlog``, ``jpeg``, ``old-jpeg``, ``jbig``, ``lerc``, ``lzma``, ``zstd``, ``webp``
+``zlib``, ``libdeflate``, ``pixarlog``, ``jpeg``, ``jpeg2000``, ``old-jpeg``, ``jbig``, ``lerc``, ``lzma``, ``zstd``, ``webp``
 
     Enable the external codecs (default is ``ON`` if the library, and
     any library the codec also requires, is found)
@@ -523,6 +528,9 @@ searching, set ``<Prefix>_INCLUDE_DIR`` and ``<Prefix>_LIBRARY``:
     * - libjpeg-turbo or libjpeg
       - ``libjpeg-turbo`` or ``JPEG``
       - ``JPEG``
+    * - OpenJPEG
+      - ``OpenJPEG``
+      - ``OpenJPEG``
     * - JBIG-KIT
       - ``JBIG``
       - ``JBIG``
@@ -538,6 +546,13 @@ searching, set ``<Prefix>_INCLUDE_DIR`` and ``<Prefix>_LIBRARY``:
     * - libwebp
       - ``WebP``
       - ``WebP``
+
+On Unix, CMake looks for OpenJPEG with pkg-config before using its CMake
+package configuration. Set ``PKG_CONFIG_PATH`` for a nonstandard pkg-config
+installation or set ``OpenJPEG_DIR`` to select a CMake package explicitly.
+The package configuration search skips OpenJPEG 2.5.0, which installs no
+package version file; to use its CMake package, set ``OpenJPEG_DIR`` to
+its directory.
 
 The options and variables are cached.  If a library was not found,
 its codec option is cached as ``OFF``, so installing the library later
@@ -898,7 +913,7 @@ disable it, named after the codec:
 
     Disable the built-in codecs [enabled]
 
-.. option:: --disable-zlib, --disable-libdeflate, --disable-pixarlog, --disable-jpeg, --disable-old-jpeg, --disable-jbig, --disable-lerc, --disable-lzma, --disable-zstd, --disable-webp
+.. option:: --disable-zlib, --disable-libdeflate, --disable-pixarlog, --disable-jpeg, --disable-jpeg2000, --disable-old-jpeg, --disable-jbig, --disable-lerc, --disable-lzma, --disable-zstd, --disable-webp
 
     Disable the external codecs [enabled if the library, and any
     library the codec also requires, is found]
@@ -906,6 +921,11 @@ disable it, named after the codec:
     The matching ``--enable-`` option (for example
     ``--enable-lerc``) requires the codec: :program:`configure` fails
     with an error explaining what is missing if it cannot be built.
+
+OpenJPEG is found through the ``libopenjp2`` pkg-config module.
+Set ``PKG_CONFIG_PATH`` if it is installed outside pkg-config's default
+search paths, or use ``OPENJPEG_CFLAGS`` and ``OPENJPEG_LIBS`` to specify
+the compiler and linker flags directly.
 
 The external libraries are searched for using the compiler's default
 header and library paths, together with any directories given in

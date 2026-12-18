@@ -30,6 +30,7 @@ static const struct codec codecs[] = {
     {"CCITT G4", COMPRESSION_CCITTFAX4, 1, 1, 0},
     {"Deflate", COMPRESSION_ADOBE_DEFLATE, 8, 1, 0},
     {"JPEG", COMPRESSION_JPEG, 8, 1, 4},
+    {"JPEG2000", COMPRESSION_JP2000, 8, 1, 0},
     {"JBIG", COMPRESSION_JBIG, 1, 1, 0},
     {"LZMA", COMPRESSION_LZMA, 8, 1, 0},
     {"ZSTD", COMPRESSION_ZSTD, 8, 1, 0},

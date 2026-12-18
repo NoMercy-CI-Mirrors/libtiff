@@ -185,7 +185,7 @@ cmake_build()
         # __memcpy_chk and __read_chk), which MSan does not intercept,
         # write memory that MSan then sees as uninitialised.
         msan_prefix=${MSAN_PREFIX:-/opt/msan}
-        opts2="-DCMAKE_PREFIX_PATH=$msan_prefix -Djpeg=OFF -Dold-jpeg=OFF -Dzlib=OFF -Dlibdeflate=OFF -Dpixarlog=OFF -Dlzma=OFF -Dzstd=OFF -Dwebp=OFF -Djbig=OFF -Dlerc=OFF"
+        opts2="-DCMAKE_PREFIX_PATH=$msan_prefix -Djpeg=OFF -Djpeg2000=OFF -Dold-jpeg=OFF -Dzlib=OFF -Dlibdeflate=OFF -Dpixarlog=OFF -Dlzma=OFF -Dzstd=OFF -Dwebp=OFF -Djbig=OFF -Dlerc=OFF"
         hardening="-Dhardening=OFF"
         msan="-fsanitize=memory -fsanitize-memory-track-origins -fno-omit-frame-pointer -U_FORTIFY_SOURCE"
         CFLAGS="$msan ${CFLAGS:-}"

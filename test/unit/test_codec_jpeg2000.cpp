@@ -1,0 +1,1042 @@
+/* Decode independently generated lossless OpenJPEG 2.5.4 codestreams through
+ * the public TIFF API. The 16 x 16 RGB PPM follows expectedRgb() and was
+ * encoded with opj_compress -n 2. The signed 16-bit, 4 x 3 and 4 x 2 images
+ * use expectedGray() and were encoded with the OpenJPEG API with one
+ * resolution, a single layer and no target rate. */
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "tiff_test_support.h"
+#include "tiffio.h"
+
+namespace
+{
+using tifftest::ErrorCapture;
+using tifftest::MemoryTiff;
+using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
+
+constexpr std::array<uint8_t, 647> rgb = {
+    0xff, 0x4f, 0xff, 0x51, 0x00, 0x2f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10,
+    0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x07, 0x01, 0x01, 0x07, 0x01, 0x01,
+    0x07, 0x01, 0x01, 0xff, 0x52, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x01,
+    0x01, 0x04, 0x04, 0x00, 0x01, 0xff, 0x5c, 0x00, 0x07, 0x40, 0x40, 0x48,
+    0x48, 0x50, 0xff, 0x64, 0x00, 0x25, 0x00, 0x01, 0x43, 0x72, 0x65, 0x61,
+    0x74, 0x65, 0x64, 0x20, 0x62, 0x79, 0x20, 0x4f, 0x70, 0x65, 0x6e, 0x4a,
+    0x50, 0x45, 0x47, 0x20, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x20,
+    0x32, 0x2e, 0x35, 0x2e, 0x34, 0xff, 0x90, 0x00, 0x0a, 0x00, 0x00, 0x00,
+    0x00, 0x02, 0x14, 0x00, 0x01, 0xff, 0x93, 0xcf, 0xb4, 0xdc, 0x12, 0x2d,
+    0xc7, 0x8d, 0xd3, 0x54, 0x52, 0xaa, 0x6f, 0x71, 0x34, 0xf7, 0x21, 0x53,
+    0x35, 0x59, 0x5f, 0x7c, 0x5e, 0xee, 0xbe, 0x3d, 0xde, 0x0d, 0xae, 0xe0,
+    0xd1, 0x2a, 0x38, 0x7c, 0x50, 0xeb, 0x1c, 0x2b, 0x43, 0x1c, 0xea, 0xce,
+    0x87, 0xe3, 0x8a, 0xfc, 0xbb, 0x61, 0xf7, 0x13, 0x07, 0xdd, 0x6d, 0xff,
+    0x21, 0xe4, 0x1e, 0x26, 0x66, 0xdf, 0x81, 0xb0, 0x0c, 0x9f, 0xea, 0x32,
+    0x02, 0x8e, 0x99, 0x44, 0x70, 0x2b, 0xcd, 0x7b, 0x26, 0xe3, 0x5c, 0x31,
+    0x92, 0x22, 0xcd, 0x36, 0x98, 0x52, 0xba, 0x86, 0xc9, 0x2c, 0x0b, 0xe1,
+    0x28, 0x4e, 0x6c, 0x63, 0xcf, 0x8b, 0x4d, 0xd3, 0x96, 0x8d, 0x72, 0x96,
+    0x23, 0xc2, 0x35, 0x01, 0x91, 0xa7, 0x34, 0x84, 0xb6, 0x49, 0xd1, 0xbc,
+    0x84, 0xbf, 0xdf, 0x81, 0x90, 0x3f, 0xb9, 0x06, 0x77, 0xb4, 0x32, 0x9b,
+    0x81, 0x23, 0x47, 0x4d, 0xc3, 0x72, 0xf0, 0xc4, 0x3f, 0x63, 0xdd, 0xba,
+    0x17, 0x0c, 0xa2, 0x6d, 0x00, 0x31, 0xa6, 0xef, 0x88, 0xa4, 0x3a, 0x82,
+    0x3c, 0x52, 0x41, 0x8f, 0xa9, 0xa7, 0x3e, 0x3b, 0x90, 0xa0, 0x74, 0xd7,
+    0x93, 0x65, 0x22, 0x2e, 0xa9, 0x09, 0x7f, 0xc7, 0xda, 0x6f, 0x3f, 0x03,
+    0xc8, 0xfc, 0x0a, 0x00, 0x07, 0x39, 0x99, 0x9a, 0xa2, 0x4f, 0x79, 0x71,
+    0x0e, 0x21, 0x45, 0x38, 0x5a, 0x73, 0xe8, 0xa4, 0x3d, 0xc4, 0x70, 0x90,
+    0x76, 0x52, 0x0f, 0xf6, 0x84, 0x4f, 0x95, 0x56, 0x87, 0x3d, 0xfe, 0x1e,
+    0xbf, 0x06, 0xca, 0x3d, 0x8c, 0x5d, 0x1c, 0xfc, 0x80, 0xc3, 0xe9, 0xc1,
+    0x42, 0xc7, 0x4a, 0xe1, 0x6d, 0x7c, 0x4f, 0x84, 0xce, 0x3b, 0xcf, 0x00,
+    0x02, 0x92, 0x5b, 0x9d, 0xeb, 0x17, 0xeb, 0xf9, 0x5d, 0xa3, 0x7c, 0x40,
+    0x64, 0xb1, 0x95, 0x9e, 0xe6, 0x0f, 0xb5, 0xa3, 0x00, 0xc0, 0x23, 0x24,
+    0xd6, 0x92, 0x5a, 0x04, 0x60, 0xad, 0x26, 0x88, 0x33, 0x34, 0x19, 0xb2,
+    0x71, 0xbd, 0x19, 0xc7, 0x15, 0x1d, 0x82, 0xf3, 0xc6, 0x66, 0x1d, 0xf1,
+    0x99, 0x48, 0x3a, 0x5c, 0x52, 0x8d, 0xd4, 0xa0, 0x08, 0xe1, 0x1b, 0x16,
+    0x9a, 0x30, 0x44, 0xff, 0x0c, 0x7a, 0x71, 0x6a, 0xbd, 0xf9, 0xe1, 0x20,
+    0x13, 0x49, 0x47, 0xe4, 0x76, 0x84, 0x82, 0x7f, 0x7c, 0xae, 0xd3, 0x3d,
+    0x6d, 0x08, 0x76, 0xe4, 0xf1, 0xd2, 0x2e, 0x6d, 0xeb, 0x58, 0x6d, 0xff,
+    0x7f, 0xff, 0x7f, 0xcf, 0xc0, 0x86, 0x7e, 0x03, 0xf3, 0xf3, 0x19, 0x00,
+    0x10, 0x1c, 0x38, 0xb3, 0x09, 0x4b, 0x4b, 0xff, 0x51, 0x06, 0xda, 0x87,
+    0x09, 0x14, 0xdc, 0x1d, 0x58, 0x22, 0x4d, 0xd0, 0x5d, 0xde, 0x2e, 0xb4,
+    0x0e, 0x0d, 0x04, 0xaa, 0x9e, 0x13, 0xe2, 0x8f, 0x1d, 0xc8, 0xf5, 0x1a,
+    0x4a, 0x32, 0x04, 0xae, 0xa9, 0x8c, 0x8d, 0x41, 0x24, 0xbd, 0xb6, 0xbb,
+    0xf0, 0xa6, 0x6d, 0x82, 0xce, 0x06, 0x20, 0x44, 0x20, 0xdc, 0x0e, 0x6a,
+    0x1f, 0xff, 0x7f, 0x17, 0x6d, 0x0e, 0xc7, 0xeb, 0x84, 0xb2, 0xdc, 0x6f,
+    0x29, 0x52, 0xd0, 0xb7, 0xee, 0x0e, 0x67, 0xdd, 0x33, 0x99, 0xf3, 0x3b,
+    0xff, 0x7f, 0xff, 0x7f, 0xcf, 0xc0, 0x82, 0x7e, 0x03, 0xb3, 0xf3, 0x14,
+    0x20, 0xe6, 0x85, 0x9c, 0x68, 0x36, 0x90, 0xcd, 0x8b, 0xb9, 0xa6, 0x03,
+    0xfe, 0xb9, 0x2a, 0x95, 0x6c, 0x4c, 0x78, 0xd3, 0xdf, 0x46, 0x33, 0x91,
+    0x9e, 0x83, 0xc7, 0xc4, 0x00, 0x3f, 0xff, 0x7f, 0x2c, 0x7f, 0xa3, 0x9e,
+    0x2f, 0x50, 0x74, 0x58, 0x76, 0x41, 0x14, 0x7b, 0xd3, 0xd6, 0x24, 0x53,
+    0xdc, 0xbc, 0x5c, 0xc1, 0x90, 0x2d, 0x1a, 0x2b, 0x02, 0xb1, 0x53, 0xff,
+    0x7f, 0x43, 0x8d, 0x94, 0x60, 0xaa, 0x51, 0xd3, 0x88, 0xfd, 0x12, 0x2d,
+    0x11, 0xb3, 0x92, 0xab, 0xa7, 0xff, 0x7f, 0xff, 0x7f, 0xff, 0xd9,
+};
+
+constexpr std::array<uint8_t, 147> grayFull = {
+    0xff, 0x4f, 0xff, 0x51, 0x00, 0x29, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04,
+    0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x8f, 0x01, 0x01, 0xff, 0x52, 0x00,
+    0x0c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x04, 0x04, 0x00, 0x01, 0xff,
+    0x5c, 0x00, 0x04, 0x40, 0x80, 0xff, 0x64, 0x00, 0x25, 0x00, 0x01, 0x43,
+    0x72, 0x65, 0x61, 0x74, 0x65, 0x64, 0x20, 0x62, 0x79, 0x20, 0x4f, 0x70,
+    0x65, 0x6e, 0x4a, 0x50, 0x45, 0x47, 0x20, 0x76, 0x65, 0x72, 0x73, 0x69,
+    0x6f, 0x6e, 0x20, 0x32, 0x2e, 0x35, 0x2e, 0x34, 0xff, 0x90, 0x00, 0x0a,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x29, 0x00, 0x01, 0xff, 0x93, 0xcf, 0xfc,
+    0x30, 0x5c, 0x07, 0x72, 0xe4, 0x0c, 0x1e, 0x27, 0xbe, 0x55, 0x3c, 0x27,
+    0x34, 0xe3, 0x3b, 0x23, 0x26, 0xab, 0x2b, 0x82, 0x6b, 0x28, 0x9c, 0x9c,
+    0xa1, 0xff, 0xd9,
+};
+
+constexpr std::array<uint8_t, 139> grayLast = {
+    0xff, 0x4f, 0xff, 0x51, 0x00, 0x29, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04,
+    0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x8f, 0x01, 0x01, 0xff, 0x52, 0x00,
+    0x0c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x04, 0x04, 0x00, 0x01, 0xff,
+    0x5c, 0x00, 0x04, 0x40, 0x80, 0xff, 0x64, 0x00, 0x25, 0x00, 0x01, 0x43,
+    0x72, 0x65, 0x61, 0x74, 0x65, 0x64, 0x20, 0x62, 0x79, 0x20, 0x4f, 0x70,
+    0x65, 0x6e, 0x4a, 0x50, 0x45, 0x47, 0x20, 0x76, 0x65, 0x72, 0x73, 0x69,
+    0x6f, 0x6e, 0x20, 0x32, 0x2e, 0x35, 0x2e, 0x34, 0xff, 0x90, 0x00, 0x0a,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x01, 0xff, 0x93, 0xcf, 0xfc,
+    0x30, 0x3c, 0x06, 0x85, 0xbd, 0x89, 0x0c, 0xbd, 0x9e, 0x74, 0xc1, 0x4b,
+    0xcd, 0x3b, 0xd3, 0x31, 0x7f, 0xff, 0xd9,
+};
+
+/* opj_compress -n 2 writing JP2 wraps the rgb codestream in these boxes:
+ * signature, file type, JP2 header (image header and an sRGB colour
+ * specification) and the codestream box header. The last byte of the
+ * colour specification's EnumCS is at jp2EnumCs. */
+constexpr std::array<uint8_t, 85> jp2Header = {
+    0x00, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87,
+    0x0a, 0x00, 0x00, 0x00, 0x14, 0x66, 0x74, 0x79, 0x70, 0x6a, 0x70,
+    0x32, 0x20, 0x00, 0x00, 0x00, 0x00, 0x6a, 0x70, 0x32, 0x20, 0x00,
+    0x00, 0x00, 0x2d, 0x6a, 0x70, 0x32, 0x68, 0x00, 0x00, 0x00, 0x16,
+    0x69, 0x68, 0x64, 0x72, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00,
+    0x10, 0x00, 0x03, 0x07, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f,
+    0x63, 0x6f, 0x6c, 0x72, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10,
+    0x00, 0x00, 0x02, 0x8f, 0x6a, 0x70, 0x32, 0x63,
+};
+constexpr size_t jp2EnumCs = 76;
+constexpr size_t jp2Method = 70;
+
+/* opj_compress -n 2 of a 16 x 4 PGM whose samples are 0 to 63: a JP2 file
+ * with a greyscale (EnumCS 17) colour specification. */
+constexpr std::array<uint8_t, 238> greyJp2 = {
+    0x00, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a,
+    0x00, 0x00, 0x00, 0x14, 0x66, 0x74, 0x79, 0x70, 0x6a, 0x70, 0x32, 0x20,
+    0x00, 0x00, 0x00, 0x00, 0x6a, 0x70, 0x32, 0x20, 0x00, 0x00, 0x00, 0x2d,
+    0x6a, 0x70, 0x32, 0x68, 0x00, 0x00, 0x00, 0x16, 0x69, 0x68, 0x64, 0x72,
+    0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x10, 0x00, 0x01, 0x07, 0x07,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x63, 0x6f, 0x6c, 0x72, 0x01, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00, 0xa1, 0x6a, 0x70, 0x32,
+    0x63, 0xff, 0x4f, 0xff, 0x51, 0x00, 0x29, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x10, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x07, 0x01, 0x01, 0xff, 0x52,
+    0x00, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x04, 0x04, 0x00, 0x01,
+    0xff, 0x5c, 0x00, 0x07, 0x40, 0x40, 0x48, 0x48, 0x50, 0xff, 0x64, 0x00,
+    0x25, 0x00, 0x01, 0x43, 0x72, 0x65, 0x61, 0x74, 0x65, 0x64, 0x20, 0x62,
+    0x79, 0x20, 0x4f, 0x70, 0x65, 0x6e, 0x4a, 0x50, 0x45, 0x47, 0x20, 0x76,
+    0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x20, 0x32, 0x2e, 0x35, 0x2e, 0x34,
+    0xff, 0x90, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x01,
+    0xff, 0x93, 0xdf, 0x80, 0x78, 0x07, 0xd6, 0x45, 0x41, 0x6e, 0x48, 0x4d,
+    0xb9, 0xe5, 0xfb, 0x3b, 0x6c, 0x88, 0xca, 0x9f, 0xc0, 0x11, 0x41, 0xf3,
+    0x84, 0x00, 0x26, 0x7f, 0x0b, 0x44, 0x00, 0x9f, 0xff, 0xd9,
+};
+
+class Jpeg2000 : public testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        if (!TIFFIsCODECConfigured(COMPRESSION_JP2000))
+        {
+            GTEST_SKIP() << "JPEG 2000 codec not configured";
+        }
+    }
+};
+
+uint8_t expectedRgb(size_t i)
+{
+    return static_cast<uint8_t>(i * 13 + (i / 48) * 7);
+}
+
+int16_t expectedGray(size_t i)
+{
+    return static_cast<int16_t>(static_cast<int>(i) * 5000 - 30000);
+}
+
+void setFields(TIFF *tif, uint32_t width, uint32_t height, uint16_t samples,
+               uint16_t bits, uint16_t format,
+               uint16_t planar = PLANARCONFIG_CONTIG)
+{
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, height), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bits), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, format), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, samples), 1);
+    ASSERT_EQ(
+        TIFFSetField(tif, TIFFTAG_PHOTOMETRIC,
+                     samples == 1 ? PHOTOMETRIC_MINISBLACK : PHOTOMETRIC_RGB),
+        1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, planar), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JP2000), 1);
+}
+
+TEST_F(Jpeg2000, StripsAndRandomScanlines)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 16, 32, 3, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+    auto raw = rgb;
+    for (uint32_t i = 0; i < 2; ++i)
+    {
+        ASSERT_EQ(TIFFWriteRawStrip(tif.get(), i, raw.data(), raw.size()),
+                  static_cast<tmsize_t>(raw.size()));
+    }
+
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    std::array<uint8_t, 768> pixels{};
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, pixels.data(), 17), 17);
+    for (size_t i = 0; i < 17; ++i)
+    {
+        EXPECT_EQ(pixels[i], expectedRgb(i)) << i;
+    }
+    for (uint32_t row : {11U, 12U, 1U, 31U, 16U, 0U})
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), pixels.data(), row, 0), 1) << row;
+        for (size_t i = 0; i < 48; ++i)
+        {
+            EXPECT_EQ(pixels[i],
+                      expectedRgb((static_cast<size_t>(row) % 16) * 48 + i))
+                << row << ", " << i;
+        }
+    }
+}
+
+TEST_F(Jpeg2000, RgbTilesAndRgbaConversion)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 19, 16, 3, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TILEWIDTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TILELENGTH, 16), 1);
+    auto raw = rgb;
+    for (uint32_t tile = 0; tile < 2; ++tile)
+    {
+        ASSERT_EQ(TIFFWriteRawTile(tif.get(), tile, raw.data(), raw.size()),
+                  static_cast<tmsize_t>(raw.size()));
+    }
+
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    std::array<uint8_t, 768> pixels{};
+    ASSERT_EQ(TIFFReadTile(tif.get(), pixels.data(), 16, 0, 0, 0),
+              static_cast<tmsize_t>(pixels.size()));
+    for (size_t i = 0; i < pixels.size(); ++i)
+    {
+        EXPECT_EQ(pixels[i], expectedRgb(i)) << i;
+    }
+    std::array<uint32_t, 19 * 16> rgba{};
+    ASSERT_EQ(TIFFReadRGBAImageOriented(tif.get(), 19, 16, rgba.data(),
+                                        ORIENTATION_TOPLEFT, 1),
+              1);
+    for (size_t y = 0; y < 16; ++y)
+    {
+        for (size_t x = 0; x < 19; ++x)
+        {
+            const auto pixel = rgba[y * 19 + x];
+            const size_t i = y * 48 + (x % 16) * 3;
+            EXPECT_EQ(TIFFGetR(pixel), expectedRgb(i));
+            EXPECT_EQ(TIFFGetG(pixel), expectedRgb(i + 1));
+            EXPECT_EQ(TIFFGetB(pixel), expectedRgb(i + 2));
+            EXPECT_EQ(TIFFGetA(pixel), 255);
+        }
+    }
+}
+
+TEST_F(Jpeg2000, BigEndianSignedSamplesAndShortFinalStrip)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wb"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 4, 5, 1, 16, SAMPLEFORMAT_INT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 3), 1);
+    auto full = grayFull;
+    auto last = grayLast;
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, full.data(), full.size()),
+              static_cast<tmsize_t>(full.size()));
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 1, last.data(), last.size()),
+              static_cast<tmsize_t>(last.size()));
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    std::array<int16_t, 12> pixels{};
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, pixels.data(), -1), 24);
+    for (size_t i = 0; i < pixels.size(); ++i)
+    {
+        EXPECT_EQ(pixels[i], expectedGray(i)) << i;
+    }
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 1, pixels.data(), -1), 16);
+    for (size_t i = 0; i < 8; ++i)
+    {
+        EXPECT_EQ(pixels[i], expectedGray(i)) << i;
+    }
+}
+
+TEST_F(Jpeg2000, SeparatePlanesAndSameCodecInConsecutiveDirectories)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    for (int dir = 0; dir < 2; ++dir)
+    {
+        const uint16_t samples = dir == 0 ? 3 : 1;
+        ASSERT_NO_FATAL_FAILURE(setFields(tif.get(), 4, 3, samples, 16,
+                                          SAMPLEFORMAT_INT,
+                                          PLANARCONFIG_SEPARATE));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 3), 1);
+        auto raw = grayFull;
+        for (uint32_t plane = 0; plane < samples; ++plane)
+        {
+            ASSERT_EQ(
+                TIFFWriteRawStrip(tif.get(), plane, raw.data(), raw.size()),
+                static_cast<tmsize_t>(raw.size()));
+        }
+        ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    }
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    std::array<int16_t, 4> row{};
+    for (uint16_t plane : {uint16_t{2}, uint16_t{0}})
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), row.data(), 1, plane), 1);
+        for (size_t i = 0; i < row.size(); ++i)
+        {
+            EXPECT_EQ(row[i], expectedGray(i + 4));
+        }
+    }
+    ASSERT_EQ(TIFFReadDirectory(tif.get()), 1);
+    ASSERT_EQ(TIFFReadScanline(tif.get(), row.data(), 2, 0), 1);
+    for (size_t i = 0; i < row.size(); ++i)
+    {
+        EXPECT_EQ(row[i], expectedGray(i + 8));
+    }
+}
+
+TEST_F(Jpeg2000, TruncatedStripFailsOnRetryAndNextStripDecodes)
+{
+    MemoryTiff mem;
+    ErrorCapture diag;
+    TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 16, 32, 3, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+    auto raw = rgb;
+    const auto shortSize = static_cast<tmsize_t>(raw.size() / 2);
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, raw.data(), shortSize),
+              shortSize);
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 1, raw.data(), raw.size()),
+              static_cast<tmsize_t>(raw.size()));
+    tif.reset();
+    tif.reset(mem.open("r", diag.options()));
+    ASSERT_NE(tif, nullptr);
+    std::array<uint8_t, 48> row{};
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        EXPECT_EQ(TIFFReadScanline(tif.get(), row.data(), 0, 0), -1);
+    }
+    ASSERT_FALSE(diag.errors().empty());
+    for (const auto *messages : {&diag.errors(), &diag.warnings()})
+    {
+        for (const auto &message : *messages)
+        {
+            EXPECT_FALSE(message.ends_with('\n') || message.ends_with('\r'))
+                << message;
+        }
+    }
+    ASSERT_EQ(TIFFReadScanline(tif.get(), row.data(), 16, 0), 1);
+    for (size_t i = 0; i < row.size(); ++i)
+    {
+        EXPECT_EQ(row[i], expectedRgb(i));
+    }
+}
+
+TEST_F(Jpeg2000, RejectsCodestreamThatDisagreesWithTiffTags)
+{
+    MemoryTiff mem;
+    ErrorCapture diag;
+    for (const auto &layout :
+         {std::array<uint16_t, 4>{15, 3, 8, SAMPLEFORMAT_UINT},
+          {16, 1, 8, SAMPLEFORMAT_UINT},
+          {16, 3, 16, SAMPLEFORMAT_UINT},
+          {16, 3, 8, SAMPLEFORMAT_INT}})
+    {
+        TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(setFields(tif.get(), layout[0], 16, layout[1],
+                                          layout[2], layout[3]));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+        auto raw = rgb;
+        ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, raw.data(), raw.size()),
+                  static_cast<tmsize_t>(raw.size()));
+        tif.reset();
+        tif.reset(mem.open("r", diag.options()));
+        ASSERT_NE(tif, nullptr);
+        std::array<uint8_t, 1536> pixels{};
+        EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, pixels.data(), -1), -1);
+    }
+}
+
+TEST_F(Jpeg2000, ReadsUserBufferWithoutChangingItsContents)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 16, 16, 3, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+    auto raw = rgb;
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, raw.data(), raw.size()),
+              static_cast<tmsize_t>(raw.size()));
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    std::array<uint8_t, 768> pixels{};
+    ASSERT_EQ(TIFFReadFromUserBuffer(tif.get(), 0, raw.data(), raw.size(),
+                                     pixels.data(), pixels.size()),
+              1);
+    EXPECT_EQ(raw, rgb);
+    for (size_t i = 0; i < pixels.size(); ++i)
+    {
+        EXPECT_EQ(pixels[i], expectedRgb(i));
+    }
+    ASSERT_EQ(TIFFReadScanline(tif.get(), pixels.data(), 15, 0), 1);
+    for (size_t i = 0; i < 48; ++i)
+    {
+        EXPECT_EQ(pixels[i], expectedRgb(15 * 48 + i));
+    }
+}
+
+TEST_F(Jpeg2000, LosslessSigned16BitScanlinesWithDynamicLength)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wb"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 4, 0, 1, 16, SAMPLEFORMAT_INT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 3), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_FILLORDER, FILLORDER_LSB2MSB), 1);
+    std::array<int16_t, 4> pixels{};
+    for (uint32_t row = 0; row < 5; ++row)
+    {
+        for (size_t i = 0; i < pixels.size(); ++i)
+        {
+            pixels[i] = expectedGray((static_cast<size_t>(row) * 4 + i) % 12);
+        }
+        const auto expected = pixels;
+        ASSERT_EQ(TIFFWriteScanline(tif.get(), pixels.data(), row, 0), 1)
+            << row;
+        EXPECT_EQ(pixels, expected);
+    }
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    for (uint32_t row : {4U, 0U, 2U, 1U, 3U})
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), pixels.data(), row, 0), 1) << row;
+        for (size_t i = 0; i < pixels.size(); ++i)
+        {
+            EXPECT_EQ(pixels[i],
+                      expectedGray((static_cast<size_t>(row) * 4 + i) % 12));
+        }
+    }
+}
+
+TEST_F(Jpeg2000, LosslessRgbTileWithBorrowedOutputBuffer)
+{
+    MemoryTiff mem;
+    std::array<uint8_t, 23> rawBuffer{};
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 19, 19, 3, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TILEWIDTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TILELENGTH, 16), 1);
+    ASSERT_EQ(
+        TIFFWriteBufferSetup(tif.get(), rawBuffer.data(), rawBuffer.size()), 1);
+    std::array<uint8_t, 768> pixels{};
+    for (uint32_t tile = 0; tile < 4; ++tile)
+    {
+        for (size_t i = 0; i < pixels.size(); ++i)
+        {
+            pixels[i] = expectedRgb(i + tile);
+        }
+        ASSERT_EQ(TIFFWriteEncodedTile(tif.get(), tile, pixels.data(), -1),
+                  static_cast<tmsize_t>(pixels.size()));
+    }
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    std::array<uint8_t, 2> marker{};
+    ASSERT_EQ(TIFFReadRawTile(tif.get(), 0, marker.data(), marker.size()), 2);
+    EXPECT_EQ(marker, (std::array<uint8_t, 2>{0xff, 0x4f}));
+    for (uint32_t tile = 0; tile < 4; ++tile)
+    {
+        ASSERT_EQ(TIFFReadEncodedTile(tif.get(), tile, pixels.data(), -1),
+                  static_cast<tmsize_t>(pixels.size()));
+        for (size_t i = 0; i < pixels.size(); ++i)
+        {
+            EXPECT_EQ(pixels[i], expectedRgb(i + tile));
+        }
+    }
+}
+
+TEST_F(Jpeg2000, LosslessSeparateUnsigned16BitStrips)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(setFields(tif.get(), 4, 1, 3, 16, SAMPLEFORMAT_UINT,
+                                      PLANARCONFIG_SEPARATE));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 1), 1);
+    std::array<uint16_t, 4> pixels{0, 1, 32768, 65532};
+    for (uint32_t plane = 0; plane < 3; ++plane)
+    {
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), plane, pixels.data(),
+                                        sizeof(pixels)),
+                  static_cast<tmsize_t>(sizeof(pixels)));
+        for (auto &value : pixels)
+        {
+            ++value;
+        }
+    }
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    for (uint16_t plane = 0; plane < 3; ++plane)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), pixels.data(), 0, plane), 1);
+        EXPECT_EQ(pixels, (std::array<uint16_t, 4>{
+                              plane, static_cast<uint16_t>(1 + plane),
+                              static_cast<uint16_t>(32768 + plane),
+                              static_cast<uint16_t>(65532 + plane)}));
+    }
+}
+
+TEST_F(Jpeg2000, ShortWriteAndOutputFailureCanBeRetried)
+{
+    MemoryTiff mem;
+    ErrorCapture diag;
+    TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 16, 16, 3, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+    std::array<uint8_t, 768> pixels{};
+    pixels.fill(123);
+    EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, pixels.data(), 48), -1);
+    mem.failWritesAfter(0);
+    EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, pixels.data(), pixels.size()),
+              -1);
+    mem.resetFaults();
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, pixels.data(), pixels.size()),
+              static_cast<tmsize_t>(pixels.size()));
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    tif.reset(mem.open("r", diag.options()));
+    ASSERT_NE(tif, nullptr);
+    std::array<uint8_t, 768> readback{};
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, readback.data(), -1),
+              static_cast<tmsize_t>(readback.size()));
+    EXPECT_EQ(readback, pixels);
+}
+
+/* With CHUNKY_STRIP_READ_SUPPORT, TIFFReadScanline() on an unmapped file
+ * loads a large strip in parts. The codestream must be read whole, or the
+ * decoder sees it truncated. MemoryTiff is unmapped by default. */
+TEST_F(Jpeg2000, LargeStripScanlinesWithoutMapping)
+{
+    constexpr uint32_t size = 512;
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), size, size, 1, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, size), 1);
+    std::vector<uint8_t> pixels(static_cast<size_t>(size) * size);
+    uint32_t state = 12345;
+    for (auto &pixel : pixels)
+    {
+        state = state * 1103515245U + 12345U;
+        pixel = static_cast<uint8_t>(state >> 16);
+    }
+    auto input = pixels;
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, input.data(),
+                                    static_cast<tmsize_t>(input.size())),
+              static_cast<tmsize_t>(input.size()));
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    /* Noise does not compress, so the strip is much larger than the part
+     * that a chunked scanline read loads first. */
+    ASSERT_GT(TIFFGetStrileByteCount(tif.get(), 0), 64U * 1024U);
+    std::vector<uint8_t> row(size);
+    for (uint32_t y = 0; y < size; ++y)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), row.data(), y, 0), 1) << y;
+        ASSERT_TRUE(
+            std::equal(row.begin(), row.end(),
+                       pixels.begin() + static_cast<std::ptrdiff_t>(y) * size))
+            << y;
+    }
+}
+
+TEST_F(Jpeg2000, RefusedScanlineSkipLeavesImageUnchanged)
+{
+    MemoryTiff mem;
+    ErrorCapture diag;
+    TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 16, 0, 1, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 4), 1);
+    std::array<uint8_t, 16> line{};
+    for (uint32_t row = 0; row < 4; ++row)
+    {
+        line.fill(static_cast<uint8_t>(row));
+        ASSERT_EQ(TIFFWriteScanline(tif.get(), line.data(), row, 0), 1) << row;
+    }
+    EXPECT_EQ(TIFFWriteScanline(tif.get(), line.data(), 6, 0), -1);
+    uint32_t length = 0;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &length), 1);
+    EXPECT_EQ(length, 4U);
+    EXPECT_EQ(TIFFNumberOfStrips(tif.get()), 1U);
+    for (uint32_t row = 4; row < 6; ++row)
+    {
+        line.fill(static_cast<uint8_t>(row));
+        ASSERT_EQ(TIFFWriteScanline(tif.get(), line.data(), row, 0), 1) << row;
+    }
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    tif.reset(mem.open("r", diag.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &length), 1);
+    EXPECT_EQ(length, 6U);
+    for (uint32_t row = 0; row < 6; ++row)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), row, 0), 1) << row;
+        EXPECT_EQ(line[0], row);
+        EXPECT_EQ(line[15], row);
+    }
+}
+
+/* Write a 16 x 4 grayscale image in one strip, each sample offset + index. */
+void writeGrayStrip(MemoryTiff &mem, uint8_t offset)
+{
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 16, 4, 1, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 4), 1);
+    std::array<uint8_t, 64> pixels{};
+    for (size_t i = 0; i < pixels.size(); ++i)
+    {
+        pixels[i] = static_cast<uint8_t>(offset + i);
+    }
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+}
+
+/* A read on an r+ handle must not let a later skipped write through: the
+ * writer refuses it before changing the image only if the codec offers no
+ * seek on a writable handle. */
+TEST_F(Jpeg2000, RefusedScanlineSkipAfterReadLeavesImageUnchanged)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeGrayStrip(mem, 0));
+    ErrorCapture diag;
+    TiffPtr tif(mem.open("r+", diag.options()), TIFFClose);
+    ASSERT_NE(tif, nullptr);
+    std::array<uint8_t, 16> line{};
+    ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 0, 0), 1);
+    EXPECT_EQ(TIFFWriteScanline(tif.get(), line.data(), 6, 0), -1);
+    uint32_t length = 0;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &length), 1);
+    EXPECT_EQ(length, 4U);
+    EXPECT_EQ(TIFFNumberOfStrips(tif.get()), 1U);
+    tif.reset();
+    EXPECT_FALSE(diag.errorsContain("complete strip"));
+
+    tif.reset(mem.open("r", diag.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &length), 1);
+    EXPECT_EQ(length, 4U);
+    std::array<uint8_t, 64> pixels{};
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, pixels.data(), -1), 64);
+    for (size_t i = 0; i < pixels.size(); ++i)
+    {
+        EXPECT_EQ(pixels[i], i) << i;
+    }
+}
+
+/* On a writable handle, scanlines are read in order, including after the
+ * strip has been rewritten through the same handle; a forward jump is
+ * refused as for the other compressed codecs. */
+TEST_F(Jpeg2000, ReadWriteHandleReadsScanlinesInOrder)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeGrayStrip(mem, 0));
+    {
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("r+", diag.options()), TIFFClose);
+        ASSERT_NE(tif, nullptr);
+        std::array<uint8_t, 16> line{};
+        EXPECT_EQ(TIFFReadScanline(tif.get(), line.data(), 2, 0), -1);
+        EXPECT_TRUE(diag.errorsContain("does not support random access"));
+    }
+    {
+        TiffPtr tif(mem.open("r+"), TIFFClose);
+        ASSERT_NE(tif, nullptr);
+        std::array<uint8_t, 64> pixels{};
+        for (size_t i = 0; i < pixels.size(); ++i)
+        {
+            pixels[i] = static_cast<uint8_t>(100 + i);
+        }
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, pixels.data(),
+                                        static_cast<tmsize_t>(pixels.size())),
+                  static_cast<tmsize_t>(pixels.size()));
+        std::array<uint8_t, 16> line{};
+        for (uint32_t row = 0; row < 4; ++row)
+        {
+            ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), row, 0), 1)
+                << row;
+            EXPECT_EQ(line[0], 100 + row * 16) << row;
+            EXPECT_EQ(line[15], 115 + row * 16) << row;
+        }
+    }
+    /* A read-only handle still reads rows in any order. */
+    TiffPtr tif(mem.open("r"), TIFFClose);
+    ASSERT_NE(tif, nullptr);
+    std::array<uint8_t, 16> line{};
+    for (uint32_t row : {2U, 0U, 3U})
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), row, 0), 1) << row;
+        EXPECT_EQ(line[0], 100 + row * 16) << row;
+    }
+}
+
+TEST_F(Jpeg2000, FullSizeBufferForShortFinalStrip)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 16, 10, 1, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 8), 1);
+    ASSERT_EQ(TIFFStripSize(tif.get()), 128);
+    std::array<uint8_t, 128> pixels{};
+    for (uint32_t strip = 0; strip < 2; ++strip)
+    {
+        for (size_t i = 0; i < pixels.size(); ++i)
+        {
+            pixels[i] = static_cast<uint8_t>(i + size_t{strip} * 7);
+        }
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), strip, pixels.data(),
+                                        static_cast<tmsize_t>(pixels.size())),
+                  static_cast<tmsize_t>(pixels.size()))
+            << strip;
+    }
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    std::array<uint8_t, 128> readback{};
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 1, readback.data(), -1), 32);
+    for (size_t i = 0; i < 32; ++i)
+    {
+        EXPECT_EQ(readback[i], static_cast<uint8_t>(i + 7)) << i;
+    }
+}
+
+TEST_F(Jpeg2000, AperioRgbReadsAndWritesRgb)
+{
+    ASSERT_TRUE(TIFFIsCODECConfigured(COMPRESSION_APERIO_JP2000_RGB));
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    for (int dir = 0; dir < 2; ++dir)
+    {
+        ASSERT_NO_FATAL_FAILURE(
+            setFields(tif.get(), 16, 16, 3, 8, SAMPLEFORMAT_UINT));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COMPRESSION,
+                               COMPRESSION_APERIO_JP2000_RGB),
+                  1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+        if (dir == 0)
+        {
+            /* An independently encoded RGB codestream with MCT. */
+            auto raw = rgb;
+            ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, raw.data(), raw.size()),
+                      static_cast<tmsize_t>(raw.size()));
+        }
+        else
+        {
+            std::array<uint8_t, 768> pixels{};
+            for (size_t i = 0; i < pixels.size(); ++i)
+            {
+                pixels[i] = expectedRgb(i + 1);
+            }
+            ASSERT_EQ(
+                TIFFWriteEncodedStrip(tif.get(), 0, pixels.data(),
+                                      static_cast<tmsize_t>(pixels.size())),
+                static_cast<tmsize_t>(pixels.size()));
+        }
+        ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    }
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    for (size_t dir = 0; dir < 2; ++dir)
+    {
+        uint16_t compression = 0;
+        ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_COMPRESSION, &compression),
+                  1);
+        EXPECT_EQ(compression, COMPRESSION_APERIO_JP2000_RGB);
+        std::array<uint8_t, 768> pixels{};
+        ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, pixels.data(), -1),
+                  static_cast<tmsize_t>(pixels.size()));
+        for (size_t i = 0; i < pixels.size(); ++i)
+        {
+            EXPECT_EQ(pixels[i], expectedRgb(i + dir)) << dir << ", " << i;
+        }
+        if (dir == 0)
+        {
+            ASSERT_EQ(TIFFReadDirectory(tif.get()), 1);
+        }
+    }
+}
+
+TEST_F(Jpeg2000, AperioRgbWritesOnlyEightBitContiguousRgb)
+{
+    struct Layout
+    {
+        uint16_t samples;
+        uint16_t bits;
+        uint16_t format;
+        uint16_t planar;
+    };
+    for (const Layout &layout :
+         {Layout{1, 8, SAMPLEFORMAT_UINT, PLANARCONFIG_CONTIG},
+          Layout{3, 16, SAMPLEFORMAT_UINT, PLANARCONFIG_CONTIG},
+          Layout{3, 8, SAMPLEFORMAT_INT, PLANARCONFIG_CONTIG},
+          Layout{3, 8, SAMPLEFORMAT_UINT, PLANARCONFIG_SEPARATE}})
+    {
+        MemoryTiff mem;
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(setFields(tif.get(), 4, 4, layout.samples,
+                                          layout.bits, layout.format,
+                                          layout.planar));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COMPRESSION,
+                               COMPRESSION_APERIO_JP2000_RGB),
+                  1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 4), 1);
+        std::array<uint8_t, 96> pixels{};
+        const tmsize_t size = TIFFStripSize(tif.get());
+        ASSERT_LE(size, static_cast<tmsize_t>(pixels.size()));
+        EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, pixels.data(), size), -1)
+            << layout.samples << ", " << layout.bits;
+        EXPECT_TRUE(diag.errorsContain("Aperio RGB JPEG 2000"));
+    }
+}
+
+TEST_F(Jpeg2000, AperioYCbCrIsRecognisedButNotSupported)
+{
+    ASSERT_TRUE(TIFFIsCODECConfigured(COMPRESSION_APERIO_JP2000_YCBCR));
+    MemoryTiff mem;
+    ErrorCapture diag;
+    TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 16, 16, 3, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COMPRESSION,
+                           COMPRESSION_APERIO_JP2000_YCBCR),
+              1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+    std::array<uint8_t, 768> pixels{};
+    EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size())),
+              -1);
+    EXPECT_TRUE(diag.errorsContain("Aperio YCbCr JPEG 2000"));
+    auto raw = rgb;
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, raw.data(), raw.size()),
+              static_cast<tmsize_t>(raw.size()));
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    ErrorCapture readDiag;
+    tif.reset(mem.open("r", readDiag.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, pixels.data(), -1), -1);
+    EXPECT_TRUE(readDiag.errorsContain("Aperio YCbCr JPEG 2000"));
+}
+
+TEST_F(Jpeg2000, DecodesJp2BoxedCodestreams)
+{
+    struct Variant
+    {
+        const char *name;
+        size_t offset;
+        uint8_t value;
+        bool decodes;
+    };
+    /* Patches to the sRGB colour specification of the boxed rgb image.
+     * OpenJPEG converts none of the other colour spaces, so a JP2 colour
+     * specification must match the TIFF photometric: RGB here. */
+    for (const Variant &variant : {
+             Variant{"sRGB", jp2EnumCs, 16, true},
+             Variant{"sYCC", jp2EnumCs, 18, false},
+             Variant{"CMYK", jp2EnumCs, 12, false},
+             Variant{"CIELab", jp2EnumCs, 14, false},
+             Variant{"greyscale", jp2EnumCs, 17, false},
+             Variant{"ICC profile", jp2Method, 2, false},
+         })
+    {
+        SCOPED_TRACE(variant.name);
+        std::vector<uint8_t> jp2(jp2Header.begin(), jp2Header.end());
+        jp2.insert(jp2.end(), rgb.begin(), rgb.end());
+        ASSERT_EQ(jp2[jp2Method], 1);  /* enumerated colour space */
+        ASSERT_EQ(jp2[jp2EnumCs], 16); /* sRGB */
+        jp2[variant.offset] = variant.value;
+        MemoryTiff mem;
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(
+            setFields(tif.get(), 16, 16, 3, 8, SAMPLEFORMAT_UINT));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+        ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, jp2.data(),
+                                    static_cast<tmsize_t>(jp2.size())),
+                  static_cast<tmsize_t>(jp2.size()));
+        tif.reset();
+        tif.reset(mem.open("r", diag.options()));
+        ASSERT_NE(tif, nullptr);
+        std::array<uint8_t, 768> pixels{};
+        if (variant.decodes)
+        {
+            ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, pixels.data(), -1),
+                      static_cast<tmsize_t>(pixels.size()));
+            for (size_t i = 0; i < pixels.size(); ++i)
+            {
+                EXPECT_EQ(pixels[i], expectedRgb(i)) << i;
+            }
+        }
+        else
+        {
+            EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, pixels.data(), -1),
+                      -1);
+            EXPECT_TRUE(diag.errorsContain("JP2 colour specification"));
+        }
+    }
+}
+
+TEST_F(Jpeg2000, GreyJp2MatchesMinIsBlackAndSeparatePlanes)
+{
+    struct Layout
+    {
+        const char *name;
+        uint16_t samples;
+        uint16_t photometric;
+        uint16_t planar;
+        bool decodes;
+    };
+    for (const Layout &layout : {
+             Layout{"MinIsBlack", 1, PHOTOMETRIC_MINISBLACK,
+                    PLANARCONFIG_CONTIG, true},
+             Layout{"RGB planes", 3, PHOTOMETRIC_RGB, PLANARCONFIG_SEPARATE,
+                    true},
+             /* JP2 greyscale is min-is-black. */
+             Layout{"MinIsWhite", 1, PHOTOMETRIC_MINISWHITE,
+                    PLANARCONFIG_CONTIG, false},
+         })
+    {
+        SCOPED_TRACE(layout.name);
+        MemoryTiff mem;
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(setFields(tif.get(), 16, 4, layout.samples, 8,
+                                          SAMPLEFORMAT_UINT, layout.planar));
+        ASSERT_EQ(
+            TIFFSetField(tif.get(), TIFFTAG_PHOTOMETRIC, layout.photometric),
+            1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 4), 1);
+        auto raw = greyJp2;
+        for (uint32_t strip = 0; strip < layout.samples; ++strip)
+        {
+            ASSERT_EQ(TIFFWriteRawStrip(tif.get(), strip, raw.data(),
+                                        static_cast<tmsize_t>(raw.size())),
+                      static_cast<tmsize_t>(raw.size()));
+        }
+        tif.reset();
+        tif.reset(mem.open("r", diag.options()));
+        ASSERT_NE(tif, nullptr);
+        std::array<uint8_t, 64> pixels{};
+        for (uint32_t strip = 0; strip < layout.samples; ++strip)
+        {
+            if (layout.decodes)
+            {
+                ASSERT_EQ(
+                    TIFFReadEncodedStrip(tif.get(), strip, pixels.data(), -1),
+                    64);
+                for (size_t i = 0; i < pixels.size(); ++i)
+                {
+                    EXPECT_EQ(pixels[i], i) << strip << ", " << i;
+                }
+            }
+            else
+            {
+                EXPECT_EQ(
+                    TIFFReadEncodedStrip(tif.get(), strip, pixels.data(), -1),
+                    -1);
+                EXPECT_TRUE(diag.errorsContain("JP2 colour specification"));
+            }
+        }
+    }
+}
+
+TEST_F(Jpeg2000, RejectsTruncatedJp2Boxes)
+{
+    /* The signature alone, and the boxes without a codestream. */
+    for (size_t size : {size_t{12}, jp2Header.size()})
+    {
+        SCOPED_TRACE(size);
+        std::vector<uint8_t> jp2(jp2Header.begin(),
+                                 jp2Header.begin() +
+                                     static_cast<std::ptrdiff_t>(size));
+        MemoryTiff mem;
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(
+            setFields(tif.get(), 16, 16, 3, 8, SAMPLEFORMAT_UINT));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+        ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, jp2.data(),
+                                    static_cast<tmsize_t>(jp2.size())),
+                  static_cast<tmsize_t>(jp2.size()));
+        tif.reset();
+        tif.reset(mem.open("r", diag.options()));
+        ASSERT_NE(tif, nullptr);
+        std::array<uint8_t, 768> pixels{};
+        EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, pixels.data(), -1), -1);
+        EXPECT_TRUE(diag.errorsContain("Cannot decode JPEG 2000 strile"));
+    }
+}
+
+} // namespace

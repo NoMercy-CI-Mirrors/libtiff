@@ -20,7 +20,18 @@ included in the release package and by the Git commit history.
 Major changes
 -------------
 
-None
+* Decode JPEG 2000 strips and tiles and encode them losslessly with OpenJPEG
+  2.5 or later (compression value 34712). The codec handles raw J2K
+  codestreams with full-resolution, signed or unsigned 8- or 16-bit samples
+  in grayscale or RGB TIFF images (:issue:`762`). Compression 34712 is the
+  default. The codec also reads and writes Leica Aperio RGB JPEG 2000
+  (33005), and recognises Aperio YCbCr JPEG 2000 (33003) without yet
+  decoding it; :file:`tiff.h` defines
+  :c:macro:`COMPRESSION_APERIO_JP2000_RGB` and
+  :c:macro:`COMPRESSION_APERIO_JP2000_YCBCR` for them. The decoder also
+  accepts JP2 files stored in strips and tiles.
+
+* :program:`tiffcp` writes lossless JPEG 2000 with :command:`-c jpeg2000`.
 
 Software configuration changes
 ------------------------------
