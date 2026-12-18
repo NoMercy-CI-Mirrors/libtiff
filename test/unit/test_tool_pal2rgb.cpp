@@ -276,6 +276,37 @@ TEST(Pal2RgbConvert, PaletteBecomesRgb)
     expectSamePixelsAsSource(out);
 }
 
+/* WhitePoint is copied with the value the input stores (#1145). */
+TEST(Pal2RgbConvert, WhitePointIsCopied)
+{
+    ScratchFiles scratch;
+    const std::string in = scratch.add("tool_pal2rgb_whitepoint_in.tif");
+    const std::string out = scratch.add("tool_pal2rgb_whitepoint_out.tif");
+    ASSERT_TRUE(tifftest::copyWithWhitePoint(imagePath("palette-1c-8b.tiff"),
+                                             in, 0.3127F, 0.329F));
+    float ex = 0.0F;
+    float ey = 0.0F;
+    {
+        TIFF *tif = TIFFOpen(in.c_str(), "r");
+        ASSERT_NE(tif, nullptr);
+        const bool found = tifftest::readWhitePoint(tif, ex, ey);
+        TIFFClose(tif);
+        ASSERT_TRUE(found);
+    }
+
+    runPal2RgbOk({in, out});
+
+    TIFF *tif = TIFFOpen(out.c_str(), "r");
+    ASSERT_NE(tif, nullptr);
+    float x = 0.0F;
+    float y = 0.0F;
+    const bool found = tifftest::readWhitePoint(tif, x, y);
+    TIFFClose(tif);
+    ASSERT_TRUE(found);
+    EXPECT_EQ(x, ex);
+    EXPECT_EQ(y, ey);
+}
+
 TEST(Pal2RgbConvert, SeparatePlanesMatchContig)
 {
     ScratchFiles scratch;

@@ -630,6 +630,40 @@ static uint16_t compression;
 static uint16_t extrasamples;
 static int alpha;
 
+/* The colour samples each photometric interpretation needs, once extra
+ * samples are excluded; tiff2ps always emits four components for
+ * separated (CMYK) data. */
+static uint16_t colourSamplesNeeded(uint16_t photometric_interp)
+{
+    switch (photometric_interp)
+    {
+        case PHOTOMETRIC_RGB:
+        case PHOTOMETRIC_YCBCR:
+            return 3;
+        case PHOTOMETRIC_SEPARATED:
+            return 4;
+        default:
+            return 1;
+    }
+}
+
+static const char *photometricName(uint16_t photometric_interp)
+{
+    switch (photometric_interp)
+    {
+        case PHOTOMETRIC_RGB:
+            return "RGB";
+        case PHOTOMETRIC_YCBCR:
+            return "YCbCr";
+        case PHOTOMETRIC_SEPARATED:
+            return "CMYK";
+        case PHOTOMETRIC_PALETTE:
+            return "palette";
+        default:
+            return "greyscale";
+    }
+}
+
 static int checkImage(TIFF *tif)
 {
     switch (photometric)
@@ -694,6 +728,19 @@ static int checkImage(TIFF *tif)
                 "Can not handle image with PhotometricInterpretation=%" PRIu16,
                 photometric);
             return (0);
+    }
+    if (extrasamples > samplesperpixel ||
+        samplesperpixel - extrasamples < colourSamplesNeeded(photometric))
+    {
+        TIFFError(filename,
+                  "Can not handle %s image with %d colour samples "
+                  "(SamplesPerPixel=%" PRIu16 ", ExtraSamples=%" PRIu16 ")",
+                  photometricName(photometric),
+                  extrasamples > samplesperpixel
+                      ? 0
+                      : (int)(samplesperpixel - extrasamples),
+                  samplesperpixel, extrasamples);
+        return (0);
     }
     switch (bitspersample)
     {
@@ -2224,17 +2271,117 @@ gsave newpath clippath pathbbox grestore\n\
   dup 1 lt { dup scale } { pop } ifelse\n\
 ";
 
+/* Keep a DSC header text byte?  Control characters other than TAB would
+ * end or corrupt the comment line (DSC 3.0 limits raw text to printable
+ * characters); anything else, 8-bit bytes included, is passed through. */
+static int PSDSCTextByteKept(unsigned char c)
+{
+    return c == '\t' || !(c < 0x20 || c == 0x7f);
+}
+
+/* Copy the kept bytes of @p value to @p out, at most @p avail of them,
+ * never splitting a UTF-8 character or an escape.  When @p quoted, the
+ * string delimiters and backslash are escaped.  Returns the length, and
+ * sets *has8bit when a byte of 0x80 or above was copied. */
+static size_t PSFormatDSCText(char *out, size_t avail, const char *value,
+                              int quoted, int *has8bit)
+{
+    size_t len = 0;
+    *has8bit = 0;
+    while (*value != '\0')
+    {
+        unsigned char c = (unsigned char)*value;
+        size_t seq = 1; /* bytes copied as one unit */
+        size_t need;
+        if (!PSDSCTextByteKept(c))
+        {
+            value++;
+            continue;
+        }
+        if (c >= 0xc0)
+        {
+            /* A UTF-8 lead byte keeps its continuation bytes with it,
+             * so that truncation cannot split a character; a lead
+             * without them is copied on its own. */
+            size_t cont = c >= 0xf0 ? 3 : (c >= 0xe0 ? 2 : 1);
+            size_t i;
+            for (i = 1; i <= cont; i++)
+            {
+                unsigned char cc = (unsigned char)value[i];
+                if (cc < 0x80 || cc > 0xbf)
+                {
+                    break;
+                }
+            }
+            if (i == cont + 1)
+            {
+                seq = cont + 1;
+            }
+        }
+        need = (quoted && (c == '(' || c == ')' || c == '\\')) ? 2 : seq;
+        if (len + need > avail)
+        {
+            break;
+        }
+        if (need > seq)
+        {
+            out[len++] = '\\';
+        }
+        for (size_t i = 0; i < seq; i++)
+        {
+            if ((unsigned char)value[i] >= 0x80)
+            {
+                *has8bit = 1;
+            }
+            out[len++] = value[i];
+        }
+        value += seq;
+    }
+    return len;
+}
+
+/* Write "%%<keyword>: <value>\n" with control characters other than TAB
+ * dropped from the value, capped at the DSC limit of 255 characters.
+ * Text that is empty, starts with "(" or starts or ends with a blank
+ * would not read back as written, so it is written as a parenthesised
+ * DSC string instead, with the delimiters and backslash escaped.
+ * Returns 1 when a byte of 0x80 or above was written. */
+static int PSPutDSCTextLine(FILE *fd, const char *keyword, const char *value)
+{
+    char text[256];
+    /* Room left after "%%<keyword>: "; keywords are short literals. */
+    const size_t avail = 255 - (strlen(keyword) + 4);
+    int has8bit;
+    int quoted;
+    size_t len = PSFormatDSCText(text, avail, value, 0, &has8bit);
+
+    quoted = len == 0 || text[0] == '(' || text[0] == ' ' || text[0] == '\t' ||
+             text[len - 1] == ' ' || text[len - 1] == '\t';
+    if (quoted)
+    {
+        len = PSFormatDSCText(text, avail - 2, value, 1, &has8bit);
+    }
+    fprintf(fd, "%%%%%s: %s", keyword, quoted ? "(" : "");
+    fwrite(text, 1, len, fd);
+    fputs(quoted ? ")\n" : "\n", fd);
+    return has8bit;
+}
+
 static void PSHead(FILE *fd, double pagewidth, double pageheight, double xoff,
                    double yoff)
 {
     time_t t;
+    int text_has_8bit;
+    const char *creator_text = creator ? creator : "tiff2ps";
+    const char *title_text = title ? title : filename;
 
     t = time(0);
     fprintf(fd, "%%!PS-Adobe-3.0%s\n", generateEPSF ? " EPSF-3.0" : "");
-    fprintf(fd, "%%%%Creator: %s\n", creator ? creator : "tiff2ps");
-    fprintf(fd, "%%%%Title: %s\n", title ? title : filename);
+    text_has_8bit = PSPutDSCTextLine(fd, "Creator", creator_text);
+    text_has_8bit |= PSPutDSCTextLine(fd, "Title", title_text);
     fprintf(fd, "%%%%CreationDate: %s", ctime(&t));
-    fprintf(fd, "%%%%DocumentData: Clean7Bit\n");
+    fprintf(fd, "%%%%DocumentData: %s\n",
+            text_has_8bit ? "Clean8Bit" : "Clean7Bit");
     /* NB: should use PageBoundingBox for each page instead of BoundingBox *
      * PageBoundingBox DSC added in PSPageSize function, R Nolde 09-01-2010
      */
@@ -3641,8 +3788,8 @@ static char *Ascii85Encode(unsigned char *raw)
     static char encoded[6];
     uint32_t word;
 
-    word =
-        (uint32_t)((((raw[0] << 8) + raw[1]) << 16) + (raw[2] << 8) + raw[3]);
+    word = ((uint32_t)raw[0] << 24) | ((uint32_t)raw[1] << 16) |
+           ((uint32_t)raw[2] << 8) | (uint32_t)raw[3];
     if (word != 0L)
     {
         uint32_t q;

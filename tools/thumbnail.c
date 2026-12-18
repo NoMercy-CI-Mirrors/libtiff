@@ -368,7 +368,7 @@ static const struct cpTag
     {TIFFTAG_DATETIME, 1, TIFF_ASCII},
     {TIFFTAG_ARTIST, 1, TIFF_ASCII},
     {TIFFTAG_HOSTCOMPUTER, 1, TIFF_ASCII},
-    {TIFFTAG_WHITEPOINT, 2, TIFF_RATIONAL},
+    {TIFFTAG_WHITEPOINT, (uint16_t)-1, TIFF_RATIONAL},
     {TIFFTAG_PRIMARYCHROMATICITIES, (uint16_t)-1, TIFF_RATIONAL},
     {TIFFTAG_HALFTONEHINTS, 2, TIFF_SHORT},
     {TIFFTAG_BADFAXLINES, 1, TIFF_LONG},
@@ -689,9 +689,10 @@ static void setupStepTables(uint32_t sw)
 {
     if (stepSrcWidth != sw || stepDstWidth != tnw)
     {
-        int step = (int)sw;
-        int limit = (int)tnw;
-        int err = 0;
+        /* err < limit <= UINT32_MAX, so err + step fits in 64 bits. */
+        uint64_t step = sw;
+        uint64_t limit = tnw;
+        uint64_t err = 0;
         uint32_t sx = 0;
         uint32_t x;
         int fw;
@@ -801,19 +802,20 @@ static void setrow(uint8_t *row, uint32_t nrows, const uint8_t *rows[])
  */
 static void setImage1(const uint8_t *br, uint32_t rw, uint32_t rh)
 {
-    int step = (int)rh;
-    int limit = (int)tnh;
-    int err = 0;
+    /* err < limit <= UINT32_MAX, so err + step fits in 64 bits. */
+    uint64_t step = rh;
+    uint64_t limit = tnh;
+    uint64_t err = 0;
     int bpr = TIFFhowmany8(rw);
-    int sy = 0;
+    uint32_t sy = 0;
     uint8_t *row = thumbnail;
     uint32_t dy;
     for (dy = 0; dy < tnh; dy++)
     {
         const uint8_t *rows[256];
         uint32_t nrows = 1;
-        tmsize_t row_offset = _TIFFComputeRowOffset(NULL, bpr, (uint32_t)sy,
-                                                    "thumbnail row offset");
+        tmsize_t row_offset =
+            _TIFFComputeRowOffset(NULL, bpr, sy, "thumbnail row offset");
         if (row_offset == 0 && sy != 0 && bpr != 0)
         {
             TIFFError("thumbnail",
@@ -832,7 +834,7 @@ static void setImage1(const uint8_t *br, uint32_t rw, uint32_t rh)
              * (step - 255*limit) each outer iteration, overflowing. */
             if (err >= limit && nrows < 256)
             {
-                row_offset = _TIFFComputeRowOffset(NULL, bpr, (uint32_t)sy,
+                row_offset = _TIFFComputeRowOffset(NULL, bpr, sy,
                                                    "thumbnail row offset");
                 if (row_offset == 0 && sy != 0 && bpr != 0)
                 {
@@ -914,7 +916,13 @@ static int generateThumbnail(TIFF *in, TIFF *out)
     rp = raster;
     for (s = 0; s < ns; s++)
     {
-        (void)TIFFReadEncodedStrip(in, s, rp, -1);
+        /* The library reports the error; scaling a partly read raster
+         * would give a wrong thumbnail. */
+        if (TIFFReadEncodedStrip(in, s, rp, -1) < 0)
+        {
+            _TIFFfree(raster);
+            return 0;
+        }
         {
             /* NOLINTBEGIN(readability-suspicious-call-argument): rowsize is
              * the row stride and rps the row count */

@@ -18,9 +18,12 @@
  */
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,6 +54,10 @@ struct Layout
     bool tiled = false;
     uint32_t rowsPerStrip = 8;
     uint32_t tileSize = 16;
+    uint16_t photometric = 0;
+    bool setSubsampling = false;
+    uint16_t hSub = 1;
+    uint16_t vSub = 1;
 };
 
 /* The value of sample s of source pixel (x, y). */
@@ -85,9 +92,16 @@ bool writeInput(const std::string &path, const Layout &l)
     TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
     TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, l.spp);
     TIFFSetField(tif, TIFFTAG_PLANARCONFIG, l.planar);
-    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC,
-                 l.spp == 3 ? PHOTOMETRIC_RGB : PHOTOMETRIC_MINISBLACK);
+    const uint16_t photo =
+        l.photometric != 0
+            ? l.photometric
+            : (l.spp == 3 ? PHOTOMETRIC_RGB : PHOTOMETRIC_MINISBLACK);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, photo);
     TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+    if (l.setSubsampling)
+    {
+        TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, l.hSub, l.vSub);
+    }
     bool ok = true;
     const bool separate = l.planar == PLANARCONFIG_SEPARATE;
     const uint32_t planes = separate ? l.spp : 1;
@@ -566,6 +580,489 @@ TEST(AddtiffoOverviews, TiledRgbSeparate)
     expectOverviews("tiled_rgb_sep", l, {2, 4, 8});
 }
 
+/* Issue #1043: PHOTOMETRIC_ITULAB uses unsubsampled strile sizing in
+ * libtiff, so addtiffo must not treat it as YCbCr-subsampled even when
+ * YCbCrSubsampling is present or omitted. */
+TEST(AddtiffoOverviews, StripItulabWithSubsampling)
+{
+    Layout l;
+    l.spp = 3;
+    l.photometric = PHOTOMETRIC_ITULAB;
+    l.setSubsampling = true;
+    l.hSub = 16;
+    l.vSub = 16;
+    expectOverviews("strip_itulab_sub", l, {2, 4});
+    expectOverviews("strip_itulab_sub_avg", l, {2, 4}, Resampling::average);
+}
+
+TEST(AddtiffoOverviews, StripItulabWithoutSubsampling)
+{
+    Layout l;
+    l.spp = 3;
+    l.photometric = PHOTOMETRIC_ITULAB;
+    expectOverviews("strip_itulab_def", l, {2, 4});
+    expectOverviews("strip_itulab_def_avg", l, {2, 4}, Resampling::average);
+}
+
+TEST(AddtiffoOverviews, TiledItulabWithSubsampling)
+{
+    Layout l;
+    l.spp = 3;
+    l.tiled = true;
+    l.photometric = PHOTOMETRIC_ITULAB;
+    l.setSubsampling = true;
+    l.hSub = 8;
+    l.vSub = 8;
+    expectOverviews("tiled_itulab_sub", l, {2, 4});
+}
+
+/* Issue #1043: when TIFFTAG_YCBCRSUBSAMPLING is omitted on a YCbCr
+ * image, addtiffo must use TIFFGetFieldDefaulted() (2x2) rather than
+ * reading uninitialized subsampling factors. */
+TEST(AddtiffoOverviews, StripYCbCrDefaultSubsampling)
+{
+    const std::string path = "tool_addtiffo_ycbcr_def.tif";
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    ASSERT_NE(tif, nullptr);
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 32);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 32);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 32);
+    const tmsize_t stripBytes = TIFFStripSize(tif);
+    ASSERT_GT(stripBytes, 0);
+    std::vector<unsigned char> strip(static_cast<size_t>(stripBytes), 0x42);
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, strip.data(), stripBytes),
+              stripBytes);
+    TIFFClose(tif);
+
+    ToolResult result = runTool("addtiffo", {path, "2"});
+    EXPECT_EQ(result.exitCode, 0) << "stderr:\n" << result.errors;
+    EXPECT_EQ(directoryCount(path), 2u);
+
+    tif = TIFFOpen(path.c_str(), "r");
+    ASSERT_NE(tif, nullptr);
+    ASSERT_TRUE(TIFFSetDirectory(tif, 1));
+    uint16_t hSub = 0;
+    uint16_t vSub = 0;
+    TIFFGetFieldDefaulted(tif, TIFFTAG_YCBCRSUBSAMPLING, &hSub, &vSub);
+    EXPECT_EQ(hSub, 2u);
+    EXPECT_EQ(vSub, 2u);
+    /* The overview is a 16x16 block of the same packed 2,2 data. */
+    uint32_t w = 0;
+    uint32_t h = 0;
+    TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &w);
+    TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &h);
+    EXPECT_EQ(w, 16u);
+    EXPECT_EQ(h, 16u);
+    const tmsize_t ovBytes = TIFFStripSize(tif);
+    ASSERT_GT(ovBytes, 0);
+    std::vector<unsigned char> ov(static_cast<size_t>(ovBytes), 0);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, ov.data(), ovBytes), ovBytes);
+    EXPECT_EQ(std::count(ov.begin(), ov.end(), 0x42),
+              static_cast<std::ptrdiff_t>(ovBytes));
+    TIFFClose(tif);
+
+    (void)std::remove(path.c_str());
+}
+
+/* Issue #1043: subsampling factors far larger than the image, on an image
+ * that libtiff stores unsubsampled, must still give correct overviews. */
+TEST(AddtiffoOverviews, StripItulabLargeSubsampling)
+{
+    Layout l;
+    l.width = 8;
+    l.height = 8;
+    l.rowsPerStrip = 8;
+    l.spp = 3;
+    l.photometric = PHOTOMETRIC_ITULAB;
+    l.setSubsampling = true;
+    l.hSub = 256;
+    l.vSub = 256;
+    expectOverviews("itulab_sub256", l, {2});
+    expectOverviews("itulab_sub256_avg", l, {2, 4}, Resampling::average);
+}
+
+TEST(AddtiffoOverviews, StripItulabSubsampled)
+{
+    Layout l;
+    l.spp = 3;
+    l.photometric = PHOTOMETRIC_ITULAB;
+    l.setSubsampling = true;
+    l.hSub = 2;
+    l.vSub = 2;
+    expectOverviews("itulab_sub2", l, {2, 4, 8});
+    expectOverviews("itulab_sub2_avg", l, {2, 4, 8}, Resampling::average);
+}
+
+/* The YCbCrSubSampling of overview directory 1 of path: true with the
+ * factors if the tag is set, false if it is absent. */
+bool overviewSubsampling(const std::string &path, uint16_t &h, uint16_t &v)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        ADD_FAILURE() << "can not open " << path;
+        return false;
+    }
+    bool set = false;
+    if (!TIFFSetDirectory(tif, 1))
+    {
+        ADD_FAILURE() << "can not read directory 1 of " << path;
+    }
+    else
+    {
+        set = TIFFGetField(tif, TIFFTAG_YCBCRSUBSAMPLING, &h, &v) == 1;
+    }
+    TIFFClose(tif);
+    return set;
+}
+
+/* An ITU L*a*b* image's valid explicit YCbCrSubSampling is copied to its
+ * overviews, so that a TIFF-FX JPEG overview is encoded subsampled; an
+ * invalid or absent YCbCrSubSampling is not. */
+TEST(AddtiffoOverviews, ItulabOverviewKeepsSubsampling)
+{
+    struct Case
+    {
+        const char *name;
+        bool set;
+        uint16_t h;
+        uint16_t v;
+        bool copied;
+    };
+    const Case cases[] = {
+        {"itulab_keep_2_2", true, 2, 2, true},
+        {"itulab_keep_4_1", true, 4, 1, true},
+        {"itulab_keep_256", true, 256, 256, false},
+        {"itulab_keep_3_3", true, 3, 3, false},
+        {"itulab_keep_none", false, 1, 1, false},
+    };
+    for (const Case &c : cases)
+    {
+        SCOPED_TRACE(c.name);
+        const std::string path =
+            std::string("tool_addtiffo_") + c.name + ".tif";
+        Layout l;
+        l.spp = 3;
+        l.photometric = PHOTOMETRIC_ITULAB;
+        l.setSubsampling = c.set;
+        l.hSub = c.h;
+        l.vSub = c.v;
+        ASSERT_TRUE(writeInput(path, l));
+        ToolResult result = runTool("addtiffo", {path, "2"});
+        EXPECT_EQ(result.exitCode, 0) << "stderr:\n" << result.errors;
+        EXPECT_FALSE(result.signalled);
+        EXPECT_TRUE(hasOverviews(path, l, {2}));
+        uint16_t h = 0;
+        uint16_t v = 0;
+        EXPECT_EQ(overviewSubsampling(path, h, v), c.copied);
+        if (c.copied)
+        {
+            EXPECT_EQ(h, c.h);
+            EXPECT_EQ(v, c.v);
+        }
+        (void)std::remove(path.c_str());
+    }
+}
+
+/* Write a 32x32 three-sample 8-bit JPEG image of photometric photo in one
+ * 32x32 tile, with YCbCrSubSampling h,v if h is not zero.  The image is
+ * four 16x16 cells of one colour each, so that the overviews' chroma is not
+ * blurred across cells by subsampling.  YCbCr is written from RGB. */
+bool writeJpegTiled(const std::string &path, uint16_t photo, uint16_t h,
+                    uint16_t v)
+{
+    const uint32_t size = 32;
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return false;
+    }
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, size);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, size);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, photo);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JPEG);
+    if (photo == PHOTOMETRIC_YCBCR)
+    {
+        TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
+    }
+    if (h != 0)
+    {
+        TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, h, v);
+    }
+    TIFFSetField(tif, TIFFTAG_TILEWIDTH, size);
+    TIFFSetField(tif, TIFFTAG_TILELENGTH, size);
+    std::vector<unsigned char> tile(static_cast<size_t>(size) * size * 3);
+    for (uint32_t y = 0; y < size; y++)
+    {
+        for (uint32_t x = 0; x < size; x++)
+        {
+            unsigned char *p = &tile[(static_cast<size_t>(y) * size + x) * 3];
+            const uint32_t cell = (y / 16) * 2 + x / 16;
+            p[0] = static_cast<unsigned char>(80 + cell * 30);
+            p[1] = static_cast<unsigned char>(150 - cell * 20);
+            p[2] = static_cast<unsigned char>(110 + (cell % 2) * 40);
+        }
+    }
+    const bool ok = TIFFWriteTile(tif, tile.data(), 0, 0, 0, 0) >= 0;
+    TIFFClose(tif);
+    return ok;
+}
+
+/* Decode directory dir of tif, a tiled three-sample 8-bit image, into
+ * packed pixels; YCbCr JPEG is decoded as RGB. */
+testing::AssertionResult readJpegTiles(TIFF *tif, tdir_t dir,
+                                       std::vector<unsigned char> &out,
+                                       uint32_t &width, uint32_t &height)
+{
+    if (!TIFFSetDirectory(tif, dir))
+    {
+        return testing::AssertionFailure() << "can not read directory " << dir;
+    }
+    uint16_t photo = 0;
+    uint32_t tw = 0;
+    uint32_t tl = 0;
+    TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &photo);
+    TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &width);
+    TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &height);
+    if (!TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tw) ||
+        !TIFFGetField(tif, TIFFTAG_TILELENGTH, &tl) || tw == 0 || tl == 0)
+    {
+        return testing::AssertionFailure()
+               << "directory " << dir << " is not tiled";
+    }
+    if (photo == PHOTOMETRIC_YCBCR)
+    {
+        TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
+    }
+    const tmsize_t tileBytes = TIFFTileSize(tif);
+    if (tileBytes != static_cast<tmsize_t>(tw) * tl * 3)
+    {
+        return testing::AssertionFailure()
+               << "directory " << dir << " tile size " << tileBytes;
+    }
+    std::vector<unsigned char> tile(static_cast<size_t>(tileBytes));
+    out.assign(static_cast<size_t>(width) * height * 3, 0);
+    for (uint32_t ty = 0; ty < height; ty += tl)
+    {
+        for (uint32_t tx = 0; tx < width; tx += tw)
+        {
+            if (TIFFReadTile(tif, tile.data(), tx, ty, 0, 0) != tileBytes)
+            {
+                return testing::AssertionFailure()
+                       << "can not read tile (" << tx << "," << ty
+                       << ") of directory " << dir;
+            }
+            for (uint32_t y = ty; y < ty + tl && y < height; y++)
+            {
+                for (uint32_t x = tx; x < tx + tw && x < width; x++)
+                {
+                    for (uint32_t s = 0; s < 3; s++)
+                    {
+                        out[(static_cast<size_t>(y) * width + x) * 3 + s] =
+                            tile[(static_cast<size_t>(y - ty) * tw + (x - tx)) *
+                                     3 +
+                                 s];
+                    }
+                }
+            }
+        }
+    }
+    return testing::AssertionSuccess();
+}
+
+/* The first component's sampling factors byte ((h << 4) | v) in the
+ * start-of-frame marker of raw tile 0 of the current directory, or -1. */
+int firstTileLumaSampling(TIFF *tif)
+{
+    uint64_t *counts = nullptr;
+    if (!TIFFGetField(tif, TIFFTAG_TILEBYTECOUNTS, &counts) ||
+        counts == nullptr || counts[0] == 0 || counts[0] > 1000000)
+    {
+        return -1;
+    }
+    std::vector<unsigned char> raw(static_cast<size_t>(counts[0]));
+    const tmsize_t got =
+        TIFFReadRawTile(tif, 0, raw.data(), static_cast<tmsize_t>(raw.size()));
+    for (tmsize_t i = 0; i + 11 < got; i++)
+    {
+        if (raw[static_cast<size_t>(i)] == 0xff &&
+            (raw[static_cast<size_t>(i) + 1] == 0xc0 ||
+             raw[static_cast<size_t>(i) + 1] == 0xc1))
+        {
+            return raw[static_cast<size_t>(i) + 11];
+        }
+    }
+    return -1;
+}
+
+/* Add overviews at factors 2 and 4 to a 32x32 JPEG image (see
+ * writeJpegTiled()) and check them.  A JPEG overview's tiles must be
+ * multiples of 8 times its sampling factors (32 for a factor of 4), not
+ * only of 16, or the JPEG encoder refuses them.
+ *
+ * Every overview level here fits in one row of tiles: addtiffo fails on
+ * JPEG images with more than one row of overview blocks (a stale directory
+ * offset in tif_ovrcache.c after TIFFFlush() moves the grown JPEG
+ * directory), which is a separate, pre-existing bug.
+ *
+ * Each decoded overview pixel is compared with the decoded source pixel it
+ * was sampled from, and the mean difference of each sample must be at most
+ * maxMean.  The bound is loose for subsampled images: an overview smaller
+ * than its tile is encoded with the rest of the tile blank, and chroma
+ * blocks that span the blank area ring. */
+void expectJpegOverviews(uint16_t photo, uint16_t h, uint16_t v, int maxMean)
+{
+    const std::string path = "tool_addtiffo_jpeg_" + std::to_string(photo) +
+                             "_" + std::to_string(h) + "_" + std::to_string(v) +
+                             ".tif";
+    ASSERT_TRUE(writeJpegTiled(path, photo, h, v));
+
+    ToolResult result = runTool("addtiffo", {path, "2", "4"});
+    EXPECT_EQ(result.exitCode, 0) << "stderr:\n" << result.errors;
+    EXPECT_FALSE(result.signalled);
+    ASSERT_EQ(directoryCount(path), 3u);
+
+    /* The tile sizes the overviews need: RGB is not subsampled. */
+    const uint16_t wantH = h != 0 ? h : 1;
+    const uint16_t wantV = v != 0 ? v : 1;
+    const uint32_t wantTW = std::max<uint32_t>(16, 8U * wantH);
+    const uint32_t wantTL = std::max<uint32_t>(16, 8U * wantV);
+
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    ASSERT_NE(tif, nullptr);
+    std::vector<unsigned char> src;
+    uint32_t sw = 0;
+    uint32_t sh = 0;
+    ASSERT_TRUE(readJpegTiles(tif, 0, src, sw, sh));
+    const uint32_t factors[] = {2, 4};
+    for (tdir_t d = 1; d <= 2; d++)
+    {
+        const uint32_t f = factors[d - 1];
+        SCOPED_TRACE("factor " + std::to_string(f));
+        ASSERT_TRUE(TIFFSetDirectory(tif, d));
+        uint32_t subfile = 0;
+        EXPECT_TRUE(TIFFGetField(tif, TIFFTAG_SUBFILETYPE, &subfile));
+        EXPECT_EQ(subfile, static_cast<uint32_t>(FILETYPE_REDUCEDIMAGE));
+        uint32_t tw = 0;
+        uint32_t tl = 0;
+        TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tw);
+        TIFFGetField(tif, TIFFTAG_TILELENGTH, &tl);
+        EXPECT_EQ(tw, wantTW);
+        EXPECT_EQ(tl, wantTL);
+        uint16_t oh = 0;
+        uint16_t ov = 0;
+        if (h != 0)
+        {
+            EXPECT_TRUE(TIFFGetField(tif, TIFFTAG_YCBCRSUBSAMPLING, &oh, &ov) ==
+                        1);
+            EXPECT_EQ(oh, h);
+            EXPECT_EQ(ov, v);
+        }
+        /* The overview's JPEG stream really is subsampled so. */
+        EXPECT_EQ(firstTileLumaSampling(tif), (wantH << 4) | wantV);
+
+        std::vector<unsigned char> got;
+        uint32_t ow = 0;
+        uint32_t oht = 0;
+        ASSERT_TRUE(readJpegTiles(tif, d, got, ow, oht));
+        ASSERT_EQ(ow, sw / f);
+        ASSERT_EQ(oht, sh / f);
+        int worst[3] = {0, 0, 0};
+        long total[3] = {0, 0, 0};
+        for (uint32_t y = 0; y < oht; y++)
+        {
+            for (uint32_t x = 0; x < ow; x++)
+            {
+                for (uint32_t s = 0; s < 3; s++)
+                {
+                    const int a = src[(static_cast<size_t>(y) * f * sw +
+                                       static_cast<size_t>(x) * f) *
+                                          3 +
+                                      s];
+                    const int b =
+                        got[(static_cast<size_t>(y) * ow + x) * 3 + s];
+                    worst[s] = std::max(worst[s], std::abs(a - b));
+                    total[s] += std::abs(a - b);
+                }
+            }
+        }
+        for (uint32_t s = 0; s < 3; s++)
+        {
+            EXPECT_LE(total[s], static_cast<long>(maxMean) * ow * oht)
+                << "sample " << s << ": mean error "
+                << static_cast<double>(total[s]) / (ow * oht) << ", worst "
+                << worst[s];
+        }
+    }
+    TIFFClose(tif);
+    (void)std::remove(path.c_str());
+}
+
+/* Whether this build writes 8-bit JPEG (not only 12-bit or lossless). */
+bool canWriteJpeg8()
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
+    {
+        return false;
+    }
+    const std::string path = "tool_addtiffo_jpeg_probe.tif";
+    const bool ok = writeJpegTiled(path, PHOTOMETRIC_RGB, 0, 0);
+    (void)std::remove(path.c_str());
+    return ok;
+}
+
+TEST(AddtiffoOverviews, TiledJpegItulabSubsampledOverviews)
+{
+    if (!canWriteJpeg8())
+    {
+        GTEST_SKIP() << "8-bit JPEG support is not configured";
+    }
+    const std::pair<uint16_t, uint16_t> cases[] = {
+        {4, 2}, {2, 4}, {4, 1}, {1, 4}, {2, 2}};
+    for (const auto &c : cases)
+    {
+        SCOPED_TRACE("ITULAB " + std::to_string(c.first) + "," +
+                     std::to_string(c.second));
+        expectJpegOverviews(PHOTOMETRIC_ITULAB, c.first, c.second, 16);
+    }
+}
+
+/* The same alignment lets tiled YCbCr JPEG images with a subsampling
+ * factor of 4 have overviews, which they could not before. */
+TEST(AddtiffoOverviews, TiledJpegYCbCrSubsampledOverviews)
+{
+    if (!canWriteJpeg8())
+    {
+        GTEST_SKIP() << "8-bit JPEG support is not configured";
+    }
+    const std::pair<uint16_t, uint16_t> cases[] = {
+        {4, 2}, {2, 4}, {4, 1}, {1, 4}, {2, 2}};
+    for (const auto &c : cases)
+    {
+        SCOPED_TRACE("YCbCr " + std::to_string(c.first) + "," +
+                     std::to_string(c.second));
+        expectJpegOverviews(PHOTOMETRIC_YCBCR, c.first, c.second, 24);
+    }
+}
+
+/* Unsubsampled JPEG overview tiles stay 16x16. */
+TEST(AddtiffoOverviews, TiledJpegRgbOverviews)
+{
+    if (!canWriteJpeg8())
+    {
+        GTEST_SKIP() << "8-bit JPEG support is not configured";
+    }
+    expectJpegOverviews(PHOTOMETRIC_RGB, 0, 0, 4);
+}
+
 TEST(AddtiffoOverviews, DefaultFactors)
 {
     /* With no factors given, addtiffo builds 2, 4, 8 and 16. */
@@ -773,6 +1270,162 @@ TEST(AddtiffoErrors, UnsupportedBitsPerSample)
     (void)std::remove(path.c_str());
 }
 
+/* Write the file that raw describes to path. */
+bool writeRawTiff(const std::string &path, const RawTiff &raw)
+{
+    std::FILE *fp = std::fopen(path.c_str(), "wb");
+    if (fp == nullptr)
+    {
+        return false;
+    }
+    const std::vector<uint8_t> &bytes = raw.bytes();
+    const bool ok =
+        std::fwrite(bytes.data(), 1, bytes.size(), fp) == bytes.size();
+    return std::fclose(fp) == 0 && ok;
+}
+
+/* Read the whole of path into bytes. */
+bool readBytes(const std::string &path, std::vector<uint8_t> &bytes)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+    {
+        return false;
+    }
+    bytes.assign(std::istreambuf_iterator<char>(in),
+                 std::istreambuf_iterator<char>());
+    return !in.bad();
+}
+
+/* Write a 32x32 three-sample image with bps bits per sample as one 32x32
+ * tile.  An ITU L*a*b* image is given 2,2 YCbCrSubSampling.  Returns
+ * false if this build can not write it (12-bit JPEG needs libjpeg 12-bit
+ * support). */
+bool writeDeepInput(const std::string &path, uint16_t photo, uint16_t bps,
+                    uint16_t compression)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return false;
+    }
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 32);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 32);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, photo);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, compression);
+    if (photo == PHOTOMETRIC_ITULAB)
+    {
+        TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, 2, 2);
+    }
+    TIFFSetField(tif, TIFFTAG_TILEWIDTH, 32);
+    TIFFSetField(tif, TIFFTAG_TILELENGTH, 32);
+    const tmsize_t size = TIFFTileSize(tif);
+    bool ok = size > 0;
+    if (ok)
+    {
+        std::vector<unsigned char> tile(static_cast<size_t>(size));
+        for (size_t i = 0; i < tile.size(); i++)
+        {
+            tile[i] = static_cast<unsigned char>(0x40 + (i % 64));
+        }
+        ok = TIFFWriteEncodedTile(tif, 0, tile.data(), size) == size;
+    }
+    TIFFClose(tif);
+    if (!ok)
+    {
+        (void)std::remove(path.c_str());
+    }
+    return ok;
+}
+
+/* Samples that are not a whole number of bytes are refused before any
+ * overview directory is written, so that the file is left unchanged. */
+void expectDeepInputRefused(const char *name, uint16_t photo, uint16_t bps,
+                            uint16_t compression)
+{
+    const std::string path = std::string("tool_addtiffo_") + name + ".tif";
+    if (!writeDeepInput(path, photo, bps, compression))
+    {
+        GTEST_SKIP() << name << ": this build can not write the input";
+    }
+    std::vector<uint8_t> before;
+    ASSERT_TRUE(readBytes(path, before));
+
+    ToolResult result = runTool("addtiffo", {path, "2"});
+    EXPECT_NE(result.exitCode, 0);
+    EXPECT_FALSE(result.signalled);
+    EXPECT_NE(result.errors.find("not supported"), std::string::npos)
+        << "stderr:\n"
+        << result.errors;
+    std::vector<uint8_t> after;
+    ASSERT_TRUE(readBytes(path, after));
+    EXPECT_TRUE(after == before)
+        << "the file was modified: " << before.size() << " bytes before, "
+        << after.size() << " after";
+
+    (void)std::remove(path.c_str());
+}
+
+TEST(AddtiffoErrors, Itulab12BitJpegLeftUnchanged)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
+    {
+        GTEST_SKIP() << "JPEG support is not configured";
+    }
+    expectDeepInputRefused("lab12_jpeg", PHOTOMETRIC_ITULAB, 12,
+                           COMPRESSION_JPEG);
+}
+
+TEST(AddtiffoErrors, Itulab12BitLeftUnchanged)
+{
+    expectDeepInputRefused("lab12", PHOTOMETRIC_ITULAB, 12, COMPRESSION_NONE);
+}
+
+TEST(AddtiffoErrors, Rgb12BitLeftUnchanged)
+{
+    expectDeepInputRefused("rgb12", PHOTOMETRIC_RGB, 12, COMPRESSION_NONE);
+}
+
+/* The control for the cases above: the same images with 8-bit samples
+ * do have overviews built. */
+TEST(AddtiffoOverviews, DeepInputControl8Bit)
+{
+    struct Case
+    {
+        const char *name;
+        uint16_t photo;
+        uint16_t compression;
+    };
+    const Case cases[] = {
+        {"lab8_jpeg", PHOTOMETRIC_ITULAB, COMPRESSION_JPEG},
+        {"lab8", PHOTOMETRIC_ITULAB, COMPRESSION_NONE},
+        {"rgb8", PHOTOMETRIC_RGB, COMPRESSION_NONE},
+    };
+    for (const Case &c : cases)
+    {
+        SCOPED_TRACE(c.name);
+        if (!TIFFIsCODECConfigured(c.compression))
+        {
+            continue;
+        }
+        const std::string path =
+            std::string("tool_addtiffo_") + c.name + ".tif";
+        if (!writeDeepInput(path, c.photo, 8, c.compression))
+        {
+            /* A 12-bit-only JPEG build. */
+            continue;
+        }
+        ToolResult result = runTool("addtiffo", {path, "2"});
+        EXPECT_EQ(result.exitCode, 0) << "stderr:\n" << result.errors;
+        EXPECT_FALSE(result.signalled);
+        EXPECT_EQ(directoryCount(path), 2u);
+        (void)std::remove(path.c_str());
+    }
+}
+
 /* Write a 32x32 8-bit grey image of four 8-row strips, or four 16x16
  * tiles, whose third block's offset points past the end of the file, so
  * that reading it fails part way through the image. */
@@ -820,16 +1473,7 @@ bool writeTruncatedInput(const std::string &path, bool tiled)
                           {blockBytes, blockBytes, blockBytes, blockBytes}));
     }
     raw.addIfd(std::move(entries));
-
-    std::FILE *fp = std::fopen(path.c_str(), "wb");
-    if (fp == nullptr)
-    {
-        return false;
-    }
-    const std::vector<uint8_t> &bytes = raw.bytes();
-    const bool ok =
-        std::fwrite(bytes.data(), 1, bytes.size(), fp) == bytes.size();
-    return std::fclose(fp) == 0 && ok;
+    return writeRawTiff(path, raw);
 }
 
 /* A block that fails to read must stop addtiffo with a non-zero exit
@@ -856,5 +1500,43 @@ TEST(AddtiffoErrors, StripReadFailure)
 }
 
 TEST(AddtiffoErrors, TileReadFailure) { expectReadFailure("bad_tile", true); }
+
+/* Issue #1043: YCbCr subsampling factors other than 1, 2 and 4 are
+ * refused without modifying the file.  libtiff itself refuses to open
+ * such a file, so this guards the outcome rather than addtiffo's own
+ * check of the factors.  The file is built directly, as libtiff will not
+ * size the strips of a 3,3 image for writing. */
+TEST(AddtiffoErrors, YCbCrInvalidSubsampling)
+{
+    const std::string path = "tool_addtiffo_ycbcr_3_3.tif";
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint32_t stripBytes = 32 * 32 * 3;
+    std::vector<unsigned char> strip(stripBytes, 0x80);
+    const uint32_t offset =
+        static_cast<uint32_t>(raw.addData(strip.data(), strip.size()));
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {32}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {32}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8, 8, 8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_YCBCR}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {offset}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {3}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {32}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {stripBytes}),
+        raw.entryShort(TIFFTAG_PLANARCONFIG, {PLANARCONFIG_CONTIG}),
+        raw.entryShort(TIFFTAG_YCBCRSUBSAMPLING, {3, 3}),
+    });
+    ASSERT_TRUE(writeRawTiff(path, raw));
+
+    ToolResult result = runTool("addtiffo", {path, "2"});
+    EXPECT_NE(result.exitCode, 0) << "stderr:\n" << result.errors;
+    EXPECT_FALSE(result.signalled);
+    std::vector<uint8_t> after;
+    ASSERT_TRUE(readBytes(path, after));
+    EXPECT_EQ(after, raw.bytes());
+
+    (void)std::remove(path.c_str());
+}
 
 } /* namespace */

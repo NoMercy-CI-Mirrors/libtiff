@@ -809,8 +809,8 @@ static const char usage_info[] =
 #ifdef WEBP_SUPPORT
     " -c webp[:opts]  compress output with WEBP encoding\n"
     /* "    WEBP options:", */
-    "    #            set predictor value\n"
-    "    p#           set compression level (preset)\n"
+    "    p#           set lossy quality level (1-99, default 75)\n"
+    "    p100         use lossless compression\n"
 #endif
 #ifdef JPEG_SUPPORT
     " -c jpeg[:opts]  compress output with JPEG encoding\n"
@@ -1593,7 +1593,6 @@ static const struct cpTag
     {TIFFTAG_DOTRANGE, 2, TIFF_SHORT},
     {TIFFTAG_TARGETPRINTER, 1, TIFF_ASCII},
     {TIFFTAG_SAMPLEFORMAT, 1, TIFF_SHORT},
-    {TIFFTAG_EXTRASAMPLES, (uint16_t)-1, TIFF_SHORT},
     {TIFFTAG_SMINSAMPLEVALUE, 1, TIFF_DOUBLE},
     {TIFFTAG_SMAXSAMPLEVALUE, 1, TIFF_DOUBLE},
     {TIFFTAG_STONITS, 1, TIFF_DOUBLE},
@@ -1643,6 +1642,9 @@ static int tiffcp(TIFF *in, TIFF *out)
     CopyField(TIFFTAG_IMAGELENGTH, length);
     CopyField(TIFFTAG_BITSPERSAMPLE, bitspersample);
     CopyField(TIFFTAG_SAMPLESPERPIXEL, samplesperpixel);
+    /* TransferFunction, copied below, needs ExtraSamples to know whether
+     * one or three curves are expected. */
+    CopyTag(TIFFTAG_EXTRASAMPLES, (uint16_t)-1, TIFF_SHORT);
     if (compression != (uint16_t)-1)
     {
         TIFFSetField(out, TIFFTAG_COMPRESSION, compression);

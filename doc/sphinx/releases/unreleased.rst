@@ -775,6 +775,11 @@ Documentation
   LONG8 tags are passed and returned as uint64_t in ClassicTIFF as well as in
   BigTIFF (:issue:`745`)
 
+* tiffcp: document the ZSTD, WebP, LERC and JBIG compression options and the
+  JPEG quality and RGB options in the manual page, including WebP lossless
+  compression with -c webp:p100, and list p100 in the usage text instead of a
+  predictor value, which WebP compression does not use (:issue:`851`)
+
 Tools changes
 -------------
 
@@ -782,6 +787,10 @@ New/improved functionality:
 
 * tiffcp: compress 16-bit images with lossless JPEG, keeping their photometric
   interpretation (:issue:`635`)
+
+* tiffinfo: add the -A option, which limits the memory libtiff allocates for
+  each file, as the cumulated allocation limit of TIFFOpenOptions does
+  (:issue:`1137`)
 
 Bug fixes:
 
@@ -794,6 +803,10 @@ Bug fixes:
   for unknown tags, rather than always as 32-bit values (:issue:`745`)
 
 * tiffgt: check the TIFFReadDirectory() return value (:issue:`883`)
+
+* tiffinfo: describe the -<number> and -o options in the usage text as
+  displaying only the directory selected, not as an option named -#
+  (:issue:`471`)
 
 * tiffgt: accept the documented -c and -r options, and document them and -f as
   having no effect, since tiffgt always uses a full colour window and runs in
@@ -816,10 +829,91 @@ Bug fixes:
 * tiffdump: dump directories with no entries, instead of failing with "No space
   for TIFF directory"
 
+* tiffcrop: seed the shifted sub-byte sample extraction from the output's
+  pending bits instead of the raw source word, which could set stray bits
+  in the first samples of -z selections and composite regions
+  (:issue:`1180`)
+
+* tiffcrop: avoid undefined signed left shifts when packing 24- and 32-bit
+  groups of samples with the top bit set (:issue:`1106`)
+
+* tiffcrop: write JPEG-compressed YCbCr input converted to RGB as RGB,
+  without the YCbCr subsampling, positioning, coefficients and reference
+  black/white tags, when the output is not JPEG-compressed: the tile and
+  strip buffers were sized for subsampled data and overrun (:issue:`1144`)
+
+* tiffcrop: combine several -z regions of equal width (or length, for
+  -E left and right) instead of always rejecting them (:issue:`1170`)
+
+* tiffcrop: advance the 16-bit sub-byte packing buffer between trailing
+  flush bytes, which repeated the first byte whenever more than eight
+  bits were pending at the end of a line or region
+
+* tiffcrop: read the fifth byte of 26- to 31-bit samples that span five
+  bytes, instead of reusing the first byte, which changed the low bits of
+  such samples in region crops, composite -z selections, -R, -F and
+  planar-separate input (:issue:`1185`)
+
+* tiffcrop: read packed samples in file byte order on big-endian hosts,
+  where their bytes were reversed, corrupting mirroring, rotation, region
+  extraction, composites and planar-separate input for 1-bit and other
+  depths that are not a whole number of bytes (:issue:`1188`)
+
+* tiff2ps: avoid a signed integer overflow in the ASCII85 encoder for
+  bytes of 0x80 and above (:issue:`1148`)
+
+* tiff2ps: reject images with fewer colour samples than their photometric
+  interpretation needs, once extra samples are excluded, instead of
+  reading alpha from the next pixel (:issue:`743`)
+
+* tiff2ps: drop control characters from the %%Title and %%Creator header
+  comments, where they could end the comment line, and cap the lines at 255
+  characters; text that is empty, starts with a parenthesis or starts or
+  ends with a blank is written as a parenthesised DSC string.  8-bit text
+  passes through, truncation keeps UTF-8 characters whole, and
+  %%DocumentData declares Clean8Bit when 8-bit text was written
+  (:issue:`853`)
+
+* tiff2bw, pal2rgb: copy the WhitePoint tag, which was always dropped
+  (:issue:`1145`)
+
+* tiffcp: keep the TransferFunction of images with extra samples, such as
+  greyscale with alpha, which was dropped with an error (:issue:`1149`)
+
+* tiff2pdf: decode Deflate-compressed YCbCr images instead of passing their
+  data through into an image declared as RGB, which gave wrong colours,
+  and for subsampled images an image stream too short for its size
+  (:issue:`1199`)
+
+* tiff2pdf: convert subsampled YCbCr images whose length is not a multiple
+  of the vertical subsampling to RGB, when the output is not JPEG-compressed,
+  instead of failing to decode their last strip (:issue:`1146`)
+
+* tiff2pdf: convert tiled YCbCr images to RGB when the output is not
+  JPEG-compressed, instead of refusing them with "No support for YCbCr to RGB
+  in tile" (:issue:`1146`)
+
+* tiff2pdf: apply the Orientation of untiled YCbCr images once.  Converting
+  them to RGB also reordered their pixels, so they came out mirrored or
+  upside down for orientations other than 1 and 5 (:issue:`1198`)
+
+* tiff2pdf: convert old-style JPEG (OJPEG) images by decoding them.  Passing
+  their data through, which tiff2pdf attempted instead, has failed for every
+  such image since libtiff 3.9.0, as the JPEG table tags hold file offsets
+  rather than the tables.  Without ``-j`` or ``-z`` the output is
+  uncompressed (:issue:`1146`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 
 * thumbnail: reject filter widths that overflow uint16_t
+
+* thumbnail: copy the WhitePoint tag to the copy of the original image
+  (:issue:`1145`)
+
+* thumbnail: fix a signed integer overflow when scaling images close to 2^31
+  pixels wide or high, and fail when a strip cannot be read instead of
+  scaling a partly read image (:issue:`950`)
 
 * rgb2ycbcr, addtiffo, dbs, iptcutil, pds, ras2tiff, sgi2tiff, sgisv, ycbcr,
   tif2ras: check allocation failures (:issue:`872`)
@@ -847,6 +941,15 @@ Changes to contributed and unsupported tools
 
 * addtiffo: warn that ``-subifd`` is not supported, and list it in the usage
   text; overviews are always appended to the main IFD chain (:issue:`1054`)
+
+* addtiffo: build the overviews of ITU L*a*b* images unsubsampled, as libtiff
+  stores them, fixing a heap buffer overflow and wrong overviews (the packed
+  path also ran, incorrectly, without the tag), and copy a valid
+  YCbCrSubSampling to the overviews, aligning the tiles of JPEG overviews to
+  it (tiled JPEG YCbCr images with a subsampling factor of 4 could not be
+  given overviews); use the default YCbCrSubSampling of YCbCr images rather
+  than uninitialised factors, refuse factors other than 1, 2 and 4, and
+  check the offsets used to build subsampled overviews (:issue:`1043`)
 
 * oss-fuzz: add fuzzers for TIFF decoding and the PackBits decoder, and update
   the decode and read_rgba fuzzers

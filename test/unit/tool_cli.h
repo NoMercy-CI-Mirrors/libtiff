@@ -33,6 +33,7 @@
 #include <sys/types.h>
 #endif
 
+#include "tiffio.h"
 #include "tool_runner.h"
 
 namespace tifftest
@@ -193,6 +194,47 @@ inline testing::AssertionResult failsWith(const ToolResult &r, int exitCode,
                << internal::describeRun(r);
     }
     return testing::AssertionSuccess();
+}
+
+/*
+ * Copy the TIFF @p source to @p dest byte for byte, then give the first
+ * directory of @p dest a WhitePoint of (@p x, @p y), as
+ * `tiffset -s WhitePoint x y` would.  False on any failure.
+ */
+inline bool copyWithWhitePoint(const std::string &source,
+                               const std::string &dest, float x, float y)
+{
+    std::error_code ec;
+    if (!std::filesystem::copy_file(
+            source, dest, std::filesystem::copy_options::overwrite_existing,
+            ec))
+    {
+        return false;
+    }
+    TIFF *tif = TIFFOpen(dest.c_str(), "r+");
+    if (tif == nullptr)
+    {
+        return false;
+    }
+    float white[2] = {x, y};
+    const bool ok = TIFFSetField(tif, TIFFTAG_WHITEPOINT, white) == 1 &&
+                    TIFFRewriteDirectory(tif) == 1;
+    TIFFClose(tif);
+    return ok;
+}
+
+/* Read the WhitePoint of the current directory of @p tif into @p x and
+ * @p y; false when the tag is absent. */
+inline bool readWhitePoint(TIFF *tif, float &x, float &y)
+{
+    float *white = nullptr;
+    if (TIFFGetField(tif, TIFFTAG_WHITEPOINT, &white) != 1 || white == nullptr)
+    {
+        return false;
+    }
+    x = white[0];
+    y = white[1];
+    return true;
 }
 
 /*

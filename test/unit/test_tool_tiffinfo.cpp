@@ -294,6 +294,19 @@ TEST(TiffinfoUsage, HelpOptionPrintsUsageOnStdoutAndSucceeds)
     EXPECT_NE(result.output.find(" -h\t\tdisplay this help and exit"),
               std::string::npos)
         << result.output;
+    EXPECT_NE(result.output.find(" -A size\tset the cumulative checked "
+                                 "allocation limit per TIFF in MiB"),
+              std::string::npos)
+        << result.output;
+    EXPECT_NE(result.output.find(" -<number>\tdisplay only directory <number> "
+                                 "(the first is 0)"),
+              std::string::npos)
+        << result.output;
+    EXPECT_EQ(result.output.find(" -#"), std::string::npos) << result.output;
+    EXPECT_NE(result.output.find(" -o offset\tdisplay only the directory at "
+                                 "offset"),
+              std::string::npos)
+        << result.output;
 }
 
 TEST(TiffinfoUsage, UnknownOptionFailsWithUsage)
@@ -1095,30 +1108,34 @@ TEST(TiffinfoDirectories, ExifAndGpsDirectoriesArePrinted)
         << result.output;
 }
 
+/* Write a two-pixel-wide SubIFD below a four-pixel-wide main directory,
+ * uncompressed, so that no codec need be configured. */
+void writeSubIfdFile(const std::string &path)
+{
+    ErrorCapture cap;
+    TiffPtr tif(TIFFOpenExt(path.c_str(), "w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setGreyFields(tif.get(), 4, 1, 1));
+    uint64_t subOffsets[1] = {0};
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBIFD, uint16_t{1}, subOffsets),
+              1);
+    uint8_t mainPixels[4] = {1, 2, 3, 4};
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, mainPixels, 4), 4);
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    /* The next directory written becomes the SubIFD, and the library
+     * patches the main directory's SubIFD offset. */
+    ASSERT_NO_FATAL_FAILURE(setGreyFields(tif.get(), 2, 1, 1));
+    uint8_t subPixels[2] = {9, 8};
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, subPixels, 2), 2);
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    EXPECT_TRUE(cap.errors().empty());
+}
+
 TEST(TiffinfoDirectories, SubIfdChainIsPrinted)
 {
     TempFile file("tiffinfo-subifd.tif");
-    {
-        ErrorCapture cap;
-        TiffPtr tif(TIFFOpenExt(file.path().c_str(), "w", cap.options()));
-        ASSERT_NE(tif, nullptr);
-        ASSERT_NO_FATAL_FAILURE(setGreyFields(tif.get(), 4, 1, 1));
-        uint64_t subOffsets[1] = {0};
-        ASSERT_EQ(
-            TIFFSetField(tif.get(), TIFFTAG_SUBIFD, uint16_t{1}, subOffsets),
-            1);
-        uint8_t mainPixels[4] = {1, 2, 3, 4};
-        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, mainPixels, 4), 4);
-        ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
-        /* The next directory written becomes the SubIFD, and the library
-         * patches the main directory's SubIFD offset. */
-        ASSERT_NO_FATAL_FAILURE(setGreyFields(tif.get(), 2, 1, 1));
-        uint8_t subPixels[2] = {9, 8};
-        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, subPixels, 2), 2);
-        ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
-        tif.reset();
-        EXPECT_TRUE(cap.errors().empty());
-    }
+    ASSERT_NO_FATAL_FAILURE(writeSubIfdFile(file.path()));
 
     const ToolResult result = runTiffinfo({file.path()});
     EXPECT_EQ(result.exitCode, 0);
@@ -1267,6 +1284,97 @@ TEST(TiffinfoReader, SubIfdChainsAreTraversed)
                       "--- SubIFD 0 of chain 0 at offset 0x708 (1800):",
                       "--- SubIFD 0 of chain 1 at offset 0x52c (1324):",
                   });
+}
+
+TEST(TiffinfoCli, CumulatedAllocationLimit)
+{
+    const TempFile input("tool_tiffinfo_cumulated_allocation.tif");
+    constexpr uint32_t rows = 80000;
+    ASSERT_NO_FATAL_FAILURE(
+        writeGreyFile(input.path(), 1, rows, 1, std::vector<uint8_t>(rows, 7)));
+
+    const auto unrestricted = runTiffinfo({"-M", "1", input.path()});
+    ASSERT_EQ(unrestricted.exitCode, 0) << unrestricted.errors;
+
+    const auto limited = runTiffinfo({"-M", "1", "-A", "1", input.path()});
+    EXPECT_EQ(limited.exitCode, 1) << limited.errors;
+    EXPECT_NE(limited.errors.find("cumulated byte limit"), std::string::npos)
+        << limited.errors;
+
+    for (const char *budget : {"0", "4"})
+    {
+        const auto result =
+            runTiffinfo({"-M", "1", "-A", budget, input.path()});
+        EXPECT_EQ(result.exitCode, 0) << result.errors;
+    }
+}
+
+TEST(TiffinfoCli, RejectsInvalidCumulatedAllocationLimits)
+{
+    for (const char *budget : {"", "-1", "1x", "999999999999999999999999"})
+    {
+        const auto result = runTiffinfo({"-A", budget, "unused.tiff"});
+        EXPECT_EQ(result.exitCode, 1) << budget;
+        EXPECT_NE(result.errors.find("usage: tiffinfo"), std::string::npos)
+            << result.errors;
+    }
+}
+
+/* The -A budget applies to each file: each one opened gets its own TIFF
+ * handle and so its own budget.  Each of these files holds about 1.28 MB
+ * of strip offset and byte count arrays, so one fits within 4 MiB though
+ * the four together do not; check that every file is still displayed. */
+TEST(TiffinfoCli, CumulatedAllocationLimitIsPerFile)
+{
+    constexpr uint32_t rows = 80000;
+    const TempFile f0("tool_tiffinfo_cumulated_0.tif");
+    const TempFile f1("tool_tiffinfo_cumulated_1.tif");
+    const TempFile f2("tool_tiffinfo_cumulated_2.tif");
+    const TempFile f3("tool_tiffinfo_cumulated_3.tif");
+    for (const TempFile *file : {&f0, &f1, &f2, &f3})
+    {
+        ASSERT_NO_FATAL_FAILURE(writeGreyFile(file->path(), 1, rows, 1,
+                                              std::vector<uint8_t>(rows, 7)));
+    }
+
+    const ToolResult result = runTiffinfo(
+        {"-M", "1", "-A", "4", f0.path(), f1.path(), f2.path(), f3.path()});
+    EXPECT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors.find("cumulated byte limit"), std::string::npos)
+        << result.errors;
+    EXPECT_NE(result.output.find("File " + f3.path() + ":"), std::string::npos)
+        << result.output;
+}
+
+/* A cumulative budget must not break SubIFD traversal.  Under a budget,
+ * libtiff's checked allocators return blocks that only the library can
+ * free, so tiffinfo must not use them for the SubIFD offset list.  The
+ * case without -A is the control. */
+TEST(TiffinfoCli, CumulatedAllocationLimitWithSubIfds)
+{
+    const TempFile file("tool_tiffinfo_cumulated_subifd.tif");
+    ASSERT_NO_FATAL_FAILURE(writeSubIfdFile(file.path()));
+
+    const std::vector<std::vector<std::string>> runs = {
+        {file.path()},
+        {"-A", "0", file.path()},
+        {"-A", "16", file.path()},
+    };
+    for (const auto &args : runs)
+    {
+        const ToolResult result = runTiffinfo(args);
+        EXPECT_FALSE(result.signalled) << result.errors;
+        EXPECT_EQ(result.exitCode, 0) << result.errors;
+        EXPECT_TRUE(result.errors.empty()) << result.errors;
+        expectInOrder(result.output,
+                      {
+                          // NOLINTNEXTLINE(bugprone-suspicious-missing-comma)
+                          "--- SubIFD image descriptor tag within TIFF "
+                          "directory 0 with array of 1 SubIFD chains ---",
+                          "--- SubIFD 0 of chain 0 at offset 0x",
+                          "  Image Width: 2 Image Length: 1",
+                      });
+    }
 }
 
 } // namespace
