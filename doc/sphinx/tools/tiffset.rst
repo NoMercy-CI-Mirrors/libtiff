@@ -25,10 +25,25 @@ Options
 
   Set the value of the named tag to the value or values specified.  For a
   tag whose number of values varies, give the count before the values.
-  ``SampleFormat``, ``MinSampleValue`` and ``MaxSampleValue``
+  ``SampleFormat``, ``MinSampleValue``, ``MaxSampleValue``,
+  ``SMinSampleValue`` and ``SMaxSampleValue``
   have one value for each sample in the file, but libtiff keeps a single
   value for all of them: give a count of 1 and the value (or a value for
-  each sample, all of them the same).
+  each sample, all of them the same).  The value of ``SMinSampleValue`` and
+  ``SMaxSampleValue`` is a number in the sample format of the image, which
+  libtiff limits, when it writes the tag, to the range of the type it writes
+  it with, not to the range of ``BitsPerSample``: for integer samples, the
+  range of an 8-, 16- or 32-bit integer for samples of up to 8, 16 or 32
+  bits.  For integer samples wider than 32 bits, which no 32-bit type holds,
+  libtiff writes these tags as ``DOUBLE``, limited to the 64-bit range, up to
+  ``2**64`` or ``2**63``, the doubles that the largest unsigned and signed
+  64-bit integers round to.  Like
+  libtiff, which takes these values as a C ``double``, tiffset reads the
+  value as a double, so it keeps integers up to ``2**53``
+  (9007199254740992) in magnitude exactly, and rounds larger ones to the
+  nearest double.  Such a rounded ``SMaxSampleValue`` can be below the
+  largest sample, or a rounded ``SMinSampleValue`` above the smallest: give
+  a bound that is a double, rounded outwards.
 
 .. option:: -sd diroffset
 

@@ -822,6 +822,10 @@ Bug fixes:
   stores them so, as it does for tags registered with TIFFMergeFieldInfo() and
   for unknown tags, rather than always as 32-bit values (:issue:`745`)
 
+* tiffset: set SMinSampleValue and SMaxSampleValue to the value given, which
+  was ignored and written as 0, and do not take the file name as a tag value
+  (:issue:`879`, :issue:`1150`)
+
 * tiffgt: check the TIFFReadDirectory() return value (:issue:`883`)
 
 * tiffinfo: describe the -<number> and -o options in the usage text as

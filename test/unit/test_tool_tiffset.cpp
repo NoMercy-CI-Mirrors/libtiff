@@ -11,10 +11,12 @@
  * order.  Every error exits 1 without writing any of the changes.
  */
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -86,25 +88,53 @@ int shortField(const std::string &path, ttag_t tag)
     return value;
 }
 
+/* The double value of @p tag in the first directory, or NaN. */
+double doubleField(const std::string &path, ttag_t tag)
+{
+    double value = std::numeric_limits<double>::quiet_NaN();
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return value;
+    }
+    double v = 0.0;
+    if (TIFFGetField(tif, tag, &v) == 1)
+    {
+        value = v;
+    }
+    TIFFClose(tif);
+    return value;
+}
+
 class TiffSet : public ::testing::Test
 {
   protected:
     void SetUp() override
     {
+        copy_ = copyImage(kSource);
+        ASSERT_FALSE(HasFailure());
+    }
+
+    /* A scratch copy of the distributed image @p source, for tiffset to
+     * modify. */
+    std::string copyImage(const char *source)
+    {
         const std::string name =
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
-        copy_ = scratch_.add("tool_tiffset_" + name + ".tif");
+        const std::string path =
+            scratch_.add("tool_tiffset_" + name + "_" + source);
         std::error_code ec;
-        ASSERT_TRUE(std::filesystem::copy_file(imagePath(kSource), copy_, ec))
+        EXPECT_TRUE(std::filesystem::copy_file(imagePath(source), path, ec))
             << ec.message();
         /* copy_file() keeps the source's permissions, and the distributed
          * images are read-only in some trees (make distcheck), but tiffset
          * opens the file for update. */
-        std::filesystem::permissions(copy_,
+        std::filesystem::permissions(path,
                                      std::filesystem::perms::owner_read |
                                          std::filesystem::perms::owner_write,
                                      std::filesystem::perm_options::add, ec);
-        ASSERT_FALSE(ec) << ec.message();
+        EXPECT_FALSE(ec) << ec.message();
+        return path;
     }
 
     ScratchFiles scratch_;
@@ -367,6 +397,159 @@ TEST_F(TiffSet, SetMinAndMaxSampleValue)
     EXPECT_EQ(result.errors, "");
     EXPECT_EQ(shortField(copy_, TIFFTAG_MINSAMPLEVALUE), 5);
     EXPECT_EQ(shortField(copy_, TIFFTAG_MAXSAMPLEVALUE), 200);
+}
+
+/* SMinSampleValue and SMaxSampleValue take one double for all samples; the
+ * value was ignored and 0 written (#879, #1150). */
+TEST_F(TiffSet, SetSMinAndSMaxSampleValue)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "SMinSampleValue", "1", "10", "-s",
+                            "SMaxSampleValue", "1", "200", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_DOUBLE_EQ(doubleField(copy_, TIFFTAG_SMINSAMPLEVALUE), 10.0);
+    EXPECT_DOUBLE_EQ(doubleField(copy_, TIFFTAG_SMAXSAMPLEVALUE), 200.0);
+}
+
+TEST_F(TiffSet, SetSMaxSampleValueByNumber16Bit)
+{
+    const std::string file = copyImage("minisblack-1c-16b.tiff");
+    const ToolResult result =
+        runTool("tiffset", {"-s", "341", "1", "4095", file});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_DOUBLE_EQ(doubleField(file, TIFFTAG_SMAXSAMPLEVALUE), 4095.0);
+}
+
+TEST_F(TiffSet, SetSMaxSampleValueWithAValuePerSample)
+{
+    ToolResult result =
+        runTool("tiffset", {"-s", "SMaxSampleValue", "1", "7", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_DOUBLE_EQ(doubleField(copy_, TIFFTAG_SMAXSAMPLEVALUE), 7.0);
+
+    const std::string rgb = copyImage("rgb-3c-8b.tiff");
+    result =
+        runTool("tiffset", {"-s", "SMaxSampleValue", "3", "7", "7", "7", rgb});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_DOUBLE_EQ(doubleField(rgb, TIFFTAG_SMAXSAMPLEVALUE), 7.0);
+}
+
+TEST_F(TiffSet, SetSMaxSampleValueRejectsDifferentValuesPerSample)
+{
+    const std::string rgb = copyImage("rgb-3c-8b.tiff");
+    EXPECT_TRUE(failsWith(
+        runTool("tiffset", {"-s", "SMaxSampleValue", "3", "1", "2", "3", rgb}),
+        1, "takes one value, the same for every sample"));
+    EXPECT_TRUE(std::isnan(doubleField(rgb, TIFFTAG_SMAXSAMPLEVALUE)));
+}
+
+TEST_F(TiffSet, SetSMaxSampleValueInvalidValueFails)
+{
+    EXPECT_TRUE(failsWith(
+        runTool("tiffset", {"-s", "SMaxSampleValue", "1", "abc", copy_}), 1,
+        "Invalid value"));
+    EXPECT_TRUE(std::isnan(doubleField(copy_, TIFFTAG_SMAXSAMPLEVALUE)));
+}
+
+/* tiffset does not check the range itself: libtiff limits the value to the
+ * range of the sample type when it writes the tag. */
+TEST_F(TiffSet, SetSMaxSampleValueClampedToSampleType)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "SMaxSampleValue", "1", "300", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_DOUBLE_EQ(doubleField(copy_, TIFFTAG_SMAXSAMPLEVALUE), 255.0);
+}
+
+/* Write a one-pixel image of 64-bit integer samples to path. */
+static void writeWideImage(const std::string &path, uint16_t format,
+                           uint64_t pixel = 0)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 64), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, format), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+              1);
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, &pixel, sizeof(pixel)),
+              static_cast<tmsize_t>(sizeof(pixel)));
+    TIFFClose(tif);
+}
+
+/* Values for integer samples wider than 32 bits are kept, as libtiff writes
+ * them as DOUBLE; they were clamped to the 32-bit range (#1216). */
+TEST_F(TiffSet, SetSampleValueRangeFor64BitSamplesIsKept)
+{
+    for (const uint16_t format : {SAMPLEFORMAT_UINT, SAMPLEFORMAT_INT})
+    {
+        SCOPED_TRACE(format);
+        const std::string wide = scratch_.add("tool_tiffset_64bit_" +
+                                              std::to_string(format) + ".tif");
+        ASSERT_NO_FATAL_FAILURE(writeWideImage(wide, format));
+        const char *min =
+            format == SAMPLEFORMAT_INT ? "-5000000000" : "4294967296";
+        const ToolResult result =
+            runTool("tiffset", {"-s", "SMinSampleValue", "1", min, "-s",
+                                "SMaxSampleValue", "1", "5000000000", wide});
+        ASSERT_EQ(result.exitCode, 0) << result.errors;
+        EXPECT_EQ(doubleField(wide, TIFFTAG_SMINSAMPLEVALUE),
+                  format == SAMPLEFORMAT_INT ? -5000000000.0 : 4294967296.0);
+        EXPECT_EQ(doubleField(wide, TIFFTAG_SMAXSAMPLEVALUE), 5000000000.0);
+    }
+}
+
+/* Values outside the range of 64-bit samples are still limited to it: to 0
+ * and 2^64, the double that UINT64_MAX rounds to. */
+TEST_F(TiffSet, SetSampleValueRangeFor64BitSamplesIsClamped)
+{
+    const std::string wide = scratch_.add("tool_tiffset_64bit_clamp.tif");
+    ASSERT_NO_FATAL_FAILURE(writeWideImage(wide, SAMPLEFORMAT_UINT));
+    const ToolResult result =
+        runTool("tiffset", {"-s", "SMinSampleValue", "1", "-1", "-s",
+                            "SMaxSampleValue", "1", "1e30", wide});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(doubleField(wide, TIFFTAG_SMINSAMPLEVALUE), 0.0);
+    EXPECT_EQ(doubleField(wide, TIFFTAG_SMAXSAMPLEVALUE),
+              18446744073709551616.0);
+}
+
+/* For a pixel of UINT64_MAX, both the value and the next integer become 2^64
+ * as doubles, and SMaxSampleValue stays at or above the pixel: no double lies
+ * between them. */
+TEST_F(TiffSet, SetSMaxSampleValueAtUInt64MaxBoundsPixel)
+{
+    const std::string wide = scratch_.add("tool_tiffset_64bit_max.tif");
+    for (const char *value : {"18446744073709551615", "18446744073709551616"})
+    {
+        SCOPED_TRACE(value);
+        ASSERT_NO_FATAL_FAILURE(writeWideImage(
+            wide, SAMPLEFORMAT_UINT, std::numeric_limits<uint64_t>::max()));
+        const ToolResult result =
+            runTool("tiffset", {"-s", "SMaxSampleValue", "1", value, wide});
+        ASSERT_EQ(result.exitCode, 0) << result.errors;
+        const double max = doubleField(wide, TIFFTAG_SMAXSAMPLEVALUE);
+        EXPECT_EQ(max, 18446744073709551616.0);
+        EXPECT_GE(max,
+                  static_cast<double>(std::numeric_limits<uint64_t>::max()));
+    }
+}
+
+/* The file name, which is always the last argument, is not a tag value. */
+TEST_F(TiffSet, SetValuesMustNotConsumeFileName)
+{
+    EXPECT_TRUE(failsWith(
+        runTool("tiffset", {"-s", "SMaxSampleValue", "2", "7", copy_}), 1,
+        "Number of tag values is not enough"));
+    EXPECT_TRUE(
+        failsWith(runTool("tiffset", {"-s", "SampleFormat", "2", "2", copy_}),
+                  1, "Number of tag values is not enough"));
+    EXPECT_EQ(shortField(copy_, TIFFTAG_SAMPLEFORMAT), SAMPLEFORMAT_UINT);
 }
 
 /* The options can be repeated: each -s consumes exactly its own values. */

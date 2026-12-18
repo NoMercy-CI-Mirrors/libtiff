@@ -107,40 +107,24 @@ static void usage(int code)
 }
 
 /*
- * Whether TIFFSetField() takes a single integer value for @p fip, although
- * its count in the file varies.  libtiff stores one value for all of the
- * samples of SampleFormat, MinSampleValue, MaxSampleValue and DataType.
+ * Whether TIFFSetField() takes a single value for @p fip, although its count
+ * in the file varies.  libtiff stores one value for all of the samples of
+ * SampleFormat, MinSampleValue, MaxSampleValue and DataType, which are
+ * integers, and of SMinSampleValue and SMaxSampleValue, which are doubles
+ * whatever the type they are written with.
  */
 static int IsSingleValueField(const TIFFField *fip)
 {
     const TIFFSetGetFieldType type = fip->set_get_field_type;
-    if (TIFFFieldWriteCount(fip) != TIFF_VARIABLE || TIFFFieldPassCount(fip) ||
-        TIFFFieldDataType(fip) == TIFF_ANY)
+    if (TIFFFieldWriteCount(fip) != TIFF_VARIABLE || TIFFFieldPassCount(fip))
     {
         return 0;
     }
     return type == TIFF_SETGET_UINT8 || type == TIFF_SETGET_SINT8 ||
            type == TIFF_SETGET_UINT16 || type == TIFF_SETGET_SINT16 ||
            type == TIFF_SETGET_UINT32 || type == TIFF_SETGET_SINT32 ||
-           type == TIFF_SETGET_UINT64 || type == TIFF_SETGET_SINT64;
-}
-
-/* Whether the @p count integer values are all the same (and there is one). */
-static int AllValuesEqual(char *const *values, int count)
-{
-    int i;
-    if (count < 1)
-    {
-        return 0;
-    }
-    for (i = 1; i < count; i++)
-    {
-        if (strtoll(values[i], NULL, 10) != strtoll(values[0], NULL, 10))
-        {
-            return 0;
-        }
-    }
-    return 1;
+           type == TIFF_SETGET_UINT64 || type == TIFF_SETGET_SINT64 ||
+           type == TIFF_SETGET_DOUBLE;
 }
 
 static const TIFFField *GetField(TIFF *tiff, const char *tagname)
@@ -230,6 +214,12 @@ static int ParseTagValue(const char *str, const TIFFField *fip, TagValue *v)
             ok = TIFFToolsParseDouble(str, NULL, -DBL_MAX, DBL_MAX, &v->d);
             break;
         case TIFF_NOTYPE:
+            /* TIFF_ANY: SMinSampleValue and SMaxSampleValue are written with
+             * the type of the samples, but set as a double.  No other field
+             * of any type is set from numbers. */
+            ok = fip->set_get_field_type == TIFF_SETGET_DOUBLE &&
+                 TIFFToolsParseDouble(str, NULL, -DBL_MAX, DBL_MAX, &v->d);
+            break;
         case TIFF_ASCII:
         case TIFF_UNDEFINED:
         default:
@@ -241,6 +231,45 @@ static int ParseTagValue(const char *str, const TIFFField *fip, TagValue *v)
                 TIFFFieldName(fip));
     }
     return ok;
+}
+
+/*
+ * Parse the @p count values given for a field that IsSingleValueField()
+ * accepts into @p v.  They must all be valid, and all the same, since libtiff
+ * keeps one value for every sample; otherwise report it and return 0.
+ */
+static int ParseSingleValue(const TIFFField *fip, char *const *values,
+                            int count, TagValue *v)
+{
+    int i;
+
+    if (count >= 1 && !ParseTagValue(values[0], fip, v))
+    {
+        return 0;
+    }
+    for (i = 1; i < count; i++)
+    {
+        TagValue other;
+        if (!ParseTagValue(values[i], fip, &other))
+        {
+            return 0;
+        }
+        /* Compared without ==, which -Wfloat-equal reports; the values are
+         * finite. */
+        if (fip->set_get_field_type == TIFF_SETGET_DOUBLE
+                ? (other.d < v->d || other.d > v->d)
+                : other.u != v->u)
+        {
+            break;
+        }
+    }
+    if (count < 1 || i < count)
+    {
+        fprintf(stderr, "%s takes one value, the same for every sample\n",
+                TIFFFieldName(fip));
+        return 0;
+    }
+    return 1;
 }
 
 static void *limitMalloc(tmsize_t s)
@@ -387,6 +416,7 @@ int main(int argc, char *argv[])
                 int ret = 1;
                 short wc;
                 const int single = IsSingleValueField(fip);
+                TagValue v = {0};
 
                 if (TIFFFieldWriteCount(fip) == TIFF_VARIABLE)
                 {
@@ -412,20 +442,18 @@ int main(int argc, char *argv[])
                             TIFFFieldName(fip));
                     return EXIT_FAILURE;
                 }
-                if (argc - arg_index < wc)
+                /* The values come before the file name. */
+                if (argc - 1 - arg_index < wc)
                 {
                     fprintf(stderr,
                             "Number of tag values is not enough. "
                             "Expected %d values for %s tag, got %d\n",
-                            wc, TIFFFieldName(fip), argc - arg_index);
+                            wc, TIFFFieldName(fip), argc - 1 - arg_index);
                     return EXIT_FAILURE;
                 }
 
-                if (single && !AllValuesEqual(argv + arg_index, wc))
+                if (single && !ParseSingleValue(fip, argv + arg_index, wc, &v))
                 {
-                    fprintf(stderr,
-                            "%s takes one value, the same for every sample\n",
-                            TIFFFieldName(fip));
                     ret = 0;
                 }
                 else if (!single &&
@@ -502,7 +530,6 @@ int main(int argc, char *argv[])
 
                     for (i = 0; i < wc; i++)
                     {
-                        TagValue v;
                         if (!ParseTagValue(argv[arg_index + i], fip, &v))
                         {
                             _TIFFfree(array);
@@ -592,8 +619,8 @@ int main(int argc, char *argv[])
                 }
                 else
                 {
-                    TagValue v;
-                    if (!ParseTagValue(argv[arg_index], fip, &v))
+                    /* A single-value field has been parsed above. */
+                    if (!single && !ParseTagValue(argv[arg_index], fip, &v))
                     {
                         return EXIT_FAILURE;
                     }
@@ -642,9 +669,12 @@ int main(int argc, char *argv[])
                         case TIFF_RATIONAL:
                         case TIFF_SRATIONAL:
                         case TIFF_FLOAT:
+                        case TIFF_NOTYPE:
+                            /* TIFF_NOTYPE is TIFF_ANY: SMinSampleValue and
+                             * SMaxSampleValue, the only such fields that
+                             * ParseTagValue() accepts. */
                             ret = TIFFSetField(tiff, TIFFFieldTag(fip), v.d);
                             break;
-                        case TIFF_NOTYPE:
                         case TIFF_ASCII:
                         case TIFF_UNDEFINED:
                         default:
