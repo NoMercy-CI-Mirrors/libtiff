@@ -275,10 +275,12 @@ static void JPEG2000Warning(const char *message, void *user_data)
 /** @brief Validate TIFF sample layout and select native-endian samples.
  *  @ingroup libtiff_private_jpeg2000
  *
- *  All three compression values carry raw J2K codestreams. Aperio YCbCr
+ *  All four compression values carry raw J2K codestreams. Aperio YCbCr
  *  (33003) needs chroma upsampling and colour conversion, which are not yet
  *  supported. Aperio RGB (33005) is written only for 8-bit unsigned RGB with
- *  contiguous samples, the layout Aperio uses; it is read like 34712.
+ *  contiguous samples, the layout Aperio uses; it is read like 34712. The
+ *  meaning of 33004 is undocumented, so it is read like 34712 but never
+ *  written.
  *
  *  @param[in,out] tif TIFF handle.
  *  @param[in] encode Nonzero when preparing to write.
@@ -304,6 +306,13 @@ static int JPEG2000Setup(TIFF *tif, int encode)
                       "Aperio YCbCr JPEG 2000 (compression %d) is not "
                       "supported",
                       COMPRESSION_APERIO_JP2000_YCBCR);
+        return 0;
+    }
+    if (encode && td->td_compression == COMPRESSION_APERIO_JP2000_UNKNOWN)
+    {
+        TIFFErrorExtR(tif, jpeg2000_module,
+                      "Writing JPEG 2000 compression %d is not supported",
+                      COMPRESSION_APERIO_JP2000_UNKNOWN);
         return 0;
     }
     if (encode && td->td_compression == COMPRESSION_APERIO_JP2000_RGB &&

@@ -71,6 +71,9 @@ The same codec handles the Leica Aperio values. COMPRESSION_APERIO_JP2000_RGB
 (33005) is read like 34712 and is written only when set explicitly, for 8-bit
 unsigned RGB with contiguous samples. COMPRESSION_APERIO_JP2000_YCBCR (33003)
 stores YCbCr components with subsampled chroma and is not yet supported.
+COMPRESSION_APERIO_JP2000_UNKNOWN (33004) has no published definition;
+Bio-Formats and libvips write raw J2K codestreams with it. It is read like
+34712 and is never written.
 
 See @ref webp for WebP frame codec state and transfer contracts.
 

@@ -385,6 +385,13 @@ typedef enum
  */
 #define COMPRESSION_APERIO_JP2000_YCBCR 33003
 /**
+ * @brief JPEG 2000 of undocumented meaning, used with the Aperio values.
+ *
+ * Private value; read like 34712 but not written. Bio-Formats and libvips
+ * write raw J2K codestreams with it.
+ */
+#define COMPRESSION_APERIO_JP2000_UNKNOWN 33004
+/**
  * @brief Leica Aperio JPEG 2000 with RGB components and a multi-component
  * transform.
  *
