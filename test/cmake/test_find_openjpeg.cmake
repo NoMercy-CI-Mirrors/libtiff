@@ -33,6 +33,11 @@
 
 file(REMOVE_RECURSE "${WORK_DIR}")
 
+# A toolchain file named in the environment would apply to each child
+# configure and could confine its search to a sysroot that has none of the
+# stand-in packages.
+unset(ENV{CMAKE_TOOLCHAIN_FILE})
+
 # Create a package configuration for OpenJPEG VERSION under PREFIX.
 # Options: VERSION_FILE installs a package version file; BROKEN makes the
 # configuration fail when loaded, as a stale OpenJPEG 1.5 export can.
