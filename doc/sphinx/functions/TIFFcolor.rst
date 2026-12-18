@@ -10,6 +10,10 @@ Synopsis
 
     #include <tiffio.h>
 
+.. c:function:: TIFFYCbCrToRGB *TIFFYCbCrToRGBAlloc(void)
+
+.. c:function:: void TIFFYCbCrToRGBFree(TIFFYCbCrToRGB *ycbcr)
+
 .. c:function:: int TIFFYCbCrToRGBInit(TIFFYCbCrToRGB *ycbcr, float *luma, float *refBlackWhite)
 
 .. c:function:: void TIFFYCbCrtoRGB(TIFFYCbCrToRGB *ycbcr, uint32_t Y, int32_t Cb, int32_t Cr, uint32_t *R, uint32_t *G, uint32_t *B)
@@ -33,12 +37,24 @@ interface.
 :c:func:`TIFFYCbCrToRGBInit` used to initialize *YCbCr* to *RGB*
 conversion state.
 
+:c:func:`TIFFYCbCrToRGBAlloc` allocates the conversion state, and
+:c:func:`TIFFYCbCrToRGBFree` releases it.
+
 .. note::
-  The calling program is responsible for allocating and releasing the required
-  buffer for the structure :c:struct:`TIFFYCbCrToRGB` and its required tables,
-  pointed to by *ycbcr*. The pointers to these tables are stored in the
-  structure :c:struct:`TIFFYCbCrToRGB`, which is located at the beginning
-  of that buffer. Thus, this memory has to be allocated as shown in the example below.
+  :c:func:`TIFFYCbCrToRGBInit` places its lookup tables in the same
+  allocation, after the structure :c:struct:`TIFFYCbCrToRGB`, which holds
+  pointers to them.  The structure must therefore not be declared as a
+  variable, nor allocated with ``sizeof(TIFFYCbCrToRGB)``: allocate it with
+  :c:func:`TIFFYCbCrToRGBAlloc`, as in the example below, and release it with
+  :c:func:`TIFFYCbCrToRGBFree`.  The table pointers must not be freed
+  separately.
+
+  A program may still allocate the block itself, for example with
+  :c:func:`_TIFFmalloc` and release it with :c:func:`_TIFFfree`.  The block
+  must be suitably aligned for any object and hold at least
+  ``(sizeof(TIFFYCbCrToRGB) + sizeof(long) - 1) / sizeof(long) * sizeof(long)
+  + 4 * 256 * sizeof(TIFFRGBValue) + 2 * 256 * sizeof(int) + 3 * 256 *
+  sizeof(int32_t)`` bytes.
 
 :c:struct:`TIFFYCbCrToRGB` is defined in :file:`tiffio.h` as:
 
@@ -71,11 +87,7 @@ understand the the technique:
     uint16_t hs, vs;
 
     /* Initialize structures */
-    TIFFYCbCrToRGB *ycbcr = (TIFFYCbCrToRGB*)
-        _TIFFmalloc(TIFFroundup(sizeof(TIFFYCbCrToRGB), sizeof(long))
-            + 4*256*sizeof(TIFFRGBValue)
-            + 2*256*sizeof(int)
-            + 3*256*sizeof(int32_t));
+    TIFFYCbCrToRGB *ycbcr = TIFFYCbCrToRGBAlloc();
     if (ycbcr == NULL) {
         TIFFError("YCbCr->RGB",
         "No space for YCbCr->RGB conversion state");
@@ -85,6 +97,7 @@ understand the the technique:
     TIFFGetFieldDefaulted(tif, TIFFTAG_YCBCRCOEFFICIENTS, &luma);
     TIFFGetFieldDefaulted(tif, TIFFTAG_REFERENCEBLACKWHITE, &refBlackWhite);
     if (TIFFYCbCrToRGBInit(ycbcr, luma, refBlackWhite) < 0) {
+        TIFFYCbCrToRGBFree(ycbcr);
         exit(0);
     }
 
@@ -94,11 +107,11 @@ understand the the technique:
     int32_t Cb, Cr;
 
     for each pixel in image {
-        TIFFYCbCrtoRGB(img->ycbcr, Y, Cb, Cr, &r, &g, &b);
+        TIFFYCbCrtoRGB(ycbcr, Y, Cb, Cr, &r, &g, &b);
     }
 
     /* Free state structure */
-    _TIFFfree(ycbcr);
+    TIFFYCbCrToRGBFree(ycbcr);
 
 :c:func:`TIFFCIELabToRGBInit` initializes the *CIE L\*a\*b\* 1976* to
 *RGB* conversion state. :c:struct:`TIFFCIELabToRGB` is defined as:
@@ -213,6 +226,10 @@ and at the second step we will convert *CIE XYZ* to *RGB* using
 
 Return values
 -------------
+
+:c:func:`TIFFYCbCrToRGBAlloc` returns a new, uninitialised conversion state,
+or NULL if it cannot be allocated; it does not report an error.
+:c:func:`TIFFYCbCrToRGBFree` accepts NULL.
 
 :c:func:`TIFFYCbCrToRGBInit` returns 0 on success, or -1 without building
 any table if a *luma* value is not finite, the green *luma* value is not

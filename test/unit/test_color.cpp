@@ -12,24 +12,25 @@
  * The conversion machinery is standalone: no TIFF handle is involved, and
  * nothing is written to stderr.
  *
- * State ownership: neither initialisation routine allocates anything.  The
- * caller provides the state and releases it without any library-specific
- * free function, following the recipes in doc/functions/TIFFcolor.rst:
+ * State ownership: neither initialisation routine allocates anything.
  *
- *  - TIFFYCbCrToRGB is the head of a caller-allocated block that also holds
- *    the lookup tables, which TIFFYCbCrToRGBInit points into.  The block
- *    size is that documented in TIFFcolor.rst and in the comment above the
- *    struct in tiffio.h (and used by tif_getimage.c when it sets up
- *    img->ycbcr).  It is allocated with _TIFFmalloc and released with
- *    _TIFFfree, as in the man page.
+ *  - TIFFYCbCrToRGB is the head of a block that also holds the lookup
+ *    tables, which TIFFYCbCrToRGBInit points into.  The fixture allocates it
+ *    with TIFFYCbCrToRGBAlloc() and releases it with TIFFYCbCrToRGBFree()
+ *    (#870).  Other tests allocate it themselves, at the size documented in
+ *    TIFFcolor.rst and above the struct in tiffio.h, with _TIFFmalloc and
+ *    _TIFFfree, which stays supported.
  *  - TIFFCIELabToRGB is self-contained (its tables are arrays inside the
  *    struct), so a plain local object is initialised in place.
  */
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -88,6 +89,13 @@ YCbCrPtr allocYCbCr()
         _TIFFmalloc(static_cast<tmsize_t>(kYCbCrBlockSize))));
 }
 
+struct YCbCrFreeDeleter
+{
+    void operator()(TIFFYCbCrToRGB *p) const { TIFFYCbCrToRGBFree(p); }
+};
+/* A block from TIFFYCbCrToRGBAlloc(), released with TIFFYCbCrToRGBFree(). */
+using YCbCrAllocPtr = std::unique_ptr<TIFFYCbCrToRGB, YCbCrFreeDeleter>;
+
 struct RGB
 {
     uint32_t r;
@@ -119,14 +127,14 @@ class YCbCrDefault : public ::testing::Test
   protected:
     void SetUp() override
     {
-        ycbcr_ = allocYCbCr();
+        ycbcr_.reset(TIFFYCbCrToRGBAlloc());
         ASSERT_NE(ycbcr_, nullptr);
         float luma[3] = {0.299F, 0.587F, 0.114F};
         float refBlackWhite[6] = {0.0F, 255.0F, 128.0F, 255.0F, 128.0F, 255.0F};
         ASSERT_EQ(TIFFYCbCrToRGBInit(ycbcr_.get(), luma, refBlackWhite), 0);
     }
 
-    YCbCrPtr ycbcr_;
+    YCbCrAllocPtr ycbcr_;
 };
 
 TEST_F(YCbCrDefault, InitPointsTablesIntoCallerBlock)
@@ -210,6 +218,162 @@ TEST(YCbCrOwnership, IndependentBlocksDoNotShareState)
     expectRGB(ycbcrToRGB(full.get(), 16, 128, 128), 16, 16, 16);
     expectRGB(ycbcrToRGB(studio.get(), 16, 128, 128), 0, 0, 0);
 }
+
+/* ===================================================================
+ * TIFFYCbCrToRGBAlloc / TIFFYCbCrToRGBFree (#870)
+ * =================================================================== */
+
+constexpr float kBT601[3] = {0.299F, 0.587F, 0.114F};
+constexpr float kBT709[3] = {0.2126F, 0.7152F, 0.0722F};
+constexpr float kFullRange[6] = {0.0F, 255.0F, 128.0F, 255.0F, 128.0F, 255.0F};
+
+int initYCbCr(TIFFYCbCrToRGB *ycbcr, const float (&luma)[3])
+{
+    float l[3] = {luma[0], luma[1], luma[2]};
+    float rbw[6];
+    std::copy(std::begin(kFullRange), std::end(kFullRange), std::begin(rbw));
+    return TIFFYCbCrToRGBInit(ycbcr, l, rbw);
+}
+
+/* Every conversion with one chroma code neutral (128). */
+std::vector<RGB> sweep(TIFFYCbCrToRGB *ycbcr)
+{
+    std::vector<RGB> out;
+    out.reserve(size_t{2} * 256 * 256);
+    for (uint32_t y = 0; y < 256; y++)
+    {
+        for (int32_t c = 0; c < 256; c++)
+        {
+            out.push_back(ycbcrToRGB(ycbcr, y, c, 128));
+            out.push_back(ycbcrToRGB(ycbcr, y, 128, c));
+        }
+    }
+    return out;
+}
+
+bool sameRGB(const std::vector<RGB> &a, const std::vector<RGB> &b)
+{
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(),
+                      [](const RGB &x, const RGB &y)
+                      { return x.r == y.r && x.g == y.g && x.b == y.b; });
+}
+
+/* The table pointers, as offsets from the start of the block. */
+std::vector<ptrdiff_t> tableOffsets(const TIFFYCbCrToRGB *ycbcr)
+{
+    const auto *base = reinterpret_cast<const unsigned char *>(ycbcr);
+    const void *tables[] = {ycbcr->clamptab, ycbcr->Cr_r_tab, ycbcr->Cb_b_tab,
+                            ycbcr->Cr_g_tab, ycbcr->Cb_g_tab, ycbcr->Y_tab};
+    std::vector<ptrdiff_t> out;
+    for (const void *t : tables)
+    {
+        out.push_back(reinterpret_cast<const unsigned char *>(t) - base);
+    }
+    return out;
+}
+
+/* An allocated block holds all the tables Init places after the struct, up
+ * to the end of the last one. */
+TEST(YCbCrAlloc, AllocReturnsBlockThatInitAccepts)
+{
+    YCbCrAllocPtr ycbcr(TIFFYCbCrToRGBAlloc());
+    ASSERT_NE(ycbcr, nullptr);
+    ASSERT_EQ(initYCbCr(ycbcr.get(), kBT601), 0);
+    for (const ptrdiff_t offset : tableOffsets(ycbcr.get()))
+    {
+        EXPECT_GE(offset, static_cast<ptrdiff_t>(kYCbCrHeaderSize));
+        EXPECT_LT(offset, static_cast<ptrdiff_t>(kYCbCrBlockSize));
+    }
+    const auto *base = reinterpret_cast<const unsigned char *>(ycbcr.get());
+    const auto *yEnd =
+        reinterpret_cast<const unsigned char *>(ycbcr->Y_tab + 256);
+    EXPECT_LE(yEnd - base, static_cast<ptrdiff_t>(kYCbCrBlockSize));
+    expectRGB(ycbcrToRGB(ycbcr.get(), 255, 128, 128), 255, 255, 255);
+}
+
+/* The documented size of a caller allocation matches the allocated block:
+ * the tables are at the same offsets, and the conversions are equal. */
+TEST(YCbCrAlloc, MatchesLegacyBlock)
+{
+    YCbCrAllocPtr alloc(TIFFYCbCrToRGBAlloc());
+    YCbCrPtr legacy = allocYCbCr();
+    ASSERT_NE(alloc, nullptr);
+    ASSERT_NE(legacy, nullptr);
+    ASSERT_EQ(initYCbCr(alloc.get(), kBT601), 0);
+    ASSERT_EQ(initYCbCr(legacy.get(), kBT601), 0);
+    EXPECT_EQ(tableOffsets(alloc.get()), tableOffsets(legacy.get()));
+    EXPECT_TRUE(sameRGB(sweep(alloc.get()), sweep(legacy.get())));
+}
+
+/* A block can be initialised again with other coefficients, as the RGBA
+ * reader does: the tables stay in place and give the new conversion. */
+TEST(YCbCrAlloc, ReInitReplacesTables)
+{
+    YCbCrAllocPtr reused(TIFFYCbCrToRGBAlloc());
+    YCbCrAllocPtr fresh(TIFFYCbCrToRGBAlloc());
+    ASSERT_NE(reused, nullptr);
+    ASSERT_NE(fresh, nullptr);
+    ASSERT_EQ(initYCbCr(reused.get(), kBT601), 0);
+    const std::vector<ptrdiff_t> before = tableOffsets(reused.get());
+    const std::vector<RGB> bt601 = sweep(reused.get());
+    ASSERT_EQ(initYCbCr(reused.get(), kBT709), 0);
+    ASSERT_EQ(initYCbCr(fresh.get(), kBT709), 0);
+    EXPECT_EQ(tableOffsets(reused.get()), before);
+    const std::vector<RGB> bt709 = sweep(reused.get());
+    EXPECT_TRUE(sameRGB(bt709, sweep(fresh.get())));
+    EXPECT_FALSE(sameRGB(bt709, bt601));
+}
+
+/* A refused Init returns before writing anything: the block still belongs
+ * to the caller, and a block initialised before keeps its tables, byte for
+ * byte, and converts as before.  A later valid Init succeeds. */
+TEST(YCbCrAlloc, FailedInitLeavesBlockUnchanged)
+{
+    YCbCrAllocPtr ycbcr(TIFFYCbCrToRGBAlloc());
+    ASSERT_NE(ycbcr, nullptr);
+    ASSERT_EQ(initYCbCr(ycbcr.get(), kBT601), 0);
+    const auto *base = reinterpret_cast<const unsigned char *>(ycbcr.get());
+    const std::vector<unsigned char> before(base, base + kYCbCrBlockSize);
+    const std::vector<RGB> conversions = sweep(ycbcr.get());
+
+    const float nan = std::nanf("");
+    struct Refused
+    {
+        const char *what;
+        float luma[3];
+        float refBlackWhite[6];
+    };
+    const Refused refused[] = {
+        {"NaN luma", {nan, 0.587F, 0.114F}, {0, 255, 128, 255, 128, 255}},
+        {"zero green luma",
+         {0.299F, 0.0F, 0.114F},
+         {0, 255, 128, 255, 128, 255}},
+        {"NaN ReferenceBlackWhite",
+         {0.299F, 0.587F, 0.114F},
+         {nan, 255, 128, 255, 128, 255}},
+        {"huge ReferenceBlackWhite",
+         {0.299F, 0.587F, 0.114F},
+         {0, 255, 128, 255, 1e30F, 255}},
+    };
+    for (const Refused &r : refused)
+    {
+        float luma[3];
+        float rbw[6];
+        std::copy(std::begin(r.luma), std::end(r.luma), std::begin(luma));
+        std::copy(std::begin(r.refBlackWhite), std::end(r.refBlackWhite),
+                  std::begin(rbw));
+        EXPECT_EQ(TIFFYCbCrToRGBInit(ycbcr.get(), luma, rbw), -1) << r.what;
+        EXPECT_EQ(std::vector<unsigned char>(base, base + kYCbCrBlockSize),
+                  before)
+            << r.what;
+    }
+    EXPECT_TRUE(sameRGB(sweep(ycbcr.get()), conversions));
+    ASSERT_EQ(initYCbCr(ycbcr.get(), kBT709), 0);
+    expectRGB(ycbcrToRGB(ycbcr.get(), 0, 128, 128), 0, 0, 0);
+}
+
+TEST(YCbCrAlloc, FreeNullIsNoOp) { TIFFYCbCrToRGBFree(nullptr); }
 
 /*
  * TIFFCIELabToRGB fixture: the documented sRGB display and the D65 white.

@@ -336,6 +336,10 @@ static constexpr void (*p_TIFFXYZToRGB)(TIFFCIELabToRGB *, float, float, float,
 static constexpr void (*p_TIFFYCbCrtoRGB)(TIFFYCbCrToRGB *, uint32_t, int32_t,
                                           int32_t, uint32_t *, uint32_t *,
                                           uint32_t *) = &TIFFYCbCrtoRGB;
+static constexpr TIFFYCbCrToRGB *(*p_TIFFYCbCrToRGBAlloc)(void) =
+    &TIFFYCbCrToRGBAlloc;
+static constexpr void (*p_TIFFYCbCrToRGBFree)(TIFFYCbCrToRGB *) =
+    &TIFFYCbCrToRGBFree;
 static constexpr int (*p_TIFFYCbCrToRGBInit)(TIFFYCbCrToRGB *, float *,
                                              float *) = &TIFFYCbCrToRGBInit;
 
@@ -675,6 +679,8 @@ const PinEntry kPins[] = {
     PIN(TIFFCIELabToXYZ),
     PIN(TIFFXYZToRGB),
     PIN(TIFFYCbCrtoRGB),
+    PIN(TIFFYCbCrToRGBAlloc),
+    PIN(TIFFYCbCrToRGBFree),
     PIN(TIFFYCbCrToRGBInit),
     PIN(TIFFReadRGBAImage),
     PIN(TIFFReadRGBAImageOriented),
@@ -746,12 +752,12 @@ const PinEntry kPins[] = {
 
 #undef PIN
 
-/* All of libtiff.map (220 symbols), less TIFFOpenW and TIFFOpenWExt, which
+/* All of libtiff.map (222 symbols), less TIFFOpenW and TIFFOpenWExt, which
  * are only declared and exported on Windows. */
 #ifdef _WIN32
-constexpr std::size_t kExpectedPins = 220;
+constexpr std::size_t kExpectedPins = 222;
 #else
-constexpr std::size_t kExpectedPins = 218;
+constexpr std::size_t kExpectedPins = 220;
 #endif
 
 } // namespace

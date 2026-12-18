@@ -544,6 +544,10 @@ will work.
       - perform CIE XYZ to RGB conversion
     * - :c:func:`TIFFYCbCrtoRGB`
       - perform YCbCr to RGB conversion
+    * - :c:func:`TIFFYCbCrToRGBAlloc`
+      - allocate YCbCr to RGB conversion state
+    * - :c:func:`TIFFYCbCrToRGBFree`
+      - release YCbCr to RGB conversion state
     * - :c:func:`TIFFYCbCrToRGBInit`
       - initialize YCbCr to RGB conversion state
 

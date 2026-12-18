@@ -100,6 +100,13 @@ New/improved functionalities:
 * ZSTD: implement the maximum compression ratio callback used by
   TIFFGetMaxCompressionRatio()
 
+* Add TIFFYCbCrToRGBAlloc() and TIFFYCbCrToRGBFree(), to allocate and release
+  YCbCr to RGB conversion state together with the space its lookup tables
+  need.  TIFFYCbCrToRGBInit() places the tables after the structure, so
+  declaring the structure as a variable, or allocating
+  sizeof(TIFFYCbCrToRGB), overflows.  Code that allocates the documented size
+  itself keeps working (:issue:`870`)
+
 * JBIG: decode TIFF-FX Compression=9 (ITU-T T.85, Profile J) and
   Compression=10 (ITU-T T.43 colour JBIG, Profile L) with JBIG-KIT.  T.43
   one-bit RGB, CMY and CMYK, palette, grey and L*a*b* images are supported,
