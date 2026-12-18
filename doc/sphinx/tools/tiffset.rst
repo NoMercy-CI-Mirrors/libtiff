@@ -55,6 +55,11 @@ Options
   library sets without a count, such as ``GrayResponseCurve``, cannot be
   set.
 
+  The values of a tag of the UNDEFINED type, such as ``AsShotICCProfile``,
+  are bytes, numbers from 0 to 255.  Tags such as ``ICC Profile`` and
+  ``XMLPacket``, which can hold more values than a 16-bit count allows, are
+  set the same way, with a count and then the values.
+
 .. option:: -sd diroffset
 
   Change the current directory by offset.

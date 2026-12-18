@@ -163,8 +163,8 @@ typedef union
 
 /*
  * Parse @p str as a value of the data type of @p fip, within the range of
- * that type, or report it and return 0.  Types that are not set from
- * numbers (ASCII, UNDEFINED) are not parsed.
+ * that type, or report it and return 0.  UNDEFINED values are bytes.  ASCII
+ * values, which are set as text, are not parsed.
  */
 static int ParseTagValue(const char *str, const TIFFField *fip, TagValue *v)
 {
@@ -174,6 +174,7 @@ static int ParseTagValue(const char *str, const TIFFField *fip, TagValue *v)
     switch (TIFFFieldDataType(fip))
     {
         case TIFF_BYTE:
+        case TIFF_UNDEFINED:
             ok = TIFFToolsParseUInt64(str, NULL, 0, UINT8_MAX, &v->u);
             break;
         case TIFF_SHORT:
@@ -217,13 +218,20 @@ static int ParseTagValue(const char *str, const TIFFField *fip, TagValue *v)
             /* TIFF_ANY: SMinSampleValue and SMaxSampleValue are written with
              * the type of the samples, but set as a double.  No other field
              * of any type is set from numbers. */
-            ok = fip->set_get_field_type == TIFF_SETGET_DOUBLE &&
-                 TIFFToolsParseDouble(str, NULL, -DBL_MAX, DBL_MAX, &v->d);
+            if (fip->set_get_field_type != TIFF_SETGET_DOUBLE)
+            {
+                fprintf(stderr, "tiffset cannot set %s: unsupported type\n",
+                        TIFFFieldName(fip));
+                return 0;
+            }
+            ok = TIFFToolsParseDouble(str, NULL, -DBL_MAX, DBL_MAX, &v->d);
             break;
         case TIFF_ASCII:
-        case TIFF_UNDEFINED:
-        default:
             return 1;
+        default:
+            fprintf(stderr, "tiffset cannot set %s: unsupported type\n",
+                    TIFFFieldName(fip));
+            return 0;
     }
     if (!ok)
     {
@@ -535,27 +543,31 @@ int main(int argc, char *argv[])
                  * past. */
                 arg_index += used - 1;
             }
-            else if (TIFFFieldWriteCount(fip) == TIFF_VARIABLE &&
-                     !TIFFFieldPassCount(fip) && !IsSingleValueField(fip))
-            {
-                /* TIFFSetField() takes neither a count nor a single value
-                 * for these, and tiffset does not know what it does take
-                 * (GrayResponseCurve, StripOffsets, ...). */
-                fprintf(stderr, "tiffset cannot set %s\n", TIFFFieldName(fip));
-                return EXIT_FAILURE;
-            }
             else if (TIFFFieldWriteCount(fip) > 0 ||
-                     TIFFFieldWriteCount(fip) == TIFF_VARIABLE)
+                     (TIFFFieldWriteCount(fip) == TIFF_VARIABLE &&
+                      (TIFFFieldPassCount(fip) || IsSingleValueField(fip))) ||
+                     (TIFFFieldWriteCount(fip) == TIFF_VARIABLE2 &&
+                      TIFFFieldPassCount(fip)))
             {
+                /* TIFF_VARIABLE2 fields, such as "ICC Profile" and
+                 * XMLPacket, take a 32-bit count. */
+                const int variable =
+                    TIFFFieldWriteCount(fip) == TIFF_VARIABLE ||
+                    TIFFFieldWriteCount(fip) == TIFF_VARIABLE2;
                 int ret = 1;
-                short wc;
+                int wc;
                 const int single = IsSingleValueField(fip);
                 TagValue v = {0};
 
-                if (TIFFFieldWriteCount(fip) == TIFF_VARIABLE)
+                if (variable)
                 {
                     int count;
-                    if (!TIFFToolsParseInt(argv[arg_index], NULL, 0, SHRT_MAX,
+                    /* A 16-bit count, or a 32-bit one, which the arguments
+                     * bound well below INT_MAX. */
+                    const int max_count =
+                        TIFFFieldWriteCount(fip) == TIFF_VARIABLE2 ? INT_MAX
+                                                                   : SHRT_MAX;
+                    if (!TIFFToolsParseInt(argv[arg_index], NULL, 0, max_count,
                                            &count))
                     {
                         fprintf(stderr, "Invalid count %s for %s tag\n",
@@ -563,11 +575,11 @@ int main(int argc, char *argv[])
                         return EXIT_FAILURE;
                     }
                     arg_index++;
-                    wc = (short)count;
+                    wc = count;
                 }
                 else
                 {
-                    wc = (short)TIFFFieldWriteCount(fip);
+                    wc = TIFFFieldWriteCount(fip);
                 }
 
                 if (wc < 0)
@@ -590,10 +602,10 @@ int main(int argc, char *argv[])
                 {
                     ret = 0;
                 }
-                else if (!single &&
-                         (wc > 1 || TIFFFieldWriteCount(fip) == TIFF_VARIABLE))
+                else if (!single && (wc > 1 || variable))
                 {
                     int i, size;
+                    tmsize_t array_size;
                     void *array;
 
                     switch (TIFFFieldDataType(fip))
@@ -644,23 +656,22 @@ int main(int argc, char *argv[])
                             break;
                     }
 
+                    array_size = _TIFFMultiplySSize(NULL, (tmsize_t)wc, size,
+                                                    "tag array size");
+                    if (array_size == 0)
                     {
-                        tmsize_t array_size;
-                        array_size = _TIFFMultiplySSize(NULL, (tmsize_t)wc,
-                                                        size, "tag array size");
-                        if (array_size == 0)
-                        {
-                            fprintf(stderr, "Invalid size for %s tag\n",
-                                    tagname);
-                            return EXIT_FAILURE;
-                        }
-                        array = limitMalloc(array_size);
+                        fprintf(stderr, "Invalid size for %s tag\n", tagname);
+                        return EXIT_FAILURE;
                     }
+                    array = limitMalloc(array_size);
                     if (!array)
                     {
                         fprintf(stderr, "No space for %s tag\n", tagname);
                         return EXIT_FAILURE;
                     }
+                    /* No element is left holding heap contents, even of a
+                     * type that is not stored below. */
+                    memset(array, 0, (size_t)array_size);
 
                     for (i = 0; i < wc; i++)
                     {
@@ -672,6 +683,7 @@ int main(int argc, char *argv[])
                         switch (TIFFFieldDataType(fip))
                         {
                             case TIFF_BYTE:
+                            case TIFF_UNDEFINED:
                                 ((uint8_t *)array)[i] = (uint8_t)v.u;
                                 break;
                             case TIFF_SHORT:
@@ -716,13 +728,18 @@ int main(int argc, char *argv[])
                                 break;
                             case TIFF_NOTYPE:
                             case TIFF_ASCII:
-                            case TIFF_UNDEFINED:
                             default:
                                 break;
                         }
                     }
 
-                    if (TIFFFieldPassCount(fip))
+                    if (TIFFFieldPassCount(fip) &&
+                        TIFFFieldWriteCount(fip) == TIFF_VARIABLE2)
+                    {
+                        ret = TIFFSetField(tiff, TIFFFieldTag(fip),
+                                           (uint32_t)wc, array);
+                    }
+                    else if (TIFFFieldPassCount(fip))
                     {
                         ret = TIFFSetField(tiff, TIFFFieldTag(fip), wc, array);
                     }
@@ -766,6 +783,7 @@ int main(int argc, char *argv[])
                     {
                         case TIFF_BYTE:
                         case TIFF_SHORT:
+                        case TIFF_UNDEFINED:
                             ret =
                                 TIFFSetField(tiff, TIFFFieldTag(fip), (int)v.u);
                             break;
@@ -814,7 +832,6 @@ int main(int argc, char *argv[])
                             ret = TIFFSetField(tiff, TIFFFieldTag(fip), v.d);
                             break;
                         case TIFF_ASCII:
-                        case TIFF_UNDEFINED:
                         default:
                             break;
                     }
@@ -828,6 +845,16 @@ int main(int argc, char *argv[])
                 /* Leave arg_index at the last value, which the loop steps
                  * past, so that a following option is not skipped. */
                 arg_index += wc - 1;
+            }
+            else
+            {
+                /* TIFFSetField() takes neither a count nor a single value
+                 * for a variable number of values of some fields, and
+                 * tiffset does not know what it does take (GrayResponseCurve,
+                 * StripOffsets, ...).  Any other field that tiffset cannot
+                 * set is refused too, rather than skipped. */
+                fprintf(stderr, "tiffset cannot set %s\n", TIFFFieldName(fip));
+                return EXIT_FAILURE;
             }
         }
         else if (strcmp(argv[arg_index], "-sf") == 0 && arg_index < argc - 3)

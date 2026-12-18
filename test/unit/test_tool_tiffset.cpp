@@ -106,6 +106,45 @@ double doubleField(const std::string &path, ttag_t tag)
     return value;
 }
 
+/* The bytes of a TIFF_VARIABLE2 field with a 32-bit count, or "<none>". */
+std::string bytesField32(const std::string &path, ttag_t tag)
+{
+    std::string value = "<none>";
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return "<cannot open>";
+    }
+    uint32_t count = 0;
+    const uint8_t *data = nullptr;
+    if (TIFFGetField(tif, tag, &count, &data) == 1 && data != nullptr)
+    {
+        value.assign(reinterpret_cast<const char *>(data), count);
+    }
+    TIFFClose(tif);
+    return value;
+}
+
+/* The bytes of AsShotICCProfile (50831), or "<none>". */
+std::string asShotProfile(const std::string &path)
+{
+    std::string value = "<none>";
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return "<cannot open>";
+    }
+    uint16_t count = 0;
+    const uint8_t *data = nullptr;
+    if (TIFFGetField(tif, TIFFTAG_ASSHOTICCPROFILE, &count, &data) == 1 &&
+        data != nullptr)
+    {
+        value.assign(reinterpret_cast<const char *>(data), count);
+    }
+    TIFFClose(tif);
+    return value;
+}
+
 /* Curve @p index (0 to 2) of the TransferFunction or ColorMap @p tag in the
  * first directory, with 2**BitsPerSample values, or empty if it is not set. */
 std::vector<uint16_t> curve(const std::string &path, ttag_t tag, int index)
@@ -872,4 +911,110 @@ TEST_F(TiffSet, SetUnsupportedVariableCountTagFails)
     EXPECT_TRUE(failsWith(
         runTool("tiffset", {"-s", "GrayResponseCurve", "2", "1", "2", copy_}),
         1, "tiffset cannot set GrayResponseCurve"));
+}
+
+/* ----------------------------- UNDEFINED tags ---------------------------- */
+
+/* The values of UNDEFINED tags are bytes; they were not stored, and the
+ * uninitialised array was written (#1151). */
+TEST_F(TiffSet, SetUndefinedArrayTag)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "AsShotICCProfile", "8", "65", "66", "67",
+                            "68", "69", "70", "71", "72", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_EQ(asShotProfile(copy_), "ABCDEFGH");
+}
+
+TEST_F(TiffSet, SetUndefinedArrayTagByNumber)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "50831", "2", "0", "255", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(asShotProfile(copy_), std::string("\0\xff", 2));
+}
+
+TEST_F(TiffSet, SetUndefinedValueOutOfRangeFails)
+{
+    for (const char *value : {"256", "-1", "x"})
+    {
+        EXPECT_TRUE(failsWith(
+            runTool("tiffset", {"-s", "AsShotICCProfile", "1", value, copy_}),
+            1, "Invalid value"))
+            << value;
+    }
+    EXPECT_EQ(asShotProfile(copy_), "<none>");
+}
+
+/* Tags with a 32-bit count, UNDEFINED like "ICC Profile" or BYTE like
+ * XMLPacket, were skipped: the values were read as options, and a count
+ * alone set nothing and succeeded. */
+TEST_F(TiffSet, SetCount32UndefinedTag)
+{
+    const ToolResult result = runTool(
+        "tiffset", {"-s", "ICC Profile", "4", "65", "66", "67", "68", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_ICCPROFILE), "ABCD");
+}
+
+TEST_F(TiffSet, SetCount32UndefinedTagByNumber)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "34675", "1", "65", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_ICCPROFILE), "A");
+}
+
+TEST_F(TiffSet, SetCount32ByteTagThenAnother)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "XMLPacket", "3", "60", "120", "62", "-s",
+                            "270", "after", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_XMLPACKET), "<x>");
+    EXPECT_EQ(description(copy_), "after");
+}
+
+/* The count of a tag with a 32-bit count may exceed the 16-bit limit, which
+ * was applied to it: "Invalid count 40000".  Too few values still fail, before
+ * anything is allocated. */
+TEST_F(TiffSet, SetCount32TagCountAbove16Bits)
+{
+    EXPECT_TRUE(
+        failsWith(runTool("tiffset", {"-s", "XMLPacket", "40000", "65", copy_}),
+                  1, "Expected 40000 values for XMLPacket tag, got 1"));
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_XMLPACKET), "<none>");
+}
+
+/* A whole packet of more than 32767 bytes.  Its 32768 arguments take about
+ * 100 KB, more than a Windows command line holds. */
+TEST_F(TiffSet, SetCount32TagWithMoreThan32767Values)
+{
+#ifdef _WIN32
+    GTEST_SKIP() << "the arguments exceed the Windows command line limit";
+#else
+    const std::string packet = "<x>" + std::string(32768 - 7, 'A') + "</x>";
+    std::vector<std::string> args = {"-s", "XMLPacket",
+                                     std::to_string(packet.size())};
+    for (const char c : packet)
+    {
+        args.push_back(std::to_string(static_cast<unsigned char>(c)));
+    }
+    args.push_back(copy_);
+    const ToolResult result = runTool("tiffset", args);
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_XMLPACKET), packet);
+#endif
+}
+
+TEST_F(TiffSet, SetCount32TagWithoutValuesFails)
+{
+    EXPECT_TRUE(failsWith(runTool("tiffset", {"-s", "34675", "1", copy_}), 1,
+                          "Number of tag values is not enough"));
+    EXPECT_TRUE(
+        failsWith(runTool("tiffset", {"-s", "ICC Profile", "1", "256", copy_}),
+                  1, "Invalid value"));
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_ICCPROFILE), "<none>");
 }

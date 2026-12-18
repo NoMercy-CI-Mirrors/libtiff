@@ -832,6 +832,12 @@ Bug fixes:
   set without a count, such as GrayResponseCurve, instead of passing them an
   array libtiff may read as something else (:issue:`1150`)
 
+* tiffset: write the values given for an UNDEFINED tag, such as
+  AsShotICCProfile, instead of uninitialised memory; set tags with a 32-bit
+  count, such as ICC Profile and XMLPacket, which were skipped, so that their
+  values were read as options; and refuse, rather than skip, any tag that
+  tiffset cannot set (:issue:`1151`, :issue:`1212`)
+
 * tiffgt: check the TIFFReadDirectory() return value (:issue:`883`)
 
 * tiffinfo: describe the -<number> and -o options in the usage text as
