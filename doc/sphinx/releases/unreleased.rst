@@ -900,6 +900,10 @@ Changes to contributed and unsupported tools
 * thumbnail: copy the WhitePoint tag to the copy of the original image
   (:issue:`1145`)
 
+* thumbnail: fix a signed integer overflow when scaling images close to 2^31
+  pixels wide or high, and fail when a strip cannot be read instead of
+  scaling a partly read image (:issue:`950`)
+
 * rgb2ycbcr, addtiffo, dbs, iptcutil, pds, ras2tiff, sgi2tiff, sgisv, ycbcr,
   tif2ras: check allocation failures (:issue:`872`)
 
@@ -926,6 +930,15 @@ Changes to contributed and unsupported tools
 
 * addtiffo: warn that ``-subifd`` is not supported, and list it in the usage
   text; overviews are always appended to the main IFD chain (:issue:`1054`)
+
+* addtiffo: build the overviews of ITU L*a*b* images unsubsampled, as libtiff
+  stores them, fixing a heap buffer overflow and wrong overviews (the packed
+  path also ran, incorrectly, without the tag), and copy a valid
+  YCbCrSubSampling to the overviews, aligning the tiles of JPEG overviews to
+  it (tiled JPEG YCbCr images with a subsampling factor of 4 could not be
+  given overviews); use the default YCbCrSubSampling of YCbCr images rather
+  than uninitialised factors, refuse factors other than 1, 2 and 4, and
+  check the offsets used to build subsampled overviews (:issue:`1043`)
 
 * oss-fuzz: add fuzzers for TIFF decoding and the PackBits decoder, and update
   the decode and read_rgba fuzzers
