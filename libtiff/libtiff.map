@@ -236,6 +236,8 @@ LIBTIFF_4.7.2 {
 } LIBTIFF_4.7.1;
 
 LIBTIFF_4.8.0 {
+    TIFFYCbCrToRGBAlloc;
+    TIFFYCbCrToRGBFree;
     TIFFRationalIsValid;
     TIFFSRationalIsValid;
     TIFFRationalToDouble;
