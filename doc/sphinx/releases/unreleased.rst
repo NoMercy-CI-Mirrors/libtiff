@@ -856,6 +856,29 @@ Bug fixes:
 * tiffcp: keep the TransferFunction of images with extra samples, such as
   greyscale with alpha, which was dropped with an error (:issue:`1149`)
 
+* tiff2pdf: decode Deflate-compressed YCbCr images instead of passing their
+  data through into an image declared as RGB, which gave wrong colours,
+  and for subsampled images an image stream too short for its size
+  (:issue:`1199`)
+
+* tiff2pdf: convert subsampled YCbCr images whose length is not a multiple
+  of the vertical subsampling to RGB, when the output is not JPEG-compressed,
+  instead of failing to decode their last strip (:issue:`1146`)
+
+* tiff2pdf: convert tiled YCbCr images to RGB when the output is not
+  JPEG-compressed, instead of refusing them with "No support for YCbCr to RGB
+  in tile" (:issue:`1146`)
+
+* tiff2pdf: apply the Orientation of untiled YCbCr images once.  Converting
+  them to RGB also reordered their pixels, so they came out mirrored or
+  upside down for orientations other than 1 and 5 (:issue:`1198`)
+
+* tiff2pdf: convert old-style JPEG (OJPEG) images by decoding them.  Passing
+  their data through, which tiff2pdf attempted instead, has failed for every
+  such image since libtiff 3.9.0, as the JPEG table tags hold file offsets
+  rather than the tables.  Without ``-j`` or ``-z`` the output is
+  uncompressed (:issue:`1146`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

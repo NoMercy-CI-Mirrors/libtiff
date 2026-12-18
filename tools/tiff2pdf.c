@@ -88,7 +88,7 @@ typedef enum
     ,
     T2P_COMPRESS_G4 = 0x01
 #endif
-#if defined(JPEG_SUPPORT) || defined(OJPEG_SUPPORT)
+#ifdef JPEG_SUPPORT
     ,
     T2P_COMPRESS_JPEG = 0x02
 #endif
@@ -196,7 +196,6 @@ typedef struct
     float tiff_xres;
     float tiff_yres;
     uint16_t tiff_orientation;
-    toff_t tiff_dataoffset;
     tsize_t tiff_datasize;
     tsize_t tiff_maxdatasize;
     uint16_t tiff_resunit;
@@ -261,11 +260,6 @@ typedef struct
     uint32_t *pdf_xrefoffsets;
     uint32_t pdf_xrefcount;
     tdir_t pdf_page;
-#ifdef OJPEG_SUPPORT
-    tdata_t pdf_ojpegdata;
-    uint32_t pdf_ojpegdatalength;
-    uint32_t pdf_ojpegiflength;
-#endif
     float tiff_whitechromaticities[2];
     float tiff_primarychromaticities[6];
     float tiff_referenceblackwhite[2];
@@ -340,9 +334,9 @@ static int t2p_tile_is_right_edge(T2P_TILES, ttile_t);
 static int t2p_tile_is_bottom_edge(T2P_TILES, ttile_t);
 static tsize_t t2p_readwrite_pdf_image(T2P *, TIFF *, TIFF *);
 static tsize_t t2p_readwrite_pdf_image_tile(T2P *, TIFF *, TIFF *, ttile_t);
-#ifdef OJPEG_SUPPORT
-static int t2p_process_ojpeg_tables(T2P *, TIFF *);
-#endif
+static int t2p_read_rgba_file_order(T2P *, TIFF *, uint32_t *, uint32_t,
+                                    uint32_t, uint32_t, uint32_t);
+static unsigned char *t2p_read_tile_ycbcr_to_rgb(T2P *, TIFF *, ttile_t);
 #ifdef JPEG_SUPPORT
 static int t2p_process_jpeg_strip(unsigned char *, tsize_t *, unsigned char *,
                                   tsize_t, tsize_t *, tstrip_t, tstrip_t,
@@ -469,19 +463,6 @@ static void t2p_enable(TIFF *tif)
  * Procs for TIFFClientOpen
  */
 
-#ifdef OJPEG_SUPPORT
-static tmsize_t t2pReadFile(TIFF *tif, tdata_t data, tmsize_t size)
-{
-    thandle_t client = TIFFClientdata(tif);
-    TIFFReadWriteProc proc = TIFFGetReadProc(tif);
-    if (proc)
-    {
-        return proc(client, data, size);
-    }
-    return -1;
-}
-#endif /* OJPEG_SUPPORT */
-
 static tmsize_t t2pWriteFile(TIFF *tif, const void *data, tmsize_t size)
 {
     thandle_t client = TIFFClientdata(tif);
@@ -559,7 +540,7 @@ static void t2p_unmapproc(thandle_t handle, void *data, toff_t offset)
     (void)handle, (void)data, (void)offset;
 }
 
-#if defined(OJPEG_SUPPORT) || defined(JPEG_SUPPORT)
+#ifdef JPEG_SUPPORT
 static uint64_t checkAdd64(uint64_t summand1, uint64_t summand2, T2P *t2p)
 {
     uint64_t bytes =
@@ -573,7 +554,7 @@ static uint64_t checkAdd64(uint64_t summand1, uint64_t summand2, T2P *t2p)
 
     return bytes;
 }
-#endif /* defined(OJPEG_SUPPORT) || defined(JPEG_SUPPORT) */
+#endif /* JPEG_SUPPORT */
 
 static uint64_t checkMultiply64(uint64_t first, uint64_t second, T2P *t2p)
 {
@@ -1244,12 +1225,6 @@ static void t2p_free(T2P *t2p)
         {
             _TIFFfree((tdata_t)t2p->pdf_palette);
         }
-#ifdef OJPEG_SUPPORT
-        if (t2p->pdf_ojpegdata != NULL)
-        {
-            _TIFFfree(t2p->pdf_ojpegdata);
-        }
-#endif
         _TIFFfree((tdata_t)t2p);
     }
 }
@@ -1989,7 +1964,18 @@ static void t2p_read_tiff_data(T2P *t2p, TIFF *input)
 #ifdef JPEG_SUPPORT
             if (t2p->pdf_defaultcompression == T2P_COMPRESS_JPEG)
             {
-                t2p->pdf_sample = T2P_SAMPLE_NOTHING;
+                if (t2p->tiff_compression == COMPRESSION_OJPEG)
+                {
+                    /* Re-encode OJPEG from RGB.  Its packed subsampled
+                     * YCbCr cannot be cropped at a partial right-edge
+                     * tile, and DCTDecode would drop the source's
+                     * ReferenceBlackWhite (#1146). */
+                    t2p->tiff_photometric = PHOTOMETRIC_RGB;
+                }
+                else
+                {
+                    t2p->pdf_sample = T2P_SAMPLE_NOTHING;
+                }
             }
 #endif
             break;
@@ -2152,8 +2138,14 @@ static void t2p_read_tiff_data(T2P *t2p, TIFF *input)
         }
 #endif
 #ifdef ZIP_SUPPORT
-        if (t2p->tiff_compression == COMPRESSION_ADOBE_DEFLATE ||
-            t2p->tiff_compression == COMPRESSION_DEFLATE)
+        /* Deflate data is passed through only when its samples are what
+         * the PDF colour space declares.  YCbCr is not, whether it is
+         * converted to RGB or re-encoded as JPEG (-j): the raw strip or
+         * tile holds packed, possibly subsampled YCbCr, so it must be
+         * decoded like the data of any other codec. */
+        if ((t2p->tiff_compression == COMPRESSION_ADOBE_DEFLATE ||
+             t2p->tiff_compression == COMPRESSION_DEFLATE) &&
+            t2p->tiff_photometric != PHOTOMETRIC_YCBCR)
         {
             if (TIFFIsTiled(input) || (TIFFNumberOfStrips(input) == 1))
             {
@@ -2173,14 +2165,9 @@ static void t2p_read_tiff_data(T2P *t2p, TIFF *input)
             }
         }
 #endif
-#ifdef OJPEG_SUPPORT
-        if (t2p->tiff_compression == COMPRESSION_OJPEG)
-        {
-            t2p->pdf_transcode = T2P_TRANSCODE_RAW;
-            t2p->pdf_compression = T2P_COMPRESS_JPEG;
-            t2p_process_ojpeg_tables(t2p, input);
-        }
-#endif
+        /* OJPEG is always decoded: passing it through would mean repeating
+         * the table, interchange format and subsampling handling of
+         * tif_ojpeg.c (#1146). */
 #ifdef JPEG_SUPPORT
         if (t2p->tiff_compression == COMPRESSION_JPEG)
         {
@@ -2393,7 +2380,7 @@ static void t2p_set_tiff_datasize(T2P *t2p, uint64_t k)
     t2p->tiff_datasize = (tmsize_t)k;
 }
 
-#if defined(JPEG_SUPPORT) || defined(OJPEG_SUPPORT)
+#ifdef JPEG_SUPPORT
 static const unsigned char jpeg_soi_marker[] = {0xff, 0xd8};
 static const unsigned char jpeg_eoi_marker[] = {0xff, 0xd9};
 static const unsigned char jpeg_app14_marker[] = {
@@ -2466,7 +2453,7 @@ static void t2p_read_tiff_size(T2P *t2p, TIFF *input)
 {
 
     uint64_t *sbc = NULL;
-#if defined(JPEG_SUPPORT) || defined(OJPEG_SUPPORT)
+#ifdef JPEG_SUPPORT
     unsigned char *jpt = NULL;
     tstrip_t i = 0;
     tstrip_t stripcount = 0;
@@ -2496,64 +2483,6 @@ static void t2p_read_tiff_size(T2P *t2p, TIFF *input)
                 return;
             }
             t2p_set_tiff_datasize(t2p, sbc[0]);
-            return;
-        }
-#endif
-#ifdef OJPEG_SUPPORT
-        if (t2p->tiff_compression == COMPRESSION_OJPEG)
-        {
-            if (!TIFFGetField(input, TIFFTAG_STRIPBYTECOUNTS, &sbc))
-            {
-                TIFFError(
-                    TIFF2PDF_MODULE,
-                    "Input file %s missing field: TIFFTAG_STRIPBYTECOUNTS",
-                    TIFFFileName(input));
-                t2p->t2p_error = T2P_ERR_ERROR;
-                return;
-            }
-            stripcount = TIFFNumberOfStrips(input);
-            for (i = 0; i < stripcount; i++)
-            {
-                k = checkAdd64(k, sbc[i], t2p);
-            }
-            if (TIFFGetField(input, TIFFTAG_JPEGIFOFFSET,
-                             &(t2p->tiff_dataoffset)) &&
-                t2p->tiff_dataoffset != 0)
-            {
-                if (TIFFGetField(input, TIFFTAG_JPEGIFBYTECOUNT,
-                                 &(t2p->tiff_datasize)) != 0)
-                {
-                    if ((uint64_t)t2p->tiff_datasize < k)
-                    {
-                        TIFFWarning(TIFF2PDF_MODULE,
-                                    "Input file %s has short JPEG "
-                                    "interchange file byte count",
-                                    TIFFFileName(input));
-                        t2p->pdf_ojpegiflength = _TIFFCastSSizeToUInt32(
-                            t2p->tiff_datasize, "t2p_read_tiff_size");
-                        k = checkAdd64(k, (uint64_t)t2p->tiff_datasize, t2p);
-                        k = checkAdd64(k, 6, t2p);
-                        k = checkAdd64(k, stripcount, t2p);
-                        k = checkAdd64(k, stripcount, t2p);
-                        t2p_set_tiff_datasize(t2p, k);
-                        return;
-                    }
-                    return;
-                }
-                else
-                {
-                    TIFFError(TIFF2PDF_MODULE,
-                              "Input file %s missing field: "
-                              "TIFFTAG_JPEGIFBYTECOUNT",
-                              TIFFFileName(input));
-                    t2p->t2p_error = T2P_ERR_ERROR;
-                    return;
-                }
-            }
-            k = checkAdd64(k, stripcount, t2p);
-            k = checkAdd64(k, stripcount, t2p);
-            k = checkAdd64(k, 2048, t2p);
-            t2p_set_tiff_datasize(t2p, k);
             return;
         }
 #endif
@@ -2668,7 +2597,7 @@ static void t2p_read_tiff_size_tile(T2P *t2p, TIFF *input, ttile_t tile)
     if (t2p->pdf_transcode == T2P_TRANSCODE_RAW)
     {
         if (edge
-#if defined(JPEG_SUPPORT) || defined(OJPEG_SUPPORT)
+#ifdef JPEG_SUPPORT
             && !(t2p->pdf_compression == T2P_COMPRESS_JPEG)
 #endif
         )
@@ -2691,12 +2620,6 @@ static void t2p_read_tiff_size_tile(T2P *t2p, TIFF *input, ttile_t tile)
                 return;
             }
             k = tbc[tile];
-#ifdef OJPEG_SUPPORT
-            if (t2p->tiff_compression == COMPRESSION_OJPEG)
-            {
-                k = checkAdd64(k, 2048, t2p);
-            }
-#endif
 #ifdef JPEG_SUPPORT
             if (t2p->tiff_compression == COMPRESSION_JPEG)
             {
@@ -2797,13 +2720,6 @@ static tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
     tsize_t stripsize = 0;
     tsize_t sepstripcount = 0;
     tsize_t sepstripsize = 0;
-#ifdef OJPEG_SUPPORT
-    toff_t inputoffset = 0;
-    uint16_t h_samp = 1;
-    uint16_t v_samp = 1;
-    uint16_t ri = 1;
-    uint32_t rows = 0;
-#endif /* ifdef OJPEG_SUPPORT */
 #ifdef JPEG_SUPPORT
     unsigned char *jpt;
     float *xfloatp;
@@ -2892,155 +2808,6 @@ static tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
             return (t2p->tiff_datasize);
         }
 #endif /* ifdef ZIP_SUPPORT */
-#ifdef OJPEG_SUPPORT
-        if (t2p->tiff_compression == COMPRESSION_OJPEG)
-        {
-
-            if (t2p->tiff_dataoffset != 0)
-            {
-                buffer = (unsigned char *)_TIFFmalloc(t2p->tiff_datasize);
-                if (buffer == NULL)
-                {
-                    TIFFError(
-                        TIFF2PDF_MODULE,
-                        "Can't allocate %" TIFF_SSIZE_FORMAT
-                        " bytes of memory for t2p_readwrite_pdf_image, %s",
-                        t2p->tiff_datasize, TIFFFileName(input));
-                    t2p->t2p_error = T2P_ERR_ERROR;
-                    return (0);
-                }
-                memset(buffer, 0, (size_t)t2p->tiff_datasize);
-                if (t2p->pdf_ojpegiflength == 0)
-                {
-                    inputoffset = t2pSeekFile(input, 0, SEEK_CUR);
-                    t2pSeekFile(input, t2p->tiff_dataoffset, SEEK_SET);
-                    t2pReadFile(input, (tdata_t)buffer, t2p->tiff_datasize);
-                    t2pSeekFile(input, inputoffset, SEEK_SET);
-                    add_t2pWriteFile_check(output, buffer, t2p->tiff_datasize,
-                                           mod, tsdummy);
-                    _TIFFfree(buffer);
-                    return (t2p->tiff_datasize);
-                }
-                else
-                {
-                    inputoffset = t2pSeekFile(input, 0, SEEK_CUR);
-                    t2pSeekFile(input, t2p->tiff_dataoffset, SEEK_SET);
-                    bufferoffset = t2pReadFile(input, (tdata_t)buffer,
-                                               t2p->pdf_ojpegiflength);
-                    t2p->pdf_ojpegiflength = 0;
-                    t2pSeekFile(input, inputoffset, SEEK_SET);
-                    TIFFGetField(input, TIFFTAG_YCBCRSUBSAMPLING, &h_samp,
-                                 &v_samp);
-                    /* The only valid values for h_samp and v_samp are 1, 2
-                     * or 4. Cf tif_jpeg.c line 960. However just a simple check
-                     * to avoid division by zero below. */
-                    if (h_samp == 0 || h_samp > 4 || v_samp == 0 || v_samp > 4)
-                    {
-                        TIFFError(
-                            TIFF2PDF_MODULE,
-                            "YCBRSUBSAMPLING value outside allowed range (1, "
-                            "2, 4). h_samp= %" PRIu16 " v_samp= %" PRIu16,
-                            h_samp, v_samp);
-                        _TIFFfree(buffer);
-                        t2p->t2p_error = T2P_ERR_ERROR;
-                        return (0);
-                    }
-                    buffer[bufferoffset++] = 0xff;
-                    buffer[bufferoffset++] = 0xdd;
-                    buffer[bufferoffset++] = 0x00;
-                    buffer[bufferoffset++] = 0x04;
-                    h_samp = (uint16_t)(h_samp * 8);
-                    v_samp = (uint16_t)(v_samp * 8);
-                    ri = (uint16_t)((t2p->tiff_width + h_samp - 1) / h_samp);
-                    TIFFGetField(input, TIFFTAG_ROWSPERSTRIP, &rows);
-                    ri = (uint16_t)(ri * ((rows + v_samp - 1) / v_samp));
-                    buffer[bufferoffset++] = (unsigned char)((ri >> 8) & 0xff);
-                    buffer[bufferoffset++] = (unsigned char)(ri & 0xff);
-                    stripcount = TIFFNumberOfStrips(input);
-                    for (i = 0; i < stripcount; i++)
-                    {
-                        tsize_t retTIFFReadRawStrip;
-                        if (i != 0)
-                        {
-                            buffer[bufferoffset++] = 0xff;
-                            buffer[bufferoffset++] = (0xd0 | ((i - 1) % 8));
-                        }
-                        retTIFFReadRawStrip = TIFFReadRawStrip(
-                            input, i, (tdata_t) & ((buffer)[bufferoffset]), -1);
-                        if (retTIFFReadRawStrip < 0)
-                        {
-                            TIFFError(TIFF2PDF_MODULE, "TIFFReadRawStrip()");
-                            _TIFFfree(buffer);
-                            t2p->t2p_error = T2P_ERR_ERROR;
-                            return (0);
-                        }
-                        bufferoffset += retTIFFReadRawStrip;
-                    }
-                    add_t2pWriteFile_check(output, buffer, bufferoffset, mod,
-                                           tsdummy);
-                    _TIFFfree(buffer);
-                    return (bufferoffset);
-                }
-            }
-            else
-            {
-                if (!t2p->pdf_ojpegdata)
-                {
-                    TIFFError(TIFF2PDF_MODULE,
-                              "No support for OJPEG image %s with bad tables",
-                              TIFFFileName(input));
-                    t2p->t2p_error = T2P_ERR_ERROR;
-                    return (0);
-                }
-                buffer = (unsigned char *)_TIFFmalloc(t2p->tiff_datasize);
-                if (buffer == NULL)
-                {
-                    TIFFError(
-                        TIFF2PDF_MODULE,
-                        "Can't allocate %" TIFF_SSIZE_FORMAT
-                        " bytes of memory for t2p_readwrite_pdf_image, %s",
-                        t2p->tiff_datasize, TIFFFileName(input));
-                    t2p->t2p_error = T2P_ERR_ERROR;
-                    return (0);
-                }
-                memset(buffer, 0, (size_t)t2p->tiff_datasize);
-                _TIFFmemcpy(buffer, t2p->pdf_ojpegdata,
-                            t2p->pdf_ojpegdatalength);
-                bufferoffset = t2p->pdf_ojpegdatalength;
-                stripcount = TIFFNumberOfStrips(input);
-                for (i = 0; i < stripcount; i++)
-                {
-                    tsize_t retTIFFReadRawStrip;
-                    if (i != 0)
-                    {
-                        buffer[bufferoffset++] = 0xff;
-                        buffer[bufferoffset++] = (0xd0 | ((i - 1) % 8));
-                    }
-                    retTIFFReadRawStrip = TIFFReadRawStrip(
-                        input, i, (tdata_t) & ((buffer)[bufferoffset]), -1);
-                    if (retTIFFReadRawStrip < 0)
-                    {
-                        TIFFError(TIFF2PDF_MODULE, "TIFFReadRawStrip()");
-                        _TIFFfree(buffer);
-                        t2p->t2p_error = T2P_ERR_ERROR;
-                        return (0);
-                    }
-                    bufferoffset += retTIFFReadRawStrip;
-                }
-                add_t2pWriteFile_check(output, buffer, bufferoffset, mod,
-                                       tsdummy);
-                if (!((buffer[bufferoffset - 1] == 0xd9) &&
-                      (buffer[bufferoffset - 2] == 0xff)))
-                {
-                    add_t2pWriteFile_check(output, jpeg_eoi_marker,
-                                           sizeof(jpeg_eoi_marker), mod,
-                                           tsdummy);
-                }
-                _TIFFfree(buffer);
-                return (bufferoffset);
-            }
-        }
-#endif /* ifdef OJPEG_SUPPORT */
 #ifdef JPEG_SUPPORT
         if (t2p->tiff_compression == COMPRESSION_JPEG)
         {
@@ -3310,7 +3077,13 @@ static tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
         }
         memset(buffer, 0, (size_t)t2p->tiff_datasize);
         stripsize = TIFFStripSize(input);
-        stripcount = TIFFNumberOfStrips(input);
+        /* t2p_read_rgba_file_order() below decodes YCbCr images itself.
+         * Decoding their strips here as well would fail when the image
+         * length is not a multiple of the vertical subsampling: the buffer
+         * holds whole rows, but the last strip ends in a whole block row. */
+        stripcount = (t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB)
+                         ? 0
+                         : TIFFNumberOfStrips(input);
         for (i = 0; i < stripcount; i++)
         {
             if (bufferoffset >= t2p->tiff_datasize)
@@ -3460,17 +3233,15 @@ static tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
             {
                 buffer = samplebuffer;
             }
-            if (!TIFFReadRGBAImageOriented(
-                    input, t2p->tiff_width, t2p->tiff_length,
-                    /* reallocated above */
-                    TIFF_ALIGNED_CAST(uint32_t *, buffer), ORIENTATION_TOPLEFT,
-                    0))
+            /* The strips are not decoded beforehand, so this is the only
+             * check of their data. */
+            if (!t2p_read_rgba_file_order(t2p, input,
+                                          /* reallocated above */
+                                          TIFF_ALIGNED_CAST(uint32_t *, buffer),
+                                          0, 0, t2p->tiff_width,
+                                          t2p->tiff_length))
             {
-                TIFFError(TIFF2PDF_MODULE,
-                          "Can't use TIFFReadRGBAImageOriented to extract RGB "
-                          "image from %s",
-                          TIFFFileName(input));
-                t2p->t2p_error = T2P_ERR_ERROR;
+                _TIFFfree(buffer);
                 return (0);
             }
             t2p->tiff_datasize =
@@ -3647,6 +3418,138 @@ dataready:
 }
 
 /*
+ * This function reads the @width by @length area at column @col and row
+ * @row of the image into @raster as ABGR with the RGBA interface, in the
+ * order of the file: the page applies the TIFF orientation
+ * (t2p_compose_pdf_page()), so it must not be applied here as well.  The
+ * callers check that @col and @row are at most INT_MAX.  It stops at the
+ * first decoding error.  It returns 1 on success, and 0 after reporting an
+ * error.
+ */
+
+static int t2p_read_rgba_file_order(T2P *t2p, TIFF *input, uint32_t *raster,
+                                    uint32_t col, uint32_t row, uint32_t width,
+                                    uint32_t length)
+{
+    TIFFRGBAImage img;
+    char emsg[1024] = "";
+    int ok;
+
+    if (!TIFFRGBAImageBegin(&img, input, 1, emsg))
+    {
+        TIFFError(TIFF2PDF_MODULE, "Can't convert %s to RGB: %s",
+                  TIFFFileName(input), emsg);
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return 0;
+    }
+    img.req_orientation = img.orientation;
+    img.col_offset = (int)col;
+    img.row_offset = (int)row;
+    ok = TIFFRGBAImageGet(&img, raster, width, length);
+    TIFFRGBAImageEnd(&img);
+    if (!ok)
+    {
+        TIFFError(TIFF2PDF_MODULE,
+                  "Can't convert %s to RGB at column %" PRIu32 ", row %" PRIu32,
+                  TIFFFileName(input), col, row);
+        t2p->t2p_error = T2P_ERR_ERROR;
+    }
+    return ok;
+}
+
+/*
+ * This function decodes tile @tile of a YCbCr image to RGB with
+ * t2p_read_rgba_file_order().  It returns a buffer holding the part of
+ * the tile inside the image, cropped at the right and bottom edges, in the
+ * order of the file, and sets t2p->tiff_datasize to its size.  It returns
+ * NULL on error.
+ */
+
+static unsigned char *t2p_read_tile_ycbcr_to_rgb(T2P *t2p, TIFF *input,
+                                                 ttile_t tile)
+{
+    const T2P_TILES *tiles = &t2p->tiff_tiles[t2p->pdf_page];
+    uint64_t col64;
+    uint64_t row64;
+    uint32_t width;
+    uint32_t length;
+    uint64_t samplecount64;
+    uint64_t raster_size64;
+    tmsize_t raster_size;
+    uint32_t samplecount;
+    uint32_t *raster;
+
+    if (tiles->tiles_tilecountx == 0 || tiles->tiles_tilewidth == 0 ||
+        tiles->tiles_tilelength == 0)
+    {
+        TIFFError(TIFF2PDF_MODULE, "Invalid tile geometry in %s",
+                  TIFFFileName(input));
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+    col64 = (uint64_t)(tile % tiles->tiles_tilecountx) * tiles->tiles_tilewidth;
+    row64 =
+        (uint64_t)(tile / tiles->tiles_tilecountx) * tiles->tiles_tilelength;
+    if (col64 >= t2p->tiff_width || row64 >= t2p->tiff_length ||
+        col64 > INT_MAX || row64 > INT_MAX)
+    {
+        TIFFError(TIFF2PDF_MODULE, "Tile %" PRIu32 " is outside %s", tile,
+                  TIFFFileName(input));
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+    width = (uint32_t)TIFFmin(tiles->tiles_tilewidth,
+                              (uint64_t)t2p->tiff_width - col64);
+    length = (uint32_t)TIFFmin(tiles->tiles_tilelength,
+                               (uint64_t)t2p->tiff_length - row64);
+
+    samplecount64 =
+        _TIFFMultiply64(input, width, length, "RGBA tile raster size");
+    raster_size64 = _TIFFMultiply64(input, samplecount64, sizeof(uint32_t),
+                                    "RGBA tile raster size");
+    samplecount =
+        _TIFFCastUInt64ToUInt32(input, samplecount64, "tile sample count");
+    raster_size =
+        _TIFFCastUInt64ToSSize(input, raster_size64, "RGBA tile raster size");
+    if (samplecount == 0 || raster_size == 0)
+    {
+        TIFFError(TIFF2PDF_MODULE,
+                  "Integer overflow while allocating RGBA tile raster for %s",
+                  TIFFFileName(input));
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+    raster = (uint32_t *)_TIFFmalloc(raster_size);
+    if (raster == NULL)
+    {
+        TIFFError(TIFF2PDF_MODULE,
+                  "Can't allocate %" TIFF_SSIZE_FORMAT
+                  " bytes of memory for t2p_read_tile_ycbcr_to_rgb, %s",
+                  raster_size, TIFFFileName(input));
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+
+    /* The tile is not decoded otherwise, so this is the only check of its
+     * data. */
+    if (!t2p_read_rgba_file_order(t2p, input, raster, (uint32_t)col64,
+                                  (uint32_t)row64, width, length))
+    {
+        _TIFFfree(raster);
+        return NULL;
+    }
+
+    t2p->tiff_datasize = t2p_sample_abgr_to_rgb((tdata_t)raster, samplecount);
+    if (t2p->tiff_datasize == 0)
+    {
+        _TIFFfree(raster);
+        t2p->t2p_error = T2P_ERR_ERROR;
+        return NULL;
+    }
+    return (unsigned char *)raster;
+}
+
+/*
  * This function reads the raster image data from the input TIFF for an image
  * tile and writes the data to the output PDF XObject image dictionary stream
  * for the tile.  It returns the amount written or zero on error.
@@ -3691,7 +3594,7 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
 
     if ((t2p->pdf_transcode == T2P_TRANSCODE_RAW) &&
         ((edge == 0)
-#if defined(JPEG_SUPPORT) || defined(OJPEG_SUPPORT)
+#ifdef JPEG_SUPPORT
          || (t2p->pdf_compression == T2P_COMPRESS_JPEG)
 #endif
              ))
@@ -3760,75 +3663,6 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
                                    tsdummy);
             _TIFFfree(buffer);
             return (t2p->tiff_datasize);
-        }
-#endif
-#ifdef OJPEG_SUPPORT
-        if (t2p->tiff_compression == COMPRESSION_OJPEG)
-        {
-            tsize_t retTIFFReadRawTile;
-            if (!t2p->pdf_ojpegdata)
-            {
-                TIFFError(TIFF2PDF_MODULE,
-                          "No support for OJPEG image %s with "
-                          "bad tables",
-                          TIFFFileName(input));
-                t2p->t2p_error = T2P_ERR_ERROR;
-                return (0);
-            }
-            buffer = (unsigned char *)_TIFFmalloc(t2p->tiff_datasize);
-            if (buffer == NULL)
-            {
-                TIFFError(TIFF2PDF_MODULE,
-                          "Can't allocate %" TIFF_SSIZE_FORMAT
-                          " bytes of memory "
-                          "for t2p_readwrite_pdf_image, %s",
-                          t2p->tiff_datasize, TIFFFileName(input));
-                t2p->t2p_error = T2P_ERR_ERROR;
-                return (0);
-            }
-            memset(buffer, 0, (size_t)t2p->tiff_datasize);
-            _TIFFmemcpy(buffer, t2p->pdf_ojpegdata, t2p->pdf_ojpegdatalength);
-            if (edge != 0)
-            {
-                if (t2p_tile_is_bottom_edge(t2p->tiff_tiles[t2p->pdf_page],
-                                            tile))
-                {
-                    buffer[7] =
-                        (t2p->tiff_tiles[t2p->pdf_page].tiles_edgetilelength >>
-                         8) &
-                        0xff;
-                    buffer[8] =
-                        (t2p->tiff_tiles[t2p->pdf_page].tiles_edgetilelength) &
-                        0xff;
-                }
-                if (t2p_tile_is_right_edge(t2p->tiff_tiles[t2p->pdf_page],
-                                           tile))
-                {
-                    buffer[9] =
-                        (t2p->tiff_tiles[t2p->pdf_page].tiles_edgetilewidth >>
-                         8) &
-                        0xff;
-                    buffer[10] =
-                        (t2p->tiff_tiles[t2p->pdf_page].tiles_edgetilewidth) &
-                        0xff;
-                }
-            }
-            bufferoffset = t2p->pdf_ojpegdatalength;
-            retTIFFReadRawTile = TIFFReadRawTile(
-                input, tile, (tdata_t) & ((buffer)[bufferoffset]), -1);
-            if (retTIFFReadRawTile < 0)
-            {
-                TIFFError(TIFF2PDF_MODULE, "TIFFReadRawTile() failed");
-                _TIFFfree(buffer);
-                t2p->t2p_error = T2P_ERR_ERROR;
-                return (0);
-            }
-            bufferoffset += retTIFFReadRawTile;
-            add_t2pWriteFile_check(output, buffer, bufferoffset, mod, tsdummy);
-            add_t2pWriteFile_check(output, jpeg_eoi_marker,
-                                   sizeof(jpeg_eoi_marker), mod, tsdummy);
-            _TIFFfree(buffer);
-            return (bufferoffset);
         }
 #endif
 #ifdef JPEG_SUPPORT
@@ -3983,6 +3817,15 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
             _TIFFfree(samplebuffer);
         }
 
+        if (t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB)
+        {
+            buffer = t2p_read_tile_ycbcr_to_rgb(t2p, input, tile);
+            if (buffer == NULL)
+            {
+                return (0);
+            }
+        }
+
         if (buffer == NULL)
         {
             buffer = (unsigned char *)_TIFFmalloc(t2p->tiff_datasize);
@@ -4053,16 +3896,6 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
                 t2p_sample_rgbaa_to_rgb((tdata_t)buffer, samplecount);
         }
 
-        if (t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB)
-        {
-            TIFFError(TIFF2PDF_MODULE,
-                      "No support for YCbCr to RGB in tile for %s",
-                      TIFFFileName(input));
-            _TIFFfree(buffer);
-            t2p->t2p_error = T2P_ERR_ERROR;
-            return (0);
-        }
-
         if (t2p->pdf_sample & T2P_SAMPLE_LAB_SIGNED_TO_UNSIGNED)
         {
             uint64_t samplecount64 = _TIFFMultiply64(
@@ -4085,7 +3918,9 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
         }
     }
 
-    if (t2p_tile_is_right_edge(t2p->tiff_tiles[t2p->pdf_page], tile) != 0)
+    /* t2p_read_tile_ycbcr_to_rgb() returns edge tiles already cropped. */
+    if (t2p_tile_is_right_edge(t2p->tiff_tiles[t2p->pdf_page], tile) != 0 &&
+        !(t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB))
     {
         if ((uint64_t)t2p->tiff_datasize <
             (uint64_t)TIFFTileRowSize(input) *
@@ -4115,7 +3950,11 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
     }
 
     t2p_disable(output);
-    TIFFSetField(output, TIFFTAG_PHOTOMETRIC, t2p->tiff_photometric);
+    /* A tile converted from YCbCr holds RGB, which is not subsampled. */
+    TIFFSetField(output, TIFFTAG_PHOTOMETRIC,
+                 (t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB)
+                     ? PHOTOMETRIC_RGB
+                     : t2p->tiff_photometric);
     TIFFSetField(output, TIFFTAG_BITSPERSAMPLE, t2p->tiff_bitspersample);
     TIFFSetField(output, TIFFTAG_SAMPLESPERPIXEL, t2p->tiff_samplesperpixel);
     if (t2p_tile_is_right_edge(t2p->tiff_tiles[t2p->pdf_page], tile) == 0)
@@ -4255,310 +4094,6 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
 
     return (written);
 }
-
-#ifdef OJPEG_SUPPORT
-static int t2p_process_ojpeg_tables(T2P *t2p, TIFF *input)
-{
-    uint16_t proc = 0;
-    void *q;
-    uint32_t q_length = 0;
-    void *dc;
-    uint32_t dc_length = 0;
-    /* Initialize to NULL to suppress false positive MSVC warnings.
-     * Variables are initialized conditionally based on proc value
-     * and only used when properly initialized. */
-    void *ac = NULL;
-    uint32_t ac_length = 0;
-    uint16_t *lp = NULL;
-    uint16_t *pt = NULL;
-    uint16_t h_samp = 1;
-    uint16_t v_samp = 1;
-    unsigned char *ojpegdata;
-    uint16_t table_count;
-    uint32_t offset_table;
-    uint32_t offset_ms_l;
-    uint32_t code_count;
-    uint32_t i = 0;
-    uint32_t dest = 0;
-    uint16_t ri = 0;
-    uint32_t rows = 0;
-
-    if (!TIFFGetField(input, TIFFTAG_JPEGPROC, &proc))
-    {
-        TIFFError(TIFF2PDF_MODULE, "Missing JPEGProc field in OJPEG image %s",
-                  TIFFFileName(input));
-        t2p->t2p_error = T2P_ERR_ERROR;
-        return (0);
-    }
-    if (proc != JPEGPROC_BASELINE && proc != JPEGPROC_LOSSLESS)
-    {
-        TIFFError(TIFF2PDF_MODULE, "Bad JPEGProc field in OJPEG image %s",
-                  TIFFFileName(input));
-        t2p->t2p_error = T2P_ERR_ERROR;
-        return (0);
-    }
-    if (!TIFFGetField(input, TIFFTAG_JPEGQTABLES, &q_length, &q))
-    {
-        TIFFError(TIFF2PDF_MODULE,
-                  "Missing JPEGQTables field in OJPEG image %s",
-                  TIFFFileName(input));
-        t2p->t2p_error = T2P_ERR_ERROR;
-        return (0);
-    }
-    if (q_length < (64U * t2p->tiff_samplesperpixel))
-    {
-        TIFFError(TIFF2PDF_MODULE, "Bad JPEGQTables field in OJPEG image %s",
-                  TIFFFileName(input));
-        t2p->t2p_error = T2P_ERR_ERROR;
-        return (0);
-    }
-    if (!TIFFGetField(input, TIFFTAG_JPEGDCTABLES, &dc_length, &dc))
-    {
-        TIFFError(TIFF2PDF_MODULE,
-                  "Missing JPEGDCTables field in OJPEG image %s",
-                  TIFFFileName(input));
-        t2p->t2p_error = T2P_ERR_ERROR;
-        return (0);
-    }
-    if (proc == JPEGPROC_BASELINE)
-    {
-        if (!TIFFGetField(input, TIFFTAG_JPEGACTABLES, &ac_length, &ac))
-        {
-            TIFFError(TIFF2PDF_MODULE,
-                      "Missing JPEGACTables field in OJPEG image %s",
-                      TIFFFileName(input));
-            t2p->t2p_error = T2P_ERR_ERROR;
-            return (0);
-        }
-    }
-    else
-    {
-        if (!TIFFGetField(input, TIFFTAG_JPEGLOSSLESSPREDICTORS, &lp))
-        {
-            TIFFError(TIFF2PDF_MODULE,
-                      "Missing JPEGLosslessPredictors field in OJPEG image %s",
-                      TIFFFileName(input));
-            t2p->t2p_error = T2P_ERR_ERROR;
-            return (0);
-        }
-        if (!TIFFGetField(input, TIFFTAG_JPEGPOINTTRANSFORM, &pt))
-        {
-            TIFFError(TIFF2PDF_MODULE,
-                      "Missing JPEGPointTransform field in OJPEG image %s",
-                      TIFFFileName(input));
-            t2p->t2p_error = T2P_ERR_ERROR;
-            return (0);
-        }
-    }
-    if (!TIFFGetField(input, TIFFTAG_YCBCRSUBSAMPLING, &h_samp, &v_samp))
-    {
-        h_samp = 1;
-        v_samp = 1;
-    }
-    if (t2p->pdf_ojpegdata != NULL)
-    {
-        _TIFFfree(t2p->pdf_ojpegdata);
-        t2p->pdf_ojpegdata = NULL;
-    }
-    t2p->pdf_ojpegdata = _TIFFmalloc(2048);
-    if (t2p->pdf_ojpegdata == NULL)
-    {
-        TIFFError(TIFF2PDF_MODULE,
-                  "Can't allocate %u bytes of memory for "
-                  "t2p_process_ojpeg_tables, %s",
-                  2048u, TIFFFileName(input));
-        t2p->t2p_error = T2P_ERR_ERROR;
-        return (0);
-    }
-    _TIFFmemset(t2p->pdf_ojpegdata, 0x00, 2048);
-    t2p->pdf_ojpegdatalength = 0;
-    table_count = t2p->tiff_samplesperpixel;
-    if (proc == JPEGPROC_BASELINE)
-    {
-        if (table_count > 2)
-        {
-            table_count = 2;
-        }
-    }
-    ojpegdata = (unsigned char *)t2p->pdf_ojpegdata;
-    ojpegdata[t2p->pdf_ojpegdatalength++] = 0xff;
-    ojpegdata[t2p->pdf_ojpegdatalength++] = 0xd8;
-    ojpegdata[t2p->pdf_ojpegdatalength++] = 0xff;
-    if (proc == JPEGPROC_BASELINE)
-    {
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0xc0;
-    }
-    else
-    {
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0xc3;
-    }
-    ojpegdata[t2p->pdf_ojpegdatalength++] = 0x00;
-    ojpegdata[t2p->pdf_ojpegdatalength++] =
-        (unsigned char)(8 + 3 * t2p->tiff_samplesperpixel);
-    ojpegdata[t2p->pdf_ojpegdatalength++] =
-        (unsigned char)(t2p->tiff_bitspersample & 0xff);
-    if (TIFFIsTiled(input))
-    {
-        ojpegdata[t2p->pdf_ojpegdatalength++] =
-            (unsigned char)((t2p->tiff_tiles[t2p->pdf_page].tiles_tilelength >>
-                             8) &
-                            0xff);
-        ojpegdata[t2p->pdf_ojpegdatalength++] =
-            (unsigned char)((t2p->tiff_tiles[t2p->pdf_page].tiles_tilelength) &
-                            0xff);
-        ojpegdata[t2p->pdf_ojpegdatalength++] =
-            (unsigned char)((t2p->tiff_tiles[t2p->pdf_page].tiles_tilewidth >>
-                             8) &
-                            0xff);
-        ojpegdata[t2p->pdf_ojpegdatalength++] =
-            (unsigned char)((t2p->tiff_tiles[t2p->pdf_page].tiles_tilewidth) &
-                            0xff);
-    }
-    else
-    {
-        ojpegdata[t2p->pdf_ojpegdatalength++] =
-            (unsigned char)((t2p->tiff_length >> 8) & 0xff);
-        ojpegdata[t2p->pdf_ojpegdatalength++] =
-            (unsigned char)((t2p->tiff_length) & 0xff);
-        ojpegdata[t2p->pdf_ojpegdatalength++] = (t2p->tiff_width >> 8) & 0xff;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = (t2p->tiff_width) & 0xff;
-    }
-    ojpegdata[t2p->pdf_ojpegdatalength++] =
-        (unsigned char)(t2p->tiff_samplesperpixel & 0xff);
-    for (i = 0; i < t2p->tiff_samplesperpixel; i++)
-    {
-        ojpegdata[t2p->pdf_ojpegdatalength++] = (unsigned char)i;
-        if (i == 0)
-        {
-            ojpegdata[t2p->pdf_ojpegdatalength] |=
-                (unsigned char)(h_samp << 4 & 0xf0);
-            ojpegdata[t2p->pdf_ojpegdatalength++] |=
-                (unsigned char)(v_samp & 0x0f);
-        }
-        else
-        {
-            ojpegdata[t2p->pdf_ojpegdatalength++] = 0x11;
-        }
-        ojpegdata[t2p->pdf_ojpegdatalength++] = (unsigned char)i;
-    }
-    for (dest = 0; dest < t2p->tiff_samplesperpixel; dest++)
-    {
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0xff;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0xdb;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0x00;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0x43;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = (unsigned char)dest;
-        _TIFFmemcpy(&(ojpegdata[t2p->pdf_ojpegdatalength++]),
-                    &(((unsigned char *)q)[64 * (size_t)dest]), 64);
-        t2p->pdf_ojpegdatalength += 64;
-    }
-    offset_table = 0;
-    for (dest = 0; dest < table_count; dest++)
-    {
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0xff;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0xc4;
-        offset_ms_l = t2p->pdf_ojpegdatalength;
-        t2p->pdf_ojpegdatalength += 2;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = dest & 0x0f;
-        _TIFFmemcpy(&(ojpegdata[t2p->pdf_ojpegdatalength]),
-                    &(((unsigned char *)dc)[offset_table]), 16);
-        code_count = 0;
-        offset_table += 16;
-        for (i = 0; i < 16; i++)
-        {
-            code_count += ojpegdata[t2p->pdf_ojpegdatalength++];
-        }
-        ojpegdata[offset_ms_l] =
-            (unsigned char)(((19 + code_count) >> 8) & 0xff);
-        ojpegdata[offset_ms_l + 1] = (unsigned char)((19 + code_count) & 0xff);
-        _TIFFmemcpy(&(ojpegdata[t2p->pdf_ojpegdatalength]),
-                    &(((unsigned char *)dc)[offset_table]), code_count);
-        offset_table += code_count;
-        t2p->pdf_ojpegdatalength += code_count;
-    }
-    if (proc == JPEGPROC_BASELINE)
-    {
-        offset_table = 0;
-        for (dest = 0; dest < table_count; dest++)
-        {
-            ojpegdata[t2p->pdf_ojpegdatalength++] = 0xff;
-            ojpegdata[t2p->pdf_ojpegdatalength++] = 0xc4;
-            offset_ms_l = t2p->pdf_ojpegdatalength;
-            t2p->pdf_ojpegdatalength += 2;
-            ojpegdata[t2p->pdf_ojpegdatalength] |= 0x10;
-            ojpegdata[t2p->pdf_ojpegdatalength++] |= dest & 0x0f;
-            _TIFFmemcpy(&(ojpegdata[t2p->pdf_ojpegdatalength]),
-                        &(((unsigned char *)ac)[offset_table]), 16);
-            code_count = 0;
-            offset_table += 16;
-            for (i = 0; i < 16; i++)
-            {
-                code_count += ojpegdata[t2p->pdf_ojpegdatalength++];
-            }
-            ojpegdata[offset_ms_l] =
-                (unsigned char)(((19 + code_count) >> 8) & 0xff);
-            ojpegdata[offset_ms_l + 1] =
-                (unsigned char)((19 + code_count) & 0xff);
-            _TIFFmemcpy(&(ojpegdata[t2p->pdf_ojpegdatalength]),
-                        &(((unsigned char *)ac)[offset_table]), code_count);
-            offset_table += code_count;
-            t2p->pdf_ojpegdatalength += code_count;
-        }
-    }
-    if (TIFFNumberOfStrips(input) > 1)
-    {
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0xff;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0xdd;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0x00;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0x04;
-        h_samp = (uint16_t)(h_samp * 8);
-        v_samp = (uint16_t)(v_samp * 8);
-        ri = (uint16_t)((t2p->tiff_width + h_samp - 1) / h_samp);
-        TIFFGetField(input, TIFFTAG_ROWSPERSTRIP, &rows);
-        ri = (uint16_t)(ri * ((rows + v_samp - 1) / v_samp));
-        ojpegdata[t2p->pdf_ojpegdatalength++] =
-            (unsigned char)((ri >> 8) & 0xff);
-        ojpegdata[t2p->pdf_ojpegdatalength++] = (unsigned char)(ri & 0xff);
-    }
-    ojpegdata[t2p->pdf_ojpegdatalength++] = 0xff;
-    ojpegdata[t2p->pdf_ojpegdatalength++] = 0xda;
-    ojpegdata[t2p->pdf_ojpegdatalength++] = 0x00;
-    ojpegdata[t2p->pdf_ojpegdatalength++] =
-        (unsigned char)(6 + 2 * t2p->tiff_samplesperpixel);
-    ojpegdata[t2p->pdf_ojpegdatalength++] =
-        (unsigned char)(t2p->tiff_samplesperpixel & 0xff);
-    for (i = 0; i < t2p->tiff_samplesperpixel; i++)
-    {
-        ojpegdata[t2p->pdf_ojpegdatalength++] = i & 0xff;
-        if (proc == JPEGPROC_BASELINE)
-        {
-            ojpegdata[t2p->pdf_ojpegdatalength] |=
-                (((i > (table_count - 1U)) ? (table_count - 1U) : i) << 4U) &
-                0xf0;
-            ojpegdata[t2p->pdf_ojpegdatalength++] |=
-                ((i > (table_count - 1U)) ? (table_count - 1U) : i) & 0x0f;
-        }
-        else
-        {
-            ojpegdata[t2p->pdf_ojpegdatalength++] = (i << 4) & 0xf0;
-        }
-    }
-    if (proc == JPEGPROC_BASELINE)
-    {
-        t2p->pdf_ojpegdatalength++;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = 0x3f;
-        t2p->pdf_ojpegdatalength++;
-    }
-    else
-    {
-        ojpegdata[t2p->pdf_ojpegdatalength++] = (unsigned char)(lp[0] & 0xff);
-        t2p->pdf_ojpegdatalength++;
-        ojpegdata[t2p->pdf_ojpegdatalength++] = (unsigned char)(pt[0] & 0x0f);
-    }
-
-    return (1);
-}
-#endif
 
 #ifdef JPEG_SUPPORT
 static int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,

@@ -49,6 +49,9 @@ information, and they are configured, then that is written to the PDF file
 without transcoding, unless the options of no compression and no passthrough 
 are set.
 
+Old-style JPEG (OJPEG) compressed information is always decoded, and written
+uncompressed unless :option:`-j` or :option:`-z` is given.
+
 The default page size upon which the TIFF image is placed is determined by
 the resolution and extent of the image data.  Default values for the TIFF 
 image resolution can be set using the :option:`-x` and :option:`-y`
