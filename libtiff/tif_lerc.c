@@ -108,7 +108,7 @@ typedef struct
     /** @brief Next staged input/output byte offset. */
     unsigned int uncompressed_offset;
 
-    /** @brief Owned Ext planar multiband staging for per-band masks. */
+    /** @brief Owned Ext planar staging for one-band-per-sample blobs. */
     uint8_t *uncompressed_buffer_multiband;
     /** @brief Multiband staging capacity in bytes. */
     unsigned int uncompressed_buffer_multiband_alloc;
@@ -727,7 +727,12 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     }
 
 #if LERC_AT_LEAST_VERSION(3, 0, 0)
-    if (nRequestedMasks > 1)
+    /*
+     * One band per sample (nDim 1, nBands SamplesPerPixel): liblerc returns
+     * the bands one after another, with or without per-band masks, so
+     * decode into the multiband staging and interleave the samples below.
+     */
+    if (nFoundBands > 1)
     {
         unsigned int num_bytes_needed =
             _TIFFMultiply32(tif, nb_pixels, td->td_samplesperpixel, module);
@@ -754,11 +759,11 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
             }
             sp->uncompressed_buffer_multiband_alloc = num_bytes_needed;
         }
-        lerc_ret = lerc_decode(lerc_data, lerc_data_size, nRequestedMasks,
-                               sp->mask_buffer, (int)nFoundDims,
-                               (int)sp->segment_width, (int)sp->segment_height,
-                               (int)nFoundBands, (unsigned int)lerc_data_type,
-                               sp->uncompressed_buffer_multiband);
+        lerc_ret = lerc_decode(
+            lerc_data, lerc_data_size, nRequestedMasks,
+            nRequestedMasks > 0 ? sp->mask_buffer : NULL, (int)nFoundDims,
+            (int)sp->segment_width, (int)sp->segment_height, (int)nFoundBands,
+            (unsigned int)lerc_data_type, sp->uncompressed_buffer_multiband);
     }
     else
 #endif
@@ -943,6 +948,26 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
         }
 #endif
     }
+#if LERC_AT_LEAST_VERSION(3, 0, 0)
+    else if (nFoundBands > 1)
+    {
+        /* Bands without masks: interleave them into pixel order. */
+        const size_t sample_size = (size_t)(td->td_bitspersample / 8);
+        size_t k = 0;
+        unsigned i;
+        for (i = 0; i < nb_pixels; i++)
+        {
+            for (int j = 0; j < td->td_samplesperpixel; j++)
+            {
+                memcpy(sp->uncompressed_buffer + k * sample_size,
+                       sp->uncompressed_buffer_multiband +
+                           ((size_t)i + (size_t)j * nb_pixels) * sample_size,
+                       sample_size);
+                ++k;
+            }
+        }
+    }
+#endif
 
     return 1;
 }
