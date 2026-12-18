@@ -285,6 +285,16 @@ static int tiffcmp(TIFF *tif1, TIFF *tif2)
             }
         }
     }
+    if (config1 == config2 && size1 != size2)
+    {
+        /* Files with the same planar configuration but different scanline
+         * sizes differ in layout (for example YCbCr subsampling). Comparing
+         * a scanline of one file against a buffer sized for the other reads
+         * past the end of that buffer, so the comparison is refused. */
+        fprintf(stderr, "Inconsistent scanline size for files with the same "
+                        "planar configuration\n");
+        goto bad;
+    }
 #define pack(a, b) (((a) << 8) | (b))
     switch (pack(config1, config2))
     {
@@ -479,6 +489,26 @@ static int cmptags(TIFF *tif1, TIFF *tif2)
     return (1);
 }
 
+/* True for the bit depths and sample formats that ContigCompare compares. */
+static int ContigSupported(void)
+{
+    switch (bitspersample)
+    {
+        case 1:
+        case 2:
+        case 4:
+        case 8:
+        case 16:
+            return 1;
+        case 32:
+            return sampleformat == SAMPLEFORMAT_UINT ||
+                   sampleformat == SAMPLEFORMAT_INT ||
+                   sampleformat == SAMPLEFORMAT_IEEEFP;
+        default:
+            return 0;
+    }
+}
+
 static int ContigCompare(int sample, uint32_t row, unsigned char *p1,
                          unsigned char *p2, tsize_t size)
 {
@@ -491,6 +521,24 @@ static int ContigCompare(int sample, uint32_t row, unsigned char *p1,
     }
 
     samples_to_test = (sample == -1) ? samplesperpixel : 1;
+
+    if (ContigSupported())
+    {
+        uint64_t total_bits =
+            (uint64_t)imagewidth * (uint64_t)samples_to_test * bitspersample;
+        uint64_t needed = (total_bits + 7) / 8;
+        if (needed > (uint64_t)size)
+        {
+            /* The scanline holds fewer bytes than its samples, as packed YCbCr
+             * with chroma subsampling does. Its samples are not read, so no
+             * byte past the scanline is touched. */
+            printf("Scanline %" PRIu32 ": differs, samples not compared "
+                   "(%" PRIu64 " bytes, %" PRIu64 " needed)\n",
+                   row, (uint64_t)size, needed);
+            NoteDataDifference();
+            return 0;
+        }
+    }
 
     switch (bitspersample)
     {
