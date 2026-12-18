@@ -764,6 +764,11 @@ Documentation
   LONG8 tags are passed and returned as uint64_t in ClassicTIFF as well as in
   BigTIFF (:issue:`745`)
 
+* tiffcp: document the ZSTD, WebP, LERC and JBIG compression options and the
+  JPEG quality and RGB options in the manual page, including WebP lossless
+  compression with -c webp:p100, and list p100 in the usage text instead of a
+  predictor value, which WebP compression does not use (:issue:`851`)
+
 Tools changes
 -------------
 
@@ -771,6 +776,10 @@ New/improved functionality:
 
 * tiffcp: compress 16-bit images with lossless JPEG, keeping their photometric
   interpretation (:issue:`635`)
+
+* tiffinfo: add the -A option, which limits the memory libtiff allocates for
+  each file, as the cumulated allocation limit of TIFFOpenOptions does
+  (:issue:`1137`)
 
 Bug fixes:
 
@@ -783,6 +792,10 @@ Bug fixes:
   for unknown tags, rather than always as 32-bit values (:issue:`745`)
 
 * tiffgt: check the TIFFReadDirectory() return value (:issue:`883`)
+
+* tiffinfo: describe the -<number> and -o options in the usage text as
+  displaying only the directory selected, not as an option named -#
+  (:issue:`471`)
 
 * tiffgt: accept the documented -c and -r options, and document them and -f as
   having no effect, since tiffgt always uses a full colour window and runs in

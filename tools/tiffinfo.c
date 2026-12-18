@@ -61,6 +61,7 @@ static void tiffinfo(TIFF *, uint16_t, long, int);
 /* malloc size limit (in bytes)
  * disabled when set to 0 */
 static tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
+static tmsize_t maxCumulatedMalloc = 0;
 
 static void PrivateErrorHandler(const char *module, const char *fmt, va_list ap)
 {
@@ -100,7 +101,7 @@ int main(int argc, char *argv[])
     int more_letters = 0; /* letters remain in argv[arg_index] */
     int in_dirnum = 0;    /* the previous option was a digit of -# */
 
-    while ((c = getopt(argc, argv, "f:o:M:cdDjirswz0123456789hW")) != -1)
+    while ((c = getopt(argc, argv, "A:f:o:M:cdDjirswz0123456789hW")) != -1)
     {
         int continue_dirnum = in_dirnum;
 
@@ -177,6 +178,12 @@ int main(int argc, char *argv[])
             case 'i':
                 stoponerr = 0;
                 break;
+            case 'A':
+                if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxCumulatedMalloc))
+                {
+                    usage(EXIT_FAILURE);
+                }
+                break;
             case 'M':
                 if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
                 {
@@ -240,6 +247,7 @@ int main(int argc, char *argv[])
             break;
         }
         TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, maxCumulatedMalloc);
         TIFFOpenOptionsSetWarnAboutUnknownTags(opts, warn_about_unknown_tags);
         tif = TIFFOpenExt(argv[optind], chopstrips ? "rC" : "rc", opts);
         TIFFOpenOptionsFree(opts);
@@ -318,8 +326,17 @@ int main(int argc, char *argv[])
                         {
                             break;
                         }
-                        subIFDoffsets = (uint64_t *)_TIFFCheckMalloc(
-                            tif, nCount, sizeof(uint64_t), "SubIFD offsets");
+                        /* Not _TIFFCheckMalloc(): under the -A budget it
+                         * returns a block that only libtiff can free. */
+                        if (maxMalloc != 0 && subIFDoffsets_size > maxMalloc)
+                        {
+                            MemoryLimitExceeded(subIFDoffsets_size);
+                        }
+                        else
+                        {
+                            subIFDoffsets =
+                                (uint64_t *)_TIFFmalloc(subIFDoffsets_size);
+                        }
                         if (subIFDoffsets != NULL)
                         {
                             memcpy(subIFDoffsets, vPtr,
@@ -381,13 +398,14 @@ static const char usage_info[] =
     " -f msb2lsb	force msb-to-lsb FillOrder for input\n"
     " -h		display this help and exit\n"
     " -j		show JPEG tables\n"
-    " -o offset	set initial directory offset\n"
+    " -o offset	display only the directory at offset\n"
     " -r		read/display raw image data instead of decoded data\n"
     " -s		display strip offsets and byte counts\n"
     " -w		display raw data in words rather than bytes\n"
     " -z		enable strip chopping\n"
+    " -A size\tset the cumulative checked allocation limit per TIFF in MiB\n"
     " -M size	set the memory allocation limit in MiB. 0 to disable limit\n"
-    " -#		set initial directory (first directory is # 0)\n"
+    " -<number>	display only directory <number> (the first is 0)\n"
     " -W		warn about unknown tags\n";
 
 static void usage(int code)

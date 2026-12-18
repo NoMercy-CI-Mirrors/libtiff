@@ -804,8 +804,8 @@ static const char usage_info[] =
 #ifdef WEBP_SUPPORT
     " -c webp[:opts]  compress output with WEBP encoding\n"
     /* "    WEBP options:", */
-    "    #            set predictor value\n"
-    "    p#           set compression level (preset)\n"
+    "    p#           set lossy quality level (1-99, default 75)\n"
+    "    p100         use lossless compression\n"
 #endif
 #ifdef JPEG_SUPPORT
     " -c jpeg[:opts]  compress output with JPEG encoding\n"
