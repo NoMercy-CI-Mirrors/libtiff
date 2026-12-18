@@ -104,7 +104,7 @@ typedef struct
      * @brief Owned Ext row-interleaved staging reused as secondary-compression
      * output.
      */
-    uint8_t *uncompressed_buffer;
+    uint8_t *uncompressed_buffer TIFF_COUNTED_BY_OR_NULL(uncompressed_alloc);
     /** @brief Next staged input/output byte offset. */
     unsigned int uncompressed_offset;
 
@@ -116,7 +116,7 @@ typedef struct
     /** @brief Validity-mask allocation capacity in bytes. */
     unsigned int mask_size;
     /** @brief Owned Ext pixel or per-band validity masks. */
-    uint8_t *mask_buffer;
+    uint8_t *mask_buffer TIFF_COUNTED_BY_OR_NULL(mask_size);
 
     /** @brief Compressed/intermediate allocation capacity in bytes. */
     unsigned int compressed_size;

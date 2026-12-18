@@ -16,10 +16,12 @@
  * library's writer could not produce.
  */
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -974,4 +976,500 @@ TEST_F(Lerc, IoFaultsSurfaceAsErrors)
         mem.resetFaults();
         TIFFClose(r);
     }
+}
+
+/*
+ * Validity masks.  The codec carries an unassociated alpha band of 8-bit
+ * data that holds only 0 and 255, and the NaN samples of floating-point
+ * data, as LERC
+ * validity masks rather than as sample values.  These paths index the
+ * codec's mask staging buffer per pixel, or per pixel and band, so they are
+ * also where its size matters.
+ */
+namespace
+{
+
+/*
+ * Image layout for the mask tests.  A strip layout when tileWidth is 0;
+ * for RGB with alpha, photometric is RGB and the last sample is an
+ * unassociated alpha extra sample.
+ */
+struct MaskLayout
+{
+    uint32_t width;
+    uint32_t length;
+    uint16_t samplesPerPixel;
+    uint16_t bitsPerSample;
+    uint16_t sampleFormat;
+    uint16_t planarConfig;
+    bool rgbAlpha;
+    uint32_t rowsPerStrip;
+    uint32_t tileWidth;
+    uint32_t tileLength;
+};
+
+void setMaskFields(TIFF *tif, const MaskLayout &l)
+{
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, l.width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, l.length), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, l.bitsPerSample), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, l.sampleFormat), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, l.samplesPerPixel), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, l.planarConfig), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_LERC), 1);
+    if (l.rgbAlpha)
+    {
+        uint16_t extra[] = {EXTRASAMPLE_UNASSALPHA};
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+    }
+    else
+    {
+        ASSERT_EQ(
+            TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK), 1);
+        if (l.samplesPerPixel > 1)
+        {
+            /* Declare the samples past the first, as the reader expects. */
+            std::vector<uint16_t> extra(l.samplesPerPixel - 1u,
+                                        EXTRASAMPLE_UNSPECIFIED);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_EXTRASAMPLES,
+                                   static_cast<uint16_t>(extra.size()),
+                                   extra.data()),
+                      1);
+        }
+    }
+    if (l.tileWidth != 0)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILEWIDTH, l.tileWidth), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILELENGTH, l.tileLength), 1);
+    }
+    else
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, l.rowsPerStrip), 1);
+    }
+}
+
+/*
+ * Write a contiguous image held as one row-major array of T, one strip or
+ * tile at a time, and read it back the same way into a buffer of the same
+ * shape.  Returns false if any call fails.  A failed write records no
+ * test failure itself, so that a caller can skip instead.
+ */
+template <typename T>
+bool maskRoundTrip(MemoryTiff &mem, ErrorCapture &capture, const MaskLayout &l,
+                   const std::vector<T> &image, std::vector<T> &out)
+{
+    const size_t spp = l.samplesPerPixel;
+    const size_t rowSamples = static_cast<size_t>(l.width) * spp;
+    const bool tiled = l.tileWidth != 0;
+    const uint32_t segW = tiled ? l.tileWidth : l.width;
+    const uint32_t segL = tiled ? l.tileLength : l.rowsPerStrip;
+    const size_t segSamples = static_cast<size_t>(segW) * segL * spp;
+    const tmsize_t segBytes = static_cast<tmsize_t>(segSamples * sizeof(T));
+
+    TIFF *w = mem.open("w", capture.options());
+    EXPECT_NE(w, nullptr);
+    if (w == nullptr)
+    {
+        return false;
+    }
+    setMaskFields(w, l);
+    bool ok = true;
+    for (uint32_t y0 = 0; ok && y0 < l.length; y0 += segL)
+    {
+        for (uint32_t x0 = 0; ok && x0 < l.width; x0 += segW)
+        {
+            /* Copy the segment out, padding past the image edge. */
+            std::vector<T> seg(segSamples, T{});
+            for (uint32_t y = 0; y < segL && y0 + y < l.length; y++)
+            {
+                for (uint32_t x = 0; x < segW && x0 + x < l.width; x++)
+                {
+                    for (size_t s = 0; s < spp; s++)
+                    {
+                        seg[(static_cast<size_t>(y) * segW + x) * spp + s] =
+                            image[(y0 + y) * rowSamples + (x0 + x) * spp + s];
+                    }
+                }
+            }
+            /* A short last strip is written at its own size. */
+            const uint32_t rows = std::min(segL, l.length - y0);
+            const tmsize_t bytes =
+                tiled ? segBytes
+                      : static_cast<tmsize_t>(static_cast<size_t>(rows) *
+                                              rowSamples * sizeof(T));
+            const tmsize_t written =
+                tiled
+                    ? TIFFWriteEncodedTile(w, TIFFComputeTile(w, x0, y0, 0, 0),
+                                           seg.data(), bytes)
+                    : TIFFWriteEncodedStrip(w, TIFFComputeStrip(w, y0, 0),
+                                            seg.data(), bytes);
+            ok = written == bytes;
+        }
+    }
+    TIFFClose(w);
+    if (!ok)
+    {
+        return false;
+    }
+
+    TIFF *r = mem.open("r", capture.options());
+    EXPECT_NE(r, nullptr);
+    if (r == nullptr)
+    {
+        return false;
+    }
+    out.assign(image.size(), T{});
+    for (uint32_t y0 = 0; ok && y0 < l.length; y0 += segL)
+    {
+        for (uint32_t x0 = 0; ok && x0 < l.width; x0 += segW)
+        {
+            std::vector<T> seg(segSamples, T{});
+            const tmsize_t got =
+                tiled ? TIFFReadEncodedTile(r, TIFFComputeTile(r, x0, y0, 0, 0),
+                                            seg.data(), segBytes)
+                      : TIFFReadEncodedStrip(r, TIFFComputeStrip(r, y0, 0),
+                                             seg.data(), segBytes);
+            /* A strip reads back at its own, possibly truncated, size. */
+            const tmsize_t expected =
+                tiled ? segBytes
+                      : static_cast<tmsize_t>(
+                            static_cast<size_t>(std::min(segL, l.length - y0)) *
+                            rowSamples * sizeof(T));
+            EXPECT_EQ(got, expected) << "segment at " << x0 << "," << y0;
+            if (got != expected)
+            {
+                ok = false;
+                break;
+            }
+            for (uint32_t y = 0; y < segL && y0 + y < l.length; y++)
+            {
+                for (uint32_t x = 0; x < segW && x0 + x < l.width; x++)
+                {
+                    for (size_t s = 0; s < spp; s++)
+                    {
+                        out[(y0 + y) * rowSamples + (x0 + x) * spp + s] =
+                            seg[(static_cast<size_t>(y) * segW + x) * spp + s];
+                    }
+                }
+            }
+        }
+    }
+    TIFFClose(r);
+    return ok;
+}
+
+// RGBA bytes whose alpha follows `alphaAt(pixel)`.
+template <typename Alpha>
+std::vector<uint8_t> makeRgba(size_t pixels, Alpha alphaAt)
+{
+    std::vector<uint8_t> image = makePixels<uint8_t>(pixels * 4);
+    for (size_t i = 0; i < pixels; i++)
+    {
+        image[i * 4 + 3] = alphaAt(i);
+    }
+    return image;
+}
+
+/*
+ * Floating-point samples where `isNan(pixel, sample)` selects NaN; other
+ * samples are finite and distinct.
+ */
+template <typename T, typename Pred>
+std::vector<T> makeFloatsWithNan(size_t pixels, size_t spp, Pred isNan)
+{
+    std::vector<T> image = makePixels<T>(pixels * spp);
+    for (size_t i = 0; i < pixels; i++)
+    {
+        for (size_t s = 0; s < spp; s++)
+        {
+            if (isNan(i, s))
+            {
+                image[i * spp + s] = std::numeric_limits<T>::quiet_NaN();
+            }
+        }
+    }
+    return image;
+}
+
+// NaN must come back exactly where it was written, everything else exactly.
+template <typename T>
+void expectSameWithNan(const std::vector<T> &in, const std::vector<T> &out)
+{
+    ASSERT_EQ(in.size(), out.size());
+    for (size_t k = 0; k < in.size(); k++)
+    {
+        if (std::isnan(in[k]))
+        {
+            EXPECT_TRUE(std::isnan(out[k])) << "sample " << k;
+        }
+        else
+        {
+            EXPECT_EQ(in[k], out[k]) << "sample " << k;
+        }
+    }
+}
+
+/*
+ * Per-band masks need liblerc 3.0 or later; an older liblerc makes the
+ * write fail with this diagnostic.
+ */
+bool perBandMasksUnsupported(ErrorCapture &capture)
+{
+    const std::vector<std::string> &errors = capture.errors();
+    return std::any_of(
+        errors.begin(), errors.end(),
+        [](const std::string &e)
+        {
+            return static_cast<bool>(
+                isDiag(e, "LERCPostEncode", {"requires liblerc >= 3.0"}));
+        });
+}
+
+} // namespace
+
+TEST_F(Lerc, BinaryAlphaRoundTripsForOpaquePixels)
+{
+    /* Alpha of only 0 and 255 is sent as a mask: the alpha comes back
+     * exactly, and so do the colour samples of the opaque pixels.  The
+     * colour of a transparent pixel is not stored. */
+    const MaskLayout l{7,    5, 4, 8, SAMPLEFORMAT_UINT, PLANARCONFIG_CONTIG,
+                       true, 5, 0, 0};
+    const size_t pixels = static_cast<size_t>(l.width) * l.length;
+    const std::vector<uint8_t> image = makeRgba(
+        pixels, [](size_t i) -> uint8_t { return (i % 3 == 0) ? 0 : 255; });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<uint8_t> out;
+    ASSERT_TRUE(maskRoundTrip(mem, capture, l, image, out));
+    for (size_t i = 0; i < pixels; i++)
+    {
+        EXPECT_EQ(out[i * 4 + 3], image[i * 4 + 3]) << "alpha of pixel " << i;
+        if (image[i * 4 + 3] == 255)
+        {
+            EXPECT_EQ(std::memcmp(&out[i * 4], &image[i * 4], 3), 0)
+                << "colour of pixel " << i;
+        }
+    }
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+TEST_F(Lerc, PartialAlphaRoundTripsLosslessly)
+{
+    /* One intermediate alpha value keeps alpha as an ordinary band. */
+    const MaskLayout l{7,    5, 4, 8, SAMPLEFORMAT_UINT, PLANARCONFIG_CONTIG,
+                       true, 5, 0, 0};
+    const size_t pixels = static_cast<size_t>(l.width) * l.length;
+    const std::vector<uint8_t> image =
+        makeRgba(pixels, [](size_t i) -> uint8_t
+                 { return i == 17 ? 128 : ((i % 3 == 0) ? 0 : 255); });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<uint8_t> out;
+    ASSERT_TRUE(maskRoundTrip(mem, capture, l, image, out));
+    EXPECT_EQ(out, image);
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+TEST_F(Lerc, BinaryAlphaAcrossStripsWithShortLastStrip)
+{
+    /* Three strips of 4, 4 and 1 rows reuse the same mask staging; the
+     * last strip is decoded at its truncated height. */
+    const MaskLayout l{6,    9, 4, 8, SAMPLEFORMAT_UINT, PLANARCONFIG_CONTIG,
+                       true, 4, 0, 0};
+    const size_t pixels = static_cast<size_t>(l.width) * l.length;
+    const std::vector<uint8_t> image = makeRgba(
+        pixels, [](size_t i) -> uint8_t { return (i % 5 == 1) ? 0 : 255; });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<uint8_t> out;
+    ASSERT_TRUE(maskRoundTrip(mem, capture, l, image, out));
+    for (size_t i = 0; i < pixels; i++)
+    {
+        EXPECT_EQ(out[i * 4 + 3], image[i * 4 + 3]) << "alpha of pixel " << i;
+        if (image[i * 4 + 3] == 255)
+        {
+            EXPECT_EQ(std::memcmp(&out[i * 4], &image[i * 4], 3), 0)
+                << "colour of pixel " << i;
+        }
+    }
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+TEST_F(Lerc, SingleBandFloatNanRoundTrips)
+{
+    const MaskLayout l32{
+        9, 4, 1, 32, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG, false, 4, 0, 0};
+    const MaskLayout l64{
+        9, 4, 1, 64, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG, false, 4, 0, 0};
+    const size_t pixels = 36;
+    auto nanAt = [](size_t i, size_t) { return i % 5 == 0; };
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        const std::vector<float> image =
+            makeFloatsWithNan<float>(pixels, 1, nanAt);
+        std::vector<float> out;
+        ASSERT_TRUE(maskRoundTrip(mem, capture, l32, image, out));
+        expectSameWithNan(image, out);
+        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_TRUE(capture.warnings().empty());
+    }
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        const std::vector<double> image =
+            makeFloatsWithNan<double>(pixels, 1, nanAt);
+        std::vector<double> out;
+        ASSERT_TRUE(maskRoundTrip(mem, capture, l64, image, out));
+        expectSameWithNan(image, out);
+        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_TRUE(capture.warnings().empty());
+    }
+}
+
+TEST_F(Lerc, SeparatePlanarFloatNanRoundTrips)
+{
+    /* Each plane is its own single-band segment with its own mask. */
+    constexpr uint32_t kWidth = 5;
+    constexpr uint32_t kLength = 4;
+    constexpr uint16_t kSamples = 2;
+    constexpr size_t kPlanePixels = static_cast<size_t>(kWidth) * kLength;
+    const MaskLayout l{kWidth,
+                       kLength,
+                       kSamples,
+                       64,
+                       SAMPLEFORMAT_IEEEFP,
+                       PLANARCONFIG_SEPARATE,
+                       false,
+                       kLength,
+                       0,
+                       0};
+
+    /* Plane-major: plane 1 has NaN where plane 0 does not. */
+    std::vector<double> planes = makeFloatsWithNan<double>(
+        kPlanePixels * kSamples, 1, [](size_t k, size_t)
+        { return (k < kPlanePixels) ? (k % 3 == 0) : (k % 3 == 1); });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setMaskFields(w, l);
+    const tmsize_t planeBytes = static_cast<tmsize_t>(kPlanePixels * 8);
+    for (uint16_t s = 0; s < kSamples; s++)
+    {
+        std::vector<double> src(planes.begin() + s * kPlanePixels,
+                                planes.begin() + (s + 1) * kPlanePixels);
+        ASSERT_EQ(TIFFWriteEncodedStrip(w, s, src.data(), planeBytes),
+                  planeBytes)
+            << s;
+    }
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<double> out(planes.size());
+    for (uint16_t s = 0; s < kSamples; s++)
+    {
+        ASSERT_EQ(
+            TIFFReadEncodedStrip(r, s, &out[s * kPlanePixels], planeBytes),
+            planeBytes)
+            << s;
+    }
+    TIFFClose(r);
+    expectSameWithNan(planes, out);
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+TEST_F(Lerc, ContigFloatNanInEveryBandRoundTrips)
+{
+    /* NaN in all samples of a pixel: one mask covers every band. */
+    const MaskLayout l{
+        6, 5, 3, 32, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG, false, 5, 0, 0};
+    const size_t pixels = static_cast<size_t>(l.width) * l.length;
+    const std::vector<float> image = makeFloatsWithNan<float>(
+        pixels, 3, [](size_t i, size_t) { return i % 4 == 2; });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<float> out;
+    ASSERT_TRUE(maskRoundTrip(mem, capture, l, image, out));
+    expectSameWithNan(image, out);
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+TEST_F(Lerc, ContigFloatNanInSomeBandsRoundTrips)
+{
+    /* NaN in only some samples of a pixel needs one mask per band, laid
+     * out band after band in the mask staging. */
+    const MaskLayout l32{
+        6, 5, 3, 32, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG, false, 5, 0, 0};
+    const MaskLayout l64{
+        6, 5, 3, 64, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG, false, 5, 0, 0};
+    const size_t pixels = 30;
+    auto nanAt = [](size_t i, size_t s) { return (i + s) % 4 == 0; };
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        const std::vector<float> image =
+            makeFloatsWithNan<float>(pixels, 3, nanAt);
+        std::vector<float> out;
+        const bool ok = maskRoundTrip(mem, capture, l32, image, out);
+        if (!ok && perBandMasksUnsupported(capture))
+        {
+            /* Skips the double half too: it needs the same liblerc. */
+            GTEST_SKIP() << "liblerc older than 3.0";
+        }
+        ASSERT_TRUE(ok);
+        expectSameWithNan(image, out);
+        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_TRUE(capture.warnings().empty());
+    }
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        const std::vector<double> image =
+            makeFloatsWithNan<double>(pixels, 3, nanAt);
+        std::vector<double> out;
+        ASSERT_TRUE(maskRoundTrip(mem, capture, l64, image, out));
+        expectSameWithNan(image, out);
+        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_TRUE(capture.warnings().empty());
+    }
+}
+
+TEST_F(Lerc, ContigFloatNanInTilesWithPartialEdgeTiles)
+{
+    /* A 20x18 image in 16x16 tiles: the right and bottom tiles extend past
+     * the image.  Every tile has pixels with NaN in one of its two samples,
+     * so every tile uses per-band masks, sized for the full tile. */
+    const MaskLayout l{
+        20,    18, 2,  32, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG,
+        false, 0,  16, 16};
+    const size_t pixels = static_cast<size_t>(l.width) * l.length;
+    const std::vector<float> image = makeFloatsWithNan<float>(
+        pixels, 2, [](size_t i, size_t s) { return (i + s) % 3 == 0; });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<float> out;
+    const bool ok = maskRoundTrip(mem, capture, l, image, out);
+    if (!ok && perBandMasksUnsupported(capture))
+    {
+        GTEST_SKIP() << "liblerc older than 3.0";
+    }
+    ASSERT_TRUE(ok);
+    expectSameWithNan(image, out);
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
 }
