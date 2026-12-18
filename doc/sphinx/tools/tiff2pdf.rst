@@ -52,6 +52,17 @@ are set.
 Old-style JPEG (OJPEG) compressed information is always decoded, and written
 uncompressed unless :option:`-j` or :option:`-z` is given.
 
+With :option:`-j`, YCbCr images that are not passed through as JPEG are
+re-encoded from their YCbCr samples, partial right-edge tiles cropped by
+whole subsampling blocks.  Those whose samples cannot be used as they are
+(strips that do not hold whole rows of subsampling blocks, 4x4
+subsampling, or YCbCrCoefficients or ReferenceBlackWhite other than
+JFIF's, which DCTDecode assumes) are converted to RGB first, and keep
+their chroma subsampling unless libjpeg cannot encode it (4x4 is encoded
+2x2).  The RGB conversion of JPEG-compressed data, which is not passed
+through with :option:`-n`, ignores YCbCrCoefficients and
+ReferenceBlackWhite (:issue:`1225`).
+
 The default page size upon which the TIFF image is placed is determined by
 the resolution and extent of the image data.  Default values for the TIFF 
 image resolution can be set using the :option:`-x` and :option:`-y`

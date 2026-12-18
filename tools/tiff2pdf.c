@@ -341,6 +341,7 @@ static unsigned char *t2p_read_tile_ycbcr_to_rgb(T2P *, TIFF *, ttile_t);
 static int t2p_process_jpeg_strip(unsigned char *, tsize_t *, unsigned char *,
                                   tsize_t, tsize_t *, tstrip_t, tstrip_t,
                                   uint32_t);
+static int t2p_ycbcr_raw_reencodable(T2P *, TIFF *);
 #endif
 static int t2p_tile_collapse_left(tdata_t, tsize_t, uint32_t, uint32_t,
                                   uint32_t);
@@ -1560,6 +1561,88 @@ static int t2p_cmp_t2p_page(const void *e1, const void *e2)
     return d;
 }
 
+#ifdef JPEG_SUPPORT
+/*
+ * This function tells whether -j can re-encode the contiguous YCbCr image
+ * @input from its raw samples, which libjpeg takes as they are in
+ * JPEGCOLORMODE_RAW, with the same result as re-encoding its RGB
+ * conversion.  That needs all of:
+ *
+ * - not OJPEG, which is always decoded to RGB (#1146);
+ * - 8 bits and 3 samples per pixel, as libjpeg takes them;
+ * - a subsampling libjpeg can encode in one interleaved scan, at most 10
+ *   blocks per MCU (so not 4x4);
+ * - the JFIF YCbCrCoefficients and full-range ReferenceBlackWhite, which
+ *   DCTDecode assumes: other values must be applied by the RGB conversion;
+ * - strips that hold whole rows of blocks, as Technical Note #2 requires,
+ *   so that they can be joined.
+ *
+ * Partial right-edge tiles need nothing more: t2p_readwrite_pdf_image_tile()
+ * crops their packed samples by whole subsampling blocks.
+ *
+ * The raw path keeps the chroma exactly, where the RGB conversion clips
+ * colours outside the RGB gamut before libjpeg subsamples them again, and
+ * also takes images smaller than one subsampling block, tiled or not,
+ * which the RGBA interface refuses (#1226).  Returns 1 if so, else 0.
+ */
+static int t2p_ycbcr_raw_reencodable(T2P *t2p, TIFF *input)
+{
+    static const float jfif_coefficients[3] = {0.299F, 0.587F, 0.114F};
+    static const float jfif_refblackwhite[6] = {0.0F,   255.0F, 128.0F,
+                                                255.0F, 128.0F, 255.0F};
+    uint16_t hor = 0;
+    uint16_t ver = 0;
+    float *coefficients = NULL;
+    float *refblackwhite = NULL;
+    int i;
+
+    if (t2p->tiff_compression == COMPRESSION_OJPEG ||
+        t2p->tiff_bitspersample != 8 || t2p->tiff_samplesperpixel != 3)
+    {
+        return 0;
+    }
+    TIFFGetFieldDefaulted(input, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver);
+    if ((hor != 1 && hor != 2 && hor != 4) ||
+        (ver != 1 && ver != 2 && ver != 4) || hor * ver + 2 > 10)
+    {
+        return 0;
+    }
+    if (!TIFFGetFieldDefaulted(input, TIFFTAG_YCBCRCOEFFICIENTS,
+                               &coefficients) ||
+        !TIFFGetFieldDefaulted(input, TIFFTAG_REFERENCEBLACKWHITE,
+                               &refblackwhite))
+    {
+        return 0;
+    }
+    for (i = 0; i < 3; i++)
+    {
+        const float d = coefficients[i] - jfif_coefficients[i];
+        if (d > 0.0005F || d < -0.0005F)
+        {
+            return 0;
+        }
+    }
+    for (i = 0; i < 6; i++)
+    {
+        const float d = refblackwhite[i] - jfif_refblackwhite[i];
+        if (d > 0.5F || d < -0.5F)
+        {
+            return 0;
+        }
+    }
+    if (!TIFFIsTiled(input))
+    {
+        uint32_t rowsperstrip = 0;
+        TIFFGetFieldDefaulted(input, TIFFTAG_ROWSPERSTRIP, &rowsperstrip);
+        if (rowsperstrip < t2p->tiff_length && rowsperstrip % ver != 0)
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+#endif
+
 /*
         This function sets the input directory to the directory of a given
         page and determines information about the image.  It checks
@@ -1961,23 +2044,6 @@ static void t2p_read_tiff_data(T2P *t2p, TIFF *input)
                 break;
             }
             t2p->pdf_sample = T2P_SAMPLE_YCBCR_TO_RGB;
-#ifdef JPEG_SUPPORT
-            if (t2p->pdf_defaultcompression == T2P_COMPRESS_JPEG)
-            {
-                if (t2p->tiff_compression == COMPRESSION_OJPEG)
-                {
-                    /* Re-encode OJPEG from RGB.  Its packed subsampled
-                     * YCbCr cannot be cropped at a partial right-edge
-                     * tile, and DCTDecode would drop the source's
-                     * ReferenceBlackWhite (#1146). */
-                    t2p->tiff_photometric = PHOTOMETRIC_RGB;
-                }
-                else
-                {
-                    t2p->pdf_sample = T2P_SAMPLE_NOTHING;
-                }
-            }
-#endif
             break;
         case PHOTOMETRIC_CIELAB:
             if (t2p->tiff_samplesperpixel != 3)
@@ -2139,10 +2205,10 @@ static void t2p_read_tiff_data(T2P *t2p, TIFF *input)
 #endif
 #ifdef ZIP_SUPPORT
         /* Deflate data is passed through only when its samples are what
-         * the PDF colour space declares.  YCbCr is not, whether it is
-         * converted to RGB or re-encoded as JPEG (-j): the raw strip or
+         * the PDF colour space declares.  YCbCr is not: the raw strip or
          * tile holds packed, possibly subsampled YCbCr, so it must be
-         * decoded like the data of any other codec. */
+         * decoded like the data of any other codec, and converted to RGB
+         * or, with -j, re-encoded. */
         if ((t2p->tiff_compression == COMPRESSION_ADOBE_DEFLATE ||
              t2p->tiff_compression == COMPRESSION_DEFLATE) &&
             t2p->tiff_photometric != PHOTOMETRIC_YCBCR)
@@ -2237,6 +2303,26 @@ static void t2p_read_tiff_data(T2P *t2p, TIFF *input)
     }
 
 #ifdef JPEG_SUPPORT
+    /* With -j, JPEG data passed through keeps its YCbCr.  Other YCbCr is
+     * re-encoded from its samples when they are exactly what DCTDecode
+     * shows, partial right-edge tiles cropped by whole subsampling blocks.
+     * The RGB conversion is for the images whose samples DCTDecode cannot
+     * show as they are: YCbCrCoefficients or ReferenceBlackWhite other than
+     * JFIF's, which DCTDecode would not apply, 4x4 subsampling, OJPEG, and
+     * strips that do not hold whole rows of blocks (#1213). */
+    if ((t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB) &&
+        t2p->pdf_defaultcompression == T2P_COMPRESS_JPEG)
+    {
+        if (t2p->pdf_transcode == T2P_TRANSCODE_RAW ||
+            t2p_ycbcr_raw_reencodable(t2p, input))
+        {
+            t2p->pdf_sample = T2P_SAMPLE_NOTHING;
+        }
+        else
+        {
+            t2p->tiff_photometric = PHOTOMETRIC_RGB;
+        }
+    }
     if (t2p->pdf_defaultcompression == T2P_COMPRESS_JPEG &&
         (t2p->pdf_colorspace & T2P_CS_PALETTE))
     {
@@ -3292,6 +3378,20 @@ dataready:
 #endif /* ifdef CCITT_SUPPORT */
 #ifdef JPEG_SUPPORT
         case T2P_COMPRESS_JPEG:
+            if (t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB)
+            {
+                /* Keep the chroma resolution of YCbCr input re-encoded
+                 * from RGB, which would be subsampled 2x2 by default, where
+                 * libjpeg allows it: at most 10 blocks per MCU, so not
+                 * 4x4. */
+                uint16_t hor = 0, ver = 0;
+                if (TIFFGetField(input, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver) !=
+                        0 &&
+                    hor != 0 && ver != 0 && hor * ver + 2 <= 10)
+                {
+                    TIFFSetField(output, TIFFTAG_YCBCRSUBSAMPLING, hor, ver);
+                }
+            }
             if (t2p->tiff_photometric == PHOTOMETRIC_YCBCR)
             {
                 uint16_t hor = 0, ver = 0;
@@ -3920,7 +4020,36 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
 
     /* t2p_read_tile_ycbcr_to_rgb() returns edge tiles already cropped. */
     if (t2p_tile_is_right_edge(t2p->tiff_tiles[t2p->pdf_page], tile) != 0 &&
+        t2p->tiff_photometric == PHOTOMETRIC_YCBCR &&
+        t2p->tiff_planar == PLANARCONFIG_CONTIG &&
         !(t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB))
+    {
+        /* The packed samples of contiguous YCbCr are blocks of hor x ver
+         * luma samples followed by Cb and Cr, a row of blocks at a time
+         * (TIFFVTileSize() of ver rows), so crop whole blocks: keep the
+         * first edgetilewidth / hor blocks of each row, rounded up.  The JPEG
+         * raw encoder pads the last MCU by replication, as for a strip of
+         * that width (#1213). */
+        uint16_t hor = 1, ver = 1;
+        const T2P_TILES *tiles = &t2p->tiff_tiles[t2p->pdf_page];
+        TIFFGetFieldDefaulted(input, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver);
+        if (hor == 0 || ver == 0 || tiles->tiles_tilewidth % hor != 0 ||
+            tiles->tiles_tilelength % ver != 0 ||
+            !t2p_tile_collapse_left(
+                buffer, TIFFVTileSize(input, ver), tiles->tiles_tilewidth / hor,
+                (tiles->tiles_edgetilewidth + hor - 1) / hor,
+                tiles->tiles_tilelength / ver))
+        {
+            TIFFError(TIFF2PDF_MODULE, "Can't crop tile %" PRIu32 " of %s",
+                      tile, TIFFFileName(input));
+            _TIFFfree(buffer);
+            t2p->t2p_error = T2P_ERR_ERROR;
+            return (0);
+        }
+    }
+    else if (t2p_tile_is_right_edge(t2p->tiff_tiles[t2p->pdf_page], tile) !=
+                 0 &&
+             !(t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB))
     {
         if ((uint64_t)t2p->tiff_datasize <
             (uint64_t)TIFFTileRowSize(input) *
@@ -3996,6 +4125,20 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
 #endif
 #ifdef JPEG_SUPPORT
         case T2P_COMPRESS_JPEG:
+            if (t2p->pdf_sample & T2P_SAMPLE_YCBCR_TO_RGB)
+            {
+                /* Keep the chroma resolution of YCbCr input re-encoded
+                 * from RGB, which would be subsampled 2x2 by default, where
+                 * libjpeg allows it: at most 10 blocks per MCU, so not
+                 * 4x4. */
+                uint16_t hor = 0, ver = 0;
+                if (TIFFGetField(input, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver) !=
+                        0 &&
+                    hor != 0 && ver != 0 && hor * ver + 2 <= 10)
+                {
+                    TIFFSetField(output, TIFFTAG_YCBCRSUBSAMPLING, hor, ver);
+                }
+            }
             if (t2p->tiff_photometric == PHOTOMETRIC_YCBCR)
             {
                 uint16_t hor = 0, ver = 0;
