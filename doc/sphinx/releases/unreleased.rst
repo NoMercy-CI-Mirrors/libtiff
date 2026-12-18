@@ -742,6 +742,14 @@ Bug fixes:
   "Improper call to JPEG library in state 202", even once valid tables were
   set
 
+* SMinSampleValue and SMaxSampleValue: for integer samples wider than 32
+  bits, write the values as DOUBLE, in classic TIFF and BigTIFF alike, clamped
+  to the 64-bit range of the sample format (up to 2**64 or 2**63, the doubles
+  that UINT64_MAX and INT64_MAX round to), rather than clamping them to a
+  32-bit LONG or SLONG, which cannot hold them.  As the values are passed as
+  double, integers larger than 2**53 in magnitude are not kept exactly
+  (:issue:`1216`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

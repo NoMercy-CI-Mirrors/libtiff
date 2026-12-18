@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <ostream>
 #include <string>
@@ -428,6 +429,120 @@ TEST_P(GetSetRoundTrip, DoubleSampleValueRange)
             EXPECT_EQ(lo, -1.5);
             EXPECT_EQ(hi, 2.25);
         });
+}
+
+/* Integer samples wider than 32 bits: no 32-bit type holds their extrema,
+ * which were clamped to one (#1216).  They are written as DOUBLE, in classic
+ * TIFF and BigTIFF alike, and keep their values. */
+TEST_P(GetSetRoundTrip, WideIntegerSampleValueRange)
+{
+    struct Case
+    {
+        uint16_t format;
+        double min;
+        double max;
+    };
+    /* The last two cases are the bounds of the 64-bit ranges as doubles:
+     * 2^64 and 2^63 are the doubles that UINT64_MAX and INT64_MAX round to. */
+    for (const Case &c : {Case{SAMPLEFORMAT_UINT, 4294967296.0, 5000000000.0},
+                          Case{SAMPLEFORMAT_INT, -5000000000.0, 3000000000.0},
+                          Case{SAMPLEFORMAT_UINT, 0.0, 18446744073709551616.0},
+                          Case{SAMPLEFORMAT_INT, -9223372036854775808.0,
+                               9223372036854775808.0}})
+    {
+        SCOPED_TRACE(c.format);
+        const Layout int64 = {4, 2, 64, 1, PHOTOMETRIC_MINISBLACK, c.format};
+        roundTrip(
+            int64,
+            [&c](TIFF *tif)
+            {
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SMINSAMPLEVALUE, c.min), 1);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SMAXSAMPLEVALUE, c.max), 1);
+            },
+            [&c](TIFF *tif)
+            {
+                double lo = kPoisonDouble;
+                double hi = kPoisonDouble;
+                ASSERT_EQ(TIFFGetField(tif, TIFFTAG_SMINSAMPLEVALUE, &lo), 1);
+                ASSERT_EQ(TIFFGetField(tif, TIFFTAG_SMAXSAMPLEVALUE, &hi), 1);
+                EXPECT_EQ(lo, c.min);
+                EXPECT_EQ(hi, c.max);
+            });
+    }
+}
+
+/* 32-bit integer samples keep the 32-bit type, and its clamping, which only
+ * the file read back shows. */
+TEST_P(GetSetRoundTrip, Int32SampleValueRangeIsClamped)
+{
+    const Layout uint32 = {
+        4, 2, 32, 1, PHOTOMETRIC_MINISBLACK, SAMPLEFORMAT_UINT};
+    {
+        TiffPtr tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(setImage(tif.get(), uint32));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SMINSAMPLEVALUE, 7.0), 1);
+        ASSERT_EQ(
+            TIFFSetField(tif.get(), TIFFTAG_SMAXSAMPLEVALUE, 5000000000.0), 1);
+        ASSERT_NO_FATAL_FAILURE(writeStrip(tif.get(), uint32));
+    }
+    TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+    ASSERT_NE(tif, nullptr);
+    double lo = kPoisonDouble;
+    double hi = kPoisonDouble;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_SMINSAMPLEVALUE, &lo), 1);
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_SMAXSAMPLEVALUE, &hi), 1);
+    EXPECT_EQ(lo, 7.0);
+    EXPECT_EQ(hi, 4294967295.0);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+/* Wider integer samples have their values written as DOUBLE, but clamped,
+ * and truncated, to the 64-bit range of the sample format as the narrower
+ * types are to theirs, which only the file read back shows.  NaN becomes the
+ * unsigned maximum or the signed minimum. */
+TEST_P(GetSetRoundTrip, WideIntegerSampleValueRangeIsClamped)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double umax = 18446744073709551616.0; /* 2^64 */
+    const double smin = -9223372036854775808.0; /* -2^63 */
+    const double smax = 9223372036854775808.0;  /* 2^63 */
+    struct Case
+    {
+        uint16_t format;
+        double min;
+        double max;
+        double wantMin;
+        double wantMax;
+    };
+    for (const Case &c : {Case{SAMPLEFORMAT_UINT, -1.0, 1e30, 0.0, umax},
+                          Case{SAMPLEFORMAT_UINT, 2.5, nan, 2.0, umax},
+                          Case{SAMPLEFORMAT_INT, -1e30, 1e30, smin, smax},
+                          Case{SAMPLEFORMAT_INT, nan, -4.5, smin, -4.0}})
+    {
+        SCOPED_TRACE(::testing::Message()
+                     << c.format << ' ' << c.min << ' ' << c.max);
+        const Layout int64 = {4, 2, 64, 1, PHOTOMETRIC_MINISBLACK, c.format};
+        {
+            TiffPtr tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(setImage(tif.get(), int64));
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SMINSAMPLEVALUE, c.min),
+                      1);
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SMAXSAMPLEVALUE, c.max),
+                      1);
+            ASSERT_NO_FATAL_FAILURE(writeStrip(tif.get(), int64));
+        }
+        TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        double lo = kPoisonDouble;
+        double hi = kPoisonDouble;
+        ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_SMINSAMPLEVALUE, &lo), 1);
+        ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_SMAXSAMPLEVALUE, &hi), 1);
+        EXPECT_EQ(lo, c.wantMin);
+        EXPECT_EQ(hi, c.wantMax);
+    }
+    EXPECT_TRUE(cap_.errors().empty());
 }
 
 TEST_P(GetSetRoundTrip, VaListSetAndGet)
