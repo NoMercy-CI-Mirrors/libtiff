@@ -286,6 +286,118 @@ static void *limitMalloc(tmsize_t s)
     return _TIFFmalloc(s);
 }
 
+/*
+ * Set TransferFunction or ColorMap, which TIFFSetField() takes as one or three
+ * curves of 2**BitsPerSample values each.  @p args holds the count and then
+ * the values, and @p nargs is the number of arguments it holds before the
+ * file name.  ColorMap takes three curves, red, green and blue.
+ * TransferFunction takes three curves when there is more than one colour
+ * sample, as libtiff reads them, or else one; one curve given for three
+ * applies to all of them.  On success, store the number of arguments used in
+ * @p used and return 1; otherwise report it and return 0.
+ */
+static int SetCurveField(TIFF *tiff, const TIFFField *fip, char *const *args,
+                         int nargs, int *used)
+{
+    const char *name = TIFFFieldName(fip);
+    const int transfer = TIFFFieldTag(fip) == TIFFTAG_TRANSFERFUNCTION;
+    uint16_t bps = 0;
+    uint32_t n;
+    uint32_t curves = 3;
+    uint32_t count;
+    uint32_t i;
+    tmsize_t size;
+    uint16_t *values;
+    size_t step;
+    int ret;
+
+    if (!TIFFGetFieldDefaulted(tiff, TIFFTAG_BITSPERSAMPLE, &bps) || bps > 16)
+    {
+        fprintf(stderr, "%s needs BitsPerSample of 16 or less\n", name);
+        return 0;
+    }
+    n = 1U << bps;
+    if (transfer)
+    {
+        uint16_t spp = 1;
+        uint16_t extra = 0;
+        const uint16_t *extra_types = NULL;
+        if (!TIFFGetFieldDefaulted(tiff, TIFFTAG_SAMPLESPERPIXEL, &spp) ||
+            !TIFFGetFieldDefaulted(tiff, TIFFTAG_EXTRASAMPLES, &extra,
+                                   &extra_types))
+        {
+            fprintf(stderr, "Failed to set %s\n", name);
+            return 0;
+        }
+        /* The rule of setTransferFunction() in libtiff. */
+        curves = spp - extra > 1 ? 3 : 1;
+    }
+
+    if (!TIFFToolsParseUInt32(args[0], NULL, 0, 3U << 16, &count))
+    {
+        fprintf(stderr, "Invalid count %s for %s tag\n", args[0], name);
+        return 0;
+    }
+    if (count != curves * n && !(transfer && count == n))
+    {
+        if (transfer && curves > 1)
+        {
+            fprintf(stderr,
+                    "Expected %" PRIu32 " or %" PRIu32
+                    " values for %s tag, got %" PRIu32 "\n",
+                    curves * n, n, name, count);
+        }
+        else
+        {
+            fprintf(stderr,
+                    "Expected %" PRIu32 " values for %s tag, got %" PRIu32 "\n",
+                    curves * n, name, count);
+        }
+        return 0;
+    }
+    /* The values come before the file name. */
+    if (count > (uint32_t)(nargs - 1))
+    {
+        fprintf(stderr,
+                "Number of tag values is not enough. "
+                "Expected %" PRIu32 " values for %s tag, got %d\n",
+                count, name, nargs - 1);
+        return 0;
+    }
+
+    size = _TIFFMultiplySSize(NULL, (tmsize_t)count, (tmsize_t)sizeof(*values),
+                              "curve size");
+    values = size ? (uint16_t *)limitMalloc(size) : NULL;
+    if (values == NULL)
+    {
+        fprintf(stderr, "No space for %s tag\n", name);
+        return 0;
+    }
+    for (i = 0; i < count; i++)
+    {
+        TagValue v;
+        if (!ParseTagValue(args[1 + i], fip, &v))
+        {
+            _TIFFfree(values);
+            return 0;
+        }
+        values[i] = (uint16_t)v.u;
+    }
+
+    /* Each curve, or the one curve for all. */
+    step = count == n ? 0 : n;
+    ret = TIFFSetField(tiff, TIFFFieldTag(fip), values, values + step,
+                       values + 2 * step);
+    _TIFFfree(values);
+    if (ret != 1)
+    {
+        fprintf(stderr, "Failed to set %s\n", name);
+        return 0;
+    }
+    *used = 1 + (int)count;
+    return 1;
+}
+
 int main(int argc, char *argv[])
 {
     /* On an error, tiffset exits without closing the file, as closing
@@ -409,6 +521,28 @@ int main(int argc, char *argv[])
                         return EXIT_FAILURE;
                     }
                 }
+            }
+            else if (TIFFFieldTag(fip) == TIFFTAG_TRANSFERFUNCTION ||
+                     TIFFFieldTag(fip) == TIFFTAG_COLORMAP)
+            {
+                int used = 0;
+                if (!SetCurveField(tiff, fip, argv + arg_index,
+                                   argc - 1 - arg_index, &used))
+                {
+                    return EXIT_FAILURE;
+                }
+                /* Leave arg_index at the last value, which the loop steps
+                 * past. */
+                arg_index += used - 1;
+            }
+            else if (TIFFFieldWriteCount(fip) == TIFF_VARIABLE &&
+                     !TIFFFieldPassCount(fip) && !IsSingleValueField(fip))
+            {
+                /* TIFFSetField() takes neither a count nor a single value
+                 * for these, and tiffset does not know what it does take
+                 * (GrayResponseCurve, StripOffsets, ...). */
+                fprintf(stderr, "tiffset cannot set %s\n", TIFFFieldName(fip));
+                return EXIT_FAILURE;
             }
             else if (TIFFFieldWriteCount(fip) > 0 ||
                      TIFFFieldWriteCount(fip) == TIFF_VARIABLE)
@@ -612,6 +746,10 @@ int main(int argc, char *argv[])
                     }
                     else
                     {
+                        /* An array of a fixed count, such as
+                         * ReferenceBlackWhite or WhitePoint: variable
+                         * counts without a count argument are refused
+                         * above. */
                         ret = TIFFSetField(tiff, TIFFFieldTag(fip), array);
                     }
 

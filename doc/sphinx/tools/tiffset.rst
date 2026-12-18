@@ -45,6 +45,16 @@ Options
   largest sample, or a rounded ``SMinSampleValue`` above the smallest: give
   a bound that is a double, rounded outwards.
 
+  ``TransferFunction`` and ``ColorMap`` take a count and then
+  ``2**BitsPerSample`` values for each curve, so they can only be set
+  for images of 16 bits per sample or less.  ``ColorMap`` takes three
+  curves: red, then green, then blue.  ``TransferFunction`` takes one curve,
+  or three for an image with more than one colour sample (not counting
+  extra samples such as alpha); a single curve given for three applies to
+  all of them.  Other tags whose number of values varies, but which the
+  library sets without a count, such as ``GrayResponseCurve``, cannot be
+  set.
+
 .. option:: -sd diroffset
 
   Change the current directory by offset.

@@ -826,6 +826,12 @@ Bug fixes:
   was ignored and written as 0, and do not take the file name as a tag value
   (:issue:`879`, :issue:`1150`)
 
+* tiffset: pass TransferFunction and ColorMap values as the curves libtiff
+  reads, checking their number against BitsPerSample, instead of reading past
+  the values given; refuse other tags of a variable number of values that are
+  set without a count, such as GrayResponseCurve, instead of passing them an
+  array libtiff may read as something else (:issue:`1150`)
+
 * tiffgt: check the TIFFReadDirectory() return value (:issue:`883`)
 
 * tiffinfo: describe the -<number> and -o options in the usage text as
