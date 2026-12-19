@@ -844,6 +844,11 @@ Bug fixes:
 * tif_lerc: read integer LERC blobs that carry a validity mask; invalid
   samples read as 0 (:issue:`1219`)
 
+* tif_lerc: with liblerc 4.0 or later, read LERC blobs that use a noData value
+  for pixels valid in some samples only. Floating-point noData samples read as
+  NaN; integer ones keep the noData value, unlike samples a validity mask marks
+  invalid, which read as 0 (:issue:`1219`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

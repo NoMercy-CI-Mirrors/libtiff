@@ -822,6 +822,93 @@ static void LERCApplyMasks(TIFF *tif, uint8_t *buf, const uint8_t *masks,
     }
 }
 
+#if LERC_AT_LEAST_VERSION(4, 0, 0)
+/**
+ * @brief Set floating samples holding their band's noData value to NaN.
+ * @ingroup libtiff_private_lerc
+ *
+ * Sample j of each pixel belongs to band j when the blob held one band
+ * per sample, and to band 0 otherwise. A floating sample whose bits equal
+ * those of its band's noData value, converted to the sample type, becomes
+ * the quiet NaN 0x7fc00000 (or its double value), as for a sample a mask
+ * marks invalid. Integer samples keep the noData value, the writer's own
+ * marker. No allocation, I/O, diagnostics or ownership transfer.
+ *
+ * @param[in] tif Non-NULL live LERC handle; only its SampleFormat and
+ * BitsPerSample are read.
+ * @param[in,out] buf Borrowed pixel-interleaved samples, npix * nsamples
+ * of them, aligned for the sample type.
+ * @param[in] npix Pixels.
+ * @param[in] nsamples Samples per pixel in buf.
+ * @param[in] nbands Bands of the blob: 1, or nsamples.
+ * @param[in] used Borrowed nbands flags: nonzero when the band has a
+ * noData value.
+ * @param[in] values Borrowed nbands noData values.
+ */
+static void LERCApplyNoData(TIFF *tif, uint8_t *buf, unsigned npix,
+                            unsigned nsamples, unsigned nbands,
+                            const uint8_t *used, const double *values)
+{
+    const TIFFDirectory *td = &tif->tif_dir;
+#if WORDS_BIGENDIAN
+    const unsigned char nan_bytes[] = {0x7f, 0xc0, 0, 0};
+#else
+    const unsigned char nan_bytes[] = {0, 0, 0xc0, 0x7f};
+#endif
+    float nan_float32;
+    memcpy(&nan_float32, nan_bytes, 4);
+    const double nan_float64 = (double)nan_float32;
+
+    if (td->td_sampleformat != SAMPLEFORMAT_IEEEFP)
+    {
+        return;
+    }
+    for (unsigned j = 0; j < nsamples; j++)
+    {
+        const unsigned band = nbands > 1 ? j : 0;
+        if (!used[band])
+        {
+            continue;
+        }
+        /* Compare bit patterns: the value was stored exactly. */
+        if (td->td_bitspersample == 32)
+        {
+            const float nodata = (float)values[band];
+            uint32_t nodata_bits;
+            memcpy(&nodata_bits, &nodata, sizeof(nodata_bits));
+            for (unsigned i = 0; i < npix; i++)
+            {
+                float *v =
+                    &TIFF_ALIGNED_CAST(float *, buf)[(size_t)i * nsamples + j];
+                uint32_t bits;
+                memcpy(&bits, v, sizeof(bits));
+                if (bits == nodata_bits)
+                {
+                    *v = nan_float32;
+                }
+            }
+        }
+        else
+        {
+            const double nodata = values[band];
+            uint64_t nodata_bits;
+            memcpy(&nodata_bits, &nodata, sizeof(nodata_bits));
+            for (unsigned i = 0; i < npix; i++)
+            {
+                double *v =
+                    &TIFF_ALIGNED_CAST(double *, buf)[(size_t)i * nsamples + j];
+                uint64_t bits;
+                memcpy(&bits, v, sizeof(bits));
+                if (bits == nodata_bits)
+                {
+                    *v = nan_float64;
+                }
+            }
+        }
+    }
+}
+#endif
+
 /*
  * Setup state for decoding a strip.
  */
@@ -861,7 +948,8 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     TIFFDirectory *td = &tif->tif_dir;
     LERCState *sp = LERCDecoderState(tif);
     int lerc_data_type;
-    unsigned int infoArray[9];
+    /* liblerc fills as many entries as it knows: 9 for 3.x, 11 for 4.x. */
+    unsigned int infoArray[11] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     uint8_t *lerc_data = tif->tif_rawcp;
     unsigned int lerc_data_size = (unsigned int)tif->tif_rawcc;
 
@@ -1066,7 +1154,7 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     }
 
     lerc_ret =
-        lerc_getBlobInfo(lerc_data, lerc_data_size, infoArray, NULL, 9, 0);
+        lerc_getBlobInfo(lerc_data, lerc_data_size, infoArray, NULL, 11, 0);
     if (lerc_ret != 0)
     {
         TIFFErrorExtR(tif, module, "lerc_getBlobInfo() failed");
@@ -1075,7 +1163,8 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
 
     /* Info returned in infoArray is { version, dataType, nDim/nDepth, nCols,
         nRows, nBands, nValidPixels, blobSize,
-        and starting with liblerc 3.0 nMasks } */
+        and starting with liblerc 3.0 nMasks,
+        and starting with liblerc 4.0 nDepth, nUsesNoDataValue } */
     /* liblerc decodes every version it knows, and fails on the others,
      * so a version other than the one LercParameters records is only
      * worth noting, once per directory, when it is newer. */
@@ -1245,17 +1334,63 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
         decode_buffer = sp->uncompressed_buffer_multiband;
     }
 
-    lerc_ret = lerc_decode(lerc_data, lerc_data_size,
-#if LERC_AT_LEAST_VERSION(3, 0, 0)
-                           (int)nRequestedMasks,
+#if !LERC_AT_LEAST_VERSION(4, 0, 0)
+    /* Only liblerc 4.0 and later report noData values, and decode them
+     * with lerc_decode_4D(): libtiff built against an older liblerc can
+     * still run with a newer one, which fills this entry. */
+    if (infoArray[10] != 0)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LERC blob uses noData values, which need libtiff "
+                      "built with liblerc 4.0 or later");
+        return 0;
+    }
 #endif
-                           nRequestedMasks > 0 ? sp->mask_buffer : NULL,
-                           (int)nFoundDims, (int)sp->segment_width,
-                           (int)sp->segment_height, (int)nFoundBands,
-                           (unsigned int)lerc_data_type, decode_buffer);
+
+#if LERC_AT_LEAST_VERSION(4, 0, 0)
+    /* A blob with a noData value, used for pixels valid in some of their
+     * samples only, needs lerc_decode_4D(), which reports the value of
+     * each band. */
+    uint8_t *nodata_used = NULL;
+    double *nodata_values = NULL;
+    if (infoArray[10] != 0)
+    {
+        nodata_used = (uint8_t *)_TIFFmallocExt(tif, (tmsize_t)nFoundBands);
+        nodata_values = (double *)_TIFFCheckMalloc(
+            tif, (tmsize_t)nFoundBands, (tmsize_t)sizeof(double), module);
+        if (nodata_used == NULL || nodata_values == NULL)
+        {
+            TIFFErrorExtR(tif, module, "Cannot allocate buffer");
+            _TIFFfreeExt(tif, nodata_used);
+            _TIFFfreeExt(tif, nodata_values);
+            return 0;
+        }
+        lerc_ret = lerc_decode_4D(
+            lerc_data, lerc_data_size, (int)nRequestedMasks,
+            nRequestedMasks > 0 ? sp->mask_buffer : NULL, (int)nFoundDims,
+            (int)sp->segment_width, (int)sp->segment_height, (int)nFoundBands,
+            (unsigned int)lerc_data_type, decode_buffer, nodata_used,
+            nodata_values);
+    }
+    else
+#endif
+    {
+        lerc_ret = lerc_decode(lerc_data, lerc_data_size,
+#if LERC_AT_LEAST_VERSION(3, 0, 0)
+                               (int)nRequestedMasks,
+#endif
+                               nRequestedMasks > 0 ? sp->mask_buffer : NULL,
+                               (int)nFoundDims, (int)sp->segment_width,
+                               (int)sp->segment_height, (int)nFoundBands,
+                               (unsigned int)lerc_data_type, decode_buffer);
+    }
     if (lerc_ret != 0)
     {
         TIFFErrorExtR(tif, module, "lerc_decode() failed");
+#if LERC_AT_LEAST_VERSION(4, 0, 0)
+        _TIFFfreeExt(tif, nodata_used);
+        _TIFFfreeExt(tif, nodata_values);
+#endif
         return 0;
     }
 
@@ -1301,6 +1436,16 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
         LERCApplyMasks(tif, sp->uncompressed_buffer, sp->mask_buffer,
                        nRequestedMasks, nb_pixels, nsamples);
     }
+
+#if LERC_AT_LEAST_VERSION(4, 0, 0)
+    if (nodata_used != NULL)
+    {
+        LERCApplyNoData(tif, sp->uncompressed_buffer, nb_pixels, nsamples,
+                        nFoundBands, nodata_used, nodata_values);
+        _TIFFfreeExt(tif, nodata_used);
+        _TIFFfreeExt(tif, nodata_values);
+    }
+#endif
 
     return 1;
 }

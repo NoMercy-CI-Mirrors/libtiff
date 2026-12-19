@@ -3111,3 +3111,70 @@ TEST_F(Lerc, Uint8BlobWithMaskIsRead)
     }
     EXPECT_TRUE(capture.errors().empty());
 }
+
+namespace
+{
+
+/*
+ * kFloatNoDataBlob: float, 3x2, nDepth 3, value index, with the noData
+ * value -9999 in sample 1 of pixel 1 (index 4), so that the pixel is valid
+ * in some samples only.  liblerc 4.3.1 writes it as Lerc2 v6:
+ *   lerc_encode_4D(data, 6, 3, 3, 2, 1, 0, NULL, 0.0, ..., &usesNoData,
+ *                  &noData) with usesNoData 1 and noData -9999.
+ */
+const uint8_t kFloatNoDataBlob[] = {
+    0x4C, 0x65, 0x72, 0x63, 0x32, 0x20, 0x06, 0x00, 0x00, 0x00, 0xEF, 0x4A,
+    0x63, 0x6C, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x03, 0x00,
+    0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x8E, 0x00,
+    0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0x3F, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x31, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00,
+    0x00, 0x00, 0x80, 0x87, 0xC3, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00,
+    0x70, 0x41, 0x00, 0x00, 0x80, 0x41, 0x00, 0x00, 0x88, 0x41, 0x00, 0x81,
+    0x00, 0x84, 0x06, 0x30, 0x96, 0xFC, 0x41, 0xFE, 0xFF, 0x85, 0x06, 0x03,
+    0x24, 0xF6, 0x24, 0x81, 0x02, 0x84, 0x06, 0x30, 0x96, 0xFC,
+};
+
+} // namespace
+
+/*
+ * #1219: a blob that uses a noData value, for a pixel valid in some of
+ * its samples only, needs lerc_decode_4D(); lerc_decode() fails on it.
+ * The noData samples of floating-point data read as NaN.  liblerc older
+ * than 4.0 cannot read the blob at all.
+ */
+TEST_F(Lerc, FloatBlobWithNoDataValueIsRead)
+{
+    MemoryTiff mem;
+    buildBlobFile(mem, kFloatNoDataBlob, sizeof(kFloatNoDataBlob), 3, 2, 3, 32,
+                  SAMPLEFORMAT_IEEEFP, PHOTOMETRIC_RGB);
+    ErrorCapture capture;
+    const std::vector<float> out = readFirstStrile<float>(mem, capture);
+    if (out.empty() &&
+        std::any_of(capture.errors().begin(), capture.errors().end(),
+                    [](const std::string &e)
+                    {
+                        return isDiag(e, "LERCPreDecode",
+                                      {"lerc_getBlobInfo() failed"}) ||
+                               isDiag(e, "LERCPreDecode",
+                                      {"liblerc 4.0 or later"});
+                    }))
+    {
+        GTEST_SKIP() << "liblerc older than 4.0";
+    }
+    ASSERT_EQ(out.size(), 18u);
+    for (size_t i = 0; i < 18; i++)
+    {
+        if (i == 4)
+        {
+            EXPECT_TRUE(std::isnan(out[i]));
+        }
+        else
+        {
+            EXPECT_EQ(out[i], static_cast<float>(i)) << i;
+        }
+    }
+    EXPECT_TRUE(capture.errors().empty());
+}
