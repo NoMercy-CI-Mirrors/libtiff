@@ -928,6 +928,40 @@ static int JPEG2000Decode(TIFF *tif, uint8_t *buffer, tmsize_t count,
     return 1;
 }
 
+/** @brief Copy one scanline from the current strip.
+ *  @ingroup libtiff_private_jpeg2000
+ *
+ *  TIFFReadScanline() asks for td_scanlinesize bytes. For subsampled YCbCr,
+ *  that is a 1/row_block share of a row of data units, rounded down, so
+ *  sequential reads would drift from the rows that JPEG2000SeekRows()
+ *  finds unless the shares add up to whole rows of data units. Scanline
+ *  reads are refused otherwise, as scanline writes are by JPEG2000Encode().
+ *
+ *  @param[in,out] tif TIFF handle.
+ *  @param[out] buffer Destination for decoded bytes.
+ *  @param[in] count Number of bytes requested.
+ *  @param[in] sample Plane index, unused.
+ *  @return 1 on success or 0 on failure.
+ */
+static int JPEG2000DecodeRow(TIFF *tif, uint8_t *buffer, tmsize_t count,
+                             uint16_t sample)
+{
+    const TIFFDirectory *td = &tif->tif_dir;
+    const JPEG2000State *state = (const JPEG2000State *)tif->tif_data;
+    if (state->row_block > 1 &&
+        td->td_scanlinesize * state->row_block != state->block_row_size)
+    {
+        TIFFErrorExtR(tif, jpeg2000_module,
+                      "JPEG 2000 YCbCr with subsampling %u,%u cannot be read "
+                      "by scanline: a row of data units is not a whole "
+                      "number of scanlines",
+                      (unsigned)td->td_ycbcrsubsampling[0],
+                      (unsigned)td->td_ycbcrsubsampling[1]);
+        return 0;
+    }
+    return JPEG2000Decode(tif, buffer, count, sample);
+}
+
 /** @brief Move the scanline cursor forward to a row of the decoded strip.
  *  @ingroup libtiff_private_jpeg2000
  *
@@ -1062,6 +1096,21 @@ static int JPEG2000Encode(TIFF *tif, uint8_t *buffer, tmsize_t count,
                       "written by scanline: a row of data units is not a "
                       "whole number of scanlines",
                       (unsigned)layout.sub_x, (unsigned)layout.sub_y);
+        return 0;
+    }
+    /* Nor is a strip whose rows end part way through a row of data units:
+     * its scanlines supply only a share of that last row. Refuse its first
+     * row, rather than failing when the strip is flushed. */
+    if ((tif->tif_flags & TIFF_SCANLINESTRIP) &&
+        layout.mode == JPEG2000_YCBCR_PACKED &&
+        layout.height % layout.sub_y != 0)
+    {
+        TIFFErrorExtR(tif, jpeg2000_module,
+                      "JPEG 2000 YCbCr with subsampling %u,%u cannot be "
+                      "written by scanline: the strip's row count, %u, is "
+                      "not a multiple of %u",
+                      (unsigned)layout.sub_x, (unsigned)layout.sub_y,
+                      (unsigned)layout.height, (unsigned)layout.sub_y);
         return 0;
     }
 
@@ -1428,7 +1477,7 @@ int TIFFInitJPEG2000(TIFF *tif, int scheme)
         tif->tif_seek = JPEG2000SeekRows;
     }
     tif->tif_predecode = JPEG2000PreDecode;
-    tif->tif_decoderow = JPEG2000Decode;
+    tif->tif_decoderow = JPEG2000DecodeRow;
     tif->tif_decodestrip = JPEG2000Decode;
     tif->tif_decodetile = JPEG2000Decode;
     tif->tif_cleanup = JPEG2000Cleanup;

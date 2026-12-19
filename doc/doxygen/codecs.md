@@ -69,14 +69,20 @@ allocations independently of libtiff's allocation limits.
 YCbCr under 34712 needs three unsigned contiguous 8- or 16-bit samples and
 YCbCrSubSampling factors of 1, 2 or 4. The codestream holds luma at full
 resolution and Cb and Cr with `dx` and `dy` equal to the horizontal and
-vertical factors, starting at the image origin, without a component
-transform. The strile holds the packed TIFF data units, as an uncompressed
-YCbCr strile does. The codec does not convert colour:
-TIFFReadRGBAImage() converts YCbCr to RGB. The decoder replicates the
-nearest luma sample into the padding of edge data units. A scanline read
-can skip only to the first scanline of a row of data units. Scanlines are
-written, as for the other codecs, in TIFFScanlineSize() shares of a row of
-data units, and are refused when those shares do not add up to the row.
+vertical factors, starting at the image origin, without a component transform.
+The strile holds the packed TIFF data units, as an uncompressed YCbCr strile
+does. The codec does not convert colour. TIFFReadRGBAImage() converts 8-bit
+YCbCr with subsampling 1,1, 1,2, 2,1, 2,2, 4,1, 4,2 or 4,4 to RGB; other
+layouts decode only to packed YCbCr, and the caller converts them. The decoder
+replicates the nearest luma sample into the padding of edge data units.
+Scanlines are read and written, as for the other codecs, in TIFFScanlineSize()
+shares of a row of data units, and are refused when those shares do not add up
+to the row: with 8-bit samples, a vertical factor of 4 and an odd number of
+data units across. A scanline read can skip only to the first scanline of a row
+of data units. Writing a strip by scanline is refused from its first row when
+its row count is not a multiple of the vertical factor, since its scanlines
+cannot supply the whole of its last row of data units; such a strip must be
+written whole.
 
 The same codec handles the Leica Aperio values, COMPRESSION_APERIO_JP2000_MIL
 (33003) and COMPRESSION_APERIO_JP2000_KAKADU (33005). They name the encoder

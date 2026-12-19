@@ -1433,6 +1433,83 @@ TEST_F(Jpeg2000, YCbCrWriteRefusesUnsupportedLayouts)
     }
 }
 
+/* A strip whose row count is not a multiple of the vertical subsampling
+ * factor cannot be completed by scanlines, which supply only a share of its
+ * last row of data units. The write of its first row is refused, before any
+ * of the strip is accepted, rather than the flush failing. */
+TEST_F(Jpeg2000, YCbCrScanlineWriteRefusesPartialBlockRowStrip)
+{
+    struct Case
+    {
+        uint32_t height;
+        uint32_t rowsPerStrip;
+        uint32_t refusedRow;
+    };
+    /* 9 rows in 8-row strips leave a final 1-row strip; 3-row strips are
+     * never whole rows of 2-row data units. */
+    for (const Case c : {Case{9, 8, 8}, Case{6, 3, 0}})
+    {
+        SCOPED_TRACE(testing::Message() << c.height << " rows, "
+                                        << c.rowsPerStrip << " per strip");
+        MemoryTiff mem;
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(
+            setYCbCrFields(tif.get(), 16, c.height, 8, 2, 2));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, c.rowsPerStrip),
+                  1);
+        const tmsize_t scanline = TIFFScanlineSize(tif.get());
+        ASSERT_EQ(scanline, 24);
+        std::vector<uint8_t> row(static_cast<size_t>(scanline));
+        for (uint32_t y = 0; y < c.refusedRow; ++y)
+        {
+            ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), y, 0), 1) << y;
+        }
+        EXPECT_EQ(TIFFWriteScanline(tif.get(), row.data(), c.refusedRow, 0),
+                  -1);
+        EXPECT_TRUE(diag.errorsContain("not a multiple of 2"));
+    }
+}
+
+/* With 4 x 4 subsampling, a 12-pixel row of data units is 54 bytes, which
+ * the core truncates to 13-byte scanlines: four of them are not a row of
+ * data units, so sequential reads would drift from where a seek lands.
+ * Scanline reads are refused, as scanline writes are; whole strips still
+ * decode. */
+TEST_F(Jpeg2000, YCbCrScanlineReadRefusedWhenScanlinesDoNotAddUp)
+{
+    const std::vector<uint8_t> data = packYCbCr(12, 8, 4, 4, 8, -1);
+    MemoryTiff mem;
+    {
+        TiffPtr tif(mem.open("wl"), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif.get(), 12, 8, 8, 4, 4));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 8), 1);
+        ASSERT_EQ(TIFFStripSize(tif.get()), 108);
+        ASSERT_EQ(TIFFScanlineSize(tif.get()), 13);
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0,
+                                        const_cast<uint8_t *>(data.data()),
+                                        static_cast<tmsize_t>(data.size())),
+                  static_cast<tmsize_t>(data.size()));
+    }
+    for (const uint32_t row : {0U, 4U})
+    {
+        SCOPED_TRACE(row);
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("r", diag.options()), TIFFClose);
+        ASSERT_NE(tif, nullptr);
+        std::array<uint8_t, 13> line{};
+        EXPECT_EQ(TIFFReadScanline(tif.get(), line.data(), row, 0), -1);
+        EXPECT_TRUE(diag.errorsContain("cannot be read by scanline"));
+    }
+    TiffPtr tif(mem.open("r"), TIFFClose);
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> strip(data.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, strip.data(),
+                                   static_cast<tmsize_t>(strip.size())),
+              static_cast<tmsize_t>(strip.size()));
+    EXPECT_EQ(strip, data);
+}
+
 /* Encode width x height packed YCbCr, with replicated padding, as one 34712
  * strip and return its raw codestream. */
 void encodeYCbCr(uint32_t width, uint32_t height, uint16_t subX, uint16_t subY,
