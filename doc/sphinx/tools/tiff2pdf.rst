@@ -59,9 +59,10 @@ whole subsampling blocks.  Those whose samples cannot be used as they are
 subsampling, or YCbCrCoefficients or ReferenceBlackWhite other than
 JFIF's, which DCTDecode assumes) are converted to RGB first, and keep
 their chroma subsampling unless libjpeg cannot encode it (4x4 is encoded
-2x2).  The RGB conversion of JPEG-compressed data, which is not passed
-through with :option:`-n`, ignores YCbCrCoefficients and
-ReferenceBlackWhite (:issue:`1225`).
+2x2).  JPEG-compressed YCbCr data that is passed through is interpreted by
+DCTDecode, which ignores YCbCrCoefficients and ReferenceBlackWhite; with
+:option:`-n` it is decoded, and the tags are applied as
+:doc:`/functions/TIFFRGBAImage` describes.
 
 The default page size upon which the TIFF image is placed is determined by
 the resolution and extent of the image data.  Default values for the TIFF 

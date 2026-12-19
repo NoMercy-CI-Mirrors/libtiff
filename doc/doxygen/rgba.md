@@ -42,8 +42,12 @@ compatibility rejection leaves state untouched, so calling End on arbitrary
 uninitialised state after that rejection is unsafe.
 
 Setup can change JPEG colour mode or SGILog output format pseudo-tags. End
-does not restore them. Transfer operations also change codec progress, cached
-indices, and file position. Failure is not transactional.
+does not restore them. For contiguous JPEG-compressed YCbCr, Begin sets
+JPEGCOLORMODE to RGB, so that libjpeg converts, when YCbCrCoefficients and
+ReferenceBlackWhite are JFIF's (within 0.0005 and 0.5 of them), and to RAW
+otherwise, so that the put routines apply those tags as for other codecs.
+Transfer operations also change codec progress, cached indices, and file
+position. Failure is not transactional.
 
 With stop-on-error disabled, selected decoder failures are tolerated when
 storage exists: conversion can continue with partial or retained decoded bytes

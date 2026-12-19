@@ -731,6 +731,58 @@ void expectYCbCrTags(const std::string &path, uint16_t bps)
     TIFFClose(tif);
 }
 
+/* Decode the strips of the JPEG-compressed YCbCr file @p path with
+ * libjpeg's conversion to RGB (JPEGCOLORMODE_RGB), as tiffcp reads it,
+ * into an image with opaque alpha.  That conversion uses the JFIF
+ * equations and ignores YCbCrCoefficients and ReferenceBlackWhite, which
+ * the RGBA interface applies (#1225). */
+std::optional<DecodedImage> decodeJpegRgb(const std::string &path)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return std::nullopt;
+    }
+    DecodedImage image;
+    if (TIFFIsTiled(tif) ||
+        TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &image.width) != 1 ||
+        TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &image.height) != 1 ||
+        TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB) != 1)
+    {
+        TIFFClose(tif);
+        return std::nullopt;
+    }
+    const size_t count = static_cast<size_t>(image.width) * image.height;
+    std::vector<uint8_t> rgb(count * 3);
+    size_t done = 0;
+    for (uint32_t s = 0; s < TIFFNumberOfStrips(tif); s++)
+    {
+        const tmsize_t n =
+            TIFFReadEncodedStrip(tif, s, rgb.data() + done,
+                                 static_cast<tmsize_t>(rgb.size() - done));
+        if (n <= 0)
+        {
+            TIFFClose(tif);
+            return std::nullopt;
+        }
+        done += static_cast<size_t>(n);
+    }
+    TIFFClose(tif);
+    if (done != rgb.size())
+    {
+        return std::nullopt;
+    }
+    image.pixels.assign(count, 0);
+    for (size_t i = 0; i < count; i++)
+    {
+        image.pixels[i] = static_cast<uint32_t>(rgb[i * 3]) |
+                          (static_cast<uint32_t>(rgb[i * 3 + 1]) << 8) |
+                          (static_cast<uint32_t>(rgb[i * 3 + 2]) << 16) |
+                          0xFF000000U;
+    }
+    return image;
+}
+
 /* Uncompressed (not JPEG) YCbCr input is copied without conversion, so it
  * must stay YCbCr rather than be labelled RGB. */
 TEST(TiffcpConvert, YCbCrCopiedUnconverted)
@@ -788,12 +840,16 @@ TEST(TiffcpConvert, Jpeg8bppYCbCrIsNotConvertedAgain)
     }
     EXPECT_LE(worst, 2);
 
-    /* 8-bit JPEG YCbCr input is converted to RGB, and labelled RGB */
+    /* 8-bit JPEG YCbCr input is converted to RGB, and labelled RGB.  tiffcp
+     * has libjpeg convert it, which ignores the source's Rec. 709
+     * coefficients and ReferenceBlackWhite 16-235, so the output is
+     * compared with that conversion rather than with the RGBA interface,
+     * which applies them (#1225). */
     runTiffcpOk({"-c", "none", jpeg, back});
     EXPECT_EQ(readTag16(back, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_RGB);
     std::string error;
-    std::optional<DecodedImage> jpegImage = decodeRGBA(jpeg, 0, &error);
-    ASSERT_TRUE(jpegImage.has_value()) << error;
+    std::optional<DecodedImage> jpegImage = decodeJpegRgb(jpeg);
+    ASSERT_TRUE(jpegImage.has_value());
     std::optional<DecodedImage> backImage = decodeRGBA(back, 0, &error);
     ASSERT_TRUE(backImage.has_value()) << error;
     EXPECT_TRUE(imagesIdentical(*jpegImage, *backImage));
@@ -856,7 +912,8 @@ TEST(TiffcpConvert, JpegRgbOptionRejectsUnconvertedYCbCr)
 }
 
 /* 8-bit JPEG YCbCr input is converted to RGB when it is read, so the r
- * option still gives RGB JPEG output. */
+ * option still gives RGB JPEG output.  The conversion is libjpeg's, which
+ * ignores the colour tags (see Jpeg8bppYCbCrIsNotConvertedAgain). */
 TEST(TiffcpConvert, JpegRgbOptionConvertsJpegYCbCr)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
@@ -871,8 +928,8 @@ TEST(TiffcpConvert, JpegRgbOptionConvertsJpegYCbCr)
     EXPECT_EQ(readTag16(rgb, TIFFTAG_COMPRESSION), COMPRESSION_JPEG);
     EXPECT_EQ(readTag16(rgb, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_RGB);
     std::string error;
-    std::optional<DecodedImage> jpegImage = decodeRGBA(jpeg, 0, &error);
-    ASSERT_TRUE(jpegImage.has_value()) << error;
+    std::optional<DecodedImage> jpegImage = decodeJpegRgb(jpeg);
+    ASSERT_TRUE(jpegImage.has_value());
     std::optional<DecodedImage> rgbImage = decodeRGBA(rgb, 0, &error);
     ASSERT_TRUE(rgbImage.has_value()) << error;
     EXPECT_TRUE(imagesClose(*jpegImage, *rgbImage, 4));

@@ -723,6 +723,8 @@ The table below summarizes the defined pseudo-tags.
     (convert to/from RGB)
 
   The default value is :c:macro:`JPEGCOLORMODE_RAW`.
+  libjpeg converts with the JFIF equations, so :c:macro:`JPEGCOLORMODE_RGB`
+  ignores the ``YCbCrCoefficients`` and ``ReferenceBlackWhite`` tags.
 
 :c:macro:`TIFFTAG_JPEGTABLESMODE`:
 

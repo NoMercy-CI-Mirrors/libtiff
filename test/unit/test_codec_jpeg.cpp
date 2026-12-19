@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -4224,3 +4225,484 @@ TEST_F(Jpeg, RawTilesPastImageLengthDecode)
     }
     EXPECT_TRUE(capture.errors().empty());
 }
+
+/*
+ * YCbCr colour tags of JPEG-compressed data through the RGBA interface
+ * (#1225).
+ *
+ * The RGBA interface left the colour conversion of contiguous JPEG data to
+ * libjpeg (JPEGCOLORMODE_RGB), which uses the JFIF equations and so ignores
+ * ReferenceBlackWhite and YCbCrCoefficients.  Each test writes the same
+ * packed samples and tags twice, as JPEG and as LZW, whose RGBA rendering
+ * applies the tags, and compares the two RGBA rasters.  The reference is
+ * the LZW twin rather than levels computed by hand, as both go through the
+ * same conversion (TIFFYCbCrToRGBInit() truncates its scaled codes, so Y =
+ * 80 with luma ReferenceBlackWhite 64-196 gives 30, not 30.9).  JPEG at
+ * quality 100 changes the samples of these images by at most one level,
+ * which gives the RGB at most kJpegTwinTolerance.
+ */
+namespace
+{
+
+constexpr int kJpegTwinTolerance = 2;
+
+/* Luma ReferenceBlackWhite 64-196, so that Y = 80 is RGB 30, not 80. */
+constexpr float kStudioRefBlackWhite[6] = {64.0F,  196.0F, 128.0F,
+                                           255.0F, 128.0F, 255.0F};
+
+/* The Rec. 709 luma coefficients. */
+constexpr float kRec709Coefficients[3] = {0.2125F, 0.7154F, 0.0721F};
+
+/* JPEG and LZW both configured. */
+class JpegRgba : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        if (!TIFFIsCODECConfigured(COMPRESSION_JPEG) ||
+            !TIFFIsCODECConfigured(COMPRESSION_LZW))
+        {
+            GTEST_SKIP() << "JPEG or LZW codec not configured";
+        }
+    }
+};
+
+/* The name of a layout, such as Tiles_40x33_22 for 2x2 subsampling. */
+std::string layoutName(const PackedLayout &layout)
+{
+    return std::string(layout.name) + "_" + std::to_string(layout.width) + "x" +
+           std::to_string(layout.length) + "_" + std::to_string(layout.hs) +
+           std::to_string(layout.vs);
+}
+
+/* Name the layout in the failure messages of the parameterised tests. */
+void PrintTo(const PackedLayout &layout, std::ostream *os)
+{
+    *os << layoutName(layout);
+}
+
+/* An RGBA raster of an image, top-left first, as TIFFGetR() and friends
+ * take it apart. */
+struct RgbaRaster
+{
+    uint32_t width = 0;
+    uint32_t length = 0;
+    std::vector<uint32_t> pixels;
+};
+
+/* Read @p mem with TIFFReadRGBAImageOriented(), top-left first, expecting
+ * no diagnostics. */
+void readRgbaImage(MemoryTiff &mem, RgbaRaster &raster)
+{
+    ErrorCapture capture;
+    TiffPtr tif = adopt(mem.open("r", capture.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_IMAGEWIDTH, &raster.width), 1);
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &raster.length), 1);
+    raster.pixels.assign(static_cast<size_t>(raster.width) * raster.length, 0);
+    ASSERT_EQ(TIFFReadRGBAImageOriented(tif.get(), raster.width, raster.length,
+                                        raster.pixels.data(),
+                                        ORIENTATION_TOPLEFT, 1),
+              1);
+    EXPECT_TRUE(capture.errors().empty());
+}
+
+/* Read @p mem with TIFFReadRGBAStrip() or TIFFReadRGBATile(), one strip or
+ * tile at a time, into one raster, top-left first, expecting no
+ * diagnostics.  Both return their rows bottom-up. */
+void readRgbaByStrile(MemoryTiff &mem, RgbaRaster &raster)
+{
+    ErrorCapture capture;
+    TiffPtr tif = adopt(mem.open("r", capture.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGEWIDTH, &raster.width), 1);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGELENGTH, &raster.length), 1);
+    raster.pixels.assign(static_cast<size_t>(raster.width) * raster.length, 0);
+    uint32_t strileWidth = raster.width;
+    uint32_t strileLength = 0;
+    if (TIFFIsTiled(t))
+    {
+        ASSERT_EQ(TIFFGetField(t, TIFFTAG_TILEWIDTH, &strileWidth), 1);
+        ASSERT_EQ(TIFFGetField(t, TIFFTAG_TILELENGTH, &strileLength), 1);
+    }
+    else
+    {
+        ASSERT_EQ(TIFFGetFieldDefaulted(t, TIFFTAG_ROWSPERSTRIP, &strileLength),
+                  1);
+        strileLength = std::min(strileLength, raster.length);
+    }
+    std::vector<uint32_t> part(static_cast<size_t>(strileWidth) * strileLength);
+    for (uint32_t y0 = 0; y0 < raster.length; y0 += strileLength)
+    {
+        const uint32_t rows = std::min(strileLength, raster.length - y0);
+        for (uint32_t x0 = 0; x0 < raster.width; x0 += strileWidth)
+        {
+            const uint32_t columns = std::min(strileWidth, raster.width - x0);
+            /* a strip raster has as many rows as the strip; a tile raster
+             * always has a whole tile's */
+            uint32_t partRows = rows;
+            if (TIFFIsTiled(t))
+            {
+                ASSERT_EQ(TIFFReadRGBATile(t, x0, y0, part.data()), 1)
+                    << "tile at " << x0 << "," << y0;
+                partRows = strileLength;
+            }
+            else
+            {
+                ASSERT_EQ(TIFFReadRGBAStrip(t, y0, part.data()), 1)
+                    << "strip at row " << y0;
+            }
+            for (uint32_t i = 0; i < rows; i++)
+            {
+                for (uint32_t j = 0; j < columns; j++)
+                {
+                    raster.pixels[static_cast<size_t>(y0 + i) * raster.width +
+                                  x0 + j] =
+                        part[static_cast<size_t>(partRows - 1 - i) *
+                                 strileWidth +
+                             j];
+                }
+            }
+        }
+    }
+    EXPECT_TRUE(capture.errors().empty());
+}
+
+/* Read the strips of @p mem with libjpeg's own conversion
+ * (JPEGCOLORMODE_RGB), into an RGBA raster with opaque alpha, top-left
+ * first. */
+void readJpegRgb(MemoryTiff &mem, RgbaRaster &raster)
+{
+    ErrorCapture capture;
+    TiffPtr tif = adopt(mem.open("r", capture.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_FALSE(TIFFIsTiled(t));
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGEWIDTH, &raster.width), 1);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGELENGTH, &raster.length), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB), 1);
+    const size_t count = static_cast<size_t>(raster.width) * raster.length;
+    std::vector<uint8_t> rgb(count * 3);
+    size_t done = 0;
+    for (uint32_t s = 0; s < TIFFNumberOfStrips(t); s++)
+    {
+        const tmsize_t n = TIFFReadEncodedStrip(
+            t, s, rgb.data() + done, static_cast<tmsize_t>(rgb.size() - done));
+        ASSERT_GT(n, 0) << "strip " << s;
+        done += static_cast<size_t>(n);
+    }
+    ASSERT_EQ(done, rgb.size());
+    raster.pixels.assign(count, 0);
+    for (size_t i = 0; i < count; i++)
+    {
+        raster.pixels[i] = static_cast<uint32_t>(rgb[i * 3]) |
+                           (static_cast<uint32_t>(rgb[i * 3 + 1]) << 8) |
+                           (static_cast<uint32_t>(rgb[i * 3 + 2]) << 16) |
+                           0xFF000000U;
+    }
+    EXPECT_TRUE(capture.errors().empty());
+}
+
+/* Whether every R, G and B of @p actual is within @p tolerance of
+ * @p expected, and every alpha is 255.  The failure names the worst
+ * pixel. */
+::testing::AssertionResult rastersMatch(const RgbaRaster &expected,
+                                        const RgbaRaster &actual, int tolerance)
+{
+    if (expected.width != actual.width || expected.length != actual.length ||
+        expected.pixels.size() != actual.pixels.size())
+    {
+        return ::testing::AssertionFailure()
+               << "geometry " << actual.width << "x" << actual.length
+               << ", expected " << expected.width << "x" << expected.length;
+    }
+    int worst = 0;
+    size_t worstAt = 0;
+    for (size_t i = 0; i < actual.pixels.size(); i++)
+    {
+        const uint32_t e = expected.pixels[i];
+        const uint32_t a = actual.pixels[i];
+        if (TIFFGetA(a) != 255)
+        {
+            return ::testing::AssertionFailure()
+                   << "alpha " << TIFFGetA(a) << " at pixel " << i;
+        }
+        const int d = std::max({std::abs(static_cast<int>(TIFFGetR(e)) -
+                                         static_cast<int>(TIFFGetR(a))),
+                                std::abs(static_cast<int>(TIFFGetG(e)) -
+                                         static_cast<int>(TIFFGetG(a))),
+                                std::abs(static_cast<int>(TIFFGetB(e)) -
+                                         static_cast<int>(TIFFGetB(a)))});
+        if (d > worst)
+        {
+            worst = d;
+            worstAt = i;
+        }
+    }
+    if (worst <= tolerance)
+    {
+        return ::testing::AssertionSuccess();
+    }
+    const uint32_t e = expected.pixels[worstAt];
+    const uint32_t a = actual.pixels[worstAt];
+    return ::testing::AssertionFailure()
+           << "worst difference " << worst << " > " << tolerance << " at ("
+           << worstAt % actual.width << ", " << worstAt / actual.width
+           << "): RGB (" << TIFFGetR(a) << ", " << TIFFGetG(a) << ", "
+           << TIFFGetB(a) << "), expected (" << TIFFGetR(e) << ", "
+           << TIFFGetG(e) << ", " << TIFFGetB(e) << ")";
+}
+
+/* Write @p layout as JPEG and as LZW with the same samples and tags, and
+ * expect the RGBA rasters of the two to match, read whole and, if
+ * @p byStrile, strip by strip or tile by tile. */
+void expectJpegMatchesLzwTwin(const PackedLayout &layout,
+                              const ColourTags &tags,
+                              const YcbcrSamples &samples, bool byStrile)
+{
+    MemoryTiff jpeg;
+    MemoryTiff lzw;
+    ASSERT_NO_FATAL_FAILURE(
+        writePackedYcbcr(jpeg, layout, COMPRESSION_JPEG, tags, samples));
+    ASSERT_NO_FATAL_FAILURE(
+        writePackedYcbcr(lzw, layout, COMPRESSION_LZW, tags, samples));
+    RgbaRaster expected;
+    RgbaRaster actual;
+    ASSERT_NO_FATAL_FAILURE(readRgbaImage(lzw, expected));
+    ASSERT_NO_FATAL_FAILURE(readRgbaImage(jpeg, actual));
+    EXPECT_TRUE(rastersMatch(expected, actual, kJpegTwinTolerance))
+        << "TIFFReadRGBAImageOriented()";
+    if (byStrile)
+    {
+        RgbaRaster pieces;
+        ASSERT_NO_FATAL_FAILURE(readRgbaByStrile(jpeg, pieces));
+        EXPECT_TRUE(rastersMatch(expected, pieces, kJpegTwinTolerance))
+            << (layout.tile != 0 ? "TIFFReadRGBATile()"
+                                 : "TIFFReadRGBAStrip()");
+    }
+}
+
+/* The JPEGCOLORMODE that TIFFRGBAImageBegin() leaves on a handle of
+ * @p mem. */
+int colourModeAfterBegin(MemoryTiff &mem)
+{
+    TiffPtr tif = adopt(mem.open("r"));
+    EXPECT_NE(tif, nullptr);
+    if (tif == nullptr)
+    {
+        return -1;
+    }
+    char emsg[1024] = "";
+    TIFFRGBAImage img = {};
+    if (TIFFRGBAImageBegin(&img, tif.get(), 0, emsg) != 1)
+    {
+        ADD_FAILURE() << "TIFFRGBAImageBegin(): " << emsg;
+        return -1;
+    }
+    int mode = -1;
+    EXPECT_EQ(TIFFGetField(tif.get(), TIFFTAG_JPEGCOLORMODE, &mode), 1);
+    TIFFRGBAImageEnd(&img);
+    return mode;
+}
+
+/* A 32x32 image in one strip at 2x2 subsampling. */
+constexpr PackedLayout kStrip22 = {"Strip22", 32, 32, 2, 2, 0, 0};
+
+} // namespace
+
+/* The issue's case: Y = 80 with luma ReferenceBlackWhite 64-196 is RGB 30
+ * through LZW, and was 80 through JPEG. */
+TEST_F(JpegRgba, ReferenceBlackWhiteIsApplied)
+{
+    expectJpegMatchesLzwTwin(kStrip22, {kStudioRefBlackWhite, nullptr},
+                             {false, 80, 128, 128}, true);
+}
+
+/* Rec. 709 coefficients: (36, 89, 121) through LZW, (41, 92, 119) with
+ * libjpeg's JFIF equations. */
+TEST_F(JpegRgba, YCbCrCoefficientsAreApplied)
+{
+    expectJpegMatchesLzwTwin(kStrip22, {nullptr, kRec709Coefficients},
+                             {false, 80, 150, 100}, true);
+}
+
+/* The TIFF 6.0 default ReferenceBlackWhite, 0-255 for chroma too, is
+ * inappropriate for YCbCr (Technical Note #2), but libtiff applies an
+ * explicit value as it is for the other codecs, and now for JPEG too:
+ * neutral chroma is then strongly tinted, not grey. */
+TEST_F(JpegRgba, LiteralFullRangeReferenceBlackWhiteIsApplied)
+{
+    static const float kFullRange[6] = {0.0F,   255.0F, 0.0F,
+                                        255.0F, 0.0F,   255.0F};
+    expectJpegMatchesLzwTwin(kStrip22, {kFullRange, nullptr},
+                             {false, 80, 128, 128}, false);
+}
+
+/* A 1x16 image is smaller than one 2x2 block across (#1226). */
+TEST_F(JpegRgba, SmallerThanOneBlockAppliesTags)
+{
+    const PackedLayout layout = {"Narrow", 1, 16, 2, 2, 0, 0};
+    expectJpegMatchesLzwTwin(layout, {kStudioRefBlackWhite, nullptr},
+                             {false, 80, 128, 128}, true);
+}
+
+/* Tags that differ from JFIF's by more than the tolerances (0.0005 for the
+ * coefficients, 0.5 for ReferenceBlackWhite) are applied, and the handle
+ * is left in JPEGCOLORMODE_RAW. */
+TEST_F(JpegRgba, TagsJustOutsideTheTolerancesAreApplied)
+{
+    static const float kWhite256[6] = {0.0F,   256.0F, 128.0F,
+                                       255.0F, 128.0F, 255.0F};
+    static const float kRed2996[3] = {0.2996F, 0.587F, 0.114F};
+    for (const ColourTags &tags :
+         {ColourTags{kWhite256, nullptr}, ColourTags{nullptr, kRed2996}})
+    {
+        SCOPED_TRACE(tags.refBlackWhite != nullptr ? "ReferenceBlackWhite"
+                                                   : "YCbCrCoefficients");
+        expectJpegMatchesLzwTwin(kStrip22, tags, kSmoothSamples, false);
+        MemoryTiff jpeg;
+        ASSERT_NO_FATAL_FAILURE(writePackedYcbcr(
+            jpeg, kStrip22, COMPRESSION_JPEG, tags, kSmoothSamples));
+        EXPECT_EQ(colourModeAfterBegin(jpeg), JPEGCOLORMODE_RAW);
+    }
+}
+
+/* Data converted by the RGBA interface itself is read raw, so Begin leaves
+ * the handle in JPEGCOLORMODE_RAW, and End does not restore the mode the
+ * caller had set. */
+TEST_F(JpegRgba, NativeConversionLeavesRawColourMode)
+{
+    MemoryTiff jpeg;
+    ASSERT_NO_FATAL_FAILURE(writePackedYcbcr(jpeg, kStrip22, COMPRESSION_JPEG,
+                                             {kStudioRefBlackWhite, nullptr},
+                                             kSmoothSamples));
+    EXPECT_EQ(colourModeAfterBegin(jpeg), JPEGCOLORMODE_RAW);
+
+    TiffPtr tif = adopt(jpeg.open("r"));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB),
+              1);
+    std::vector<uint32_t> raster(32 * 32);
+    ASSERT_EQ(TIFFReadRGBAImage(tif.get(), 32, 32, raster.data(), 1), 1);
+    int mode = -1;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_JPEGCOLORMODE, &mode), 1);
+    EXPECT_EQ(mode, JPEGCOLORMODE_RAW);
+}
+
+/* Tags equal to JFIF's, or within the tolerances of them, leave the
+ * conversion to libjpeg, whose chroma interpolation is closer on natural
+ * images and which is faster: the RGBA raster is exactly what libjpeg
+ * gives, and Begin leaves the handle in JPEGCOLORMODE_RGB. */
+TEST_F(JpegRgba, JfifTagsUseLibjpeg)
+{
+    static const float kJfifRefBlackWhite[6] = {0.0F,   255.0F, 128.0F,
+                                                255.0F, 128.0F, 255.0F};
+    static const float kWhite2554[6] = {0.0F,   255.4F, 128.0F,
+                                        255.0F, 128.0F, 255.0F};
+    static const float kRed2994[3] = {0.2994F, 0.587F, 0.114F};
+    const struct
+    {
+        const char *name;
+        ColourTags tags;
+    } cases[] = {
+        {"no colour tags", {nullptr, nullptr}},
+        {"explicit JFIF ReferenceBlackWhite", {kJfifRefBlackWhite, nullptr}},
+        {"white 255.4", {kWhite2554, nullptr}},
+        {"red coefficient 0.2994", {nullptr, kRed2994}},
+    };
+    for (const auto &c : cases)
+    {
+        SCOPED_TRACE(c.name);
+        MemoryTiff jpeg;
+        ASSERT_NO_FATAL_FAILURE(writePackedYcbcr(
+            jpeg, kStrip22, COMPRESSION_JPEG, c.tags, kSmoothSamples));
+        RgbaRaster expected;
+        RgbaRaster actual;
+        ASSERT_NO_FATAL_FAILURE(readJpegRgb(jpeg, expected));
+        ASSERT_NO_FATAL_FAILURE(readRgbaImage(jpeg, actual));
+        EXPECT_TRUE(rastersMatch(expected, actual, 0));
+        EXPECT_EQ(colourModeAfterBegin(jpeg), JPEGCOLORMODE_RGB);
+    }
+}
+
+/* 2x4 subsampling is valid JPEG, but Technical Note #2 does not allow
+ * vertical subsampling greater than horizontal, and the RGBA interface has
+ * no routine to convert it: libjpeg still converts it, and the colour tags
+ * are still ignored for it. */
+TEST_F(JpegRgba, UnsupportedSubsamplingKeepsLibjpeg)
+{
+    const PackedLayout layout = {"Strip24", 32, 32, 2, 4, 0, 0};
+    MemoryTiff jpeg;
+    ASSERT_NO_FATAL_FAILURE(writePackedYcbcr(jpeg, layout, COMPRESSION_JPEG,
+                                             {kStudioRefBlackWhite, nullptr},
+                                             kSmoothSamples));
+    RgbaRaster expected;
+    RgbaRaster actual;
+    ASSERT_NO_FATAL_FAILURE(readJpegRgb(jpeg, expected));
+    ASSERT_NO_FATAL_FAILURE(readRgbaImage(jpeg, actual));
+    EXPECT_TRUE(rastersMatch(expected, actual, 0));
+    EXPECT_EQ(colourModeAfterBegin(jpeg), JPEGCOLORMODE_RGB);
+}
+
+/* Colour tags that the RGBA conversion rejects (here a zero green
+ * coefficient) are ignored for JPEG, as before, rather than making the
+ * image unreadable: libjpeg converts it. */
+TEST_F(JpegRgba, InvalidColourTagsKeepLibjpeg)
+{
+    static const float kZeroGreen[3] = {0.299F, 0.0F, 0.114F};
+    MemoryTiff jpeg;
+    ASSERT_NO_FATAL_FAILURE(writePackedYcbcr(jpeg, kStrip22, COMPRESSION_JPEG,
+                                             {nullptr, kZeroGreen},
+                                             kSmoothSamples));
+    RgbaRaster expected;
+    RgbaRaster actual;
+    ASSERT_NO_FATAL_FAILURE(readJpegRgb(jpeg, expected));
+    ASSERT_NO_FATAL_FAILURE(readRgbaImage(jpeg, actual));
+    EXPECT_TRUE(rastersMatch(expected, actual, 0));
+    EXPECT_EQ(colourModeAfterBegin(jpeg), JPEGCOLORMODE_RGB);
+}
+
+namespace
+{
+
+class JpegRgbaSubsampling : public JpegRgba,
+                            public ::testing::WithParamInterface<PackedLayout>
+{
+};
+
+/* Every subsampling the RGBA interface can convert, in one strip, in
+ * strips of eight rows of blocks, and in tiles with partial right and
+ * bottom edges, with both colour tags and smooth samples. */
+std::vector<PackedLayout> subsampledLayouts()
+{
+    static const struct
+    {
+        uint16_t hs;
+        uint16_t vs;
+    } kSubsamplings[] = {{1, 1}, {2, 1}, {2, 2}, {4, 1}, {4, 2}, {1, 2}};
+    std::vector<PackedLayout> layouts;
+    for (const auto &s : kSubsamplings)
+    {
+        /* a JPEG tile holds whole MCUs of 8 blocks of samples */
+        const uint32_t tile = std::max<uint32_t>(16, 8U * std::max(s.hs, s.vs));
+        layouts.push_back({"OneStrip", 40, 33, s.hs, s.vs, 0, 0});
+        layouts.push_back({"Strips", 40, 33, s.hs, s.vs, 8U * s.vs, 0});
+        layouts.push_back({"Tiles", 40, 33, s.hs, s.vs, 0, tile});
+        layouts.push_back({"Tiles", 64, 40, s.hs, s.vs, 0, tile});
+    }
+    return layouts;
+}
+
+} // namespace
+
+TEST_P(JpegRgbaSubsampling, MatchesLzwTwin)
+{
+    static const ColourTags kBoth = {kStudioRefBlackWhite, kRec709Coefficients};
+    expectJpegMatchesLzwTwin(GetParam(), kBoth, kSmoothSamples, true);
+}
+
+INSTANTIATE_TEST_SUITE_P(Layouts, JpegRgbaSubsampling,
+                         ::testing::ValuesIn(subsampledLayouts()),
+                         [](const ::testing::TestParamInfo<PackedLayout> &info)
+                         { return layoutName(info.param); });
