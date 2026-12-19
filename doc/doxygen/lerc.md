@@ -12,8 +12,8 @@ conversions must remain representable; a final allocation check alone does not
 establish every intermediate arithmetic precondition.
 
 Predecode decompresses the full strile into owned staging before byte-copy
-callbacks serve the caller. Masks reconstruct binary alpha or invalid floating
-samples; per-band NaN masks depend on LERC version. Encoding stages all input,
+callbacks serve the caller. Masks reconstruct binary alpha or invalid
+samples, as described below. Encoding stages all input,
 checks the exact count at postencode, builds masks and optionally wraps the
 LERC blob in Deflate or ZSTD. Staging can be compacted or overwritten.
 
@@ -33,3 +33,33 @@ floating-point data and as 0 for integer data. With liblerc 4.0 or later it
 also reads blobs that use a noData value, for pixels valid in some samples
 only: floating-point noData samples read as NaN, while integer ones keep the
 noData value, the writer's own marker, since 0 may be a valid value.
+
+## Validity masks, alpha and lossless storage
+
+A LERC blob is a numeric array with optional validity masks of one byte per
+pixel; it has no notion of alpha or of photometric interpretation. With the
+default LercMaximumError of 0, the values are stored exactly as numbers, but
+not always bit for bit: the sign of a zero may be lost (liblerc stores a
+block whose values are all zero as one value, for example). The codec uses
+the masks in two ways:
+
+- Floating-point samples that are NaN are marked invalid. On decode they
+  read back as a quiet NaN, whose sign and payload are not kept. A pixel
+  with NaN in some samples only is stored as one band per sample, with one
+  mask per band, which needs liblerc 3.0 or later.
+- Contiguous 8-bit unsigned data with more than one sample per pixel, whose
+  last extra sample is unassociated alpha, is stored with the alpha as the
+  mask when every alpha value is 0 or 255 and every other sample of each
+  pixel with alpha 0 is 0. The blob then holds SamplesPerPixel - 1 values
+  per pixel, which other readers of these files need to know; the decoder
+  recognises it by that depth, rebuilds the alpha from the mask, and sets
+  the other samples of transparent pixels to 0. Since only such images
+  use the mask, storing them at the default LercMaximumError of 0 keeps
+  every sample. Files written by earlier versions of libtiff may use the
+  mask for transparent pixels whose other samples were not 0; those
+  samples read back as 0. With LercParameters version 2 or 3, which store
+  one value per pixel, an image of two such samples (grey or a palette
+  index, and alpha) that cannot use the mask is stored as one band per
+  sample, without a mask, so that its samples are kept. This needs liblerc
+  3.0 or later, without which such a strip or tile cannot be written with
+  those versions, and earlier versions of libtiff cannot read such blobs.

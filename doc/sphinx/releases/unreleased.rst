@@ -858,6 +858,16 @@ Bug fixes:
   NaN; integer ones keep the noData value, unlike samples a validity mask marks
   invalid, which read as 0 (:issue:`1219`)
 
+* tif_lerc: store binary unassociated alpha of 8-bit contiguous images as the
+  LERC validity mask only when the other samples of every fully transparent
+  pixel are 0, so that the default LercMaximumError of 0 keeps them; those
+  samples used to be discarded. With LercParameters version 2 or 3, which
+  store one value per pixel, two such samples (grey or a palette index, and
+  alpha) that cannot use the mask are stored as one band per sample (liblerc
+  3.0 or later; earlier versions of libtiff cannot read such blobs). Document the convention, and what a maximum
+  error of 0 keeps (the sign of a zero may be lost), in the LERC codec page
+  and the TIFFSetField manual page (:issue:`1220`)
+
 * TIFFWriteScanline(): refuse a skipped row for compressed data before
   changing the image, whatever seek method the codec has. The JPEG 2000 codec
   installs a seek on read-only handles, and on such a handle switched to

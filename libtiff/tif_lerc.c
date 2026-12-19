@@ -349,9 +349,10 @@ static int LERCCheckSubsampling(TIFF *tif, const char *module)
  *
  * True for contiguous 8-bit unsigned data with more than one sample per
  * pixel whose last extra sample is unassociated alpha. The encoder then
- * stores an alpha of only 0 and 255 as the LERC validity mask, and the
- * decoder rebuilds it from a blob with SamplesPerPixel - 1 values per
- * pixel. No allocation, I/O, diagnostics or state changes.
+ * stores the alpha as the LERC validity mask when it holds only 0 and 255
+ * and every other sample of each pixel with alpha 0 is 0, so that nothing
+ * is lost; the decoder rebuilds it from a blob with SamplesPerPixel - 1
+ * values per pixel. No allocation, I/O, diagnostics or state changes.
  *
  * @param[in] tif Non-NULL live LERC handle; only its directory is read.
  * @return One when the layout allows the alpha mask, zero otherwise.
@@ -1468,6 +1469,13 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
             memcpy(sp->uncompressed_buffer + (size_t)i * dst_stride,
                    sp->uncompressed_buffer + (size_t)i * src_stride,
                    src_stride);
+            /* The encoder stores a transparent pixel only when its other
+             * samples are 0; do not rely on liblerc to restore them. */
+            if (sp->mask_buffer[i] == 0)
+            {
+                memset(sp->uncompressed_buffer + (size_t)i * dst_stride, 0,
+                       src_stride);
+            }
         }
         /* First pixels must use memmove due to overlapping areas */
         while (i > 0)
@@ -1479,6 +1487,11 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
             memmove(sp->uncompressed_buffer + (size_t)i * dst_stride,
                     sp->uncompressed_buffer + (size_t)i * src_stride,
                     src_stride);
+            if (sp->mask_buffer[i] == 0)
+            {
+                memset(sp->uncompressed_buffer + (size_t)i * dst_stride, 0,
+                       src_stride);
+            }
         }
     }
     else if (nRequestedMasks > 0)
@@ -1627,10 +1640,11 @@ static int LERCCanWriteVersion(int version)
  * @ingroup libtiff_private_lerc
  *
  * Lerc2 v2.2 and v2.3 store one value per pixel. A contiguous image of
- * several samples has such blobs only when binary unassociated alpha, as
+ * several samples has such blobs in two cases only. Unassociated alpha, as
  * the second of two 8-bit samples, is stored as the LERC mask, or, with
- * liblerc 3.0 or later, when floating-point data with NaN in some samples
- * of a pixel is stored as one band per sample. Both depend on the data.
+ * liblerc 3.0 or later, as a band of its own when it cannot be the mask.
+ * With liblerc 3.0 or later, floating-point data with NaN in some samples
+ * of a pixel is stored as one band per sample, which depends on the data.
  * No allocation, I/O, diagnostics or state changes.
  *
  * @param[in] tif Non-NULL live LERC handle; only its directory is read.
@@ -1838,6 +1852,71 @@ static int LERCEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 /*
  * Finish off an encoded strip by flushing it.
  */
+#if LERC_AT_LEAST_VERSION(3, 0, 0)
+/**
+ * @brief Copy a staged strile's interleaved samples into one band per
+ * sample.
+ * @ingroup libtiff_private_lerc
+ *
+ * Grows the band-sequential staging buffer to hold @p nbands bands of
+ * @p nb_pixels samples each, then copies sample j of pixel i from the
+ * staging buffer to position i of band j. The byte-count products are
+ * checked and an overflow is diagnosed. Failure to allocate the buffer
+ * returns zero without a codec diagnostic (only _TIFFmallocExt()'s
+ * memory-limit error, if a configured limit was exceeded).
+ *
+ * @param[in] tif Non-NULL live LERC handle being encoded.
+ * @param[in,out] sp Non-NULL codec state whose staging buffer holds
+ * @p nb_pixels pixels of @p nbands interleaved samples.
+ * @param[in] nb_pixels Number of pixels in the strile; nonzero.
+ * @param[in] nbands Samples per pixel in the staging buffer; nonzero.
+ * @param[in] module Non-NULL module name for diagnostics.
+ * @return One when the bands are copied, zero on overflow or allocation
+ * failure.
+ */
+static int LERCSplitBands(TIFF *tif, LERCState *sp, unsigned nb_pixels,
+                          unsigned nbands, const char *module)
+{
+    const unsigned sample_size = (unsigned)(tif->tif_dir.td_bitspersample / 8);
+    unsigned int num_bytes_needed =
+        _TIFFMultiply32(tif, nb_pixels, nbands, module);
+    if (num_bytes_needed == 0)
+    {
+        return 0;
+    }
+    num_bytes_needed =
+        _TIFFMultiply32(tif, num_bytes_needed, sample_size, module);
+    if (num_bytes_needed == 0)
+    {
+        return 0;
+    }
+    if (sp->uncompressed_buffer_multiband_alloc < num_bytes_needed)
+    {
+        _TIFFfreeExt(tif, sp->uncompressed_buffer_multiband);
+        sp->uncompressed_buffer_multiband =
+            (uint8_t *)_TIFFmallocExt(tif, num_bytes_needed);
+        if (!sp->uncompressed_buffer_multiband)
+        {
+            sp->uncompressed_buffer_multiband_alloc = 0;
+            return 0;
+        }
+        sp->uncompressed_buffer_multiband_alloc = num_bytes_needed;
+    }
+    for (unsigned i = 0; i < nb_pixels; i++)
+    {
+        for (unsigned j = 0; j < nbands; j++)
+        {
+            memcpy(sp->uncompressed_buffer_multiband +
+                       ((size_t)j * nb_pixels + i) * sample_size,
+                   sp->uncompressed_buffer +
+                       ((size_t)i * nbands + j) * sample_size,
+                   sample_size);
+        }
+    }
+    return 1;
+}
+#endif
+
 /**
  * @brief Encode a fully staged LERC strile and flush optional secondary
  * compression.
@@ -1848,17 +1927,19 @@ static int LERCEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  * suitable masks; pixel-count and multiband byte-count products are checked
  * and an overflow is diagnosed. Compacts binary unassociated alpha into
  * validity masks or detects floating NaNs; per-band NaN masks require supported
- * LERC versions. Can allocate multiband/compressed storage, mutate staging,
- * encode the selected version/error tolerance, then optionally compress
- * with Deflate/ZSTD. Temporarily replaces tif_rawdata and tif_rawdatasize
- * with the codec buffer and its size during flush and restores both
- * afterward; rawcp can still refer into codec staging until reset.
- * Dependency/validation/I/O errors diagnose where handled and can leave changed
- * buffers, metadata or file bytes; no rollback, IFD persistence or durability
- * guarantee. Failure to allocate the compressed or multiband staging buffer
- * returns zero without a codec diagnostic (only _TIFFmallocExt()'s memory-limit
- * error, if a configured limit was exceeded). Caller input had already been
- * copied; no ownership transfer.
+ * LERC versions. With Lerc2 v2.2 and v2.3, two 8-bit samples whose second is
+ * alpha that cannot be the mask are stored as one band per sample with
+ * liblerc 3.0 or later, and refused without it. Can allocate
+ * multiband/compressed storage, mutate staging, encode the selected
+ * version/error tolerance, then optionally compress with Deflate/ZSTD.
+ * Temporarily replaces tif_rawdata and tif_rawdatasize with the codec buffer
+ * and its size during flush and restores both afterward; rawcp can still refer
+ * into codec staging until reset. Dependency/validation/I/O errors diagnose
+ * where handled and can leave changed buffers, metadata or file bytes; no
+ * rollback, IFD persistence or durability guarantee. Failure to allocate the
+ * compressed or multiband staging buffer returns zero without a codec
+ * diagnostic (only _TIFFmallocExt()'s memory-limit error, if a configured limit
+ * was exceeded). Caller input had already been copied; no ownership transfer.
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
@@ -1907,15 +1988,29 @@ static int LERCPostEncode(TIFF *tif)
             (unsigned int)(td->td_samplesperpixel * (td->td_bitspersample / 8));
         unsigned i = 0;
 
+        /* The mask cannot hold the other samples of a pixel whose alpha
+         * is 0, so use it only when they are 0, as the decoder restores
+         * them: storing the image is then still lossless. */
         use_mask = 1;
-        for (i = 0; i < nb_pixels; i++)
+        for (i = 0; i < nb_pixels && use_mask; i++)
         {
-            int v = sp->uncompressed_buffer[(size_t)i * src_stride +
-                                            td->td_samplesperpixel - 1];
-            if (v != 0 && v != 255)
+            const uint8_t *pixel =
+                sp->uncompressed_buffer + (size_t)i * src_stride;
+            const int v = pixel[td->td_samplesperpixel - 1];
+            if (v == 0)
+            {
+                for (int j = 0; j < td->td_samplesperpixel - 1; j++)
+                {
+                    if (pixel[j] != 0)
+                    {
+                        use_mask = 0;
+                        break;
+                    }
+                }
+            }
+            else if (v != 255)
             {
                 use_mask = 0;
-                break;
             }
         }
 
@@ -2163,8 +2258,27 @@ static int LERCPostEncode(TIFF *tif)
     unsigned blob_depth =
         td->td_planarconfig == PLANARCONFIG_CONTIG ? dst_nbands : 1;
 #if LERC_AT_LEAST_VERSION(3, 0, 0)
+    int split_bands = 0;
     if (mask_count > 1)
     {
+        blob_bands = dst_nbands;
+        blob_depth = 1;
+    }
+    else if (sp->lerc_version < LERC_VERSION_2_4 && blob_depth > 1 &&
+             LERCAlphaMaskCandidate(tif))
+    {
+        /* Lerc2 v2.2 and v2.3 store one value per pixel, and the alpha
+         * could not be the mask: store the two samples as one band each,
+         * without a mask, to keep the samples.  The decoder reads such
+         * blobs with liblerc 3.0 or later; earlier libtiff releases
+         * refuse them.  Floating-point data is not stored this way:
+         * without masks that differ between its bands, those releases
+         * would read the blob as interleaved samples. */
+        if (!LERCSplitBands(tif, sp, nb_pixels, dst_nbands, module))
+        {
+            return 0;
+        }
+        split_bands = 1;
         blob_bands = dst_nbands;
         blob_depth = 1;
     }
@@ -2203,13 +2317,14 @@ static int LERCPostEncode(TIFF *tif)
     }
 
 #if LERC_AT_LEAST_VERSION(3, 0, 0)
-    if (mask_count > 1)
+    if (mask_count > 1 || split_bands)
     {
         lerc_ret = lerc_encodeForVersion(
             sp->uncompressed_buffer_multiband, sp->lerc_version,
             (unsigned int)GetLercDataType(tif), 1, (int)sp->segment_width,
-            (int)sp->segment_height, (int)dst_nbands, (int)dst_nbands,
-            sp->mask_buffer, sp->maxzerror,
+            (int)sp->segment_height, (int)dst_nbands,
+            split_bands ? 0 : (int)dst_nbands,
+            split_bands ? NULL : sp->mask_buffer, sp->maxzerror,
             (unsigned char *)sp->compressed_buffer, sp->compressed_size,
             &numBytesWritten);
     }

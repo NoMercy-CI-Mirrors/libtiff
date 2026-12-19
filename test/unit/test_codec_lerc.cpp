@@ -718,8 +718,11 @@ TEST_F(Lerc, LercParametersKeepEarlierWritableVersions)
  * Versions 2 and 3 store one value per pixel, which a contiguous image of
  * two samples can still have: grey and binary alpha stored with the alpha
  * as the mask, or floating-point data with NaN in some samples of a pixel,
- * stored as one band per sample (liblerc 3.0 or later).  Such striles are
- * written; one that needs two values per pixel fails, naming the version.
+ * stored as one band per sample (liblerc 3.0 or later).  Grey and alpha
+ * whose grey is not 0 under alpha 0 cannot use the mask; with liblerc 3.0
+ * or later they are stored as one band per sample too, so their samples
+ * are kept.  Such striles are written; one that needs two values per pixel
+ * fails, naming the version.
  */
 TEST_F(Lerc, OldVersionsWriteOneValuePerPixelBlobs)
 {
@@ -755,6 +758,42 @@ TEST_F(Lerc, OldVersionsWriteOneValuePerPixelBlobs)
             TIFFClose(r);
             EXPECT_EQ(out, pixels);
             EXPECT_TRUE(capture.errors().empty());
+        }
+        {
+            /* Grey and binary alpha, not 0 under alpha 0. */
+            const std::vector<uint8_t> pixels = {9, 255, 17, 0, 2, 255, 0, 0};
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *w = mem.open("w", capture.options());
+            ASSERT_NE(w, nullptr);
+            setFields(w, 4, 1, 1, 8, SAMPLEFORMAT_UINT, 2);
+            uint16_t extra[] = {EXTRASAMPLE_UNASSALPHA};
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+            std::vector<uint8_t> src = pixels;
+            const tmsize_t written = TIFFWriteEncodedStrip(w, 0, src.data(), 8);
+            TIFFClose(w);
+            if constexpr (LERC_AT_LEAST_VERSION(3, 0, 0))
+            {
+                ASSERT_EQ(written, 8);
+                TIFF *r = mem.open("r", capture.options());
+                ASSERT_NE(r, nullptr);
+                std::vector<uint8_t> out(8);
+                EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 8), 8);
+                TIFFClose(r);
+                EXPECT_EQ(out, pixels);
+                EXPECT_TRUE(capture.errors().empty());
+            }
+            else
+            {
+                /* There is no band per sample without liblerc 3.0. */
+                EXPECT_EQ(written, static_cast<tmsize_t>(-1));
+                ASSERT_FALSE(capture.errors().empty());
+                EXPECT_TRUE(isDiag(capture.errors()[0], "LERCPostEncode",
+                                   {"version " + std::to_string(version),
+                                    "one value per pixel"}))
+                    << capture.errors()[0];
+            }
         }
         {
             /* Float64 with NaN in one sample of one pixel. */
@@ -1702,7 +1741,7 @@ bool maskRoundTrip(MemoryTiff &mem, ErrorCapture &capture, const MaskLayout &l,
     return ok;
 }
 
-// RGBA bytes whose alpha follows `alphaAt(pixel)`.
+// RGBA bytes whose alpha follows `alphaAt(pixel)`, with colour 0 under 0.
 template <typename Alpha>
 std::vector<uint8_t> makeRgba(size_t pixels, Alpha alphaAt)
 {
@@ -1710,8 +1749,53 @@ std::vector<uint8_t> makeRgba(size_t pixels, Alpha alphaAt)
     for (size_t i = 0; i < pixels; i++)
     {
         image[i * 4 + 3] = alphaAt(i);
+        if (image[i * 4 + 3] == 0)
+        {
+            /* Colour 0 under alpha 0 lets binary alpha use the mask. */
+            image[i * 4] = image[i * 4 + 1] = image[i * 4 + 2] = 0;
+        }
     }
     return image;
+}
+
+// A little-endian int32 of a Lerc2 v4 blob header.
+uint32_t lercHeaderInt(const std::vector<uint8_t> &blob, size_t offset)
+{
+    uint32_t v = 0;
+    for (size_t i = 0; i < 4; i++)
+    {
+        v |= static_cast<uint32_t>(blob[offset + i]) << (8 * i);
+    }
+    return v;
+}
+
+/*
+ * The nDepth (values per pixel) of each strip's Lerc2 v4 blob, from the
+ * int32 at offset 22 of its header, after "Lerc2 ", version, checksum,
+ * nRows and nCols.
+ */
+std::vector<uint32_t> stripBlobDepths(MemoryTiff &mem)
+{
+    std::vector<uint32_t> depths;
+    TIFF *r = mem.open("r");
+    EXPECT_NE(r, nullptr);
+    if (r == nullptr)
+    {
+        return depths;
+    }
+    for (uint32_t s = 0; s < TIFFNumberOfStrips(r); s++)
+    {
+        const tmsize_t size = TIFFRawStripSize(r, s);
+        std::vector<uint8_t> blob(static_cast<size_t>(size > 0 ? size : 0));
+        if (size < 26 || TIFFReadRawStrip(r, s, blob.data(), size) != size)
+        {
+            depths.push_back(0);
+            continue;
+        }
+        depths.push_back(lercHeaderInt(blob, 22));
+    }
+    TIFFClose(r);
+    return depths;
 }
 
 /*
@@ -1773,9 +1857,9 @@ bool perBandMasksUnsupported(ErrorCapture &capture)
 
 TEST_F(Lerc, BinaryAlphaRoundTripsForOpaquePixels)
 {
-    /* Alpha of only 0 and 255 is sent as a mask: the alpha comes back
-     * exactly, and so do the colour samples of the opaque pixels.  The
-     * colour of a transparent pixel is not stored. */
+    /* Alpha of only 0 and 255, with colour 0 under alpha 0, is sent as a
+     * mask: each blob holds 3 values per pixel, and the image comes back
+     * exactly. */
     const MaskLayout l{7,    5, 4, 8, SAMPLEFORMAT_UINT, PLANARCONFIG_CONTIG,
                        true, 5, 0, 0};
     const size_t pixels = static_cast<size_t>(l.width) * l.length;
@@ -1786,14 +1870,10 @@ TEST_F(Lerc, BinaryAlphaRoundTripsForOpaquePixels)
     ErrorCapture capture;
     std::vector<uint8_t> out;
     ASSERT_TRUE(maskRoundTrip(mem, capture, l, image, out));
-    for (size_t i = 0; i < pixels; i++)
+    EXPECT_EQ(out, image);
+    for (const uint32_t depth : stripBlobDepths(mem))
     {
-        EXPECT_EQ(out[i * 4 + 3], image[i * 4 + 3]) << "alpha of pixel " << i;
-        if (image[i * 4 + 3] == 255)
-        {
-            EXPECT_EQ(std::memcmp(&out[i * 4], &image[i * 4], 3), 0)
-                << "colour of pixel " << i;
-        }
+        EXPECT_EQ(depth, 3u);
     }
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
@@ -1820,8 +1900,9 @@ TEST_F(Lerc, PartialAlphaRoundTripsLosslessly)
 
 TEST_F(Lerc, BinaryAlphaAcrossStripsWithShortLastStrip)
 {
-    /* Three strips of 4, 4 and 1 rows reuse the same mask staging; the
-     * last strip is decoded at its truncated height. */
+    /* Three strips of 4, 4 and 1 rows, each with the alpha as its mask,
+     * reuse the same mask staging; the last strip is decoded at its
+     * truncated height. */
     const MaskLayout l{6,    9, 4, 8, SAMPLEFORMAT_UINT, PLANARCONFIG_CONTIG,
                        true, 4, 0, 0};
     const size_t pixels = static_cast<size_t>(l.width) * l.length;
@@ -1832,17 +1913,48 @@ TEST_F(Lerc, BinaryAlphaAcrossStripsWithShortLastStrip)
     ErrorCapture capture;
     std::vector<uint8_t> out;
     ASSERT_TRUE(maskRoundTrip(mem, capture, l, image, out));
-    for (size_t i = 0; i < pixels; i++)
+    EXPECT_EQ(out, image);
+    for (const uint32_t depth : stripBlobDepths(mem))
     {
-        EXPECT_EQ(out[i * 4 + 3], image[i * 4 + 3]) << "alpha of pixel " << i;
-        if (image[i * 4 + 3] == 255)
-        {
-            EXPECT_EQ(std::memcmp(&out[i * 4], &image[i * 4], 3), 0)
-                << "colour of pixel " << i;
-        }
+        EXPECT_EQ(depth, 3u);
     }
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
+}
+
+/*
+ * Striles that use the alpha mask alternate with striles that cannot,
+ * because they have colour under alpha 0: the mask staging is reused and
+ * the full-depth striles do not depend on it.
+ */
+TEST_F(Lerc, AlphaMaskStrilesAlternateWithFullDepth)
+{
+    const MaskLayout l{4,    6, 4, 8, SAMPLEFORMAT_UINT, PLANARCONFIG_CONTIG,
+                       true, 1, 0, 0};
+    const size_t pixels = static_cast<size_t>(l.width) * l.length;
+    std::vector<uint8_t> image = makeRgba(pixels, [](size_t i) -> uint8_t
+                                          { return (i % 2 == 0) ? 0 : 255; });
+    for (size_t i = 0; i < pixels; i++)
+    {
+        /* Rows 1, 3 and 5 keep colour under alpha 0. */
+        if ((i / l.width) % 2 == 1 && image[i * 4 + 3] == 0)
+        {
+            image[i * 4] = static_cast<uint8_t>(i + 1);
+        }
+    }
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<uint8_t> out;
+    ASSERT_TRUE(maskRoundTrip(mem, capture, l, image, out));
+    EXPECT_EQ(out, image);
+    const std::vector<uint32_t> depths = stripBlobDepths(mem);
+    ASSERT_EQ(depths.size(), 6u);
+    for (size_t s = 0; s < depths.size(); s++)
+    {
+        EXPECT_EQ(depths[s], s % 2 == 0 ? 3u : 4u) << "strip " << s;
+    }
+    EXPECT_TRUE(capture.errors().empty());
 }
 
 TEST_F(Lerc, SingleBandFloatNanRoundTrips)
@@ -3318,4 +3430,128 @@ TEST_F(Lerc, MismatchedBlobIsRejectedBeforeStagingAllocation)
     EXPECT_TRUE(isDiag(capture.errors()[0], "LERCPreDecode",
                        {"Unexpected nCols: 3", "Expected: 4096"}));
     TIFFClose(r);
+}
+
+namespace
+{
+
+struct AlphaCase
+{
+    const char *name;
+    uint16_t photometric;
+    uint16_t nextra;   // number of ExtraSamples
+    uint16_t extra[2]; // ExtraSamples; the last is the alpha
+};
+
+/*
+ * Write a 4x2 8-bit contiguous image of `c` whose last sample alternates
+ * 255 and 0, with the other samples (pixel * 10 + sample + 1), or 0 under
+ * alpha 0 when zeroUnderTransparent.  Read it back into `out`, and the
+ * raw strip into `blob`.
+ */
+void alphaRoundTrip(const AlphaCase &c, bool zeroUnderTransparent,
+                    std::vector<uint8_t> &in, std::vector<uint8_t> &out,
+                    std::vector<uint8_t> &blob, ErrorCapture &capture)
+{
+    const uint16_t colour = c.photometric == PHOTOMETRIC_RGB ? 3 : 1;
+    const uint16_t spp = static_cast<uint16_t>(colour + c.nextra);
+    in.assign(size_t{8} * spp, 0);
+    for (size_t i = 0; i < 8; i++)
+    {
+        const bool opaque = i % 2 == 0;
+        for (size_t s = 0; s + 1 < spp; s++)
+        {
+            in[i * spp + s] = (opaque || !zeroUnderTransparent)
+                                  ? static_cast<uint8_t>(i * 10 + s + 1)
+                                  : 0;
+        }
+        in[i * spp + spp - 1] = opaque ? 255 : 0;
+    }
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, 4, 2, 2, 8, SAMPLEFORMAT_UINT, spp);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_PHOTOMETRIC, c.photometric), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, c.nextra, c.extra), 1);
+    if (c.photometric == PHOTOMETRIC_PALETTE)
+    {
+        std::vector<uint16_t> map(256);
+        for (size_t i = 0; i < map.size(); i++)
+        {
+            map[i] = static_cast<uint16_t>(i * 257);
+        }
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_COLORMAP, map.data(), map.data(),
+                               map.data()),
+                  1);
+    }
+    std::vector<uint8_t> src = in;
+    const tmsize_t n = static_cast<tmsize_t>(src.size());
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, src.data(), n), n);
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    out.assign(in.size(), 0xEE);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), n), n);
+    const tmsize_t rawSize = TIFFRawStripSize(r, 0);
+    blob.assign(static_cast<size_t>(rawSize), 0);
+    EXPECT_EQ(TIFFReadRawStrip(r, 0, blob.data(), rawSize), rawSize);
+    TIFFClose(r);
+}
+
+const AlphaCase kAlphaCases[] = {
+    {"RGBA", PHOTOMETRIC_RGB, 1, {EXTRASAMPLE_UNASSALPHA, 0}},
+    {"Gray+alpha", PHOTOMETRIC_MINISBLACK, 1, {EXTRASAMPLE_UNASSALPHA, 0}},
+    {"Palette+alpha", PHOTOMETRIC_PALETTE, 1, {EXTRASAMPLE_UNASSALPHA, 0}},
+    {"RGB+unspecified+alpha",
+     PHOTOMETRIC_RGB,
+     2,
+     {EXTRASAMPLE_UNSPECIFIED, EXTRASAMPLE_UNASSALPHA}},
+};
+
+} // namespace
+
+/*
+ * #1220: an 8-bit contiguous image with unassociated alpha of only 0 and
+ * 255 was stored with the alpha as the LERC mask, which discarded every
+ * other sample of the fully transparent pixels, even at the default,
+ * lossless, LercMaximumError: (11, 21, 31, 0) read back as (0, 0, 0, 0).
+ * The mask is now used only when those samples are already 0, so
+ * nothing is lost.
+ */
+TEST_F(Lerc, TransparentPixelsKeepTheirSamples)
+{
+    for (const AlphaCase &c : kAlphaCases)
+    {
+        SCOPED_TRACE(c.name);
+        ErrorCapture capture;
+        std::vector<uint8_t> in, out, blob;
+        alphaRoundTrip(c, false, in, out, blob, capture);
+        EXPECT_EQ(out, in);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+}
+
+/*
+ * When the samples under alpha 0 are 0, the alpha is still stored as the
+ * mask: the blob holds SamplesPerPixel - 1 values per pixel (nDepth at
+ * offset 22 of a Lerc2 v4 header) and counts only the opaque pixels as
+ * valid (offset 26).
+ */
+TEST_F(Lerc, ZeroUnderTransparentAlphaStillUsesTheMask)
+{
+    for (const AlphaCase &c : kAlphaCases)
+    {
+        SCOPED_TRACE(c.name);
+        ErrorCapture capture;
+        std::vector<uint8_t> in, out, blob;
+        alphaRoundTrip(c, true, in, out, blob, capture);
+        EXPECT_EQ(out, in);
+        ASSERT_GE(blob.size(), 30u);
+        const uint32_t spp = static_cast<uint32_t>(in.size() / 8);
+        EXPECT_EQ(lercHeaderInt(blob, 22), spp - 1);
+        EXPECT_EQ(lercHeaderInt(blob, 26), 4u);
+        EXPECT_TRUE(capture.errors().empty());
+    }
 }

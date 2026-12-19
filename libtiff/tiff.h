@@ -1713,12 +1713,11 @@ typedef enum
 /**
  * @brief Pseudo-tag: LERC maximum error (double).
  *
- * The largest absolute error allowed per sample. With 0, the default, valid
- * samples are stored exactly as numbers, though the sign of a zero may be
+ * The largest absolute error allowed per sample. With 0, the default, every
+ * sample is stored exactly as a number, though the sign of a zero may be
  * lost. NaN samples are stored as invalid, and read back as a quiet NaN,
- * without their sign or payload. When an 8-bit contiguous image's binary
- * unassociated alpha is stored as the LERC validity mask, the other samples
- * of fully transparent pixels are not stored, and read back as 0. NaN,
+ * without their sign or payload. Binary unassociated alpha is stored as the
+ * LERC validity mask only when that loses nothing; see @ref lerc. NaN,
  * negative and infinite values are rejected.
  */
 #define TIFFTAG_LERC_MAXZERROR 65567
