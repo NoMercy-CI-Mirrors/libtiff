@@ -2422,3 +2422,77 @@ TEST_F(Lerc, SeparatePlanesWithAdditionalCompressionRoundTrip)
         EXPECT_TRUE(capture.errors().empty());
     }
 }
+
+/*
+ * #1217: the decoder decompressed a Deflate or ZSTD strile into a buffer
+ * of 256 + size + size / 3 bytes, too small for a LERC blob larger than
+ * the strile, so such strips could not be read back.
+ */
+TEST_F(Lerc, AdditionalCompressionOfLargeBlobRoundTrips)
+{
+    const std::vector<uint8_t> in = makeNoise(size_t{2} * 9 * 256, 7);
+    for (const auto &[comp, name] : additionalCompressions())
+    {
+        SCOPED_TRACE(name);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        ASSERT_TRUE(
+            writeNarrowWithAdditionalCompression(mem, capture, comp, in));
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(512);
+        for (uint32_t s = 0; s < 9; s++)
+        {
+            ASSERT_EQ(TIFFReadEncodedStrip(r, s, out.data(), 512), 512) << s;
+            EXPECT_EQ(std::memcmp(out.data(), in.data() + size_t{512} * s, 512),
+                      0)
+                << s;
+        }
+        TIFFClose(r);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+}
+
+/*
+ * Growing the Deflate decompression buffer for a large blob counts
+ * against the memory limit: the read fails with an error, rather than
+ * decoding a truncated blob.  (ZSTD records the blob size, and its buffer
+ * is allocated at that size directly.)
+ */
+TEST_F(Lerc, DecompressionGrowthRespectsMemoryLimit)
+{
+    const std::vector<uint8_t> in = makeNoise(size_t{2} * 9 * 256, 7);
+    MemoryTiff mem;
+    {
+        ErrorCapture capture;
+        ASSERT_TRUE(writeNarrowWithAdditionalCompression(
+            mem, capture, LERC_ADD_COMPRESSION_DEFLATE, in));
+    }
+    {
+        /* The blob of a strip is larger than the staging buffer of
+         * 256 + 512 + 512 / 3 bytes, so the buffer doubles, to 1876
+         * bytes; reading the directory needs about 1550 bytes. */
+        ErrorCapture capture;
+        TIFFOpenOptionsSetMaxSingleMemAlloc(capture.options(), 1700);
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(512);
+        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 512),
+                  static_cast<tmsize_t>(-1));
+        EXPECT_TRUE(
+            std::any_of(capture.errors().begin(), capture.errors().end(),
+                        [](const std::string &e)
+                        { return e.find("1876") != std::string::npos; }));
+        TIFFClose(r);
+    }
+    {
+        ErrorCapture capture;
+        TIFFOpenOptionsSetMaxSingleMemAlloc(capture.options(), 1900);
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(512);
+        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 512), 512);
+        EXPECT_EQ(std::memcmp(out.data(), in.data(), 512), 0);
+        TIFFClose(r);
+    }
+}

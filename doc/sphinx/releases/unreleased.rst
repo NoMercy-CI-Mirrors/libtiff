@@ -825,6 +825,10 @@ Bug fixes:
   a blob larger than its strip or tile can be written with an additional
   compression (:issue:`1217`)
 
+* tif_lerc: grow the Deflate or ZSTD decompression buffer up to the largest
+  valid LERC blob of the strip or tile, so that a blob larger than its strip
+  or tile can be read (:issue:`1217`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

@@ -480,6 +480,65 @@ static int LERCGrowUncompressedBuffer(TIFF *tif, LERCState *sp, uint64_t size,
 #endif /* LERC_READ_ONLY */
 
 /**
+ * @brief Grow the blob buffer, discarding its contents.
+ * @ingroup libtiff_private_lerc
+ *
+ * Replaces compressed_buffer with one of at least size bytes when it is
+ * smaller. On failure, diagnoses and leaves the buffer NULL with a
+ * capacity of zero. No payload I/O or ownership transfer.
+ *
+ * @param[in,out] tif Non-NULL live LERC handle; serialise access.
+ * @param[in,out] sp Borrowed live LERC state owned by tif.
+ * @param[in] size Required capacity in bytes.
+ * @param[in] module Borrowed diagnostic context string, used synchronously.
+ * @return One when the buffer holds at least size bytes, zero otherwise.
+ */
+static int LERCGrowCompressedBuffer(TIFF *tif, LERCState *sp, uint64_t size,
+                                    const char *module)
+{
+    if (size <= sp->compressed_size)
+    {
+        return 1;
+    }
+    _TIFFfreeExt(tif, sp->compressed_buffer);
+    sp->compressed_buffer = NULL;
+    sp->compressed_size = 0;
+    if (size > UINT_MAX)
+    {
+        TIFFErrorExtR(tif, module, "Too large strip/tile for LERC");
+        return 0;
+    }
+    sp->compressed_buffer = _TIFFmallocExt(tif, (tmsize_t)size);
+    if (sp->compressed_buffer == NULL)
+    {
+        TIFFErrorExtR(tif, module, "Cannot allocate buffer");
+        return 0;
+    }
+    sp->compressed_size = (unsigned int)size;
+    return 1;
+}
+
+/**
+ * @brief Next size for a growing decompression buffer.
+ * @ingroup libtiff_private_lerc
+ *
+ * No allocation, I/O, diagnostics or state changes.
+ *
+ * @param[in] current Current capacity in bytes.
+ * @param[in] max_size Largest valid blob, the limit of the growth.
+ * @return Twice current, at most max_size; zero when current is already
+ * max_size or more, so that the caller stops growing.
+ */
+static uint64_t LERCNextBlobBufferSize(uint64_t current, uint64_t max_size)
+{
+    if (current >= max_size)
+    {
+        return 0;
+    }
+    return current > max_size / 2 ? max_size : current * 2;
+}
+
+/**
  * @brief Size and reserve full-strile sample and validity-mask storage.
  * @ingroup libtiff_private_lerc
  *
@@ -634,7 +693,9 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
  * @ingroup libtiff_private_lerc
  *
  * Selects data type, reserves buffers and optionally decompresses
- * Deflate/ZSTD into reusable compressed storage. Inspects blob type,
+ * Deflate/ZSTD into reusable compressed storage, which grows (ZSTD: to the
+ * size recorded in the frame; Deflate: by doubling) up to LERCMaxBlobSize()
+ * for one band per sample. Inspects blob type,
  * dimensions, bands, size and masks, warning on unexpected version. Decodes
  * samples, expands binary alpha masks or restores invalid floating samples
  * as NaNs; supported multi-band mask layouts depend on LERC version.
@@ -644,9 +705,9 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
  * failure and staged data must not be used after failure. Allocations remain
  * codec-owned until replacement/cleanup. Does not copy caller output,
  * consume it, or transfer ownership; dependency/validation errors diagnose.
- * Failure to allocate the compressed or multiband staging buffer returns
- * zero without a codec diagnostic (only _TIFFmallocExt()'s memory-limit
- * error, if a configured limit was exceeded).
+ * Failure to allocate the multiband staging buffer returns zero without a
+ * codec diagnostic (only _TIFFmallocExt()'s memory-limit error, if a
+ * configured limit was exceeded).
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
@@ -690,18 +751,19 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
         return 0;
     }
 
+    /* The largest valid blob for this strile: one band per sample, the
+     * layout with the most headers.  A decompressed blob may be larger
+     * than the strile, up to this size. */
+    const uint64_t max_blob_size = LERCMaxBlobSize(
+        (uint64_t)sp->segment_width * sp->segment_height,
+        td->td_planarconfig == PLANARCONFIG_CONTIG ? td->td_samplesperpixel : 1,
+        1, (unsigned)(td->td_bitspersample / 8));
+
     if (sp->additional_compression != LERC_ADD_COMPRESSION_NONE)
     {
-        if (sp->compressed_size < sp->uncompressed_alloc)
+        if (!LERCGrowCompressedBuffer(tif, sp, sp->uncompressed_alloc, module))
         {
-            _TIFFfreeExt(tif, sp->compressed_buffer);
-            sp->compressed_buffer = _TIFFmallocExt(tif, sp->uncompressed_alloc);
-            if (!sp->compressed_buffer)
-            {
-                sp->compressed_size = 0;
-                return 0;
-            }
-            sp->compressed_size = sp->uncompressed_alloc;
+            return 0;
         }
     }
 
@@ -720,16 +782,32 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
             }
         }
 
-        res = libdeflate_zlib_decompress(
-            sp->libdeflate_dec, tif->tif_rawcp, (size_t)tif->tif_rawcc,
-            sp->compressed_buffer, sp->compressed_size, &lerc_data_sizet);
+        for (;;)
+        {
+            res = libdeflate_zlib_decompress(
+                sp->libdeflate_dec, tif->tif_rawcp, (size_t)tif->tif_rawcc,
+                sp->compressed_buffer, sp->compressed_size, &lerc_data_sizet);
+            if (res != LIBDEFLATE_INSUFFICIENT_SPACE)
+            {
+                break;
+            }
+            const uint64_t next_size =
+                LERCNextBlobBufferSize(sp->compressed_size, max_blob_size);
+            if (next_size == 0)
+            {
+                break;
+            }
+            if (!LERCGrowCompressedBuffer(tif, sp, next_size, module))
+            {
+                return 0;
+            }
+        }
         if (res != LIBDEFLATE_SUCCESS)
         {
             TIFFErrorExtR(tif, module, "Decoding error at scanline %lu",
                           (unsigned long)tif->tif_dir.td_row);
             return 0;
         }
-        assert(lerc_data_sizet == (unsigned int)lerc_data_sizet);
         lerc_data = (uint8_t *)sp->compressed_buffer;
         lerc_data_size = (unsigned int)lerc_data_sizet;
 #else
@@ -748,12 +826,34 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
             return 0;
         }
 
-        strm.avail_in = (uInt)tif->tif_rawcc;
-        strm.next_in = tif->tif_rawcp;
-        strm.avail_out = sp->compressed_size;
-        strm.next_out = (Bytef *)sp->compressed_buffer;
-        zlib_ret = inflate(&strm, Z_FINISH);
-        if (zlib_ret != Z_STREAM_END && zlib_ret != Z_OK)
+        for (;;)
+        {
+            strm.avail_in = (uInt)tif->tif_rawcc;
+            strm.next_in = tif->tif_rawcp;
+            strm.avail_out = sp->compressed_size;
+            strm.next_out = (Bytef *)sp->compressed_buffer;
+            zlib_ret = inflate(&strm, Z_FINISH);
+            if (zlib_ret == Z_STREAM_END ||
+                (zlib_ret != Z_OK && zlib_ret != Z_BUF_ERROR) ||
+                strm.avail_out != 0)
+            {
+                break;
+            }
+            /* The output buffer is full: start again with a larger one. */
+            const uint64_t next_size =
+                LERCNextBlobBufferSize(sp->compressed_size, max_blob_size);
+            if (next_size == 0)
+            {
+                break;
+            }
+            if (!LERCGrowCompressedBuffer(tif, sp, next_size, module) ||
+                inflateReset(&strm) != Z_OK)
+            {
+                inflateEnd(&strm);
+                return 0;
+            }
+        }
+        if (zlib_ret != Z_STREAM_END)
         {
             TIFFErrorExtR(tif, module, "inflate() failed");
             inflateEnd(&strm);
@@ -768,6 +868,44 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     {
 #ifdef ZSTD_SUPPORT
         size_t zstd_ret;
+#if ZSTD_VERSION_NUMBER >= 10300
+        const unsigned long long content_size =
+            ZSTD_getFrameContentSize(tif->tif_rawcp, (size_t)tif->tif_rawcc);
+
+        /* ZSTD_CONTENTSIZE_ERROR and ZSTD_CONTENTSIZE_UNKNOWN are defined
+         * as 0ULL - 2 and 0ULL - 1, which the unsigned-integer-overflow
+         * sanitizer reports; ~1ULL and ~0ULL are the same values. */
+        if (content_size == ~1ULL)
+        {
+            TIFFErrorExtR(tif, module, "Invalid ZSTD frame");
+            return 0;
+        }
+        const int size_known = content_size != ~0ULL;
+#else
+        /* zstd before 1.3.0 has only ZSTD_getDecompressedSize(), which
+         * returns 0 for an unknown size or an invalid frame; the latter
+         * ZSTD_decompress() reports below. */
+        const unsigned long long content_size =
+            ZSTD_getDecompressedSize(tif->tif_rawcp, (size_t)tif->tif_rawcc);
+        const int size_known = content_size != 0;
+#endif
+        /* libtiff records the size in the frame; allow the largest valid
+         * blob when another writer did not. */
+        const uint64_t needed =
+            size_known ? (uint64_t)content_size : max_blob_size;
+        if (needed > max_blob_size)
+        {
+            TIFFErrorExtR(tif, module,
+                          "ZSTD frame of %" PRIu64
+                          " bytes is larger than a LERC blob of this "
+                          "strip/tile can be",
+                          needed);
+            return 0;
+        }
+        if (!LERCGrowCompressedBuffer(tif, sp, needed, module))
+        {
+            return 0;
+        }
 
         zstd_ret = ZSTD_decompress(sp->compressed_buffer, sp->compressed_size,
                                    tif->tif_rawcp, (size_t)tif->tif_rawcc);
