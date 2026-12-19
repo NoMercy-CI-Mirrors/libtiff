@@ -203,11 +203,14 @@ TEST(Tiff2RgbaOptions, BackgroundCompositesUnassociatedAlpha)
 
 /* ------------------------------- YCbCr ------------------------------- */
 
-/* A 1x16 YCbCr image at 2x2 subsampling, LZW, of Y = 80 and neutral
- * chroma, with luma ReferenceBlackWhite 64-196: smaller than one
- * subsampling block across, which Technical Note #2 allows (its samples
- * are padded to whole blocks). */
-bool writeSmallYcbcr(const std::string &path)
+/* A width x length YCbCr image at 2x2 subsampling, in one strip, of Y = 80
+ * and neutral chroma, with luma ReferenceBlackWhite 64-196, compressed
+ * with @p compression (JPEG at quality 100, which keeps these flat samples
+ * exactly).  A 1x16 image is smaller than one subsampling block across,
+ * which Technical Note #2 allows (its samples are padded to whole
+ * blocks). */
+bool writeFlatYcbcr(const std::string &path, uint32_t width, uint32_t length,
+                    uint16_t compression)
 {
     TIFF *tif = TIFFOpen(path.c_str(), "w");
     if (tif == nullptr)
@@ -216,18 +219,25 @@ bool writeSmallYcbcr(const std::string &path)
     }
     const float refBlackWhite[6] = {64.0F,  196.0F, 128.0F,
                                     255.0F, 128.0F, 255.0F};
-    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1);
-    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 16);
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length);
     TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
     TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
     TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
     TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
     TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, 2, 2);
-    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_LZW);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, compression);
+    if (compression == COMPRESSION_JPEG)
+    {
+        TIFFSetField(tif, TIFFTAG_JPEGQUALITY, 100);
+    }
     TIFFSetField(tif, TIFFTAG_REFERENCEBLACKWHITE, refBlackWhite);
-    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 16);
-    /* eight blocks of four luma samples, Cb and Cr */
-    std::vector<unsigned char> data(8 * 6);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, length);
+    /* blocks of four luma samples, Cb and Cr; JPEG takes them in its
+     * default JPEGCOLORMODE_RAW */
+    const size_t blocks = static_cast<size_t>((width + 1) / 2) *
+                          static_cast<size_t>((length + 1) / 2);
+    std::vector<unsigned char> data(blocks * 6);
     for (size_t i = 0; i < data.size(); i++)
     {
         data[i] = i % 6 < 4 ? 80 : 128;
@@ -239,6 +249,55 @@ bool writeSmallYcbcr(const std::string &path)
     return ok;
 }
 
+/* The RGBA pixel that TIFFYCbCrtoRGB() gives Y = 80 and neutral chroma with
+ * the ReferenceBlackWhite of writeFlatYcbcr(): level 30. */
+uint32_t flatYcbcrPixel()
+{
+    float coefficients[3] = {0.299F, 0.587F, 0.114F};
+    float refBlackWhite[6] = {64.0F, 196.0F, 128.0F, 255.0F, 128.0F, 255.0F};
+    TIFFYCbCrToRGB *ycbcr = TIFFYCbCrToRGBAlloc();
+    EXPECT_NE(ycbcr, nullptr);
+    if (ycbcr == nullptr)
+    {
+        return 0;
+    }
+    EXPECT_GE(TIFFYCbCrToRGBInit(ycbcr, coefficients, refBlackWhite), 0);
+    uint32_t r = 0, g = 0, b = 0;
+    TIFFYCbCrtoRGB(ycbcr, 80, 128, 128, &r, &g, &b);
+    TIFFYCbCrToRGBFree(ycbcr);
+    EXPECT_EQ(r, 30u);
+    return r | (g << 8) | (b << 16) | (0xFFu << 24);
+}
+
+/* Convert @p in with tiff2rgba, whole and strip by strip (-b), and expect
+ * every pixel of the output to be @p expected. */
+void expectFlatConversion(tifftest::ScratchFiles &scratch,
+                          const std::string &in, uint32_t width,
+                          uint32_t length, uint32_t expected)
+{
+    for (const std::vector<std::string> &options :
+         {std::vector<std::string>{}, std::vector<std::string>{"-b"}})
+    {
+        const std::string mode = options.empty() ? "whole" : "-b";
+        std::string name = in;
+        name.append("_").append(mode).append(".tiff");
+        const std::string out = scratch.add(name);
+        std::vector<std::string> args = options;
+        args.push_back(in);
+        args.push_back(out);
+        ASSERT_NO_FATAL_FAILURE(runTiff2RgbaOk(args)) << mode;
+        std::string error;
+        const std::optional<DecodedImage> image = decodeRGBA(out, 0, &error);
+        ASSERT_TRUE(image.has_value()) << mode << ": " << error;
+        EXPECT_EQ(image->width, width) << mode;
+        EXPECT_EQ(image->height, length) << mode;
+        for (size_t i = 0; i < image->pixels.size(); i++)
+        {
+            EXPECT_EQ(image->pixels[i], expected) << mode << " pixel " << i;
+        }
+    }
+}
+
 /* tiff2rgba converts the image, whole and strip by strip (-b), to the
  * level TIFFYCbCrtoRGB() gives Y = 80 with that ReferenceBlackWhite, 30.
  * It failed with "YCbCr subsampling (2,2) incompatible with image size
@@ -248,38 +307,27 @@ TEST(Tiff2RgbaYcbcr, SmallerThanOneBlockConverts)
     SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
     tifftest::ScratchFiles scratch;
     const std::string in = scratch.add("tool_tiff2rgba_ycbcr_small.tiff");
-    ASSERT_TRUE(writeSmallYcbcr(in));
+    ASSERT_TRUE(writeFlatYcbcr(in, 1, 16, COMPRESSION_LZW));
+    expectFlatConversion(scratch, in, 1, 16, flatYcbcrPixel());
+}
 
-    float coefficients[3] = {0.299F, 0.587F, 0.114F};
-    float refBlackWhite[6] = {64.0F, 196.0F, 128.0F, 255.0F, 128.0F, 255.0F};
-    TIFFYCbCrToRGB *ycbcr = TIFFYCbCrToRGBAlloc();
-    ASSERT_NE(ycbcr, nullptr);
-    ASSERT_GE(TIFFYCbCrToRGBInit(ycbcr, coefficients, refBlackWhite), 0);
-    uint32_t r = 0, g = 0, b = 0;
-    TIFFYCbCrtoRGB(ycbcr, 80, 128, 128, &r, &g, &b);
-    TIFFYCbCrToRGBFree(ycbcr);
-    EXPECT_EQ(r, 30u);
-    const uint32_t expected = r | (g << 8) | (b << 16) | (0xFFu << 24);
-
-    for (const std::vector<std::string> &options :
-         {std::vector<std::string>{}, std::vector<std::string>{"-b"}})
+/* The same for JPEG-compressed data, which libjpeg converted with the JFIF
+ * equations, ignoring ReferenceBlackWhite: every pixel was 80 (#1225). */
+TEST(Tiff2RgbaYcbcr, JpegReferenceBlackWhiteIsApplied)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    tifftest::ScratchFiles scratch;
+    for (const uint32_t width : {32u, 1u})
     {
-        const std::string mode = options.empty() ? "whole" : "-b";
-        const std::string out =
-            scratch.add("tool_tiff2rgba_ycbcr_small_" + mode + ".tiff");
-        std::vector<std::string> args = options;
-        args.push_back(in);
-        args.push_back(out);
-        ASSERT_NO_FATAL_FAILURE(runTiff2RgbaOk(args)) << mode;
-        std::string error;
-        const std::optional<DecodedImage> image = decodeRGBA(out, 0, &error);
-        ASSERT_TRUE(image.has_value()) << mode << ": " << error;
-        EXPECT_EQ(image->width, 1u) << mode;
-        EXPECT_EQ(image->height, 16u) << mode;
-        for (size_t i = 0; i < image->pixels.size(); i++)
-        {
-            EXPECT_EQ(image->pixels[i], expected) << mode << " pixel " << i;
-        }
+        const uint32_t length = width == 1 ? 16 : 32;
+        std::string size = std::to_string(width);
+        size.append("x").append(std::to_string(length));
+        SCOPED_TRACE(size);
+        std::string name = "tool_tiff2rgba_ycbcr_jpeg_";
+        name.append(size).append(".tiff");
+        const std::string in = scratch.add(name);
+        ASSERT_TRUE(writeFlatYcbcr(in, width, length, COMPRESSION_JPEG));
+        expectFlatConversion(scratch, in, width, length, flatYcbcrPixel());
     }
 }
 

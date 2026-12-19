@@ -2020,8 +2020,7 @@ TEST(Tiff2PdfYcbcrJpegLevel, FlatReferenceBlackWhiteKeepsItsLevel)
  * other codecs, and its partial right-edge tiles broke the same way
  * (#1197, #1213).  Its tiles are now re-encoded from their cropped
  * samples.  The reference is the RGBA interface, which has libjpeg convert
- * JPEG data and so ignores ReferenceBlackWhite and YCbCrCoefficients
- * (#1225); it is valid for this image, which keeps the default tags. */
+ * this image, as it keeps the default colour tags (#1225). */
 TEST(Tiff2PdfYcbcrJpegNewStyle, ReencodedTilesMatch)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
@@ -2035,6 +2034,82 @@ TEST(Tiff2PdfYcbcrJpegNewStyle, ReencodedTilesMatch)
     checkJpegTiles(scratch, in, out, {"-j", "-n", "-q", "100"}, 1.0);
     /* re-encoded from the cropped YCbCr samples, not converted to RGB */
     EXPECT_FALSE(tifftest::contains(slurpFile(out), "/ColorTransform"));
+}
+
+/* New-style JPEG with luma ReferenceBlackWhite 64-196 that is not passed
+ * through (-n) is converted to RGB by the RGBA interface, which now applies
+ * the colour tags to JPEG data as to other codecs: Y = 80 is level 30,
+ * where libjpeg's JFIF conversion gave 80 (#1225).  With -j, the RGB is
+ * re-encoded as YCbCr JPEG for DCTDecode; without, it is written as it
+ * is. */
+TEST(Tiff2PdfYcbcrJpegNewStyle, ColourTagsAppliedWithN)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    tifftest::ScratchFiles scratch;
+    const std::string prefix = "tool_tiff2pdf_ycbcr_jpeg_rbw";
+    const std::string in = scratch.add(prefix + ".tiff");
+    const PackedYcbcr image = {"Jpeg", 32, 32, 0, 2, 2, COMPRESSION_JPEG};
+    ASSERT_TRUE(writePackedYcbcr(in, image, YcbcrPattern::Flat, true));
+
+    {
+        SCOPED_TRACE("-j -n -q 100");
+        const std::string out = scratch.add(prefix + "-jn.pdf");
+        const ToolResult result =
+            runTool("tiff2pdf", {"-j", "-n", "-q", "100", "-o", out, in});
+        ASSERT_EQ(result.exitCode, 0) << result.errors;
+        const std::string pdf = slurpFile(out);
+        EXPECT_TRUE(tifftest::contains(pdf, "/ColorTransform 1"));
+        const std::vector<std::string> streams = imageStreams(pdf);
+        ASSERT_EQ(streams.size(), 1u);
+        const auto *jpeg =
+            reinterpret_cast<const unsigned char *>(streams[0].data());
+        StripLayout layout;
+        ASSERT_TRUE(readJpegFrame(jpeg, streams[0].size(), layout));
+        const std::string wrapped = scratch.add(prefix + "-jn-wrapped.tiff");
+        ASSERT_TRUE(wrapJpegStream(wrapped, layout, jpeg, streams[0].size()));
+        std::string error;
+        const std::optional<DecodedImage> actual =
+            decodeRGBA(wrapped, 0, &error);
+        ASSERT_TRUE(actual.has_value()) << error;
+        ASSERT_EQ(actual->pixels.size(), 32u * 32u);
+        std::string levels;
+        for (const uint32_t q : actual->pixels)
+        {
+            for (const uint32_t channel :
+                 {TIFFGetR(q), TIFFGetG(q), TIFFGetB(q)})
+            {
+                if (channel < 29 || channel > 31)
+                {
+                    levels += " " + std::to_string(channel);
+                }
+            }
+        }
+        EXPECT_TRUE(levels.empty())
+            << "levels other than 30:" << levels.substr(0, 40);
+    }
+    {
+        SCOPED_TRACE("-n");
+        const std::string out = scratch.add(prefix + "-n.pdf");
+        const ToolResult result = runTool("tiff2pdf", {"-n", "-o", out, in});
+        ASSERT_EQ(result.exitCode, 0) << result.errors;
+        const std::vector<std::string> streams = imageStreams(slurpFile(out));
+        ASSERT_EQ(streams.size(), 1u);
+        /* uncompressed RGB, possibly followed by an end of line */
+        constexpr size_t kRgbBytes = size_t{32} * 32 * 3;
+        ASSERT_GE(streams[0].size(), kRgbBytes);
+        std::string levels;
+        for (size_t i = 0; i < kRgbBytes; i++)
+        {
+            const unsigned char level =
+                static_cast<unsigned char>(streams[0][i]);
+            if (level != 30)
+            {
+                levels += " " + std::to_string(level);
+            }
+        }
+        EXPECT_TRUE(levels.empty())
+            << "levels other than 30:" << levels.substr(0, 40);
+    }
 }
 
 /* JPEG data that is passed through with -j is unchanged: the stream of each

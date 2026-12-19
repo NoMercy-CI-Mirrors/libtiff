@@ -113,6 +113,7 @@ static const char photoTag[] = "PhotometricInterpretation";
 #define EMSG_BUF_SIZE 1024
 
 static int checkYCbCrSupport(TIFF *tif, char emsg[EMSG_BUF_SIZE]);
+static int jpegYCbCrNeedsNativeConversion(TIFF *tif);
 
 /*
  * Color conversion constants. We will define display types here.
@@ -602,20 +603,32 @@ int TIFFRGBAImageBegin(TIFFRGBAImage *img, TIFF *tif, int stop,
             /* The layout was checked by TIFFRGBAImageOK() above. */
             if (planarconfig == PLANARCONFIG_CONTIG)
             {
-                /* can rely on libjpeg to convert to RGB */
-                /* XXX should restore current state on exit */
+                /* The JPEG colour mode is left set on exit (see the
+                 * documentation of TIFFRGBAImageBegin()). */
                 switch (compress)
                 {
                     case COMPRESSION_JPEG:
                         /*
-                         * TODO: when complete tests verify complete
-                         * desubsampling and YCbCr handling, remove use of
-                         * TIFFTAG_JPEGCOLORMODE in favor of tif_getimage.c
-                         * native handling
+                         * libjpeg converts with the JFIF equations, which
+                         * ignore ReferenceBlackWhite and YCbCrCoefficients,
+                         * so it is used only when those are JFIF's: its
+                         * chroma interpolation is then closer on natural
+                         * images than the put routines' replication, and
+                         * it is faster.  Otherwise the samples are read
+                         * raw and converted here, as for the other codecs
+                         * (#1225).
                          */
-                        TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE,
-                                     JPEGCOLORMODE_RGB);
-                        img->photometric = PHOTOMETRIC_RGB;
+                        if (jpegYCbCrNeedsNativeConversion(tif))
+                        {
+                            TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE,
+                                         JPEGCOLORMODE_RAW);
+                        }
+                        else
+                        {
+                            TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE,
+                                         JPEGCOLORMODE_RGB);
+                            img->photometric = PHOTOMETRIC_RGB;
+                        }
                         break;
                     default:
                         /* do nothing */;
@@ -5590,14 +5603,104 @@ static tileSeparateRoutine ycbcrSeparatePutRoutine(uint16_t hor, uint16_t ver)
 }
 
 /**
+ * @brief Decide whether JPEG-compressed YCbCr needs the RGBA conversion.
+ * @ingroup libtiff_private_rgba
+ *
+ * libjpeg's YCbCr to RGB conversion (JPEGCOLORMODE_RGB) uses the JFIF
+ * equations: the luma coefficients 0.299, 0.587 and 0.114, and full-range
+ * samples, that is ReferenceBlackWhite 0, 255, 128, 255, 128, 255, which is
+ * also the default for YCbCr.  An image whose YCbCrCoefficients differ from
+ * those by more than 0.0005, or whose ReferenceBlackWhite differs by more
+ * than 0.5, must instead be read raw (JPEGCOLORMODE_RAW) and converted by
+ * the put routines, which apply the tags.  Those tolerances are tiff2pdf's,
+ * which passes data within them to DCTDecode as JFIF; within them, the
+ * RGB differs from that of the literal tags by about one level at most.
+ *
+ * Only contiguous JPEG-compressed data with 8-bit samples, three samples
+ * per pixel and a subsampling that has a put routine qualifies, and only
+ * with tags that TIFFYCbCrToRGBInit() accepts: finite coefficients with a
+ * positive green coefficient, and ReferenceBlackWhite values within its
+ * range.  Anything else is left to libjpeg, which ignores the tags, as
+ * before, so that no image which could be read becomes unreadable.  Reads
+ * directory fields only; no allocation, I/O or diagnostics.
+ *
+ * @param[in] tif Non-NULL open handle whose current directory has YCbCr
+ * photometric interpretation.
+ * @return One if the RGBA interface must convert the image itself, zero if
+ * libjpeg may convert it.
+ */
+static int jpegYCbCrNeedsNativeConversion(TIFF *tif)
+{
+    static const float jfifLuma[3] = {0.299f, 0.587f, 0.114f};
+    static const float jfifRefBlackWhite[6] = {0.0f,   255.0f, 128.0f,
+                                               255.0f, 128.0f, 255.0f};
+    TIFFDirectory *td = &tif->tif_dir;
+    float *luma = NULL;
+    float *refBlackWhite = NULL;
+    uint16_t hor = 0;
+    uint16_t ver = 0;
+    int i;
+
+    if (td->td_compression != COMPRESSION_JPEG ||
+        td->td_planarconfig != PLANARCONFIG_CONTIG ||
+        td->td_bitspersample != 8 || td->td_samplesperpixel != 3)
+    {
+        return 0;
+    }
+    TIFFGetFieldDefaulted(tif, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver);
+    if (ycbcrContigPutRoutine(hor, ver) == NULL)
+    {
+        return 0;
+    }
+    if (!TIFFGetFieldDefaulted(tif, TIFFTAG_YCBCRCOEFFICIENTS, &luma) ||
+        !TIFFGetFieldDefaulted(tif, TIFFTAG_REFERENCEBLACKWHITE,
+                               &refBlackWhite) ||
+        luma == NULL || refBlackWhite == NULL)
+    {
+        return 0;
+    }
+    /* The checks of TIFFYCbCrToRGBInit(); the range check also rejects
+     * NaN and infinities. */
+    if (!isfinite(luma[0]) || !isfinite(luma[1]) || !isfinite(luma[2]) ||
+        !(luma[1] > 0.0f))
+    {
+        return 0;
+    }
+    for (i = 0; i < 6; i++)
+    {
+        if (!isInRefBlackWhiteRange(refBlackWhite[i]))
+        {
+            return 0;
+        }
+    }
+    for (i = 0; i < 3; i++)
+    {
+        if (fabsf(luma[i] - jfifLuma[i]) > 0.0005f)
+        {
+            return 1;
+        }
+    }
+    for (i = 0; i < 6; i++)
+    {
+        if (fabsf(refBlackWhite[i] - jfifRefBlackWhite[i]) > 0.5f)
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
  * @brief Check whether the RGBA interface can convert a YCbCr image.
  * @ingroup libtiff_private_rgba
  *
  * Called by TIFFRGBAImageOK(), and so also by TIFFRGBAImageBegin(), so
  * that OK predicts the put routine selection made by PickContigCase() and
- * PickSeparateCase().  Contiguous JPEG-compressed data is
- * accepted without further checks, because Begin has libjpeg convert it to
- * RGB.  Otherwise the image must have 8-bit samples and three samples per
+ * PickSeparateCase().  Contiguous JPEG-compressed data that libjpeg may
+ * convert (see jpegYCbCrNeedsNativeConversion()) is accepted without
+ * further checks, because Begin has libjpeg convert it to RGB; such data
+ * with other colour tags is read raw, and checked as the other codecs'
+ * data is.  Otherwise the image must have 8-bit samples and three samples per
  * pixel, and its subsampling must have a put routine for its planar
  * configuration.  An image smaller than one subsampling block is accepted:
  * Technical Note #2 does not constrain the image size, and its samples are
@@ -5620,7 +5723,8 @@ static int checkYCbCrSupport(TIFF *tif, char emsg[EMSG_BUF_SIZE])
     int isContig;
 
     if (td->td_planarconfig == PLANARCONFIG_CONTIG &&
-        td->td_compression == COMPRESSION_JPEG)
+        td->td_compression == COMPRESSION_JPEG &&
+        !jpegYCbCrNeedsNativeConversion(tif))
     {
         return 1;
     }

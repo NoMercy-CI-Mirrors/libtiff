@@ -777,6 +777,21 @@ Bug fixes:
   horizontal subsampling: every row of blocks after the first in a strip
   started too early, and the raster held the wrong pixels (:issue:`1234`)
 
+* TIFFRGBAImage: apply ReferenceBlackWhite and YCbCrCoefficients to
+  JPEG-compressed YCbCr whose values differ from JFIF's, by reading the
+  samples raw and converting them as for other codecs.  libjpeg's
+  conversion, which ignores them, is still used for JFIF values, and for
+  subsamplings the RGBA interface cannot convert (vertical greater than
+  horizontal).  For such images, TIFFRGBAImageBegin() now leaves
+  JPEGCOLORMODE set to JPEGCOLORMODE_RAW rather than JPEGCOLORMODE_RGB
+  (:issue:`1225`)
+
+* JPEG codec: avoid an unsigned wraparound in JPEGDecodeRaw() when reading
+  subsampled YCbCr tiles in JPEGCOLORMODE_RAW from a tile column whose index
+  times the tile length exceeds the image length.  The wrapped value was
+  never used, but builds with ``-fsanitize=unsigned-integer-overflow``
+  aborted there.  (:issue:`1239`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
@@ -970,11 +985,10 @@ Bug fixes:
   whole subsampling blocks, and re-encode images whose YCbCrCoefficients or
   ReferenceBlackWhite differ from JFIF's from their RGB conversion, as
   OJPEG images are.  Those edge tiles were cropped through the blocks, which
-  corrupted them, and the colour tags were lost.  The RGB conversion of
-  JPEG-compressed data (with ``-n``) still ignores the colour tags
-  (:issue:`1225`).  Images re-encoded from RGB, OJPEG included, keep their
-  chroma subsampling, and 4x4 input, which failed with "Sampling factors
-  too large for interleaved scan", is encoded 2x2 (:issue:`1213`)
+  corrupted them, and the colour tags were lost.  Images re-encoded from
+  RGB, OJPEG included, keep their chroma subsampling, and 4x4 input, which
+  failed with "Sampling factors too large for interleaved scan", is encoded
+  2x2 (:issue:`1213`)
 
 Changes to contributed and unsupported tools
 --------------------------------------------

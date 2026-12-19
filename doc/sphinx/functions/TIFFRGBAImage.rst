@@ -75,6 +75,18 @@ Alpha of 1.0 (255).
 :c:func:`TIFFRGBAImageGet` converts non-8-bit images by scaling sample
 values.  Palette, grayscale, bilevel, CMYK, and YCbCr images are
 converted to RGB transparently.
+YCbCr images are converted with their ``YCbCrCoefficients`` and
+``ReferenceBlackWhite``, whatever their compression.  JPEG-compressed data
+whose values are JFIF's (the defaults) is converted by libjpeg, which
+interpolates the chroma of subsampled data; other YCbCr data is converted by
+libtiff, which replicates each chroma sample over its block.  libjpeg also
+converts the JPEG-compressed data that libtiff cannot: samples other than
+8-bit, subsampling with vertical greater than horizontal, and tags that
+libtiff's conversion rejects; it ignores the tags of such data.
+:c:func:`TIFFRGBAImageBegin` leaves the ``TIFFTAG_JPEGCOLORMODE``
+pseudo-tag of contiguous JPEG-compressed YCbCr images set accordingly, to
+:c:macro:`JPEGCOLORMODE_RGB` or :c:macro:`JPEGCOLORMODE_RAW`, and
+:c:func:`TIFFRGBAImageEnd` does not restore it.
 Raster pixels are returned uncorrected by any colorimetry information
 present in the directory, except for CIE L*a*b* images
 (``PhotometricInterpretation`` CIELab), which are converted to RGB for

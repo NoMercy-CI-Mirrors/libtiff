@@ -3715,12 +3715,16 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * state leaks its old allocations. Successful state must be released with
      * TIFFRGBAImageEnd() before closing tif. Later setup failures normally
      * release conversion allocations. JPEG colour mode or SGILog data-format
-     * pseudo-tags can be changed and are not restored by End. The caller may
-     * customise callbacks and offsets only under their documented
-     * preconditions. Borrows tif, stored in img, without closing it or taking
-     * ownership. Allocates conversion tables owned by img and invokes
-     * tag/codec/diagnostic callbacks; codec tag getters (OJPEG) can read the
-     * file, but no pixel data is read. No errno contract. See @ref rgba.
+     * pseudo-tags can be changed and are not restored by End: for contiguous
+     * JPEG-compressed YCbCr, Begin sets JPEGCOLORMODE to RGB, so that libjpeg
+     * converts, when YCbCrCoefficients and ReferenceBlackWhite are JFIF's
+     * (within 0.0005 and 0.5), and to RAW otherwise, so that the conversion
+     * applies them as for other codecs. The caller may customise callbacks
+     * and offsets only under their documented preconditions. Borrows tif,
+     * stored in img, without closing it or taking ownership. Allocates
+     * conversion tables owned by img and invokes tag/codec/diagnostic
+     * callbacks; codec tag getters (OJPEG) can read the file, but no pixel data
+     * is read. No errno contract. See @ref rgba.
      *
      * @param[in,out] img Non-NULL caller-owned RGBA state; its borrowed handle
      * must remain live.
