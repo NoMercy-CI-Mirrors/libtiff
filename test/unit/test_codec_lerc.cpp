@@ -1960,3 +1960,39 @@ TEST_F(Lerc, ContigFloatNanInTilesWithPartialEdgeTiles)
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
 }
+
+/*
+ * #1222: with one sample that is unassociated alpha, the encoder took
+ * the alpha-mask path, removed the only sample and failed in
+ * lerc_encode().  The image is valid, and is written as ordinary data.
+ */
+TEST_F(Lerc, AlphaOnlyImageRoundTrips)
+{
+    constexpr uint32_t kWidth = 4;
+    constexpr uint32_t kLength = 2;
+    std::vector<uint8_t> pixels(static_cast<size_t>(kWidth) * kLength);
+    for (size_t i = 0; i < pixels.size(); i++)
+    {
+        pixels[i] = (i % 2 == 0) ? 0 : 255;
+    }
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, kLength, 8, SAMPLEFORMAT_UINT);
+    uint16_t extra[] = {EXTRASAMPLE_UNASSALPHA};
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+    std::vector<uint8_t> src = pixels;
+    const tmsize_t nbytes = static_cast<tmsize_t>(src.size());
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, src.data(), nbytes), nbytes);
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(pixels.size());
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), nbytes), nbytes);
+    TIFFClose(r);
+    EXPECT_EQ(out, pixels);
+    EXPECT_TRUE(capture.errors().empty());
+}

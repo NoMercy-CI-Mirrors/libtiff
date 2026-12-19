@@ -258,6 +258,32 @@ static int GetLercDataType(TIFF *tif)
 }
 
 /**
+ * @brief Report whether the image layout allows the binary alpha mask.
+ * @ingroup libtiff_private_lerc
+ *
+ * True for contiguous 8-bit unsigned data with more than one sample per
+ * pixel whose last extra sample is unassociated alpha. The encoder then
+ * stores an alpha of only 0 and 255 as the LERC validity mask, and the
+ * decoder rebuilds it from a blob with SamplesPerPixel - 1 values per
+ * pixel. No allocation, I/O, diagnostics or state changes.
+ *
+ * @param[in] tif Non-NULL live LERC handle; only its directory is read.
+ * @return One when the layout allows the alpha mask, zero otherwise.
+ */
+static int LERCAlphaMaskCandidate(TIFF *tif)
+{
+    const TIFFDirectory *td = &tif->tif_dir;
+
+    return td->td_planarconfig == PLANARCONFIG_CONTIG &&
+           td->td_samplesperpixel > 1 && td->td_extrasamples > 0 &&
+           td->td_sampleinfo &&
+           td->td_sampleinfo[td->td_extrasamples - 1] ==
+               EXTRASAMPLE_UNASSALPHA &&
+           td->td_sampleformat == SAMPLEFORMAT_UINT &&
+           td->td_bitspersample == 8;
+}
+
+/**
  * @brief Report whether a Lerc2 codec version is a known one.
  * @ingroup libtiff_private_lerc
  *
@@ -402,10 +428,7 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
         sp->uncompressed_alloc = new_alloc;
     }
 
-    if ((td->td_planarconfig == PLANARCONFIG_CONTIG &&
-         td->td_extrasamples > 0 && td->td_sampleinfo &&
-         td->td_sampleinfo[td->td_extrasamples - 1] == EXTRASAMPLE_UNASSALPHA &&
-         GetLercDataType(tif) == 1) ||
+    if (LERCAlphaMaskCandidate(tif) ||
         (td->td_sampleformat == SAMPLEFORMAT_IEEEFP &&
          (td->td_bitspersample == 32 || td->td_bitspersample == 64)))
     {
@@ -621,10 +644,7 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     /* If the configuration is compatible of a LERC mask, and that the */
     /* LERC info has dim == samplesperpixel - 1, then there is a LERC */
     /* mask. */
-    if (td->td_planarconfig == PLANARCONFIG_CONTIG && td->td_extrasamples > 0 &&
-        td->td_sampleinfo &&
-        td->td_sampleinfo[td->td_extrasamples - 1] == EXTRASAMPLE_UNASSALPHA &&
-        GetLercDataType(tif) == 1 &&
+    if (LERCAlphaMaskCandidate(tif) &&
         infoArray[2] == td->td_samplesperpixel - 1U)
     {
         use_mask = 1;
@@ -1364,10 +1384,7 @@ static int LERCPostEncode(TIFF *tif)
 
     /* Extract alpha mask (if containing only 0 and 255 values, */
     /* and compact array of regular bands */
-    if (td->td_planarconfig == PLANARCONFIG_CONTIG && td->td_extrasamples > 0 &&
-        td->td_sampleinfo &&
-        td->td_sampleinfo[td->td_extrasamples - 1] == EXTRASAMPLE_UNASSALPHA &&
-        GetLercDataType(tif) == 1)
+    if (LERCAlphaMaskCandidate(tif))
     {
         const unsigned dst_stride =
             (unsigned int)((td->td_samplesperpixel - 1) *

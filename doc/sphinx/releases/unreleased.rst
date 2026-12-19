@@ -803,6 +803,10 @@ Bug fixes:
   Versions 2 and 3 store one value per pixel, so a strip or tile that needs
   several fails with an error naming the version (:issue:`1218`)
 
+* tif_lerc: write an image whose only sample is unassociated alpha as ordinary
+  data. The encoder used to take the alpha-mask path, leaving no sample to
+  encode, and the write failed (:issue:`1222`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
