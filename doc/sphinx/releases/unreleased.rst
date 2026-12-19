@@ -760,6 +760,12 @@ Bug fixes:
   horizontal subsampling: every row of blocks after the first in a strip
   started too early, and the raster held the wrong pixels (:issue:`1234`)
 
+* JPEG codec: avoid an unsigned wraparound in JPEGDecodeRaw() when reading
+  subsampled YCbCr tiles in JPEGCOLORMODE_RAW from a tile column whose index
+  times the tile length exceeds the image length.  The wrapped value was
+  never used, but builds with ``-fsanitize=unsigned-integer-overflow``
+  aborted there.  (:issue:`1239`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

@@ -4034,3 +4034,193 @@ TEST_F(Jpeg, ShortJpegTablesFromAFileAreReplacedOnRewrite)
     const std::vector<uint8_t> out = readGreyScanlines(mem, kDim, kDim);
     EXPECT_LE(maxAbsDiff(out, pixels), kGreyTolerance);
 }
+
+/* ===================================================================== */
+/* Packed YCbCr through JPEGCOLORMODE_RAW and the RGBA interface.        */
+/* ===================================================================== */
+
+namespace
+{
+
+/* The geometry of a packed YCbCr test image: tiled when tile is not zero,
+ * otherwise in strips of rowsPerStrip rows, or one strip if that is 0. */
+struct PackedLayout
+{
+    const char *name;
+    uint32_t width;
+    uint32_t length;
+    uint16_t hs; /* horizontal subsampling */
+    uint16_t vs; /* vertical subsampling */
+    uint32_t rowsPerStrip;
+    uint32_t tile; /* square tile size */
+};
+
+/* The samples of a test image: y, cb and cr everywhere, or, if smooth is
+ * set, gradients over the image position, which JPEG at quality 100
+ * changes by a level at most.  Up to 64x40, the smooth luma stays within
+ * 70-172, so that little of the RGB is clipped even with a narrowed luma
+ * ReferenceBlackWhite such as 64-196. */
+struct YcbcrSamples
+{
+    bool smooth;
+    uint8_t y;
+    uint8_t cb;
+    uint8_t cr;
+};
+
+constexpr YcbcrSamples kSmoothSamples = {true, 0, 0, 0};
+
+/* The colour tags of a test image; a null pointer leaves a tag out. */
+struct ColourTags
+{
+    const float *refBlackWhite;
+    const float *coefficients;
+};
+
+constexpr ColourTags kNoColourTags = {nullptr, nullptr};
+
+/* Sample @p component (0 = Y, 1 = Cb, 2 = Cr) at image position (x, y). */
+uint8_t packedSample(const YcbcrSamples &samples, int component, uint32_t x,
+                     uint32_t y)
+{
+    if (!samples.smooth)
+    {
+        return component == 0 ? samples.y
+                              : (component == 1 ? samples.cb : samples.cr);
+    }
+    const int ix = static_cast<int>(x);
+    const int iy = static_cast<int>(y);
+    const int value = component == 0   ? 70 + ix + iy
+                      : component == 1 ? 96 + ix
+                                       : 150 - iy;
+    return static_cast<uint8_t>(std::clamp(value, 16, 240));
+}
+
+/* Write an 8-bit contiguous YCbCr image of @p layout to @p mem, with
+ * @p compression (JPEG at quality 100), the colour tags @p tags, and each
+ * strip or tile holding packed blocks of hs * vs luma samples followed by
+ * Cb and Cr, taken from @p samples (the chroma at the top-left pixel of
+ * the block).  JPEG takes these packed samples in its default
+ * JPEGCOLORMODE_RAW. */
+void writePackedYcbcr(MemoryTiff &mem, const PackedLayout &layout,
+                      uint16_t compression, const ColourTags &tags,
+                      const YcbcrSamples &samples)
+{
+    TIFF *tif = mem.open("w");
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, layout.width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, layout.length), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, layout.hs, layout.vs),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, compression), 1);
+    if (compression == COMPRESSION_JPEG)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEGQUALITY, 100), 1);
+    }
+    if (tags.refBlackWhite != nullptr)
+    {
+        ASSERT_EQ(
+            TIFFSetField(tif, TIFFTAG_REFERENCEBLACKWHITE, tags.refBlackWhite),
+            1);
+    }
+    if (tags.coefficients != nullptr)
+    {
+        ASSERT_EQ(
+            TIFFSetField(tif, TIFFTAG_YCBCRCOEFFICIENTS, tags.coefficients), 1);
+    }
+    const bool tiled = layout.tile != 0;
+    const uint32_t rowsPerStrip =
+        layout.rowsPerStrip != 0 && layout.rowsPerStrip < layout.length
+            ? layout.rowsPerStrip
+            : layout.length;
+    if (tiled)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILEWIDTH, layout.tile), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILELENGTH, layout.tile), 1);
+    }
+    else
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rowsPerStrip), 1);
+    }
+    const uint32_t strileWidth = tiled ? layout.tile : layout.width;
+    const uint32_t across =
+        tiled ? (layout.width + layout.tile - 1) / layout.tile : 1;
+    const uint32_t count =
+        tiled ? TIFFNumberOfTiles(tif) : TIFFNumberOfStrips(tif);
+    const uint32_t blocksAcross = (strileWidth + layout.hs - 1) / layout.hs;
+    for (uint32_t s = 0; s < count; s++)
+    {
+        const uint32_t x0 = tiled ? (s % across) * layout.tile : 0;
+        const uint32_t y0 =
+            tiled ? (s / across) * layout.tile : s * rowsPerStrip;
+        const uint32_t rows =
+            tiled ? layout.tile : std::min(rowsPerStrip, layout.length - y0);
+        const tmsize_t size =
+            tiled ? TIFFTileSize(tif) : TIFFVStripSize(tif, rows);
+        ASSERT_GT(size, 0);
+        std::vector<uint8_t> data(static_cast<size_t>(size));
+        const uint32_t blocksDown = (rows + layout.vs - 1) / layout.vs;
+        size_t i = 0;
+        for (uint32_t by = 0; by < blocksDown; by++)
+        {
+            for (uint32_t bx = 0; bx < blocksAcross; bx++)
+            {
+                const uint32_t x = x0 + bx * layout.hs;
+                const uint32_t y = y0 + by * layout.vs;
+                for (uint32_t j = 0; j < layout.vs; j++)
+                {
+                    for (uint32_t k = 0; k < layout.hs; k++)
+                    {
+                        data.at(i++) = packedSample(samples, 0, x + k, y + j);
+                    }
+                }
+                data.at(i++) = packedSample(samples, 1, x, y);
+                data.at(i++) = packedSample(samples, 2, x, y);
+            }
+        }
+        ASSERT_EQ(i, data.size());
+        const tmsize_t written =
+            tiled ? TIFFWriteEncodedTile(tif, s, data.data(), size)
+                  : TIFFWriteEncodedStrip(tif, s, data.data(), size);
+        ASSERT_EQ(written, size) << "strip or tile " << s;
+    }
+    TIFFClose(tif);
+}
+
+} // namespace
+
+/* Every tile of a subsampled tiled JPEG image decodes in the default
+ * JPEGCOLORMODE_RAW, including those of the last tile column.  For tiles,
+ * TIFFStartTile() sets the current row to the tile's column times the tile
+ * length (48 for tile 3 here), which can exceed the image length, and
+ * JPEGDecodeRaw() computed the rows left in the image from it before
+ * checking that the image was not tiled: an unsigned wraparound ("40 - 48")
+ * which the result never used.  Builds with
+ * -fsanitize=unsigned-integer-overflow, as CI's sanitizer job, aborted
+ * there; other builds pass with or without the fix. */
+TEST_F(Jpeg, RawTilesPastImageLengthDecode)
+{
+    const PackedLayout layout = {"Tiled64x40", 64, 40, 2, 2, 0, 16};
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writePackedYcbcr(mem, layout, COMPRESSION_JPEG,
+                                             kNoColourTags, kSmoothSamples));
+
+    ErrorCapture capture;
+    TiffPtr tif = adopt(mem.open("r", capture.options()));
+    ASSERT_NE(tif, nullptr);
+    const tmsize_t size = TIFFTileSize(tif.get());
+    /* 8x8 blocks of four luma samples, Cb and Cr */
+    ASSERT_EQ(size, 8 * 8 * 6);
+    ASSERT_EQ(TIFFNumberOfTiles(tif.get()), 12u);
+    std::vector<uint8_t> buffer(static_cast<size_t>(size));
+    for (uint32_t t = 0; t < 12; t++)
+    {
+        EXPECT_EQ(TIFFReadEncodedTile(tif.get(), t, buffer.data(), size), size)
+            << "tile " << t;
+    }
+    EXPECT_TRUE(capture.errors().empty());
+}
