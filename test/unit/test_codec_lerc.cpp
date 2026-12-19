@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -975,7 +976,8 @@ void expectBandsBlobInterleaved(const uint8_t *blob, size_t blobSize)
     ASSERT_NE(r, nullptr);
     std::vector<T> out(static_cast<size_t>(kWidth) * kLength * kSamples,
                        static_cast<T>(-1));
-    const tmsize_t nbytes = static_cast<tmsize_t>(out.size() * sizeof(T));
+    const tmsize_t nbytes =
+        static_cast<tmsize_t>(out.size()) * static_cast<tmsize_t>(sizeof(T));
     const tmsize_t got = TIFFReadEncodedStrip(r, 0, out.data(), nbytes);
     TIFFClose(r);
     /* Built with liblerc older than 3.0, libtiff accepts only the
@@ -1228,7 +1230,8 @@ bool maskRoundTrip(MemoryTiff &mem, ErrorCapture &capture, const MaskLayout &l,
     const uint32_t segW = tiled ? l.tileWidth : l.width;
     const uint32_t segL = tiled ? l.tileLength : l.rowsPerStrip;
     const size_t segSamples = static_cast<size_t>(segW) * segL * spp;
-    const tmsize_t segBytes = static_cast<tmsize_t>(segSamples * sizeof(T));
+    const tmsize_t segBytes =
+        static_cast<tmsize_t>(segSamples) * static_cast<tmsize_t>(sizeof(T));
 
     TIFF *w = mem.open("w", capture.options());
     EXPECT_NE(w, nullptr);
@@ -1525,11 +1528,13 @@ TEST_F(Lerc, SeparatePlanarFloatNanRoundTrips)
     TIFF *w = mem.open("w", capture.options());
     ASSERT_NE(w, nullptr);
     setMaskFields(w, l);
-    const tmsize_t planeBytes = static_cast<tmsize_t>(kPlanePixels * 8);
+    const tmsize_t planeBytes = static_cast<tmsize_t>(kPlanePixels) * 8;
     for (uint16_t s = 0; s < kSamples; s++)
     {
-        std::vector<double> src(planes.begin() + s * kPlanePixels,
-                                planes.begin() + (s + 1) * kPlanePixels);
+        std::vector<double> src(
+            planes.begin() + static_cast<std::ptrdiff_t>(s * kPlanePixels),
+            planes.begin() +
+                static_cast<std::ptrdiff_t>((s + 1) * kPlanePixels));
         ASSERT_EQ(TIFFWriteEncodedStrip(w, s, src.data(), planeBytes),
                   planeBytes)
             << s;
