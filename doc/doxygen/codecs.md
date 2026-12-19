@@ -49,31 +49,64 @@ See @ref lzma for LZMA2 streaming codec state and transfer contracts.
 
 See @ref deflate for Deflate codec state and transfer contracts.
 
-The optional JPEG 2000 codec uses one raw J2K codestream per strip or
-tile under COMPRESSION_JP2000 (34712). It supports grayscale and RGB TIFF
-photometrics with signed or unsigned 8- or 16-bit samples, including
-separate sample planes. Contiguous components must be full resolution and
-match the TIFF sample precision and signedness. A final strip uses its
-actual row count and edge tiles use the full tile size. The encoder writes
-lossless codestreams and requires every row in the strile before flushing.
-The encoder writes raw J2K. The decoder also accepts JP2 files, which some
-writers stored in strips and tiles. OpenJPEG does not convert colour, so a
-JP2 colour specification must match the TIFF photometric: sRGB for
-contiguous RGB, and greyscale for MinIsBlack or one plane of a
-separate-plane image. Other colour spaces, ICC profiles and greyscale for
-MinIsWhite are refused. Components must be
-full resolution. Scanlines can be read in any order on a read-only handle;
-on a handle opened for writing they must be read in order, as with the
-other compressed codecs. OpenJPEG manages its internal allocations independently
-of libtiff's allocation limits.
+The optional JPEG 2000 codec uses one raw J2K codestream per strip or tile
+under COMPRESSION_JP2000 (34712). It supports grayscale and RGB TIFF
+photometrics with signed or unsigned 8- or 16-bit samples, including separate
+sample planes, and YCbCr as described below. Components must match the TIFF
+sample precision and signedness and, except for YCbCr chroma, be full
+resolution. A final strip uses its actual row count and edge tiles use the full
+tile size. The encoder writes lossless codestreams and requires every row in
+the strile before flushing. The encoder writes raw J2K. The decoder also
+accepts JP2 files, which some writers stored in strips and tiles. OpenJPEG does
+not convert colour, so a JP2 colour specification must match the TIFF
+photometric: sRGB for contiguous RGB, sYCC for YCbCr, and greyscale for
+MinIsBlack or one plane of a separate-plane image. Other colour spaces, ICC
+profiles and greyscale for MinIsWhite are refused. Scanlines can be read in any
+order on a read-only handle; on a handle opened for writing they must be read
+in order, as with the other compressed codecs. OpenJPEG manages its internal
+allocations independently of libtiff's allocation limits.
 
-The same codec handles the Leica Aperio values. COMPRESSION_APERIO_JP2000_RGB
-(33005) is read like 34712 and is written only when set explicitly, for 8-bit
-unsigned RGB with contiguous samples. COMPRESSION_APERIO_JP2000_YCBCR (33003)
-stores YCbCr components with subsampled chroma and is not yet supported.
-COMPRESSION_APERIO_JP2000_UNKNOWN (33004) has no published definition;
-Bio-Formats and libvips write raw J2K codestreams with it. It is read like
-34712 and is never written.
+YCbCr under 34712 needs three unsigned contiguous 8- or 16-bit samples and
+YCbCrSubSampling factors of 1, 2 or 4. The codestream holds luma at full
+resolution and Cb and Cr with `dx` and `dy` equal to the horizontal and
+vertical factors, starting at the image origin, without a component transform.
+The strile holds the packed TIFF data units, as an uncompressed YCbCr strile
+does. The codec does not convert colour. TIFFReadRGBAImage() converts 8-bit
+YCbCr with subsampling 1,1, 1,2, 2,1, 2,2, 4,1, 4,2 or 4,4 to RGB; other
+layouts decode only to packed YCbCr, and the caller converts them. The decoder
+replicates the nearest luma sample into the padding of edge data units.
+Scanlines are read and written, as for the other codecs, in TIFFScanlineSize()
+shares of a row of data units, and are refused when those shares do not add up
+to the row: with 8-bit samples, a vertical factor of 4 and an odd number of
+data units across. A scanline read can skip only to the first scanline of a row
+of data units. A strip whose row count is not a multiple of the vertical factor
+cannot be written by scanline, since its scanlines cannot supply the whole of
+its last row of data units; it must be written whole. When RowsPerStrip is not
+a multiple, a scanline write is refused as soon as its strip is known to be
+full: at the strip's first row when ImageLength already covers the strip, or at
+its last row when the writes grow ImageLength. A shorter last strip is not
+known to be final while TIFFWriteScanline() may still grow ImageLength, so its
+scanlines are accepted and flushing it fails.
+
+The same codec handles the Leica Aperio values, COMPRESSION_APERIO_JP2000_MIL
+(33003) and COMPRESSION_APERIO_JP2000_KAKADU (33005). They name the encoder
+Aperio used, its type codes 3 and 5, not a colour model, and both are read
+alike, with the photometric inferred from the codestream. Aperio's MIL encoder
+stores YCbCr components with subsampled chroma, with Photometric RGB and no
+YCbCrSubSampling; its Kakadu encoder stores RGB. When Photometric is RGB and the
+codestream's chroma is subsampled (luma at full resolution, and Cb and Cr with
+the same factors of 1, 2 or 4, not both 1), the decoder replicates each chroma
+sample over the luma samples it covers and converts to RGB with the full-range
+JFIF formula, in 16-bit fixed point with libjpeg's rounding, so 8-bit results
+match libjpeg's. YCbCrCoefficients and ReferenceBlackWhite are ignored.
+Full-resolution components, which Kakadu writes and Bio-Formats writes under
+33003, are decoded as they are, like 34712. With Photometric YCbCr, either
+value is read like YCbCr under 34712. 33003 is never written; 33005 is written
+only when set explicitly, for 8-bit unsigned RGB with contiguous samples.
+COMPRESSION_JP2000_BIOFORMATS (33004) is the value Bio-Formats, QuPath and
+libvips write raw J2K codestreams with. It is read like 34712 and is never
+written. Aperio assigns the same value to JPEG with YCbCr, but no such files
+are known, and JPEG data under 33004 is refused.
 
 See @ref webp for WebP frame codec state and transfer contracts.
 
