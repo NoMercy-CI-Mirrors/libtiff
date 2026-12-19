@@ -201,6 +201,88 @@ TEST(Tiff2RgbaOptions, BackgroundCompositesUnassociatedAlpha)
     (void)std::remove(out.c_str());
 }
 
+/* ------------------------------- YCbCr ------------------------------- */
+
+/* A 1x16 YCbCr image at 2x2 subsampling, LZW, of Y = 80 and neutral
+ * chroma, with luma ReferenceBlackWhite 64-196: smaller than one
+ * subsampling block across, which Technical Note #2 allows (its samples
+ * are padded to whole blocks). */
+bool writeSmallYcbcr(const std::string &path)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return false;
+    }
+    const float refBlackWhite[6] = {64.0F,  196.0F, 128.0F,
+                                    255.0F, 128.0F, 255.0F};
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 16);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, 2, 2);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_LZW);
+    TIFFSetField(tif, TIFFTAG_REFERENCEBLACKWHITE, refBlackWhite);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 16);
+    /* eight blocks of four luma samples, Cb and Cr */
+    std::vector<unsigned char> data(8 * 6);
+    for (size_t i = 0; i < data.size(); i++)
+    {
+        data[i] = i % 6 < 4 ? 80 : 128;
+    }
+    const bool ok = TIFFWriteEncodedStrip(tif, 0, data.data(),
+                                          static_cast<tmsize_t>(data.size())) ==
+                    static_cast<tmsize_t>(data.size());
+    TIFFClose(tif);
+    return ok;
+}
+
+/* tiff2rgba converts the image, whole and strip by strip (-b), to the
+ * level TIFFYCbCrtoRGB() gives Y = 80 with that ReferenceBlackWhite, 30.
+ * It failed with "YCbCr subsampling (2,2) incompatible with image size
+ * 1x16" (#1226). */
+TEST(Tiff2RgbaYcbcr, SmallerThanOneBlockConverts)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2rgba_ycbcr_small.tiff");
+    ASSERT_TRUE(writeSmallYcbcr(in));
+
+    float coefficients[3] = {0.299F, 0.587F, 0.114F};
+    float refBlackWhite[6] = {64.0F, 196.0F, 128.0F, 255.0F, 128.0F, 255.0F};
+    TIFFYCbCrToRGB *ycbcr = TIFFYCbCrToRGBAlloc();
+    ASSERT_NE(ycbcr, nullptr);
+    ASSERT_GE(TIFFYCbCrToRGBInit(ycbcr, coefficients, refBlackWhite), 0);
+    uint32_t r = 0, g = 0, b = 0;
+    TIFFYCbCrtoRGB(ycbcr, 80, 128, 128, &r, &g, &b);
+    TIFFYCbCrToRGBFree(ycbcr);
+    EXPECT_EQ(r, 30u);
+    const uint32_t expected = r | (g << 8) | (b << 16) | (0xFFu << 24);
+
+    for (const std::vector<std::string> &options :
+         {std::vector<std::string>{}, std::vector<std::string>{"-b"}})
+    {
+        const std::string mode = options.empty() ? "whole" : "-b";
+        const std::string out =
+            scratch.add("tool_tiff2rgba_ycbcr_small_" + mode + ".tiff");
+        std::vector<std::string> args = options;
+        args.push_back(in);
+        args.push_back(out);
+        ASSERT_NO_FATAL_FAILURE(runTiff2RgbaOk(args)) << mode;
+        std::string error;
+        const std::optional<DecodedImage> image = decodeRGBA(out, 0, &error);
+        ASSERT_TRUE(image.has_value()) << mode << ": " << error;
+        EXPECT_EQ(image->width, 1u) << mode;
+        EXPECT_EQ(image->height, 16u) << mode;
+        for (size_t i = 0; i < image->pixels.size(); i++)
+        {
+            EXPECT_EQ(image->pixels[i], expected) << mode << " pixel " << i;
+        }
+    }
+}
+
 TEST(Tiff2RgbaOptions, MissingFileFails)
 {
     tifftest::ScratchFiles scratch;

@@ -759,6 +759,16 @@ Bug fixes:
   double, integers larger than 2**53 in magnitude are not kept exactly
   (:issue:`1216`)
 
+* TIFFRGBAImage: read contiguous YCbCr images smaller than one subsampling
+  block, which Technical Note #2 allows (the samples are padded to whole
+  blocks). They were refused with "YCbCr subsampling (h,v) incompatible with
+  image size WxH" (:issue:`1226`)
+
+* TIFFRGBAImage: read a subsampled YCbCr strip into a raster narrower than
+  the image correctly when the image width is not a multiple of the
+  horizontal subsampling: every row of blocks after the first in a strip
+  started too early, and the raster held the wrong pixels (:issue:`1234`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

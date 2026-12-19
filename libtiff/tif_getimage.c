@@ -1697,7 +1697,10 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
  * the codec does not upsample, the read offset within a strip is computed in
  * whole subsampling blocks, so cropped or offset reads stay within the
  * decoded strip; a column offset that is not a multiple of the horizontal
- * subsampling is diagnosed and rejected. Each strip read requests
+ * subsampling is diagnosed and rejected. When the raster is narrower than
+ * the image, the put routine skips the blocks of each row of blocks that
+ * it does not convert; a skip too large for the int32_t skew is diagnosed
+ * and rejected. Each strip read requests
  * TIFFVStripSize() of the rows needed, which accounts for subsampled
  * YCbCr packing. Temporary storage is released on normal completion and
  * read-error exits, but rejection of an invalid per-strip read size returns
@@ -1804,6 +1807,23 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         return 0;
     }
     fromskew = (int32_t)(wcpy < img->width ? img->width - wcpy : 0);
+    if (ycbcr_subsampled)
+    {
+        /* The put routines skip fromskew / subsamplinghor whole blocks
+         * after each row of blocks: skip the blocks of the row that were
+         * not converted, which the pixel difference undercounts when the
+         * image width is not a multiple of the block width. */
+        const uint32_t skipblocks =
+            ycbcr_bpr - TIFFhowmany_32(wcpy, subsamplinghor);
+        if (skipblocks > (uint32_t)INT32_MAX / subsamplinghor)
+        {
+            TIFFErrorExtR(tif, module,
+                          "%s: Too large fromskew value (width=%" PRIu32 ")",
+                          TIFFFileName(tif), img->width);
+            return 0;
+        }
+        fromskew = (int32_t)(skipblocks * subsamplinghor);
+    }
 
     for (row = 0; row < hcpy; row += nrow)
     {
@@ -5578,9 +5598,10 @@ static tileSeparateRoutine ycbcrSeparatePutRoutine(uint16_t hor, uint16_t ver)
  * PickSeparateCase().  Contiguous JPEG-compressed data is
  * accepted without further checks, because Begin has libjpeg convert it to
  * RGB.  Otherwise the image must have 8-bit samples and three samples per
- * pixel, its subsampling must have a put routine for its planar
- * configuration, and, for contiguous data, the image must be at least as
- * large as one subsampling block.  The YCbCr coefficient and
+ * pixel, and its subsampling must have a put routine for its planar
+ * configuration.  An image smaller than one subsampling block is accepted:
+ * Technical Note #2 does not constrain the image size, and its samples are
+ * padded to whole blocks.  The YCbCr coefficient and
  * ReferenceBlackWhite values are validated later, when the conversion
  * tables are built.  Reads directory fields only; no allocation, I/O or
  * diagnostics through the error handler.
@@ -5623,14 +5644,6 @@ static int checkYCbCrSupport(TIFF *tif, char emsg[EMSG_BUF_SIZE])
                  hor, ver, "Planarconfiguration", td->td_planarconfig);
         return 0;
     }
-    if (isContig && (td->td_imagewidth < hor || td->td_imagelength < ver))
-    {
-        snprintf(emsg, EMSG_BUF_SIZE,
-                 "YCbCr subsampling (%" PRIu16 ",%" PRIu16
-                 ") incompatible with image size %" PRIu32 "x%" PRIu32,
-                 hor, ver, td->td_imagewidth, td->td_imagelength);
-        return 0;
-    }
     return 1;
 }
 
@@ -5643,9 +5656,9 @@ static int checkYCbCrSupport(TIFF *tif, char emsg[EMSG_BUF_SIZE])
  *
  * Examines photometric, channel count, depth, alpha and YCbCr subsampling;
  * can build reader-owned maps/conversion state and diagnose failure.
- * Supports enumerated subsampling pairs and rejects image extents smaller
- * than their sampling block. Updates callbacks before returning; partial
- * allocations remain for End. No pixel reads.
+ * Supports enumerated subsampling pairs, at any image size. Updates
+ * callbacks before returning; partial allocations remain for End. No pixel
+ * reads.
  *
  * @param[in,out] img Non-NULL caller-owned RGBA state; its borrowed handle
  * must remain live.
@@ -5654,7 +5667,6 @@ static int checkYCbCrSupport(TIFF *tif, char emsg[EMSG_BUF_SIZE])
  */
 static int PickContigCase(TIFFRGBAImage *img)
 {
-    static const char module[] = "PickContigCase";
     img->get = TIFFIsTiled(img->tif) ? gtTileContig : gtStripContig;
     img->put.contig = NULL;
     switch (img->photometric)
@@ -5785,20 +5797,6 @@ static int PickContigCase(TIFFRGBAImage *img)
                 uint16_t SubsamplingVer;
                 TIFFGetFieldDefaulted(img->tif, TIFFTAG_YCBCRSUBSAMPLING,
                                       &SubsamplingHor, &SubsamplingVer);
-                /* Validate that the image dimensions are compatible with
-                the subsampling block. All putcontig8bitYCbCrXYtile routines
-                assume width >= X and height >= Y. checkYCbCrSupport()
-                has already rejected such images via TIFFRGBAImageOK();
-                this check is retained as a safeguard. */
-                if (img->width < SubsamplingHor || img->height < SubsamplingVer)
-                {
-                    TIFFErrorExtR(img->tif, module,
-                                  "%s: YCbCr subsampling (%u,%u) incompatible "
-                                  "with image size %ux%u",
-                                  TIFFFileName(img->tif), SubsamplingHor,
-                                  SubsamplingVer, img->width, img->height);
-                    return 0;
-                }
                 img->put.contig =
                     ycbcrContigPutRoutine(SubsamplingHor, SubsamplingVer);
             }

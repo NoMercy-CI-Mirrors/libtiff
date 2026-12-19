@@ -3689,8 +3689,7 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * a scheme with no strip or tile decoder for the image's layout, is
      * rejected), bit/sample formats, photometric
      * interpretation, and selected channel/layout constraints, including
-     * the YCbCr sample depth, subsampling and planar configuration and
-     * whether the image is at least one subsampling block in size. A positive
+     * the YCbCr sample depth, subsampling and planar configuration. A positive
      * result does not guarantee that Begin/Get will support the complete
      * conversion or allocate successfully. No pixel reads, allocation, or
      * conversion state. Borrows the handle without ownership transfer; tag

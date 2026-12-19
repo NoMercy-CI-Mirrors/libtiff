@@ -700,32 +700,84 @@ TEST(GetImageOK, YCbCrUnsupportedSubsamplingFailsOkAndBegin)
 
 /*
  * A supported subsampling that is larger than the image (2x2 on a 1x1
- * image).  Regression test for #1029: TIFFRGBAImageOK used to pass it
- * while TIFFRGBAImageBegin failed.  Both now reject it with the specific
- * reason in emsg, and neither reports through the error handler.
+ * image), which Technical Note #2 allows.  TIFFRGBAImageOK used to pass it
+ * while TIFFRGBAImageBegin failed (#1029); both then refused it with
+ * "YCbCr subsampling (2,2) incompatible with image size 1x1" (#1226).
+ * Both now accept it, and the pixel converts as TIFFYCbCrtoRGB() gives it.
  */
-TEST(GetImageOK, YCbCrSubsamplingLargerThanImageFailsOkAndBegin)
+TEST(GetImageOK, YCbCrImageSmallerThanBlockIsAccepted)
+{
+    /* One 2x2 block, padded as Technical Note #2 requires: the image's
+     * pixel is the first luma sample, the other three are padding. */
+    MemoryTiff mt;
+    mt.data() = rawFileBytes({.width = 1,
+                              .length = 1,
+                              .spp = 3,
+                              .photometric = PHOTOMETRIC_YCBCR,
+                              .payload = {80, 0, 0, 0, 160, 176}},
+                             {shortsEntry(TIFFTAG_YCBCRSUBSAMPLING, {2, 2})});
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+
+    char emsg[kEmsgSize] = "";
+    EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), 1) << emsg;
+
+    char bmsg[kEmsgSize] = "";
+    TIFFRGBAImage img;
+    ASSERT_EQ(TIFFRGBAImageBegin(&img, tif.get(), 0, bmsg), 1) << bmsg;
+    TIFFRGBAImageEnd(&img);
+
+    /* The default YCbCrCoefficients and ReferenceBlackWhite. */
+    const float coefficients[3] = {0.299F, 0.587F, 0.114F};
+    const float refBlackWhite[6] = {0.0F,   255.0F, 128.0F,
+                                    255.0F, 128.0F, 255.0F};
+    TIFFYCbCrToRGB *ycbcr = TIFFYCbCrToRGBAlloc();
+    ASSERT_NE(ycbcr, nullptr);
+    ASSERT_GE(TIFFYCbCrToRGBInit(ycbcr, const_cast<float *>(coefficients),
+                                 const_cast<float *>(refBlackWhite)),
+              0);
+    uint32_t r = 0, g = 0, b = 0;
+    TIFFYCbCrtoRGB(ycbcr, 80, 160, 176, &r, &g, &b);
+    TIFFYCbCrToRGBFree(ycbcr);
+
+    std::vector<uint32_t> raster(1, kPoison);
+    ASSERT_EQ(TIFFReadRGBAImage(tif.get(), 1, 1, raster.data(), 1), 1);
+    EXPECT_EQ(TIFFGetR(raster[0]), r);
+    EXPECT_EQ(TIFFGetG(raster[0]), g);
+    EXPECT_EQ(TIFFGetB(raster[0]), b);
+    EXPECT_EQ(TIFFGetA(raster[0]), 255u);
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_TRUE(cap.warnings().empty());
+}
+
+/*
+ * The same image with only the 3 bytes of one unpadded 1x1 pixel in its
+ * strip: the decoder fills the padded block size it is asked for, so the
+ * short strip is reported as a read error and nothing is read beyond the
+ * strip buffer (the value of this test is in the sanitizer builds).  With
+ * stop-on-error off, the zero-filled remainder is converted.
+ */
+TEST(GetImageRobustness, UnpaddedSubBlockStripIsNotOverread)
 {
     MemoryTiff mt;
     mt.data() = rawFileBytes(
         {.width = 1, .length = 1, .spp = 3, .photometric = PHOTOMETRIC_YCBCR},
         {shortsEntry(TIFFTAG_YCBCRSUBSAMPLING, {2, 2})});
-    ErrorCapture cap;
-    auto tif = adopt(mt.open("r", cap.options()));
-    ASSERT_NE(tif, nullptr);
-
-    const char *const kMsg =
-        "YCbCr subsampling (2,2) incompatible with image size 1x1";
-    char emsg[kEmsgSize] = "";
-    EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), 0);
-    EXPECT_STREQ(emsg, kMsg);
-
-    char bmsg[kEmsgSize] = "";
-    TIFFRGBAImage img;
-    EXPECT_EQ(TIFFRGBAImageBegin(&img, tif.get(), 0, bmsg), 0);
-    EXPECT_STREQ(bmsg, kMsg);
-    EXPECT_TRUE(cap.errors().empty());
-    EXPECT_TRUE(cap.warnings().empty());
+    for (const int stop : {1, 0})
+    {
+        SCOPED_TRACE(testing::Message() << "stop " << stop);
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        std::vector<uint32_t> raster(1, kPoison);
+        EXPECT_EQ(TIFFReadRGBAImage(tif.get(), 1, 1, raster.data(), stop),
+                  stop ? 0 : 1);
+        ASSERT_EQ(cap.errors().size(), 1u);
+        EXPECT_NE(cap.errors()[0].find("Not enough data for scanline 0"),
+                  std::string::npos)
+            << cap.errors()[0];
+    }
 }
 
 /* ===================================================================
@@ -1114,6 +1166,44 @@ TEST(GetImageDegenerate, YCbCrSubsamplingTagsOnRgbAreIgnored)
 /* ===================================================================
  * Raster-size overflow
  * =================================================================== */
+
+/*
+ * A raster narrower than a subsampled YCbCr image skips, after each row of
+ * blocks, the blocks it does not convert, passed to the put routines as
+ * that many whole blocks of pixels.  For an image 2^31 + 3 pixels wide at
+ * 4x1, read into a raster 4 pixels wide, that is 536870912 blocks, or
+ * 2^31 pixels, which does not fit the int32_t skew: rejected before the
+ * strip is read, where the pixel difference alone (2^31 - 1) fits.  Only
+ * 64-bit builds can open an image this wide.
+ */
+TEST(GetImageOverflow, NarrowRasterBlockSkewAboveInt32MaxIsRejected)
+{
+    if constexpr (sizeof(tmsize_t) < 8)
+    {
+        /* Its 3 GB scanline does not fit a 32-bit tmsize_t, so the file
+         * cannot be opened there, and the skew cannot overflow. */
+        GTEST_SKIP() << "needs a 64-bit tmsize_t";
+    }
+    MemoryTiff mt;
+    mt.data() = rawFileBytes({.width = 2147483651u,
+                              .length = 1,
+                              .spp = 3,
+                              .photometric = PHOTOMETRIC_YCBCR,
+                              .payload = std::vector<uint8_t>(6, 0)},
+                             {shortsEntry(TIFFTAG_YCBCRSUBSAMPLING, {4, 1})});
+    ErrorCapture cap;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(cap.options(), 1 << 20);
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+
+    const Mark m = mark(cap);
+    std::vector<uint32_t> raster(4, kPoison);
+    EXPECT_EQ(TIFFReadRGBAImage(tif.get(), 4, 1, raster.data(), 1), 0);
+    EXPECT_TRUE(anyContains(errorsSince(cap, m), "Too large fromskew value"))
+        << (errorsSince(cap, m).empty() ? std::string("no error")
+                                        : errorsSince(cap, m).back());
+    EXPECT_EQ(raster, std::vector<uint32_t>(4, kPoison));
+}
 
 /*
  * A metadata-only file claiming 70000x70000 pixels (the pixel count

@@ -1599,9 +1599,8 @@ static int t2p_jpeg_subsampling_ok(uint16_t hor, uint16_t ver)
  * crops their packed samples by whole subsampling blocks.
  *
  * The raw path keeps the chroma exactly, where the RGB conversion clips
- * colours outside the RGB gamut before libjpeg subsamples them again, and
- * also takes images smaller than one subsampling block, tiled or not,
- * which the RGBA interface refuses (#1226).  Returns 1 if so, else 0.
+ * colours outside the RGB gamut before libjpeg subsamples them again.
+ * Returns 1 if so, else 0.
  */
 static int t2p_ycbcr_raw_reencodable(T2P *t2p, TIFF *input)
 {

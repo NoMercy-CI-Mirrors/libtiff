@@ -1777,7 +1777,7 @@ jpegTilesMatch(tifftest::ScratchFiles &scratch, const std::string &prefix,
 
 /* Decode the single-strip, 8-bit contiguous YCbCr image @p path written by
  * writePackedYcbcr() with TIFFYCbCrtoRGB(), block by block, independently
- * of the RGBA interface, which refuses images smaller than one block. */
+ * of the RGBA interface. */
 std::optional<DecodedImage> decodePackedYcbcr(const std::string &path)
 {
     TIFF *tif = TIFFOpen(path.c_str(), "r");
@@ -2200,11 +2200,9 @@ TEST(Tiff2PdfYcbcrJpegSubsamplingLimit, FourByFourStripIsReencoded)
 }
 
 /* Images smaller than one subsampling block, which TIFF Technical Note #2
- * allows (the samples are padded to whole blocks), are refused by the RGBA
- * interface: "YCbCr subsampling (2,2) incompatible with image size 1x16"
- * (#1226), so tiff2pdf without -j cannot convert them.  With -j those
- * that need no conversion are re-encoded from their YCbCr samples, strips
- * as before #1213 sent every image through the RGB conversion, and tiles
+ * allows (the samples are padded to whole blocks).  With -j those that
+ * need no conversion are re-encoded from their YCbCr samples, strips as
+ * before #1213 sent every image through the RGB conversion, and tiles
  * cropped by whole blocks, where -j cropped through the blocks and wrote
  * noise before #1213. */
 class Tiff2PdfYcbcrJpegSmall : public testing::TestWithParam<PackedYcbcr>
@@ -2222,8 +2220,6 @@ TEST_P(Tiff2PdfYcbcrJpegSmall, SmallerThanOneBlockIsReencoded)
     const std::string in = scratch.add(prefix + ".tiff");
     const std::string out = scratch.add(prefix + ".pdf");
     ASSERT_TRUE(writePackedYcbcr(in, image, YcbcrPattern::Smooth));
-    /* the control: the RGBA interface refuses it */
-    ASSERT_FALSE(decodeRGBA(in).has_value());
     /* the reference decodes the strip; the tiled image has one full tile
      * whose samples the strip twin holds in the same order */
     PackedYcbcr strip = image;
@@ -2232,6 +2228,12 @@ TEST_P(Tiff2PdfYcbcrJpegSmall, SmallerThanOneBlockIsReencoded)
     ASSERT_TRUE(writePackedYcbcr(twin, strip, YcbcrPattern::Smooth));
     const std::optional<DecodedImage> expected = decodePackedYcbcr(twin);
     ASSERT_TRUE(expected.has_value());
+    /* the control: the RGBA interface reads the image as the reference
+     * does (#1226) */
+    std::string error;
+    const std::optional<DecodedImage> rgba = decodeRGBA(in, 0, &error);
+    ASSERT_TRUE(rgba.has_value()) << error;
+    EXPECT_TRUE(tifftest::imagesIdentical(*expected, *rgba));
     checkJpegTiles(scratch, in, out, {"-j", "-q", "100"}, 1.5, expected);
 }
 
@@ -2253,30 +2255,69 @@ INSTANTIATE_TEST_SUITE_P(Images, Tiff2PdfYcbcrJpegSmall,
                          { return std::string(info.param.name); });
 
 /* An image smaller than one block that needs the RGB conversion, here for
- * its ReferenceBlackWhite, is refused by the RGBA interface (#1226), as it
- * is without -j.  Before #1213 -j re-encoded its samples and lost the
- * ReferenceBlackWhite: RGB 80 instead of 30.  Once #1226 is fixed this
- * converts to 30, and that fix should check the level here instead. */
-TEST(Tiff2PdfYcbcrJpegSmallConverted, RefusedLikeWithoutJ)
+ * its ReferenceBlackWhite, converts to its level, 30, with and without -j.
+ * Before #1213 -j re-encoded its samples and lost the ReferenceBlackWhite
+ * (RGB 80); after it, the RGBA interface refused the image both ways
+ * (#1226). */
+TEST(Tiff2PdfYcbcrJpegSmallConverted, ConvertsToItsLevel)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
     SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     tifftest::ScratchFiles scratch;
-    const std::string in = scratch.add("tool_tiff2pdf_ycbcr_small_rbw.tiff");
-    const std::string out = scratch.add("tool_tiff2pdf_ycbcr_small_rbw.pdf");
+    const std::string prefix = "tool_tiff2pdf_ycbcr_small_rbw";
+    const std::string in = scratch.add(prefix + ".tiff");
+    const std::string out = scratch.add(prefix + ".pdf");
     const PackedYcbcr image = {"Lzw1x16Rbw", 1, 16, 0, 2, 2, COMPRESSION_LZW};
     ASSERT_TRUE(writePackedYcbcr(in, image, YcbcrPattern::Flat, true));
-    for (const std::vector<std::string> &args :
-         {std::vector<std::string>{"-j", "-o", out, in},
-          std::vector<std::string>{"-o", out, in}})
+
+    /* -j: the RGB conversion, whose YCbCr DCTDecode converts */
     {
-        const ToolResult result = runTool("tiff2pdf", args);
+        const ToolResult result =
+            runTool("tiff2pdf", {"-j", "-q", "100", "-o", out, in});
         EXPECT_FALSE(result.signalled) << result.errors;
-        EXPECT_EQ(result.exitCode, 1) << result.errors;
-        EXPECT_TRUE(tifftest::contains(
-            result.errors,
-            "YCbCr subsampling (2,2) incompatible with image size 1x16"))
-            << result.errors;
+        ASSERT_EQ(result.exitCode, 0) << result.errors;
+        const std::string pdf = slurpFile(out);
+        EXPECT_TRUE(tifftest::contains(pdf, "/ColorTransform 1"));
+        const std::vector<std::string> streams = imageStreams(pdf);
+        ASSERT_EQ(streams.size(), 1u);
+        const auto *jpeg =
+            reinterpret_cast<const unsigned char *>(streams[0].data());
+        StripLayout layout;
+        ASSERT_TRUE(readJpegFrame(jpeg, streams[0].size(), layout));
+        const std::string wrapped = scratch.add(prefix + "-wrapped.tiff");
+        ASSERT_TRUE(wrapJpegStream(wrapped, layout, jpeg, streams[0].size()));
+        std::string error;
+        const std::optional<DecodedImage> actual =
+            decodeRGBA(wrapped, 0, &error);
+        ASSERT_TRUE(actual.has_value()) << error;
+        ASSERT_EQ(actual->pixels.size(), 16u);
+        for (size_t i = 0; i < actual->pixels.size(); i++)
+        {
+            const uint32_t q = actual->pixels[i];
+            for (const uint32_t channel :
+                 {TIFFGetR(q), TIFFGetG(q), TIFFGetB(q)})
+            {
+                EXPECT_NEAR(channel, 30, 1) << "-j pixel " << i;
+            }
+        }
+    }
+
+    /* without -j: uncompressed RGB */
+    {
+        const ToolResult result = runTool("tiff2pdf", {"-o", out, in});
+        EXPECT_FALSE(result.signalled) << result.errors;
+        ASSERT_EQ(result.exitCode, 0) << result.errors;
+        const std::string pdf = slurpFile(out);
+        EXPECT_TRUE(tifftest::contains(pdf, "/DeviceRGB"));
+        const std::vector<std::string> streams = imageStreams(pdf);
+        ASSERT_EQ(streams.size(), 1u);
+        const size_t samples = size_t{16} * 3; /* 1x16 RGB */
+        ASSERT_GE(streams[0].size(), samples);
+        for (size_t i = 0; i < samples; i++)
+        {
+            EXPECT_NEAR(static_cast<unsigned char>(streams[0][i]), 30, 1)
+                << "sample " << i;
+        }
     }
 }
 
