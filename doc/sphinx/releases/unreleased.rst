@@ -849,6 +849,12 @@ Bug fixes:
   NaN; integer ones keep the noData value, unlike samples a validity mask marks
   invalid, which read as 0 (:issue:`1219`)
 
+* TIFFWriteScanline(): refuse a skipped row for compressed data before
+  changing the image, whatever seek method the codec has. The JPEG 2000 codec
+  installs a seek on read-only handles, and on such a handle switched to
+  writing with TIFFSetMode() a skipped row grew ImageLength and the strip
+  arrays before it was refused
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
