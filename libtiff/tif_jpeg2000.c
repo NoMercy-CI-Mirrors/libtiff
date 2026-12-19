@@ -50,6 +50,8 @@ typedef struct
                                   vertical subsampling factor for packed YCbCr,
                                   otherwise 1. */
     tmsize_t block_row_size; /**< @brief Bytes of one row of data units. */
+    int by_scanline;         /**< @brief Nonzero when the strile being written
+                                  came from TIFFWriteScanline(). */
 } JPEG2000State;
 
 /** @brief Bounded OpenJPEG input view of a single TIFF strile.
@@ -1045,6 +1047,7 @@ static int JPEG2000PreEncode(TIFF *tif, uint16_t sample)
     state->position = 0;
     state->row_block = 1;
     state->block_row_size = 0;
+    state->by_scanline = 0;
     return JPEG2000Setup(tif, 1);
 }
 
@@ -1099,19 +1102,27 @@ static int JPEG2000Encode(TIFF *tif, uint8_t *buffer, tmsize_t count,
         return 0;
     }
     /* Nor is a strip whose rows end part way through a row of data units:
-     * its scanlines supply only a share of that last row. Refuse its first
-     * row, rather than failing when the strip is flushed. */
+     * its scanlines supply only a share of that last row. A full strip of
+     * RowsPerStrip rows keeps its height, so refuse its first row, rather
+     * than failing when the strip is flushed. A shorter last strip is not
+     * known to be final: TIFFWriteScanline() may grow ImageLength. It fails
+     * when it is flushed (JPEG2000PostEncode()). */
     if ((tif->tif_flags & TIFF_SCANLINESTRIP) &&
         layout.mode == JPEG2000_YCBCR_PACKED &&
+        layout.height == td->td_rowsperstrip &&
         layout.height % layout.sub_y != 0)
     {
         TIFFErrorExtR(tif, jpeg2000_module,
                       "JPEG 2000 YCbCr with subsampling %u,%u cannot be "
-                      "written by scanline: the strip's row count, %u, is "
-                      "not a multiple of %u",
+                      "written by scanline: RowsPerStrip, %u, is not a "
+                      "multiple of %u",
                       (unsigned)layout.sub_x, (unsigned)layout.sub_y,
                       (unsigned)layout.height, (unsigned)layout.sub_y);
         return 0;
+    }
+    if (tif->tif_flags & TIFF_SCANLINESTRIP)
+    {
+        state->by_scanline = 1;
     }
 
     /* For scanline writes, the next row may have extended ImageLength. */
@@ -1328,8 +1339,16 @@ static int JPEG2000FlushOutput(TIFF *tif, JPEG2000Output *output)
 
 /** @brief Encode the complete strile as a lossless J2K codestream.
  *  @ingroup libtiff_private_jpeg2000
+ *
+ *  A strile that received no samples, because the write of its first row
+ *  was refused, is left unwritten, so that it can still be written whole.
+ *  An incomplete strile is refused; one written by scanline whose row
+ *  count is not a multiple of the vertical YCbCr subsampling factor is
+ *  reported as such.
+ *
  *  @param[in,out] tif TIFF handle.
- *  @return 1 on success or 0 on codec, allocation, or output failure.
+ *  @return 1 on success or when the strile is empty, or 0 on an incomplete
+ *  strile or codec, allocation, or output failure.
  */
 static int JPEG2000PostEncode(TIFF *tif)
 {
@@ -1349,10 +1368,34 @@ static int JPEG2000PostEncode(TIFF *tif)
     {
         return 0;
     }
+    /* A strip whose first row was refused holds nothing: leave it
+     * unwritten, so that it can still be written whole. */
+    if (state->size == 0)
+    {
+        return 1;
+    }
     if (state->size != layout.size)
     {
-        TIFFErrorExtR(tif, jpeg2000_module,
-                      "JPEG 2000 requires a complete strip or tile");
+        if (state->by_scanline && layout.mode == JPEG2000_YCBCR_PACKED &&
+            layout.height % layout.sub_y != 0)
+        {
+            TIFFErrorExtR(
+                tif, jpeg2000_module,
+                "JPEG 2000 YCbCr with subsampling %u,%u cannot be written by "
+                "scanline: the %s, %u, is not a multiple of %u; write the "
+                "strip with TIFFWriteEncodedStrip()",
+                (unsigned)layout.sub_x, (unsigned)layout.sub_y,
+                layout.height == td->td_rowsperstrip
+                    ? "RowsPerStrip"
+                    : "final strip's row count",
+                (unsigned)layout.height, (unsigned)layout.sub_y);
+        }
+        else
+        {
+            TIFFErrorExtR(tif, jpeg2000_module,
+                          "JPEG 2000 requires a complete strip or tile");
+        }
+        state->size = 0;
         return 0;
     }
 

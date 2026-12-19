@@ -79,10 +79,14 @@ Scanlines are read and written, as for the other codecs, in TIFFScanlineSize()
 shares of a row of data units, and are refused when those shares do not add up
 to the row: with 8-bit samples, a vertical factor of 4 and an odd number of
 data units across. A scanline read can skip only to the first scanline of a row
-of data units. Writing a strip by scanline is refused from its first row when
-its row count is not a multiple of the vertical factor, since its scanlines
-cannot supply the whole of its last row of data units; such a strip must be
-written whole.
+of data units. A strip whose row count is not a multiple of the vertical factor
+cannot be written by scanline, since its scanlines cannot supply the whole of
+its last row of data units; it must be written whole. When RowsPerStrip is not
+a multiple, a scanline write is refused as soon as its strip is known to be
+full: at the strip's first row when ImageLength already covers the strip, or at
+its last row when the writes grow ImageLength. A shorter last strip is not
+known to be final while TIFFWriteScanline() may still grow ImageLength, so its
+scanlines are accepted and flushing it fails.
 
 The same codec handles the Leica Aperio values, COMPRESSION_APERIO_JP2000_MIL
 (33003) and COMPRESSION_APERIO_JP2000_KAKADU (33005). They name the encoder

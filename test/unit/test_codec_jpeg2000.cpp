@@ -1433,42 +1433,112 @@ TEST_F(Jpeg2000, YCbCrWriteRefusesUnsupportedLayouts)
     }
 }
 
-/* A strip whose row count is not a multiple of the vertical subsampling
- * factor cannot be completed by scanlines, which supply only a share of its
- * last row of data units. The write of its first row is refused, before any
- * of the strip is accepted, rather than the flush failing. */
-TEST_F(Jpeg2000, YCbCrScanlineWriteRefusesPartialBlockRowStrip)
+/* Write height rows of 16-pixel, 8-bit 2 x 2 YCbCr by scanline, starting
+ * with ImageLength set to initialLength (0 lets the writes grow it).
+ * writes[y] receives each TIFFWriteScanline() result. */
+void writeYCbCrScanlines(TIFF *tif, uint32_t initialLength, uint32_t height,
+                         uint32_t rowsPerStrip, std::vector<int> &writes)
 {
-    struct Case
+    ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif, 16, initialLength, 8, 2, 2));
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rowsPerStrip), 1);
+    const std::vector<uint8_t> data = packYCbCr(16, height, 2, 2, 8, -1);
+    std::vector<uint8_t> row(24);
+    writes = std::vector<int>(height);
+    for (uint32_t y = 0; y < height; ++y)
     {
-        uint32_t height;
-        uint32_t rowsPerStrip;
-        uint32_t refusedRow;
-    };
-    /* 9 rows in 8-row strips leave a final 1-row strip; 3-row strips are
-     * never whole rows of 2-row data units. */
-    for (const Case c : {Case{9, 8, 8}, Case{6, 3, 0}})
+        const size_t offset = static_cast<size_t>(y) * row.size();
+        std::copy_n(data.begin() + static_cast<std::ptrdiff_t>(offset),
+                    row.size(), row.begin());
+        writes[y] = TIFFWriteScanline(tif, row.data(), y, 0);
+    }
+}
+
+/* ImageLength may grow as scanlines are written, so a short last strip is
+ * not known to be final until it is flushed: its rows are accepted. */
+TEST_F(Jpeg2000, YCbCrScanlinesGrowImageLength)
+{
+    for (const uint32_t height : {8U, 16U})
     {
-        SCOPED_TRACE(testing::Message() << c.height << " rows, "
-                                        << c.rowsPerStrip << " per strip");
+        SCOPED_TRACE(height);
+        MemoryTiff mem;
+        {
+            TiffPtr tif(mem.open("wl"), TIFFClose);
+            std::vector<int> writes;
+            ASSERT_NO_FATAL_FAILURE(
+                writeYCbCrScanlines(tif.get(), 0, height, 8, writes));
+            EXPECT_EQ(writes, std::vector<int>(height, 1));
+            EXPECT_EQ(TIFFFlush(tif.get()), 1);
+        }
+        TiffPtr tif(mem.open("r"), TIFFClose);
+        ASSERT_NE(tif, nullptr);
+        const std::vector<uint8_t> expected =
+            packYCbCr(16, height, 2, 2, 8, -1);
+        const size_t stripBytes = expected.size() / (height / 8);
+        for (uint32_t strip = 0; strip < height / 8; ++strip)
+        {
+            std::vector<uint8_t> decoded(stripBytes);
+            ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), strip, decoded.data(),
+                                           static_cast<tmsize_t>(stripBytes)),
+                      static_cast<tmsize_t>(stripBytes));
+            EXPECT_TRUE(
+                std::equal(decoded.begin(), decoded.end(),
+                           expected.begin() +
+                               static_cast<std::ptrdiff_t>(strip * stripBytes)))
+                << strip;
+        }
+    }
+}
+
+/* A full strip of RowsPerStrip rows, when RowsPerStrip is not a multiple of
+ * the vertical factor, can never be completed by scanlines: the write of its
+ * first row is refused, leaving no pending strip, so the strip can then be
+ * written whole. In a growing image, a strip becomes full only at its last
+ * row. */
+TEST_F(Jpeg2000, YCbCrScanlineWriteRefusesFullOddStrip)
+{
+    {
         MemoryTiff mem;
         ErrorCapture diag;
         TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+        std::vector<int> writes;
         ASSERT_NO_FATAL_FAILURE(
-            setYCbCrFields(tif.get(), 16, c.height, 8, 2, 2));
-        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, c.rowsPerStrip),
-                  1);
-        const tmsize_t scanline = TIFFScanlineSize(tif.get());
-        ASSERT_EQ(scanline, 24);
-        std::vector<uint8_t> row(static_cast<size_t>(scanline));
-        for (uint32_t y = 0; y < c.refusedRow; ++y)
-        {
-            ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), y, 0), 1) << y;
-        }
-        EXPECT_EQ(TIFFWriteScanline(tif.get(), row.data(), c.refusedRow, 0),
-                  -1);
+            writeYCbCrScanlines(tif.get(), 6, 1, 3, writes));
+        EXPECT_EQ(writes[0], -1);
+        EXPECT_TRUE(diag.errorsContain("not a multiple of 2"));
+        /* The 3 rows need two rows of data units, 96 bytes. */
+        std::vector<uint8_t> whole = packYCbCr(16, 3, 2, 2, 8, -1);
+        ASSERT_EQ(whole.size(), 96U);
+        EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, whole.data(),
+                                        static_cast<tmsize_t>(whole.size())),
+                  static_cast<tmsize_t>(whole.size()));
+        EXPECT_EQ(TIFFFlush(tif.get()), 1);
+    }
+    {
+        MemoryTiff mem;
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+        std::vector<int> writes;
+        ASSERT_NO_FATAL_FAILURE(
+            writeYCbCrScanlines(tif.get(), 0, 3, 3, writes));
+        EXPECT_EQ(writes, (std::vector<int>{1, 1, -1}));
         EXPECT_TRUE(diag.errorsContain("not a multiple of 2"));
     }
+}
+
+/* A short final strip whose row count is not a multiple of the vertical
+ * factor cannot be completed by scanlines, but it is only known to be final
+ * when it is flushed, which fails and says why. */
+TEST_F(Jpeg2000, YCbCrScanlineShortFinalStripFailsAtFlush)
+{
+    MemoryTiff mem;
+    ErrorCapture diag;
+    TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+    std::vector<int> writes;
+    ASSERT_NO_FATAL_FAILURE(writeYCbCrScanlines(tif.get(), 9, 9, 8, writes));
+    EXPECT_EQ(writes, std::vector<int>(9, 1));
+    EXPECT_EQ(TIFFFlush(tif.get()), 0);
+    EXPECT_TRUE(diag.errorsContain("final strip's row count, 1, is not a "
+                                   "multiple of 2"));
 }
 
 /* With 4 x 4 subsampling, a 12-pixel row of data units is 54 bytes, which
