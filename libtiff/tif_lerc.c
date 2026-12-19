@@ -148,6 +148,7 @@ typedef struct
 
 static int LERCDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s);
 static int LERCCheckSampleType(TIFF *tif, const char *module);
+static int LERCCheckSubsampling(TIFF *tif, const char *module);
 
 /**
  * @brief Accept LERC tag fixup without changes.
@@ -168,7 +169,8 @@ static int LERCFixupTags(TIFF *tif)
  * @brief Select LERC decode mode.
  * @ingroup libtiff_private_lerc
  *
- * Rejects, with a diagnostic, a sample type LERC cannot store. Otherwise
+ * Rejects, with a diagnostic, a sample type LERC cannot store, or
+ * subsampled YCbCr. Otherwise
  * clears previous encode mode bits and marks decode initialisation without
  * freeing reusable staging/dependency objects. No allocation, pixel I/O or
  * ownership transfer.
@@ -176,7 +178,7 @@ static int LERCFixupTags(TIFF *tif)
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
  * @return One when decoding is set up, zero on an unsupported sample
- * type.
+ * type or layout.
  */
 static int LERCSetupDecode(TIFF *tif)
 {
@@ -185,7 +187,7 @@ static int LERCSetupDecode(TIFF *tif)
 
     assert(sp != NULL);
 
-    if (!LERCCheckSampleType(tif, module))
+    if (!LERCCheckSampleType(tif, module) || !LERCCheckSubsampling(tif, module))
     {
         return 0;
     }
@@ -302,6 +304,37 @@ static int LERCCheckSampleType(TIFF *tif, const char *module)
                       (unsigned)td->td_bitspersample);
     }
     return 0;
+}
+
+/**
+ * @brief Reject subsampled YCbCr, which LERC cannot store.
+ * @ingroup libtiff_private_lerc
+ *
+ * LERC stores width * height * SamplesPerPixel values per strile, while a
+ * contiguous subsampled YCbCr strile is packed in blocks. Diagnoses such a
+ * layout; no allocation, I/O, state mutation or ownership transfer.
+ *
+ * @param[in] tif Non-NULL live LERC handle; only its directory is read
+ * (and it is passed to the error handler).
+ * @param[in] module Borrowed diagnostic context string, used synchronously.
+ * @return One when the layout is not subsampled YCbCr, zero otherwise.
+ */
+static int LERCCheckSubsampling(TIFF *tif, const char *module)
+{
+    const TIFFDirectory *td = &tif->tif_dir;
+
+    if (td->td_photometric == PHOTOMETRIC_YCBCR &&
+        td->td_planarconfig == PLANARCONFIG_CONTIG &&
+        (td->td_ycbcrsubsampling[0] != 1 || td->td_ycbcrsubsampling[1] != 1))
+    {
+        TIFFErrorExtR(tif, module,
+                      "LERC does not support subsampled YCbCr "
+                      "(YCbCrSubsampling %u,%u)",
+                      (unsigned)td->td_ycbcrsubsampling[0],
+                      (unsigned)td->td_ycbcrsubsampling[1]);
+        return 0;
+    }
+    return 1;
 }
 
 /**
@@ -1211,18 +1244,18 @@ static int LERCNeedsSeveralValuesPerPixel(TIFF *tif)
  * @brief Select LERC encode mode.
  * @ingroup libtiff_private_lerc
  *
- * Rejects, with a diagnostic, a sample type LERC cannot store, a
- * LercParameters version or additional compression that the encoder cannot
- * write, or version 2 or 3 for an image whose blobs always have several
- * values per pixel. The tags cannot change while writing, so this is
- * checked once per directory. Otherwise clears previous decode mode bits
- * and marks encoding without freeing reusable buffers. No allocation,
+ * Rejects, with a diagnostic, a sample type LERC cannot store, subsampled
+ * YCbCr, a LercParameters version or additional compression that the
+ * encoder cannot write, or version 2 or 3 for an image whose blobs always
+ * have several values per pixel. The tags cannot change while writing, so
+ * this is checked once per directory. Otherwise clears previous decode mode
+ * bits and marks encoding without freeing reusable buffers. No allocation,
  * payload I/O or ownership transfer.
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
- * @return One when encoding is set up, zero on an unsupported sample type
- * or LercParameters.
+ * @return One when encoding is set up, zero on an unsupported sample
+ * type, layout or LercParameters.
  */
 static int LERCSetupEncode(TIFF *tif)
 {
@@ -1231,7 +1264,7 @@ static int LERCSetupEncode(TIFF *tif)
 
     assert(sp != NULL);
 
-    if (!LERCCheckSampleType(tif, module))
+    if (!LERCCheckSampleType(tif, module) || !LERCCheckSubsampling(tif, module))
     {
         return 0;
     }

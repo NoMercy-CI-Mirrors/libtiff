@@ -2043,3 +2043,97 @@ TEST_F(Lerc, AlphaOnlyImageRoundTrips)
     EXPECT_EQ(out, pixels);
     EXPECT_TRUE(capture.errors().empty());
 }
+
+namespace
+{
+
+// Write one 4x2 8-bit YCbCr strip with the given subsampling.
+tmsize_t writeYCbCrStrip(MemoryTiff &mem, ErrorCapture &capture, uint16_t hSub,
+                         uint16_t vSub, std::vector<uint8_t> &pixels)
+{
+    TIFF *w = mem.open("w", capture.options());
+    EXPECT_NE(w, nullptr);
+    if (w == nullptr)
+    {
+        return -1;
+    }
+    setFields(w, 4, 2, 2, 8, SAMPLEFORMAT_UINT, 3);
+    EXPECT_EQ(TIFFSetField(w, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+    EXPECT_EQ(TIFFSetField(w, TIFFTAG_YCBCRSUBSAMPLING, hSub, vSub), 1);
+    const tmsize_t nbytes = TIFFStripSize(w);
+    pixels = makePixels<uint8_t>(static_cast<size_t>(nbytes));
+    std::vector<uint8_t> src = pixels;
+    const tmsize_t written = TIFFWriteEncodedStrip(w, 0, src.data(), nbytes);
+    TIFFClose(w);
+    return written;
+}
+
+} // namespace
+
+/*
+ * #1222: LERC sizes a strile as width * height * SamplesPerPixel, but a
+ * subsampled YCbCr strile is packed in blocks, so the write failed late
+ * with "Unexpected number of bytes in the buffer", and a file with such
+ * a strile would be misread.  Subsampled YCbCr is rejected at setup;
+ * without subsampling it is ordinary three-sample data.
+ */
+TEST_F(Lerc, SubsampledYCbCrIsRejectedAtSetup)
+{
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        std::vector<uint8_t> pixels;
+        EXPECT_EQ(writeYCbCrStrip(mem, capture, 2, 2, pixels),
+                  static_cast<tmsize_t>(-1));
+        ASSERT_FALSE(capture.errors().empty());
+        EXPECT_TRUE(isDiag(capture.errors()[0], "LERCSetupEncode",
+                           {"subsampled YCbCr"}));
+    }
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        std::vector<uint8_t> pixels;
+        const tmsize_t nbytes = writeYCbCrStrip(mem, capture, 1, 1, pixels);
+        ASSERT_EQ(nbytes, static_cast<tmsize_t>(pixels.size()));
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(pixels.size());
+        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), nbytes), nbytes);
+        TIFFClose(r);
+        EXPECT_EQ(out, pixels);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+}
+
+TEST_F(Lerc, SubsampledYCbCrIsRejectedOnRead)
+{
+    const uint8_t garbage[16] = {0};
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t data = raw.addData(garbage, sizeof(garbage));
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {4}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {2}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8, 8, 8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_LERC}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_YCBCR}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {3}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {2}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {sizeof(garbage)}),
+        raw.entryShort(TIFFTAG_YCBCRSUBSAMPLING, {2, 2}),
+    });
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(static_cast<size_t>(TIFFStripSize(r)));
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(
+        isDiag(capture.errors()[0], "LERCSetupDecode", {"subsampled YCbCr"}));
+    TIFFClose(r);
+}

@@ -811,6 +811,10 @@ Bug fixes:
   decoding is set up, with an error that names SampleFormat and BitsPerSample
   (:issue:`1222`)
 
+* tif_lerc: reject subsampled YCbCr when encoding or decoding is set up. LERC
+  stores one value per sample and pixel, so such a strile failed to write with
+  "Unexpected number of bytes in the buffer" (:issue:`1222`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
