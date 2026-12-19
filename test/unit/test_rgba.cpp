@@ -25,6 +25,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -1797,4 +1798,315 @@ TEST(ReadRGBATile, CornerPixelsForEveryOrientationAndPlanarConfig)
             }
         }
     }
+}
+
+/* ===================================================================== */
+/* YCbCr images smaller than one subsampling block (#1226)               */
+/*                                                                       */
+/* Technical Note #2 allows ImageWidth and ImageLength below the         */
+/* subsampling factors: the samples are padded to whole blocks.  Every   */
+/* entry point reads such images, and each pixel converts with the luma  */
+/* of its position and the chroma of its block, as TIFFYCbCrtoRGB()      */
+/* gives them for the default YCbCrCoefficients and ReferenceBlackWhite. */
+/* ===================================================================== */
+
+namespace
+{
+
+/* An uncompressed contiguous 8-bit YCbCr image. */
+struct YCbCrImage
+{
+    uint32_t width;
+    uint32_t length;
+    uint16_t hor;
+    uint16_t ver;
+    uint32_t rowsPerStrip; /* when not tiled */
+    uint32_t tile;         /* square tile size, or 0 for strips */
+    uint16_t orientation;  /* the Orientation tag */
+    bool constantChroma;   /* the same chroma in every block */
+};
+
+/* The luma of image pixel (row, col): distinct per position. */
+uint8_t ycbcrLuma(uint32_t row, uint32_t col)
+{
+    return static_cast<uint8_t>((row * 53u + col * 19u + 31u) & 0xFFu);
+}
+
+/* The chroma of the block that holds image pixel (row, col). */
+std::pair<uint8_t, uint8_t> ycbcrChroma(const YCbCrImage &im, uint32_t row,
+                                        uint32_t col)
+{
+    if (im.constantChroma)
+    {
+        return {90, 170};
+    }
+    const uint32_t br = row / im.ver;
+    const uint32_t bc = col / im.hor;
+    return {static_cast<uint8_t>(64u + (br * 7u + bc * 11u) % 128u),
+            static_cast<uint8_t>(64u + (br * 5u + bc * 23u + 40u) % 128u)};
+}
+
+/* The RGBA of image pixel (row, col), converted independently of the
+ * RGBA interface. */
+uint32_t ycbcrExpected(const YCbCrImage &im, uint32_t row, uint32_t col)
+{
+    float coefficients[3] = {0.299F, 0.587F, 0.114F};
+    float refBlackWhite[6] = {0.0F, 255.0F, 128.0F, 255.0F, 128.0F, 255.0F};
+    TIFFYCbCrToRGB *ycbcr = TIFFYCbCrToRGBAlloc();
+    if (ycbcr == nullptr ||
+        TIFFYCbCrToRGBInit(ycbcr, coefficients, refBlackWhite) < 0)
+    {
+        TIFFYCbCrToRGBFree(ycbcr);
+        return 0;
+    }
+    const auto [cb, cr] = ycbcrChroma(im, row, col);
+    uint32_t r = 0, g = 0, b = 0;
+    TIFFYCbCrtoRGB(ycbcr, ycbcrLuma(row, col), cb, cr, &r, &g, &b);
+    TIFFYCbCrToRGBFree(ycbcr);
+    return r | (g << 8) | (b << 16) | (0xFFu << 24);
+}
+
+/* The packed blocks of the strip or tile whose top-left pixel is at
+ * (row0, col0), blocksAcross blocks wide and blockRows blocks high; luma
+ * outside the image is padding (0xEE). */
+std::vector<uint8_t> ycbcrBlocks(const YCbCrImage &im, uint32_t row0,
+                                 uint32_t col0, uint32_t blocksAcross,
+                                 uint32_t blockRows)
+{
+    /* created at its final size, not grown (GCC -O3 false warnings) */
+    std::vector<uint8_t> out(size_t{blocksAcross} * blockRows *
+                             (size_t{im.hor} * im.ver + 2));
+    size_t k = 0;
+    for (uint32_t br = 0; br < blockRows; br++)
+    {
+        for (uint32_t bc = 0; bc < blocksAcross; bc++)
+        {
+            const uint32_t r0 = row0 + br * im.ver;
+            const uint32_t c0 = col0 + bc * im.hor;
+            for (uint32_t j = 0; j < im.ver; j++)
+            {
+                for (uint32_t i = 0; i < im.hor; i++)
+                {
+                    const bool inside = r0 + j < im.length && c0 + i < im.width;
+                    out[k++] =
+                        inside ? ycbcrLuma(r0 + j, c0 + i) : uint8_t{0xEE};
+                }
+            }
+            const auto [cb, cr] = ycbcrChroma(im, r0, c0);
+            out[k++] = cb;
+            out[k++] = cr;
+        }
+    }
+    return out;
+}
+
+/* The last error captured, for failure messages. */
+std::string lastError(ErrorCapture &cap)
+{
+    return cap.errors().empty() ? std::string() : cap.errors().back();
+}
+
+void writeYCbCr(MemoryTiff &mt, const YCbCrImage &im)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, im.width), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, im.length), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_NONE), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_YCBCRSUBSAMPLING, im.hor, im.ver), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_ORIENTATION, im.orientation), 1);
+    if (im.tile != 0)
+    {
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, im.tile), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, im.tile), 1);
+        const uint32_t across = (im.width + im.tile - 1) / im.tile;
+        const uint32_t down = (im.length + im.tile - 1) / im.tile;
+        for (uint32_t ty = 0; ty < down; ty++)
+        {
+            for (uint32_t tx = 0; tx < across; tx++)
+            {
+                std::vector<uint8_t> data =
+                    ycbcrBlocks(im, ty * im.tile, tx * im.tile,
+                                im.tile / im.hor, im.tile / im.ver);
+                ASSERT_EQ(static_cast<tmsize_t>(data.size()), TIFFTileSize(t));
+                ASSERT_EQ(
+                    TIFFWriteEncodedTile(t, ty * across + tx, data.data(),
+                                         static_cast<tmsize_t>(data.size())),
+                    static_cast<tmsize_t>(data.size()));
+            }
+        }
+    }
+    else
+    {
+        ASSERT_EQ(im.rowsPerStrip % im.ver, 0u);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, im.rowsPerStrip), 1);
+        const uint32_t blocksAcross = (im.width + im.hor - 1) / im.hor;
+        for (uint32_t s = 0; s * im.rowsPerStrip < im.length; s++)
+        {
+            const uint32_t row0 = s * im.rowsPerStrip;
+            const uint32_t rows = std::min(im.rowsPerStrip, im.length - row0);
+            std::vector<uint8_t> data = ycbcrBlocks(
+                im, row0, 0, blocksAcross, (rows + im.ver - 1) / im.ver);
+            ASSERT_EQ(static_cast<tmsize_t>(data.size()),
+                      TIFFVStripSize(t, rows));
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, s, data.data(),
+                                            static_cast<tmsize_t>(data.size())),
+                      static_cast<tmsize_t>(data.size()));
+        }
+    }
+    tif.reset();
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_TRUE(cap.warnings().empty());
+}
+
+} // namespace
+
+/* Every strip of a 1x16 image at 2x2, four rows per strip, is read; the
+ * strip raster is bottom-up. */
+TEST(ReadRGBAStrip, ImageSmallerThanBlock)
+{
+    const YCbCrImage im = {1, 16, 2, 2, 4, 0, ORIENTATION_TOPLEFT, false};
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeYCbCr(mt, im));
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    for (uint32_t row0 = 0; row0 < im.length; row0 += im.rowsPerStrip)
+    {
+        std::vector<uint32_t> raster(size_t{im.width} * im.rowsPerStrip,
+                                     kPoison);
+        ASSERT_EQ(TIFFReadRGBAStrip(tif.get(), row0, raster.data()), 1)
+            << "strip at row " << row0 << ": " << lastError(cap);
+        for (uint32_t i = 0; i < im.rowsPerStrip; i++)
+        {
+            EXPECT_EQ(raster[im.rowsPerStrip - 1 - i],
+                      ycbcrExpected(im, row0 + i, 0))
+                << "image row " << row0 + i;
+        }
+    }
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_TRUE(cap.warnings().empty());
+}
+
+/* The tile of a 1x16 image at 2x2 in a 16x16 tile is read: the image's
+ * column is the first raster column, bottom-up, and the rest of the tile
+ * raster is zero. */
+TEST(ReadRGBATile, ImageSmallerThanBlock)
+{
+    constexpr uint32_t kTile = 16;
+    const YCbCrImage im = {1, 16, 2, 2, 0, kTile, ORIENTATION_TOPLEFT, false};
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeYCbCr(mt, im));
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint32_t> raster(size_t{kTile} * kTile, kPoison);
+    ASSERT_EQ(TIFFReadRGBATile(tif.get(), 0, 0, raster.data()), 1)
+        << lastError(cap);
+    for (uint32_t y = 0; y < kTile; y++)
+    {
+        for (uint32_t x = 0; x < kTile; x++)
+        {
+            const uint32_t v = raster[size_t{y} * kTile + x];
+            if (x == 0)
+            {
+                EXPECT_EQ(v, ycbcrExpected(im, kTile - 1 - y, 0))
+                    << "raster y " << y;
+            }
+            else
+            {
+                EXPECT_EQ(v, 0u) << "raster y " << y << " x " << x;
+            }
+        }
+    }
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_TRUE(cap.warnings().empty());
+}
+
+/* Images smaller than one block, with every Orientation tag and read in
+ * every requested orientation, strips and a tile, give the same raster as
+ * a 1x1-subsampled twin with the same luma and constant chroma. */
+TEST(ReadRGBAImage, SmallerThanBlockEveryOrientation)
+{
+    struct Case
+    {
+        uint32_t width;
+        uint32_t length;
+        uint16_t hor;
+        uint16_t ver;
+    };
+    for (const Case &c : {Case{3, 3, 4, 4}, Case{1, 16, 2, 2}})
+    {
+        for (const uint32_t tile : {0u, 16u})
+        {
+            for (uint16_t orientation = 1; orientation <= 8; orientation++)
+            {
+                SCOPED_TRACE(testing::Message()
+                             << c.width << "x" << c.length << " at " << c.hor
+                             << "x" << c.ver << (tile ? " tiled" : " strips")
+                             << " orientation " << orientation);
+                const YCbCrImage im = {c.width,    c.length, c.hor,       c.ver,
+                                       c.ver * 2u, tile,     orientation, true};
+                YCbCrImage twin = im;
+                twin.hor = 1;
+                twin.ver = 1;
+                MemoryTiff mt;
+                MemoryTiff mtTwin;
+                ASSERT_NO_FATAL_FAILURE(writeYCbCr(mt, im));
+                ASSERT_NO_FATAL_FAILURE(writeYCbCr(mtTwin, twin));
+                ErrorCapture cap;
+                auto tif = adopt(mt.open("r", cap.options()));
+                auto tifTwin = adopt(mtTwin.open("r", cap.options()));
+                ASSERT_NE(tif, nullptr);
+                ASSERT_NE(tifTwin, nullptr);
+                for (int req = 1; req <= 8; req++)
+                {
+                    const size_t n = size_t{c.width} * c.length;
+                    std::vector<uint32_t> raster(n, kPoison);
+                    std::vector<uint32_t> expected(n, kPoison);
+                    ASSERT_EQ(TIFFReadRGBAImageOriented(
+                                  tifTwin.get(), c.width, c.length,
+                                  expected.data(), req, 1),
+                              1)
+                        << "requested " << req;
+                    ASSERT_EQ(TIFFReadRGBAImageOriented(tif.get(), c.width,
+                                                        c.length, raster.data(),
+                                                        req, 1),
+                              1)
+                        << "requested " << req << ": " << lastError(cap);
+                    EXPECT_EQ(raster, expected) << "requested " << req;
+                }
+                EXPECT_TRUE(cap.errors().empty());
+            }
+        }
+    }
+}
+
+/* A block-aligned column offset into an image shorter than one block: the
+ * 5x1 image at 4x2 has a whole block and a one-pixel partial block, and
+ * col_offset 4 reads the pixel of the partial block. */
+TEST(RGBAImageGet, SmallerThanBlockWithBlockAlignedColumnOffset)
+{
+    const YCbCrImage im = {5, 1, 4, 2, 2, 0, ORIENTATION_TOPLEFT, false};
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeYCbCr(mt, im));
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    char emsg[kEmsgSize] = "";
+    TIFFRGBAImage img;
+    ASSERT_EQ(TIFFRGBAImageBegin(&img, tif.get(), 1, emsg), 1) << emsg;
+    img.col_offset = 4;
+    uint32_t pixel = kPoison;
+    EXPECT_EQ(TIFFRGBAImageGet(&img, &pixel, 1, 1), 1);
+    TIFFRGBAImageEnd(&img);
+    EXPECT_EQ(pixel, ycbcrExpected(im, 0, 4));
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_TRUE(cap.warnings().empty());
 }

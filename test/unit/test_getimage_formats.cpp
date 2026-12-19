@@ -420,6 +420,40 @@ void buildYCbCrStripFile(MemoryTiff &mt, const YCbCrPlan &plan, uint32_t w,
     mt.data() = raw.bytes();
 }
 
+/*
+ * Assemble an uncompressed contiguous YCbCr file whose image of w x h
+ * pixels lies in a single tile of tw x th pixels.
+ */
+void buildYCbCrTileFile(MemoryTiff &mt, const YCbCrPlan &plan, uint32_t w,
+                        uint32_t h, uint16_t hor, uint16_t ver, uint32_t tw,
+                        uint32_t th)
+{
+    ASSERT_LE(w, tw);
+    ASSERT_LE(h, th);
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const std::vector<uint8_t> tile =
+        ycbcrTileBytes(plan, w, h, hor, ver, tw, th);
+    ASSERT_EQ(tile.size(), size_t{tw / hor} * (th / ver) * (hor * ver + 2));
+    const uint32_t off =
+        static_cast<uint32_t>(raw.addData(tile.data(), tile.size()));
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {w}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {h}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8, 8, 8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_YCBCR}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {3}),
+        raw.entryShort(TIFFTAG_PLANARCONFIG, {PLANARCONFIG_CONTIG}),
+        raw.entryShort(TIFFTAG_YCBCRSUBSAMPLING, {hor, ver}),
+        raw.entryLong(TIFFTAG_TILEWIDTH, {tw}),
+        raw.entryLong(TIFFTAG_TILELENGTH, {th}),
+        raw.entryLong(TIFFTAG_TILEOFFSETS, {off}),
+        raw.entryLong(TIFFTAG_TILEBYTECOUNTS,
+                      {static_cast<uint32_t>(tile.size())}),
+    });
+    mt.data() = raw.bytes();
+}
+
 /* Read the whole image and require every pixel to match the plan. */
 void expectWholeImageMatchesPlan(MemoryTiff &mt, const YCbCrPlan &plan,
                                  uint32_t w, uint32_t h)
@@ -666,12 +700,14 @@ TEST(YCbCrFormats, OkAndBeginAgreeOnContigSubsampling)
 }
 
 /*
- * A supported contiguous subsampling on an image smaller than one block in
- * either direction is rejected by both OK and Begin (the put routines
- * assume at least one whole block); images at least one block in size are
- * accepted.
+ * Technical Note #2 does not constrain ImageWidth and ImageLength by the
+ * subsampling: an image smaller than one block in either direction is
+ * valid, its samples padded to whole blocks.  Every supported contiguous
+ * subsampling on every such image is accepted by OK and Begin and read
+ * exactly.  They were refused with "YCbCr subsampling (h,v) incompatible
+ * with image size WxH" (#1226).
  */
-TEST(YCbCrFormats, OkAndBeginAgreeOnImageSmallerThanBlock)
+TEST(YCbCrFormats, ImageSmallerThanBlockIsReadExactly)
 {
     struct Case
     {
@@ -687,15 +723,61 @@ TEST(YCbCrFormats, OkAndBeginAgreeOnImageSmallerThanBlock)
             {
                 SCOPED_TRACE(testing::Message() << c.hor << "x" << c.ver
                                                 << " on " << w << "x" << h);
-                const bool supported = w >= c.hor && h >= c.ver;
                 const YCbCrPlan plan = standardPlan(c.hor, c.ver);
                 MemoryTiff mt;
                 ASSERT_NO_FATAL_FAILURE(
                     buildYCbCrStripFile(mt, plan, w, h, c.hor, c.ver, h));
-                ASSERT_NO_FATAL_FAILURE(expectOkAndBeginAgree(
-                    mt, w, h, supported, "incompatible with image size"));
+                ASSERT_NO_FATAL_FAILURE(
+                    expectOkAndBeginAgree(mt, w, h, true, ""));
+                ASSERT_NO_FATAL_FAILURE(
+                    expectWholeImageMatchesPlan(mt, plan, w, h));
             }
         }
+    }
+}
+
+/*
+ * The same in a tile: an image smaller than one block, in one tile, reads
+ * as its single-strip twin does (#1226).
+ */
+TEST(YCbCrFormats, ImageSmallerThanBlockTiledMatchesStripped)
+{
+    struct Case
+    {
+        uint32_t w;
+        uint32_t h;
+        uint16_t hor;
+        uint16_t ver;
+    };
+    const uint32_t tw = 16, th = 16;
+    for (const Case &c :
+         {Case{1, 16, 2, 2}, Case{16, 1, 2, 2}, Case{3, 5, 4, 2}})
+    {
+        SCOPED_TRACE(testing::Message()
+                     << c.w << "x" << c.h << " at " << c.hor << "x" << c.ver);
+        const YCbCrPlan plan = standardPlan(c.hor, c.ver);
+        MemoryTiff tiled;
+        ASSERT_NO_FATAL_FAILURE(
+            buildYCbCrTileFile(tiled, plan, c.w, c.h, c.hor, c.ver, tw, th));
+        ASSERT_NO_FATAL_FAILURE(
+            expectWholeImageMatchesPlan(tiled, plan, c.w, c.h));
+        MemoryTiff stripped;
+        ASSERT_NO_FATAL_FAILURE(
+            buildYCbCrStripFile(stripped, plan, c.w, c.h, c.hor, c.ver, c.h));
+        std::vector<uint32_t> fromTile(size_t{c.w} * c.h, kPoison);
+        std::vector<uint32_t> fromStrip(size_t{c.w} * c.h, kPoison);
+        for (auto [mt, raster] :
+             {std::pair{&tiled, &fromTile}, std::pair{&stripped, &fromStrip}})
+        {
+            ErrorCapture cap;
+            auto tif = adopt(mt->open("r", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_EQ(TIFFReadRGBAImage(tif.get(), c.w, c.h, raster->data(), 1),
+                      1);
+            EXPECT_TRUE(cap.errors().empty());
+            EXPECT_TRUE(cap.warnings().empty());
+        }
+        EXPECT_EQ(fromTile, fromStrip);
     }
 }
 
@@ -828,30 +910,8 @@ TEST(YCbCrFormats, TiledImageMatchesStrippedImage)
     const YCbCrPlan plan = standardPlan(hor, ver);
 
     MemoryTiff tiled;
-    {
-        RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
-        const std::vector<uint8_t> tile =
-            ycbcrTileBytes(plan, w, h, hor, ver, tw, th);
-        ASSERT_EQ(tile.size(), size_t{tw / hor} * (th / ver) * (hor * ver + 2));
-        const uint32_t off =
-            static_cast<uint32_t>(raw.addData(tile.data(), tile.size()));
-        raw.addIfd({
-            raw.entryLong(TIFFTAG_IMAGEWIDTH, {w}),
-            raw.entryLong(TIFFTAG_IMAGELENGTH, {h}),
-            raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8, 8, 8}),
-            raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
-            raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_YCBCR}),
-            raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {3}),
-            raw.entryShort(TIFFTAG_PLANARCONFIG, {PLANARCONFIG_CONTIG}),
-            raw.entryShort(TIFFTAG_YCBCRSUBSAMPLING, {hor, ver}),
-            raw.entryLong(TIFFTAG_TILEWIDTH, {tw}),
-            raw.entryLong(TIFFTAG_TILELENGTH, {th}),
-            raw.entryLong(TIFFTAG_TILEOFFSETS, {off}),
-            raw.entryLong(TIFFTAG_TILEBYTECOUNTS,
-                          {static_cast<uint32_t>(tile.size())}),
-        });
-        tiled.data() = raw.bytes();
-    }
+    ASSERT_NO_FATAL_FAILURE(
+        buildYCbCrTileFile(tiled, plan, w, h, hor, ver, tw, th));
     ASSERT_NO_FATAL_FAILURE(expectWholeImageMatchesPlan(tiled, plan, w, h));
 
     MemoryTiff stripped;
