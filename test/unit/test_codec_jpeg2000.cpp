@@ -2221,8 +2221,6 @@ TEST_F(Jpeg2000, AperioYCbCrDecodesSixteenBitAndFourTwoZero)
     }
 }
 
-/* Bio-Formats writes 33003 for full-resolution components, which are
- * decoded as they are, like 34712. */
 /* Converted Aperio strips are read by scanline like interleaved RGB: in
  * order, and at any row on a read-only handle. */
 TEST_F(Jpeg2000, AperioYCbCrScanlinesDecodeToRgb)
@@ -2269,6 +2267,8 @@ TEST_F(Jpeg2000, AperioYCbCrScanlinesDecodeToRgb)
         expected.begin() + static_cast<std::ptrdiff_t>(randomRow * rowSize)));
 }
 
+/* Bio-Formats writes 33003 for full-resolution components, which are
+ * decoded as they are, like 34712. */
 TEST_F(Jpeg2000, AperioFullResolutionDecodesAsRgb)
 {
     const std::vector<uint8_t> raw(rgb.begin(), rgb.end());
