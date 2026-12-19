@@ -841,6 +841,9 @@ Bug fixes:
   not only floating point, and with a validity mask shared by the bands, as
   other LERC encoders may write them (:issue:`1219`)
 
+* tif_lerc: read integer LERC blobs that carry a validity mask; invalid
+  samples read as 0 (:issue:`1219`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

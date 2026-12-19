@@ -3071,3 +3071,43 @@ TEST_F(Lerc, GoldenPerBandNanBlobStillReads)
         EXPECT_TRUE(capture.errors().empty());
     }
 }
+
+namespace
+{
+
+/*
+ * kUint8MaskBlob: uint8, 3x2, one band, with a validity mask; value
+ * pixel + 1, pixels 1 and 4 invalid.  Generated with liblerc 4.3.1 as
+ *   lerc_encodeForVersion(data, 4, 1, 1, 3, 2, 1, 1, mask, 0.0, ...)
+ */
+const uint8_t kUint8MaskBlob[] = {
+    0x4C, 0x65, 0x72, 0x63, 0x32, 0x20, 0x04, 0x00, 0x00, 0x00, 0xCC, 0x95,
+    0xE0, 0x92, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00,
+    0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x52, 0x00,
+    0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0xE0, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0, 0x3F, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x18, 0x40, 0x05, 0x00, 0x00, 0x00, 0x01, 0x00,
+    0xB7, 0x00, 0x80, 0x01, 0x06, 0x01, 0x01, 0x03, 0x04, 0x06,
+};
+
+} // namespace
+
+/*
+ * #1219: the decoder asked liblerc for no mask for integer data, which
+ * liblerc refuses for a blob that has one ("lerc_decode() failed").
+ * Invalid samples of integer data read as 0.
+ */
+TEST_F(Lerc, Uint8BlobWithMaskIsRead)
+{
+    MemoryTiff mem;
+    buildBlobFile(mem, kUint8MaskBlob, sizeof(kUint8MaskBlob), 3, 2, 1, 8,
+                  SAMPLEFORMAT_UINT, PHOTOMETRIC_MINISBLACK);
+    ErrorCapture capture;
+    const std::vector<uint8_t> out = readFirstStrile<uint8_t>(mem, capture);
+    ASSERT_EQ(out.size(), 6u);
+    for (size_t p = 0; p < 6; p++)
+    {
+        EXPECT_EQ(out[p], p % 3 == 1 ? 0 : p + 1) << p;
+    }
+    EXPECT_TRUE(capture.errors().empty());
+}

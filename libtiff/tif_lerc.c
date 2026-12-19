@@ -765,9 +765,9 @@ static void LERCInterleaveBands(uint8_t *dst, const uint8_t *src, unsigned npix,
  *
  * Sample j of pixel i is invalid when masks[i] is zero (one mask) or
  * masks[j * npix + i] is zero (one mask per sample). Invalid floating
- * samples become the quiet NaN 0x7fc00000 (or its double value). Other
- * sample types are left unchanged. No allocation, I/O, diagnostics or
- * ownership transfer.
+ * samples become the quiet NaN 0x7fc00000 (or its double value), and
+ * invalid integer samples 0, whatever liblerc left in them. No
+ * allocation, I/O, diagnostics or ownership transfer.
  *
  * @param[in] tif Non-NULL live LERC handle; only its SampleFormat and
  * BitsPerSample are read.
@@ -792,10 +792,9 @@ static void LERCApplyMasks(TIFF *tif, uint8_t *buf, const uint8_t *masks,
     memcpy(&nan_float32, nan_bytes, 4);
     const double nan_float64 = (double)nan_float32;
 
-    if (td->td_sampleformat != SAMPLEFORMAT_IEEEFP)
-    {
-        return;
-    }
+    const int is_float = td->td_sampleformat == SAMPLEFORMAT_IEEEFP;
+    const size_t sample_size = (size_t)(td->td_bitspersample / 8);
+
     for (unsigned i = 0; i < npix; i++)
     {
         for (unsigned j = 0; j < nsamples; j++)
@@ -807,7 +806,11 @@ static void LERCApplyMasks(TIFF *tif, uint8_t *buf, const uint8_t *masks,
                 continue;
             }
             const size_t k = (size_t)i * nsamples + j;
-            if (td->td_bitspersample == 32)
+            if (!is_float)
+            {
+                memset(buf + k * sample_size, 0, sample_size);
+            }
+            else if (td->td_bitspersample == 32)
             {
                 TIFF_ALIGNED_CAST(float *, buf)[k] = nan_float32;
             }
@@ -1168,7 +1171,7 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
         return 0;
     }
 
-    /* Masks to request: the alpha mask, or the float validity masks. */
+    /* Masks to request: the alpha mask, or the blob's validity masks. */
     unsigned nRequestedMasks = 0;
 #if LERC_AT_LEAST_VERSION(3, 0, 0)
     const unsigned nFoundMasks = infoArray[8];
@@ -1184,15 +1187,16 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
         /* liblerc reports all pixels valid when the blob has no mask. */
         nRequestedMasks = 1;
     }
-    else if (td->td_sampleformat == SAMPLEFORMAT_IEEEFP)
+    else
     {
+        /* liblerc refuses to decode a blob with masks without them. */
         nRequestedMasks = nFoundMasks;
     }
 #else
-    if (alpha_mask || td->td_sampleformat == SAMPLEFORMAT_IEEEFP)
-    {
-        nRequestedMasks = 1;
-    }
+    /* liblerc before 3.0 does not report whether the blob has a mask, but
+     * fills the mask buffer (all valid without one) whenever it is given
+     * one: always ask for it. */
+    nRequestedMasks = 1;
 #endif
 
     const unsigned nb_pixels =
