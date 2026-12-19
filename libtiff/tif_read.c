@@ -530,6 +530,7 @@ static int TIFFSeek(TIFF *tif, uint32_t row, uint16_t sample)
         td->td_compression == COMPRESSION_JBIG ||
         td->td_compression == COMPRESSION_JP2000 ||
         td->td_compression == COMPRESSION_APERIO_JP2000_YCBCR ||
+        td->td_compression == COMPRESSION_APERIO_JP2000_UNKNOWN ||
         td->td_compression == COMPRESSION_APERIO_JP2000_RGB)
     {
         /* Ideally plugins should have a way to declare they don't support

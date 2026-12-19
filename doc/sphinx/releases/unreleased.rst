@@ -31,6 +31,11 @@ Major changes
   :c:macro:`COMPRESSION_APERIO_JP2000_YCBCR` for them. The decoder also
   accepts JP2 files stored in strips and tiles.
 
+* The JPEG 2000 codec reads compression 33004, which Bio-Formats and libvips
+  write, as it reads 34712, but does not write it, because no definition of
+  the value has been published. :file:`tiff.h` defines
+  :c:macro:`COMPRESSION_APERIO_JP2000_UNKNOWN` for it (:issue:`732`).
+
 * :program:`tiffcp` writes lossless JPEG 2000 with :command:`-c jpeg2000`.
 
 Software configuration changes

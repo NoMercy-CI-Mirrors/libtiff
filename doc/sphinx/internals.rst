@@ -159,7 +159,8 @@ and
 
     * - :c:macro:`JPEG2000_SUPPORT`
       - JPEG 2000 codec support (compression 34712, and Aperio 33005 RGB;
-        Aperio 33003 YCbCr is recognised but not yet supported)
+        33004 is read but not written; Aperio 33003 YCbCr is recognised but
+        not yet supported)
         (requires OpenJPEG 2.5 or later)
 
     * - :c:macro:`WEBP_SUPPORT`

@@ -890,6 +890,57 @@ TEST_F(Jpeg2000, AperioYCbCrIsRecognisedButNotSupported)
     EXPECT_TRUE(readDiag.errorsContain("Aperio YCbCr JPEG 2000"));
 }
 
+/* Bio-Formats and libvips write compression 33004 with raw J2K codestreams,
+ * which decode like 34712. */
+TEST_F(Jpeg2000, AperioUnknownReadsLikeJp2000)
+{
+    ASSERT_TRUE(TIFFIsCODECConfigured(COMPRESSION_APERIO_JP2000_UNKNOWN));
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 16, 16, 3, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COMPRESSION,
+                           COMPRESSION_APERIO_JP2000_UNKNOWN),
+              1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+    auto raw = rgb;
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, raw.data(), raw.size()),
+              static_cast<tmsize_t>(raw.size()));
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    uint16_t compression = 0;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_COMPRESSION, &compression), 1);
+    EXPECT_EQ(compression, COMPRESSION_APERIO_JP2000_UNKNOWN);
+    std::array<uint8_t, 768> pixels{};
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, pixels.data(), -1),
+              static_cast<tmsize_t>(pixels.size()));
+    for (size_t i = 0; i < pixels.size(); ++i)
+    {
+        EXPECT_EQ(pixels[i], expectedRgb(i)) << i;
+    }
+}
+
+/* What 33004 is meant to hold is unknown, so libtiff does not write it. */
+TEST_F(Jpeg2000, AperioUnknownIsNotWritten)
+{
+    MemoryTiff mem;
+    ErrorCapture diag;
+    TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 16, 16, 3, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COMPRESSION,
+                           COMPRESSION_APERIO_JP2000_UNKNOWN),
+              1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+    std::array<uint8_t, 768> pixels{};
+    EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size())),
+              -1);
+    EXPECT_TRUE(diag.errorsContain("JPEG 2000 compression 33004"));
+}
+
 TEST_F(Jpeg2000, DecodesJp2BoxedCodestreams)
 {
     struct Variant
