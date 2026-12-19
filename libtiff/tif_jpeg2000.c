@@ -246,7 +246,7 @@ static int JPEG2000GetLayout(TIFF *tif, uint32_t row, JPEG2000Layout *layout)
     layout->size = _TIFFMultiplySSize(
         tif, layout->pixels,
         (tmsize_t)layout->samples * layout->bytes_per_sample, jpeg2000_module);
-    layout->block_row_size = layout->size / layout->height;
+    layout->block_row_size = layout->size / (tmsize_t)layout->height;
     return layout->size != 0;
 }
 
