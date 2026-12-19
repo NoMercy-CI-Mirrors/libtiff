@@ -63,3 +63,21 @@ the masks in two ways:
   sample, without a mask, so that its samples are kept. This needs liblerc
   3.0 or later, without which such a strip or tile cannot be written with
   those versions, and earlier versions of libtiff cannot read such blobs.
+
+## Format versions
+
+TIFFTAG_LERC_VERSION selects the Lerc2 codec version the encoder writes, from 2
+(Lerc2 v2.2) to 6 (v2.6), where the liblerc in use can write it; the default is
+LERC_VERSION_2_4. Versions 2 and 3 store one value per pixel, so a strip or
+tile that needs several is refused: a contiguous image of several samples can
+use them only for two unsigned 8-bit samples whose second is unassociated alpha,
+such as grey or a palette index and alpha, whose alpha is stored as the mask
+or, with liblerc 3.0 or later, as a band of its own, or for floating-point data
+with NaN in some samples of a pixel, stored as one band per sample. A reader
+needs a liblerc that decodes the version: v2.5 arrived in liblerc 2.1, and v2.6
+in liblerc 4.0. Up to v2.5, lossless floating-point data is stored at about its
+raw size, or slightly more; v2.6 compresses it, for example to about 54%
+(float) or 67% (double) of the raw size of a smooth 256x256 field with liblerc
+4.3.1, but does not keep the sign of a negative zero. Additional Deflate or
+ZSTD compression recovers part of the difference for older versions. The
+decoder reads every version liblerc decodes.
