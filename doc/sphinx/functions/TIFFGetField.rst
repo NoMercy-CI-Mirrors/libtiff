@@ -195,6 +195,16 @@ information on the meaning of each tag and their possible values.
       - :c:expr:`uint16_t*`
       -
 
+    * - :c:macro:`TIFFTAG_JPEG2000_PSNR`
+      - 1
+      - :c:expr:`double*`
+      - JPEG 2000 pseudo-tag
+
+    * - :c:macro:`TIFFTAG_JPEG2000_RATIO`
+      - 1
+      - :c:expr:`double*`
+      - JPEG 2000 pseudo-tag
+
     * - :c:macro:`TIFFTAG_JPEGCOLORMODE`
       - 1
       - :c:expr:`int*`

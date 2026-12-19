@@ -31,6 +31,7 @@
 
 #ifdef JPEG2000_SUPPORT
 
+#include <math.h>
 #include <openjpeg.h>
 
 /** @brief Diagnostic module name for the JPEG 2000 codec. */
@@ -41,18 +42,38 @@ static const char jpeg2000_module[] = "JPEG2000";
  */
 typedef struct
 {
-    uint8_t *pixels;         /**< @brief Native-endian samples, interleaved
-                                  or packed in YCbCr data units. */
-    tmsize_t capacity;       /**< @brief Allocated sample storage. */
-    tmsize_t size;           /**< @brief Number of sample bytes held. */
-    tmsize_t position;       /**< @brief Next byte to return or skip. */
-    uint16_t row_block;      /**< @brief Rows in one row of data units: the
-                                  vertical subsampling factor for packed YCbCr,
-                                  otherwise 1. */
-    tmsize_t block_row_size; /**< @brief Bytes of one row of data units. */
-    int by_scanline;         /**< @brief Nonzero when the strile being written
-                                  came from TIFFWriteScanline(). */
+    uint8_t *pixels;           /**< @brief Native-endian samples, interleaved
+                                    or packed in YCbCr data units. */
+    tmsize_t capacity;         /**< @brief Allocated sample storage. */
+    tmsize_t size;             /**< @brief Number of sample bytes held. */
+    tmsize_t position;         /**< @brief Next byte to return or skip. */
+    uint16_t row_block;        /**< @brief Rows in one row of data units: the
+                                    vertical subsampling factor for packed YCbCr,
+                                    otherwise 1. */
+    tmsize_t block_row_size;   /**< @brief Bytes of one row of data units. */
+    int by_scanline;           /**< @brief Nonzero when the strile being
+                                    written came from TIFFWriteScanline(). */
+    double psnr;               /**< @brief TIFFTAG_JPEG2000_PSNR: target PSNR in
+                                    dB, or 0 for none. */
+    double ratio;              /**< @brief TIFFTAG_JPEG2000_RATIO: target
+                                    compression ratio, or 0 for none. */
+    double strile_psnr;        /**< @brief PSNR target of the strile being
+                                    written, taken when it began. */
+    double strile_ratio;       /**< @brief Ratio target of the strile being
+                                    written, taken when it began. */
+    TIFFVGetMethod vgetparent; /**< @brief Directory get-field method. */
+    TIFFVSetMethod vsetparent; /**< @brief Directory set-field method. */
 } JPEG2000State;
+
+/** @brief JPEG 2000 codec pseudo-tags.
+ *  @ingroup libtiff_private_jpeg2000
+ */
+static const TIFFField jpeg2000Fields[] = {
+    {TIFFTAG_JPEG2000_PSNR, 0, 0, TIFF_ANY, 0, TIFF_SETGET_DOUBLE, FIELD_PSEUDO,
+     TRUE, FALSE, "JPEG2000Psnr", NULL},
+    {TIFFTAG_JPEG2000_RATIO, 0, 0, TIFF_ANY, 0, TIFF_SETGET_DOUBLE,
+     FIELD_PSEUDO, TRUE, FALSE, "JPEG2000Ratio", NULL},
+};
 
 /** @brief Bounded OpenJPEG input view of a single TIFF strile.
  *  @ingroup libtiff_private_jpeg2000
@@ -1027,22 +1048,118 @@ static int JPEG2000SeekRows(TIFF *tif, uint32_t rows)
 static void JPEG2000Cleanup(TIFF *tif)
 {
     JPEG2000State *state = (JPEG2000State *)tif->tif_data;
+    tif->tif_tagmethods.vgetfield = state->vgetparent;
+    tif->tif_tagmethods.vsetfield = state->vsetparent;
     _TIFFfreeExt(tif, state->pixels);
     _TIFFfreeExt(tif, state);
     tif->tif_data = NULL;
     _TIFFSetDefaultCompressionState(tif);
 }
 
+/** @brief Smallest non-zero TIFFTAG_JPEG2000_PSNR, in dB. */
+static const double jpeg2000_psnr_min = 0.01;
+/** @brief Largest TIFFTAG_JPEG2000_PSNR, in dB. */
+static const double jpeg2000_psnr_max = 1000.0;
+/** @brief Largest TIFFTAG_JPEG2000_RATIO. No strip or tile can reach it, and
+ *  larger values would overflow OpenJPEG's single-precision rate
+ *  arithmetic, which would then encode almost losslessly. */
+static const double jpeg2000_ratio_max = 1e9;
+
+/** @brief Set a JPEG 2000 pseudo-tag or delegate another tag.
+ *  @ingroup libtiff_private_jpeg2000
+ *
+ *  TIFFTAG_JPEG2000_PSNR takes a double that is 0 or from 0.01 to 1000;
+ *  TIFFTAG_JPEG2000_RATIO takes a double that is 0, or greater than 1 and at
+ *  most 1e9. Any other value is reported and leaves the stored value
+ *  unchanged.
+ *
+ *  @param[in,out] tif TIFF handle with JPEG 2000 state.
+ *  @param[in] tag Tag to set.
+ *  @param[in,out] ap Tag value arguments.
+ *  @return 1 on success, 0 for an invalid value, otherwise the parent status.
+ */
+static int JPEG2000VSetField(TIFF *tif, uint32_t tag, va_list ap)
+{
+    JPEG2000State *state = (JPEG2000State *)tif->tif_data;
+    double value;
+
+    switch (tag)
+    {
+        case TIFFTAG_JPEG2000_PSNR:
+            value = va_arg(ap, double);
+            if (!isfinite(value) || value < 0.0 ||
+                (value > 0.0 &&
+                 (value < jpeg2000_psnr_min || value > jpeg2000_psnr_max)))
+            {
+                TIFFErrorExtR(tif, jpeg2000_module,
+                              "JPEG2000_PSNR must be 0 or from 0.01 to 1000");
+                return 0;
+            }
+            state->psnr = value;
+            return 1;
+        case TIFFTAG_JPEG2000_RATIO:
+            value = va_arg(ap, double);
+            if (!isfinite(value) || value < 0.0 ||
+                (value > 0.0 && (value <= 1.0 || value > jpeg2000_ratio_max)))
+            {
+                TIFFErrorExtR(tif, jpeg2000_module,
+                              "JPEG2000_RATIO must be 0, or greater than 1 and "
+                              "at most 1e9");
+                return 0;
+            }
+            state->ratio = value;
+            return 1;
+        default:
+            return (*state->vsetparent)(tif, tag, ap);
+    }
+}
+
+/** @brief Get a JPEG 2000 pseudo-tag or delegate another tag.
+ *  @ingroup libtiff_private_jpeg2000
+ *  @param[in,out] tif TIFF handle with JPEG 2000 state.
+ *  @param[in] tag Tag to get; the pseudo-tags take a non-NULL double *.
+ *  @param[in,out] ap Tag value arguments.
+ *  @return 1 for a pseudo-tag, otherwise the parent status.
+ */
+static int JPEG2000VGetField(TIFF *tif, uint32_t tag, va_list ap)
+{
+    JPEG2000State *state = (JPEG2000State *)tif->tif_data;
+
+    switch (tag)
+    {
+        case TIFFTAG_JPEG2000_PSNR:
+            *va_arg(ap, double *) = state->psnr;
+            return 1;
+        case TIFFTAG_JPEG2000_RATIO:
+            *va_arg(ap, double *) = state->ratio;
+            return 1;
+        default:
+            return (*state->vgetparent)(tif, tag, ap);
+    }
+}
+
 /** @brief Prepare to accumulate native-endian samples for a new strile.
+ *
+ *  The lossy targets are taken here, so that a target set while a strile
+ *  is written by scanline applies from the next strile.
  *  @ingroup libtiff_private_jpeg2000
  *  @param[in,out] tif TIFF handle.
  *  @param[in] sample Plane index, unused.
- *  @return 1 on success or 0 if the TIFF layout is unsupported.
+ *  @return 1 on success or 0 if both lossy targets are set or the TIFF
+ *  layout is unsupported.
  */
 static int JPEG2000PreEncode(TIFF *tif, uint16_t sample)
 {
     JPEG2000State *state = (JPEG2000State *)tif->tif_data;
     (void)sample;
+    if (state->psnr > 0.0 && state->ratio > 0.0)
+    {
+        TIFFErrorExtR(tif, jpeg2000_module,
+                      "JPEG2000_PSNR and JPEG2000_RATIO cannot both be set");
+        return 0;
+    }
+    state->strile_psnr = state->psnr;
+    state->strile_ratio = state->ratio;
     state->size = 0;
     state->position = 0;
     state->row_block = 1;
@@ -1337,8 +1454,12 @@ static int JPEG2000FlushOutput(TIFF *tif, JPEG2000Output *output)
     return ok;
 }
 
-/** @brief Encode the complete strile as a lossless J2K codestream.
+/** @brief Encode the complete strile as a J2K codestream.
  *  @ingroup libtiff_private_jpeg2000
+ *
+ *  The codestream is lossless, with the reversible 5/3 wavelet, unless
+ *  TIFFTAG_JPEG2000_PSNR or TIFFTAG_JPEG2000_RATIO is set; then it uses the
+ *  irreversible 9/7 wavelet with that target.
  *
  *  A strile that received no samples, because the write of its first row
  *  was refused, is left unwritten, so that it can still be written whole.
@@ -1454,6 +1575,25 @@ static int JPEG2000PostEncode(TIFF *tif)
     parameters.tcp_rates[0] = 0;
     parameters.cp_disto_alloc = 1;
     parameters.irreversible = 0;
+    if (state->strile_psnr > 0.0)
+    {
+        parameters.irreversible = 1;
+        parameters.cp_disto_alloc = 0;
+        parameters.cp_fixed_quality = 1;
+        parameters.tcp_distoratio[0] = (float)state->strile_psnr;
+    }
+    else if (state->strile_ratio > 0.0 && layout.size > 0)
+    {
+        /* OpenJPEG budgets every component at the size of the first, which
+         * subsampled chroma is not. Scale the rate so that the codestream
+         * is the requested fraction of the strile. */
+        const double full = (double)layout.samples * (double)layout.width *
+                            (double)layout.height *
+                            (double)td->td_bitspersample / 8.0;
+        parameters.irreversible = 1;
+        parameters.tcp_rates[0] =
+            (float)(state->strile_ratio * full / (double)layout.size);
+    }
     parameters.tcp_mct =
         (char)(td->td_photometric == PHOTOMETRIC_RGB && layout.samples == 3);
     /* A short strip or narrow image may need fewer than the default six
@@ -1508,12 +1648,24 @@ cleanup:
 
 int TIFFInitJPEG2000(TIFF *tif, int scheme)
 {
+    JPEG2000State *state;
     (void)scheme;
+    if (!_TIFFMergeFields(tif, jpeg2000Fields, TIFFArrayCount(jpeg2000Fields)))
+    {
+        TIFFErrorExtR(tif, jpeg2000_module,
+                      "Merging JPEG 2000 codec-specific tags failed");
+        return 0;
+    }
     tif->tif_data = (uint8_t *)_TIFFcallocExt(tif, 1, sizeof(JPEG2000State));
     if (tif->tif_data == NULL)
     {
         return 0;
     }
+    state = (JPEG2000State *)tif->tif_data;
+    state->vgetparent = tif->tif_tagmethods.vgetfield;
+    tif->tif_tagmethods.vgetfield = JPEG2000VGetField;
+    state->vsetparent = tif->tif_tagmethods.vsetfield;
+    tif->tif_tagmethods.vsetfield = JPEG2000VSetField;
 
     if (tif->tif_mode == O_RDONLY)
     {

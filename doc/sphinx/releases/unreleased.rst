@@ -45,6 +45,12 @@ Major changes
   TIFF data units as a luma component and two subsampled chroma components
   (:issue:`1191`).
 
+* The JPEG 2000 codec writes lossy JPEG 2000, with the irreversible 9/7
+  wavelet, when the new pseudo-tag :c:macro:`TIFFTAG_JPEG2000_PSNR` (a
+  target peak signal-to-noise ratio in dB) or
+  :c:macro:`TIFFTAG_JPEG2000_RATIO` (a target compression ratio) is set.
+  Encoding stays lossless by default (:issue:`1192`).
+
 * :program:`tiffcp` writes lossless JPEG 2000 with :command:`-c jpeg2000`.
 
 Software configuration changes

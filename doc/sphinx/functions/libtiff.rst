@@ -651,6 +651,14 @@ The table below summarizes the defined pseudo-tags.
       - SGILog
       - R/W
       - user data format
+    * - :c:macro:`TIFFTAG_JPEG2000_PSNR`
+      - JPEG 2000
+      - R/W
+      - lossy target quality
+    * - :c:macro:`TIFFTAG_JPEG2000_RATIO`
+      - JPEG 2000
+      - R/W
+      - lossy target compression ratio
 
 :c:macro:`TIFFTAG_FAXMODE`:
 
@@ -828,6 +836,32 @@ written, and YCbCr images must not be subsampled or use
 
     for returning 8-bit greyscale data
     (valid only when decoding LogL-encoded data).
+
+:c:macro:`TIFFTAG_JPEG2000_PSNR`:
+
+  Target peak signal-to-noise ratio, in dB, for lossy JPEG 2000 encoding,
+  as a :c:expr:`double`. The default, 0, means lossless encoding with the
+  reversible 5/3 wavelet. Any other value must be from 0.01 to 1000, and
+  selects the irreversible 9/7 wavelet with that target.
+
+:c:macro:`TIFFTAG_JPEG2000_RATIO`:
+
+  Target compression ratio for lossy JPEG 2000 encoding, as a
+  :c:expr:`double`: the size of the uncompressed strip or tile divided by the
+  size of the codestream, for example 20 for 20:1. The default, 0, means
+  lossless encoding. Any other value must be greater than 1 and at most
+  1e9, and selects the irreversible 9/7 wavelet with that target. A
+  codestream needs about 150 to 200 bytes of headers whatever the target, so
+  a small strip or tile may compress less than the ratio asked for.
+
+  Only one of :c:macro:`TIFFTAG_JPEG2000_PSNR` and
+  :c:macro:`TIFFTAG_JPEG2000_RATIO` may be non-zero when a strip or tile
+  begins; otherwise writing it fails. Each strip or tile is encoded with the
+  targets it began with, so a change made while writing by scanline applies
+  from the next strip. Invalid values are refused and leave
+  the setting unchanged. The settings are not stored in the file, and last
+  until the codec is replaced, for example by setting a different
+  compression or by writing the directory.
 
 Diagnostics
 -----------

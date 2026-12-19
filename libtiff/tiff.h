@@ -1737,6 +1737,10 @@ typedef enum
 #define DEFLATE_SUBCODEC_ZLIB 0
 /** @brief Select the libdeflate Deflate implementation. */
 #define DEFLATE_SUBCODEC_LIBDEFLATE 1
+/** @brief Pseudo-tag: JPEG 2000 target PSNR in dB; 0 for lossless. */
+#define TIFFTAG_JPEG2000_PSNR 65572
+/** @brief Pseudo-tag: JPEG 2000 target compression ratio; 0 for lossless. */
+#define TIFFTAG_JPEG2000_RATIO 65573
 
 /*
  * EXIF tags

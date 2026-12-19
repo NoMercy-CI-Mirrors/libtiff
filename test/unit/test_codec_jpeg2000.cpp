@@ -6,10 +6,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <limits>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -2464,6 +2468,794 @@ TEST_F(Jpeg2000, AperioYCbCrUnsupportedSubsamplingIsRefused)
                                       out, result));
     EXPECT_EQ(result, -1);
     EXPECT_TRUE(diag.errorsContain("subsampling"));
+}
+
+/* Lossy encoding (#1192). Lossy output differs slightly between OpenJPEG
+ * versions and CPUs, so these tests check the wavelet recorded in the
+ * codestream, error bounds and sizes, not exact samples. */
+
+/* Offset of the COD marker in a raw codestream's main header. */
+size_t codOffset(const std::vector<uint8_t> &cs)
+{
+    size_t i = 2; /* after SOC */
+    while (i + 4 <= cs.size() && cs[i] == 0xFF && cs[i + 1] != 0x90)
+    {
+        if (cs[i + 1] == 0x52)
+        {
+            return i;
+        }
+        i += 2 + ((static_cast<size_t>(cs[i + 2]) << 8) | cs[i + 3]);
+    }
+    ADD_FAILURE() << "No COD marker in the main header";
+    return 0;
+}
+
+/* SPcod wavelet transform: 0 for irreversible 9/7, 1 for reversible 5/3. */
+uint8_t codTransform(const std::vector<uint8_t> &cs)
+{
+    return cs.at(codOffset(cs) + 13);
+}
+
+/* SGcod multiple component transform. */
+uint8_t codMct(const std::vector<uint8_t> &cs)
+{
+    return cs.at(codOffset(cs) + 8);
+}
+
+/* PSNR in dB of decoded against original samples of the given precision;
+ * infinity when they are identical. */
+double psnr(const std::vector<uint16_t> &a, const std::vector<uint16_t> &b,
+            uint16_t bits)
+{
+    EXPECT_EQ(a.size(), b.size());
+    if (a.empty() || a.size() != b.size())
+    {
+        return 0.0;
+    }
+    double sum = 0.0;
+    for (size_t i = 0; i < a.size(); ++i)
+    {
+        const double d = static_cast<double>(a[i]) - static_cast<double>(b[i]);
+        sum += d * d;
+    }
+    if (sum == 0.0)
+    {
+        return std::numeric_limits<double>::infinity();
+    }
+    const double peak = static_cast<double>((1U << bits) - 1U);
+    return 10.0 * std::log10(peak * peak * static_cast<double>(a.size()) / sum);
+}
+
+std::vector<uint16_t> widen8(const std::vector<uint8_t> &bytes)
+{
+    std::vector<uint16_t> out(bytes.size());
+    std::copy(bytes.begin(), bytes.end(), out.begin());
+    return out;
+}
+
+std::vector<uint16_t> native16(const std::vector<uint8_t> &bytes)
+{
+    std::vector<uint16_t> out(bytes.size() / 2);
+    std::memcpy(out.data(), bytes.data(), out.size() * sizeof(uint16_t));
+    return out;
+}
+
+/* Smooth gradient plus deterministic noise of +-16. */
+uint8_t texture8(uint32_t x, uint32_t y, uint16_t c)
+{
+    const int base = static_cast<int>((x * 3 + y * 2 + c * 50U) % 200U) + 28;
+    const int noise =
+        static_cast<int>((x * 37 + y * 101 + c * 7U + x * y * 13) % 33U) - 16;
+    return static_cast<uint8_t>(std::clamp(base + noise, 0, 255));
+}
+
+std::vector<uint8_t> textureImage(uint32_t width, uint32_t height,
+                                  uint16_t samples)
+{
+    std::vector<uint8_t> out(static_cast<size_t>(width) * height * samples);
+    size_t i = 0;
+    for (uint32_t y = 0; y < height; ++y)
+    {
+        for (uint32_t x = 0; x < width; ++x)
+        {
+            for (uint16_t c = 0; c < samples; ++c)
+            {
+                out[i++] = texture8(x, y, c);
+            }
+        }
+    }
+    return out;
+}
+
+void setTargets(TIFF *tif, double psnrTarget, double ratioTarget)
+{
+    if (psnrTarget != 0.0)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEG2000_PSNR, psnrTarget), 1);
+    }
+    if (ratioTarget != 0.0)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEG2000_RATIO, ratioTarget), 1);
+    }
+}
+
+/* Write data as one strip of the given number of rows after configure()
+ * has set the fields, then read back the raw and the decoded strip. */
+void roundTripStrip(const std::function<void(TIFF *)> &configure, uint32_t rows,
+                    const std::vector<uint8_t> &data, std::vector<uint8_t> &raw,
+                    std::vector<uint8_t> &decoded)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(configure(tif.get()));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, rows), 1);
+    const auto size = static_cast<tmsize_t>(data.size());
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0,
+                                    const_cast<uint8_t *>(data.data()), size),
+              size);
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    const tmsize_t rawSize = TIFFRawStripSize(tif.get(), 0);
+    ASSERT_GT(rawSize, 0);
+    raw = std::vector<uint8_t>(static_cast<size_t>(rawSize));
+    ASSERT_EQ(TIFFReadRawStrip(tif.get(), 0, raw.data(), rawSize), rawSize);
+    decoded = std::vector<uint8_t>(data.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, decoded.data(), size), size);
+}
+
+std::function<void(TIFF *)> rgb8(uint32_t width, uint32_t height,
+                                 double psnrTarget, double ratioTarget)
+{
+    return [=](TIFF *tif)
+    {
+        ASSERT_NO_FATAL_FAILURE(
+            setFields(tif, width, height, 3, 8, SAMPLEFORMAT_UINT));
+        ASSERT_NO_FATAL_FAILURE(setTargets(tif, psnrTarget, ratioTarget));
+    };
+}
+
+TEST_F(Jpeg2000, LossyTargetsDefaultToZero)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 8, 8, 3, 8, SAMPLEFORMAT_UINT));
+    double value = -1.0;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_JPEG2000_PSNR, &value), 1);
+    EXPECT_DOUBLE_EQ(value, 0.0);
+    value = -1.0;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_JPEG2000_RATIO, &value), 1);
+    EXPECT_DOUBLE_EQ(value, 0.0);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_PSNR, 40.0), 1);
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_JPEG2000_PSNR, &value), 1);
+    EXPECT_DOUBLE_EQ(value, 40.0);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_RATIO, 12.5), 1);
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_JPEG2000_RATIO, &value), 1);
+    EXPECT_DOUBLE_EQ(value, 12.5);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_RATIO, 0.0), 1);
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_JPEG2000_RATIO, &value), 1);
+    EXPECT_DOUBLE_EQ(value, 0.0);
+}
+
+TEST_F(Jpeg2000, InvalidLossyTargetsAreRefused)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    MemoryTiff mem;
+    ErrorCapture diag;
+    TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 8, 8, 3, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_PSNR, 30.0), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_RATIO, 10.0), 1);
+    for (const double bad : {-1.0, nan, inf, -inf, 1e-45, 0.001, 1000.5, 1e39})
+    {
+        SCOPED_TRACE(bad);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_PSNR, bad), 0);
+        double value = 0.0;
+        ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_JPEG2000_PSNR, &value), 1);
+        EXPECT_DOUBLE_EQ(value, 30.0);
+    }
+    EXPECT_TRUE(
+        diag.errorsContain("JPEG2000_PSNR must be 0 or from 0.01 to 1000"));
+    for (const double bad : {-1.0, 0.5, 1.0, nan, inf, 1.5e9, 1e39})
+    {
+        SCOPED_TRACE(bad);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_RATIO, bad), 0);
+        double value = 0.0;
+        ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_JPEG2000_RATIO, &value), 1);
+        EXPECT_DOUBLE_EQ(value, 10.0);
+    }
+    EXPECT_TRUE(diag.errorsContain(
+        "JPEG2000_RATIO must be 0, or greater than 1 and at most 1e9"));
+}
+
+TEST_F(Jpeg2000, LossyTargetLimitsAreAccepted)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 8, 8, 3, 8, SAMPLEFORMAT_UINT));
+    for (const double psnrTarget : {0.01, 1000.0})
+    {
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_PSNR, psnrTarget), 1)
+            << psnrTarget;
+    }
+    for (const double ratioTarget : {1.000001, 1e9})
+    {
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_RATIO, ratioTarget),
+                  1)
+            << ratioTarget;
+    }
+}
+
+/* The most compression either target allows must compress hard, not wrap
+ * round to near-lossless output in OpenJPEG's float arithmetic. */
+TEST_F(Jpeg2000, ExtremeLossyTargetsCompressHard)
+{
+    const std::vector<uint8_t> pixels = textureImage(64, 64, 3);
+    for (const auto &targets : {std::pair<double, double>(0.0, 1e9),
+                                std::pair<double, double>(0.01, 0.0)})
+    {
+        SCOPED_TRACE(std::to_string(targets.first) + " dB, " +
+                     std::to_string(targets.second) + ":1");
+        std::vector<uint8_t> raw, decoded;
+        ASSERT_NO_FATAL_FAILURE(
+            roundTripStrip(rgb8(64, 64, targets.first, targets.second), 64,
+                           pixels, raw, decoded));
+        EXPECT_EQ(codTransform(raw), 0);
+        EXPECT_LE(raw.size(), 512U);
+    }
+}
+
+TEST_F(Jpeg2000, DefaultEncodingStaysLossless)
+{
+    const std::vector<uint8_t> pixels = textureImage(64, 64, 3);
+    std::vector<uint8_t> raw, decoded;
+    ASSERT_NO_FATAL_FAILURE(
+        roundTripStrip(rgb8(64, 64, 0.0, 0.0), 64, pixels, raw, decoded));
+    EXPECT_EQ(codTransform(raw), 1);
+    EXPECT_EQ(codMct(raw), 1);
+    EXPECT_EQ(decoded, pixels);
+}
+
+TEST_F(Jpeg2000, PsnrTargetEncodesLossy)
+{
+    const std::vector<uint8_t> pixels = textureImage(64, 64, 3);
+    std::vector<uint8_t> lossless, raw, decoded;
+    ASSERT_NO_FATAL_FAILURE(
+        roundTripStrip(rgb8(64, 64, 0.0, 0.0), 64, pixels, lossless, decoded));
+    ASSERT_NO_FATAL_FAILURE(
+        roundTripStrip(rgb8(64, 64, 40.0, 0.0), 64, pixels, raw, decoded));
+    EXPECT_EQ(codTransform(raw), 0);
+    EXPECT_EQ(codMct(raw), 1);
+    const double measured = psnr(widen8(decoded), widen8(pixels), 8);
+    EXPECT_TRUE(std::isfinite(measured));
+    EXPECT_GE(measured, 34.0);
+    EXPECT_LT(raw.size(), lossless.size());
+}
+
+TEST_F(Jpeg2000, RatioTargetLimitsSize)
+{
+    const std::vector<uint8_t> pixels = textureImage(64, 64, 3);
+    std::vector<uint8_t> raw, decoded;
+    ASSERT_NO_FATAL_FAILURE(
+        roundTripStrip(rgb8(64, 64, 0.0, 20.0), 64, pixels, raw, decoded));
+    EXPECT_EQ(codTransform(raw), 0);
+    EXPECT_LE(raw.size(), pixels.size() / 20 + 512);
+    EXPECT_GE(psnr(widen8(decoded), widen8(pixels), 8), 20.0);
+}
+
+TEST_F(Jpeg2000, BothLossyTargetsFailEncoding)
+{
+    MemoryTiff mem;
+    ErrorCapture diag;
+    TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(rgb8(16, 16, 40.0, 20.0)(tif.get()));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+    std::vector<uint8_t> pixels = textureImage(16, 16, 3);
+    EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size())),
+              -1);
+    EXPECT_TRUE(diag.errorsContain(
+        "JPEG2000_PSNR and JPEG2000_RATIO cannot both be set"));
+}
+
+/* Greyscale, 64 columns by 128 rows in two strips of 64, for writing by
+ * scanline. The samples are noise, so that a PSNR target and a ratio target
+ * give codestreams of very different sizes. */
+constexpr uint32_t kScanWidth = 64;
+constexpr uint32_t kScanRows = 128;
+constexpr uint32_t kScanStripRows = 64;
+constexpr size_t kScanStripBytes =
+    static_cast<size_t>(kScanWidth) * kScanStripRows;
+
+std::vector<uint8_t> scanNoise()
+{
+    std::vector<uint8_t> pixels(static_cast<size_t>(kScanWidth) * kScanRows);
+    uint32_t seed = 12345;
+    for (uint8_t &v : pixels)
+    {
+        seed = seed * 1103515245U + 12345U;
+        v = static_cast<uint8_t>(seed >> 24);
+    }
+    return pixels;
+}
+
+/* Row y of the scanline test image. */
+std::vector<uint8_t> scanRow(const std::vector<uint8_t> &pixels, uint32_t y)
+{
+    const auto width = static_cast<std::ptrdiff_t>(kScanWidth);
+    const auto start = pixels.begin() + static_cast<std::ptrdiff_t>(y) * width;
+    return {start, start + width};
+}
+
+void setScanFields(TIFF *tif)
+{
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kScanWidth), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kScanRows), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kScanStripRows), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JP2000), 1);
+}
+
+std::vector<uint8_t> readRawStrip(TIFF *tif, uint32_t strip)
+{
+    const tmsize_t size = TIFFRawStripSize(tif, strip);
+    if (size <= 0)
+    {
+        return {};
+    }
+    std::vector<uint8_t> raw(static_cast<size_t>(size));
+    if (TIFFReadRawStrip(tif, strip, raw.data(), size) != size)
+    {
+        return {};
+    }
+    return raw;
+}
+
+/* A target set while writing by scanline applies from the next strip: the
+ * rows of the strip already started are encoded as it began. */
+TEST_F(Jpeg2000, TargetChangeAppliesFromNextStrip)
+{
+    const std::vector<uint8_t> pixels = scanNoise();
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setScanFields(tif.get()));
+    for (uint32_t y = 0; y < kScanRows; ++y)
+    {
+        if (y == kScanStripRows)
+        {
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_RATIO, 20.0), 1);
+        }
+        std::vector<uint8_t> row = scanRow(pixels, y);
+        ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), y, 0), 1) << y;
+    }
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> strip(kScanStripBytes);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, strip.data(),
+                                   static_cast<tmsize_t>(strip.size())),
+              static_cast<tmsize_t>(strip.size()));
+    EXPECT_TRUE(std::equal(strip.begin(), strip.end(), pixels.begin()))
+        << "strip 0 is not lossless";
+    const std::vector<uint8_t> raw1 = readRawStrip(tif.get(), 1);
+    ASSERT_FALSE(raw1.empty());
+    EXPECT_EQ(codTransform(raw1), 0);
+    EXPECT_LE(raw1.size(), kScanStripBytes / 20 + 512);
+}
+
+/* A second target set during a strip does not change that strip, which
+ * keeps the one it began with; the next strip fails to start until one of
+ * them is cleared. */
+TEST_F(Jpeg2000, SecondTargetDuringStripAppliesFromNextStrip)
+{
+    const std::vector<uint8_t> pixels = scanNoise();
+    {
+        MemoryTiff mem;
+        TiffPtr tif(mem.open("wl"), TIFFClose);
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(setScanFields(tif.get()));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_RATIO, 20.0), 1);
+        for (uint32_t y = 0; y < kScanRows; ++y)
+        {
+            if (y == 1)
+            {
+                ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_PSNR, 40.0),
+                          1);
+            }
+            std::vector<uint8_t> row = scanRow(pixels, y);
+            ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), y, 0), 1) << y;
+            if (y == kScanStripRows - 1)
+            {
+                ASSERT_EQ(TIFFFlushData(tif.get()), 1);
+                ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_PSNR, 0.0),
+                          1);
+            }
+        }
+        ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+        tif.reset(mem.open("r"));
+        ASSERT_NE(tif, nullptr);
+        const std::vector<uint8_t> raw0 = readRawStrip(tif.get(), 0);
+        ASSERT_FALSE(raw0.empty());
+        EXPECT_EQ(codTransform(raw0), 0);
+        EXPECT_LE(raw0.size(), kScanStripBytes / 20 + 512)
+            << "strip 0 was not encoded with the ratio it began with";
+    }
+    {
+        MemoryTiff mem;
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("wl", diag.options()), TIFFClose);
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(setScanFields(tif.get()));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_RATIO, 20.0), 1);
+        for (uint32_t y = 0; y <= kScanStripRows; ++y)
+        {
+            if (y == 1)
+            {
+                ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_PSNR, 40.0),
+                          1);
+            }
+            std::vector<uint8_t> row = scanRow(pixels, y);
+            EXPECT_EQ(TIFFWriteScanline(tif.get(), row.data(), y, 0),
+                      y < kScanStripRows ? 1 : -1)
+                << y;
+        }
+        EXPECT_TRUE(diag.errorsContain(
+            "JPEG2000_PSNR and JPEG2000_RATIO cannot both be set"));
+    }
+}
+
+TEST_F(Jpeg2000, ClearingOneTargetAllowsTheOther)
+{
+    const std::vector<uint8_t> pixels = textureImage(64, 64, 3);
+    std::vector<uint8_t> raw, decoded;
+    const auto configure = [](TIFF *tif)
+    {
+        ASSERT_NO_FATAL_FAILURE(rgb8(64, 64, 40.0, 20.0)(tif));
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEG2000_PSNR, 0.0), 1);
+    };
+    ASSERT_NO_FATAL_FAILURE(
+        roundTripStrip(configure, 64, pixels, raw, decoded));
+    EXPECT_EQ(codTransform(raw), 0);
+    EXPECT_LE(raw.size(), pixels.size() / 20 + 512);
+}
+
+TEST_F(Jpeg2000, ClearingRatioAllowsPsnr)
+{
+    const std::vector<uint8_t> pixels = textureImage(64, 64, 3);
+    std::vector<uint8_t> raw, decoded;
+    const auto configure = [](TIFF *tif)
+    {
+        ASSERT_NO_FATAL_FAILURE(rgb8(64, 64, 40.0, 20.0)(tif));
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEG2000_RATIO, 0.0), 1);
+    };
+    ASSERT_NO_FATAL_FAILURE(
+        roundTripStrip(configure, 64, pixels, raw, decoded));
+    EXPECT_EQ(codTransform(raw), 0);
+    EXPECT_GE(psnr(widen8(decoded), widen8(pixels), 8), 34.0);
+}
+
+TEST_F(Jpeg2000, LossySixteenBitGrey)
+{
+    std::vector<uint16_t> samples(32 * 32);
+    for (uint32_t y = 0; y < 32; ++y)
+    {
+        for (uint32_t x = 0; x < 32; ++x)
+        {
+            samples[y * 32 + x] = static_cast<uint16_t>(
+                (x * 2048 + y * 64 + (x * 37 + y * 101) % 257) & 0xFFFFU);
+        }
+    }
+    std::vector<uint8_t> pixels(samples.size() * sizeof(uint16_t));
+    std::memcpy(pixels.data(), samples.data(), pixels.size());
+    std::vector<uint8_t> raw, decoded;
+    const auto configure = [](TIFF *tif)
+    {
+        ASSERT_NO_FATAL_FAILURE(
+            setFields(tif, 32, 32, 1, 16, SAMPLEFORMAT_UINT));
+        ASSERT_NO_FATAL_FAILURE(setTargets(tif, 50.0, 0.0));
+    };
+    ASSERT_NO_FATAL_FAILURE(
+        roundTripStrip(configure, 32, pixels, raw, decoded));
+    EXPECT_EQ(codTransform(raw), 0);
+    EXPECT_EQ(codMct(raw), 0);
+    EXPECT_GE(psnr(native16(decoded), samples, 16), 44.0);
+}
+
+/* Textured YCbCr data units, not packYCbCr()'s noise, which no lossy
+ * coder can keep at useful ratios. Width and rows are multiples of the factors.
+ */
+std::vector<uint8_t> packTexture(uint32_t width, uint32_t rows, uint16_t subX,
+                                 uint16_t subY)
+{
+    const size_t unit = static_cast<size_t>(subX) * subY + 2;
+    std::vector<uint8_t> out(static_cast<size_t>(width / subX) * (rows / subY) *
+                             unit);
+    size_t n = 0;
+    for (uint32_t by = 0; by < rows / subY; ++by)
+    {
+        for (uint32_t bx = 0; bx < width / subX; ++bx)
+        {
+            for (uint32_t j = 0; j < subY; ++j)
+            {
+                for (uint32_t i = 0; i < subX; ++i)
+                {
+                    out[n++] = texture8(bx * subX + i, by * subY + j, 0);
+                }
+            }
+            out[n++] = texture8(bx, by, 1);
+            out[n++] = texture8(bx, by, 2);
+        }
+    }
+    return out;
+}
+
+TEST_F(Jpeg2000, LossyYCbCrFourTwoTwo)
+{
+    const std::vector<uint8_t> packed = packTexture(32, 16, 2, 1);
+    std::vector<uint8_t> raw, decoded;
+    const auto configure = [](TIFF *tif)
+    {
+        ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif, 32, 16, 8, 2, 1));
+        ASSERT_NO_FATAL_FAILURE(setTargets(tif, 0.0, 4.0));
+    };
+    ASSERT_NO_FATAL_FAILURE(
+        roundTripStrip(configure, 16, packed, raw, decoded));
+    EXPECT_EQ(codTransform(raw), 0);
+    EXPECT_EQ(codMct(raw), 0);
+    const auto factors = sizFactors(raw.data());
+    EXPECT_EQ(factors[0], (std::pair<uint8_t, uint8_t>(1, 1)));
+    EXPECT_EQ(factors[1], (std::pair<uint8_t, uint8_t>(2, 1)));
+    EXPECT_EQ(factors[2], (std::pair<uint8_t, uint8_t>(2, 1)));
+    EXPECT_GE(psnr(widen8(decoded), widen8(packed), 8), 25.0);
+}
+
+/* The ratio is relative to the packed strile, which subsampling makes
+ * smaller than three full-resolution components. */
+TEST_F(Jpeg2000, RatioTargetIsRelativeToYCbCrStrile)
+{
+    for (const auto &factors : {std::pair<uint16_t, uint16_t>(2, 1),
+                                std::pair<uint16_t, uint16_t>(2, 2)})
+    {
+        const uint16_t h = factors.first;
+        const uint16_t v = factors.second;
+        SCOPED_TRACE(std::to_string(h) + "x" + std::to_string(v));
+        const std::vector<uint8_t> packed = packTexture(64, 64, h, v);
+        std::vector<uint8_t> raw, decoded;
+        const auto configure = [h, v](TIFF *tif)
+        {
+            ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif, 64, 64, 8, h, v));
+            ASSERT_NO_FATAL_FAILURE(setTargets(tif, 0.0, 10.0));
+        };
+        ASSERT_NO_FATAL_FAILURE(
+            roundTripStrip(configure, 64, packed, raw, decoded));
+        EXPECT_EQ(codTransform(raw), 0);
+        EXPECT_LE(raw.size(), packed.size() / 10 + 128);
+        EXPECT_GE(raw.size(), packed.size() / 20);
+    }
+}
+
+TEST_F(Jpeg2000, LossyAperioKakadu)
+{
+    const std::vector<uint8_t> pixels = textureImage(64, 64, 3);
+    std::vector<uint8_t> raw, decoded;
+    const auto configure = [](TIFF *tif)
+    {
+        ASSERT_NO_FATAL_FAILURE(
+            setFields(tif, 64, 64, 3, 8, SAMPLEFORMAT_UINT));
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION,
+                               COMPRESSION_APERIO_JP2000_KAKADU),
+                  1);
+        ASSERT_NO_FATAL_FAILURE(setTargets(tif, 40.0, 0.0));
+    };
+    ASSERT_NO_FATAL_FAILURE(
+        roundTripStrip(configure, 64, pixels, raw, decoded));
+    EXPECT_EQ(codTransform(raw), 0);
+    EXPECT_EQ(codMct(raw), 1);
+    EXPECT_GE(psnr(widen8(decoded), widen8(pixels), 8), 34.0);
+}
+
+TEST_F(Jpeg2000, LossyTargetAppliesToEveryTile)
+{
+    constexpr uint32_t kSize = 64;
+    constexpr uint32_t kTile = 32;
+    const std::vector<uint8_t> pixels = textureImage(kSize, kSize, 3);
+    const size_t tileBytes = static_cast<size_t>(kTile) * kTile * 3;
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(rgb8(kSize, kSize, 40.0, 0.0)(tif.get()));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TILEWIDTH, kTile), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TILELENGTH, kTile), 1);
+    for (uint32_t ty = 0; ty < kSize; ty += kTile)
+    {
+        for (uint32_t tx = 0; tx < kSize; tx += kTile)
+        {
+            std::vector<uint8_t> tile(tileBytes);
+            for (uint32_t y = 0; y < kTile; ++y)
+            {
+                std::memcpy(tile.data() + static_cast<size_t>(y) * kTile * 3,
+                            pixels.data() +
+                                (static_cast<size_t>(ty + y) * kSize + tx) * 3,
+                            static_cast<size_t>(kTile) * 3);
+            }
+            ASSERT_EQ(TIFFWriteTile(tif.get(), tile.data(), tx, ty, 0, 0),
+                      static_cast<tmsize_t>(tileBytes));
+        }
+    }
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFNumberOfTiles(tif.get()), 4U);
+    std::vector<uint8_t> decoded(pixels.size());
+    for (uint32_t t = 0; t < 4; ++t)
+    {
+        uint64_t *counts = nullptr;
+        ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_TILEBYTECOUNTS, &counts), 1);
+        const auto rawSize = static_cast<tmsize_t>(counts[t]);
+        ASSERT_GT(rawSize, 0);
+        std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
+        ASSERT_EQ(TIFFReadRawTile(tif.get(), t, raw.data(), rawSize), rawSize);
+        EXPECT_EQ(codTransform(raw), 0) << "tile " << t;
+        std::vector<uint8_t> tile(tileBytes);
+        ASSERT_EQ(TIFFReadEncodedTile(tif.get(), t, tile.data(),
+                                      static_cast<tmsize_t>(tileBytes)),
+                  static_cast<tmsize_t>(tileBytes));
+        const uint32_t tx = (t % 2) * kTile;
+        const uint32_t ty = (t / 2) * kTile;
+        for (uint32_t y = 0; y < kTile; ++y)
+        {
+            std::memcpy(decoded.data() +
+                            (static_cast<size_t>(ty + y) * kSize + tx) * 3,
+                        tile.data() + static_cast<size_t>(y) * kTile * 3,
+                        static_cast<size_t>(kTile) * 3);
+        }
+    }
+    EXPECT_GE(psnr(widen8(decoded), widen8(pixels), 8), 34.0);
+}
+
+TEST_F(Jpeg2000, LossySeparatePlanes)
+{
+    constexpr uint32_t kSize = 64;
+    const size_t plane = static_cast<size_t>(kSize) * kSize;
+    const std::vector<uint8_t> pixels = textureImage(kSize, kSize, 3);
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(setFields(tif.get(), kSize, kSize, 3, 8,
+                                      SAMPLEFORMAT_UINT,
+                                      PLANARCONFIG_SEPARATE));
+    ASSERT_NO_FATAL_FAILURE(setTargets(tif.get(), 40.0, 0.0));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, kSize), 1);
+    std::vector<uint8_t> original(pixels.size());
+    for (uint16_t c = 0; c < 3; ++c)
+    {
+        std::vector<uint8_t> strip(plane);
+        for (size_t i = 0; i < plane; ++i)
+        {
+            strip[i] = pixels[i * 3 + c];
+        }
+        std::copy(strip.begin(), strip.end(),
+                  original.begin() + static_cast<std::ptrdiff_t>(c * plane));
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), c, strip.data(),
+                                        static_cast<tmsize_t>(plane)),
+                  static_cast<tmsize_t>(plane));
+    }
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> decoded(pixels.size());
+    for (uint32_t c = 0; c < 3; ++c)
+    {
+        const tmsize_t rawSize = TIFFRawStripSize(tif.get(), c);
+        ASSERT_GT(rawSize, 0);
+        std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
+        ASSERT_EQ(TIFFReadRawStrip(tif.get(), c, raw.data(), rawSize), rawSize);
+        EXPECT_EQ(codTransform(raw), 0) << "plane " << c;
+        EXPECT_EQ(codMct(raw), 0) << "plane " << c;
+        ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), c, decoded.data() + c * plane,
+                                       static_cast<tmsize_t>(plane)),
+                  static_cast<tmsize_t>(plane));
+    }
+    EXPECT_GE(psnr(widen8(decoded), widen8(original), 8), 34.0);
+}
+
+TEST_F(Jpeg2000, RatioTargetOnOneRowStrips)
+{
+    constexpr uint32_t kWidth = 37;
+    constexpr uint32_t kRows = 5;
+    const size_t row = static_cast<size_t>(kWidth) * 3;
+    const std::vector<uint8_t> pixels = textureImage(kWidth, kRows, 3);
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(rgb8(kWidth, kRows, 0.0, 20.0)(tif.get()));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 1), 1);
+    for (uint32_t s = 0; s < kRows; ++s)
+    {
+        std::vector<uint8_t> strip(
+            pixels.begin() + static_cast<std::ptrdiff_t>(s * row),
+            pixels.begin() + static_cast<std::ptrdiff_t>((s + 1) * row));
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), s, strip.data(),
+                                        static_cast<tmsize_t>(row)),
+                  static_cast<tmsize_t>(row))
+            << "strip " << s;
+    }
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    for (uint32_t s = 0; s < kRows; ++s)
+    {
+        const tmsize_t rawSize = TIFFRawStripSize(tif.get(), s);
+        ASSERT_GT(rawSize, 0);
+        std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
+        ASSERT_EQ(TIFFReadRawStrip(tif.get(), s, raw.data(), rawSize), rawSize);
+        EXPECT_EQ(codTransform(raw), 0) << "strip " << s;
+        std::vector<uint8_t> strip(row);
+        EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), s, strip.data(),
+                                       static_cast<tmsize_t>(row)),
+                  static_cast<tmsize_t>(row))
+            << "strip " << s;
+    }
+}
+
+TEST_F(Jpeg2000, LossyDecodeDoesNotWrapAtExtremes)
+{
+    std::vector<uint8_t> pixels(32 * 32);
+    for (size_t i = 0; i < pixels.size(); ++i)
+    {
+        pixels[i] = (i % 32) < 16 ? 0 : 255;
+    }
+    std::vector<uint8_t> raw, decoded;
+    const auto configure = [](TIFF *tif)
+    {
+        ASSERT_NO_FATAL_FAILURE(
+            setFields(tif, 32, 32, 1, 8, SAMPLEFORMAT_UINT));
+        ASSERT_NO_FATAL_FAILURE(setTargets(tif, 0.0, 50.0));
+    };
+    ASSERT_NO_FATAL_FAILURE(
+        roundTripStrip(configure, 32, pixels, raw, decoded));
+    EXPECT_EQ(codTransform(raw), 0);
+    for (size_t i = 0; i < decoded.size(); ++i)
+    {
+        if ((i % 32) < 16)
+        {
+            EXPECT_LE(decoded[i], 127) << "sample " << i;
+        }
+        else
+        {
+            EXPECT_GE(decoded[i], 128) << "sample " << i;
+        }
+    }
+}
+
+TEST_F(Jpeg2000, LossyTargetsOnReadHandleAreHarmless)
+{
+    const std::vector<uint8_t> pixels = textureImage(64, 64, 3);
+    MemoryTiff mem;
+    {
+        TiffPtr tif(mem.open("wl"), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(rgb8(64, 64, 0.0, 0.0)(tif.get()));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 64), 1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0,
+                                        const_cast<uint8_t *>(pixels.data()),
+                                        static_cast<tmsize_t>(pixels.size())),
+                  static_cast<tmsize_t>(pixels.size()));
+    }
+    TiffPtr tif(mem.open("r"), TIFFClose);
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_JPEG2000_PSNR, 40.0), 1);
+    std::vector<uint8_t> decoded(pixels.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, decoded.data(),
+                                   static_cast<tmsize_t>(decoded.size())),
+              static_cast<tmsize_t>(decoded.size()));
+    EXPECT_EQ(decoded, pixels);
 }
 
 } // namespace
