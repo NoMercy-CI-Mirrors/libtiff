@@ -2094,7 +2094,7 @@ static int LERCPostEncode(TIFF *tif)
         }
 
         strm.avail_in = numBytesWritten;
-        strm.next_in = sp->compressed_buffer;
+        strm.next_in = (Bytef *)sp->compressed_buffer;
         strm.avail_out = sp->uncompressed_alloc;
         strm.next_out = sp->uncompressed_buffer;
         zlib_ret = deflate(&strm, Z_FINISH);
