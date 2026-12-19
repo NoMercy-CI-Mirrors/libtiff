@@ -531,6 +531,86 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<Subsampling> &info)
     { return std::string(info.param.name); });
 
+class YCbCrNarrowRaster : public ::testing::TestWithParam<Subsampling>
+{
+};
+
+/*
+ * A raster narrower than the image: the put routines convert the blocks
+ * that cover the raster's columns and skip the rest of each row of blocks.
+ * When the image width is not a multiple of the horizontal subsampling, the
+ * pixel difference between image and raster widths undercounted the
+ * blocks to skip, so every row of blocks after the first in a strip
+ * started early and the raster held the wrong pixels from the second row
+ * of blocks on (a 17x17 image at 2x2 read into a 16-wide raster).  Every
+ * raster width from 1 to the image width is read from one strip and from
+ * strips of two rows of blocks, from the first column and from a column
+ * offset of one block, and every pixel must match the plan.
+ */
+TEST_P(YCbCrNarrowRaster, EveryNarrowerWidthMatchesPlan)
+{
+    const Subsampling &p = GetParam();
+    const uint32_t w = 4u * p.hor + 1u;
+    const uint32_t h = 4u * p.ver + 1u;
+    const YCbCrPlan plan = standardPlan(p.hor, p.ver);
+    for (const uint32_t rowsPerStrip : {h, 2u * p.ver})
+    {
+        MemoryTiff mt;
+        ASSERT_NO_FATAL_FAILURE(
+            buildYCbCrStripFile(mt, plan, w, h, p.hor, p.ver, rowsPerStrip));
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        for (const uint32_t colOffset : {0u, uint32_t{p.hor}})
+        {
+            for (uint32_t rw = 1; rw <= w - colOffset; rw++)
+            {
+                SCOPED_TRACE(testing::Message()
+                             << w << "x" << h << ", " << rowsPerStrip
+                             << " rows per strip, column offset " << colOffset
+                             << ", raster width " << rw);
+                char emsg[kEmsgSize] = "";
+                TIFFRGBAImage img;
+                ASSERT_EQ(TIFFRGBAImageBegin(&img, tif.get(), 1, emsg), 1)
+                    << emsg;
+                img.col_offset = static_cast<int>(colOffset);
+                std::vector<uint32_t> raster(size_t{rw} * h, kPoison);
+                const int got = TIFFRGBAImageGet(&img, raster.data(), rw, h);
+                TIFFRGBAImageEnd(&img);
+                ASSERT_EQ(got, 1);
+                uint32_t wrong = 0;
+                for (uint32_t row = 0; row < h; row++)
+                {
+                    for (uint32_t col = 0; col < rw; col++)
+                    {
+                        const testing::AssertionResult same =
+                            isPixel(rasterAt(raster, rw, h, row, col),
+                                    plan(row, colOffset + col).rgb);
+                        if (!same && wrong++ == 0)
+                        {
+                            ADD_FAILURE() << "first wrong pixel: image row "
+                                          << row << " col " << colOffset + col
+                                          << ": " << same.message();
+                        }
+                    }
+                }
+                EXPECT_EQ(wrong, 0u) << "of " << rw * h << " pixels";
+            }
+        }
+        EXPECT_TRUE(cap.errors().empty());
+        EXPECT_TRUE(cap.warnings().empty());
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(SubsampledHorizontally, YCbCrNarrowRaster,
+                         ::testing::Values(Subsampling{"S21", 2, 1},
+                                           Subsampling{"S22", 2, 2},
+                                           Subsampling{"S41", 4, 1},
+                                           Subsampling{"S42", 4, 2},
+                                           Subsampling{"S44", 4, 4}),
+                         [](const ::testing::TestParamInfo<Subsampling> &info)
+                         { return std::string(info.param.name); });
+
 /*
  * Regression coverage for the packed-YCbCr strip read size (upstream
  * issue #945, fixed by commit 51cae3ff1): for subsampled YCbCr,

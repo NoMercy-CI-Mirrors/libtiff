@@ -1168,6 +1168,44 @@ TEST(GetImageDegenerate, YCbCrSubsamplingTagsOnRgbAreIgnored)
  * =================================================================== */
 
 /*
+ * A raster narrower than a subsampled YCbCr image skips, after each row of
+ * blocks, the blocks it does not convert, passed to the put routines as
+ * that many whole blocks of pixels.  For an image 2^31 + 3 pixels wide at
+ * 4x1, read into a raster 4 pixels wide, that is 536870912 blocks, or
+ * 2^31 pixels, which does not fit the int32_t skew: rejected before the
+ * strip is read, where the pixel difference alone (2^31 - 1) fits.  Only
+ * 64-bit builds can open an image this wide.
+ */
+TEST(GetImageOverflow, NarrowRasterBlockSkewAboveInt32MaxIsRejected)
+{
+    if constexpr (sizeof(tmsize_t) < 8)
+    {
+        /* Its 3 GB scanline does not fit a 32-bit tmsize_t, so the file
+         * cannot be opened there, and the skew cannot overflow. */
+        GTEST_SKIP() << "needs a 64-bit tmsize_t";
+    }
+    MemoryTiff mt;
+    mt.data() = rawFileBytes({.width = 2147483651u,
+                              .length = 1,
+                              .spp = 3,
+                              .photometric = PHOTOMETRIC_YCBCR,
+                              .payload = std::vector<uint8_t>(6, 0)},
+                             {shortsEntry(TIFFTAG_YCBCRSUBSAMPLING, {4, 1})});
+    ErrorCapture cap;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(cap.options(), 1 << 20);
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+
+    const Mark m = mark(cap);
+    std::vector<uint32_t> raster(4, kPoison);
+    EXPECT_EQ(TIFFReadRGBAImage(tif.get(), 4, 1, raster.data(), 1), 0);
+    EXPECT_TRUE(anyContains(errorsSince(cap, m), "Too large fromskew value"))
+        << (errorsSince(cap, m).empty() ? std::string("no error")
+                                        : errorsSince(cap, m).back());
+    EXPECT_EQ(raster, std::vector<uint32_t>(4, kPoison));
+}
+
+/*
  * A metadata-only file claiming 70000x70000 pixels (the pixel count
  * overflows 32 bits; one claimed strip of ~14.7 GB).  The directory read
  * notices the implausible StripByteCounts, warns ("Bogus"), recalculates

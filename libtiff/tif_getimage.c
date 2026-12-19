@@ -1697,7 +1697,10 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
  * the codec does not upsample, the read offset within a strip is computed in
  * whole subsampling blocks, so cropped or offset reads stay within the
  * decoded strip; a column offset that is not a multiple of the horizontal
- * subsampling is diagnosed and rejected. Each strip read requests
+ * subsampling is diagnosed and rejected. When the raster is narrower than
+ * the image, the put routine skips the blocks of each row of blocks that
+ * it does not convert; a skip too large for the int32_t skew is diagnosed
+ * and rejected. Each strip read requests
  * TIFFVStripSize() of the rows needed, which accounts for subsampled
  * YCbCr packing. Temporary storage is released on normal completion and
  * read-error exits, but rejection of an invalid per-strip read size returns
@@ -1804,6 +1807,23 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         return 0;
     }
     fromskew = (int32_t)(wcpy < img->width ? img->width - wcpy : 0);
+    if (ycbcr_subsampled)
+    {
+        /* The put routines skip fromskew / subsamplinghor whole blocks
+         * after each row of blocks: skip the blocks of the row that were
+         * not converted, which the pixel difference undercounts when the
+         * image width is not a multiple of the block width. */
+        const uint32_t skipblocks =
+            ycbcr_bpr - TIFFhowmany_32(wcpy, subsamplinghor);
+        if (skipblocks > (uint32_t)INT32_MAX / subsamplinghor)
+        {
+            TIFFErrorExtR(tif, module,
+                          "%s: Too large fromskew value (width=%" PRIu32 ")",
+                          TIFFFileName(tif), img->width);
+            return 0;
+        }
+        fromskew = (int32_t)(skipblocks * subsamplinghor);
+    }
 
     for (row = 0; row < hcpy; row += nrow)
     {
