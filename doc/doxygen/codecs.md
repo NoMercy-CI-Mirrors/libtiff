@@ -79,10 +79,19 @@ written, as for the other codecs, in TIFFScanlineSize() shares of a row of
 data units, and are refused when those shares do not add up to the row.
 
 The same codec handles the Leica Aperio values. COMPRESSION_APERIO_JP2000_RGB
-(33005) is read like 34712 and is written only when set explicitly, for 8-bit
-unsigned RGB with contiguous samples. COMPRESSION_APERIO_JP2000_YCBCR (33003)
-stores YCbCr components with subsampled chroma and is not yet supported.
-COMPRESSION_APERIO_JP2000_UNKNOWN (33004) has no published definition;
+(33005) is read like 34712, except that Photometric YCbCr is refused, and is
+written only when set explicitly, for 8-bit unsigned RGB with contiguous
+samples. COMPRESSION_APERIO_JP2000_YCBCR (33003) is read but never written.
+Aperio stores YCbCr components with subsampled chroma under it, with
+Photometric RGB and no YCbCrSubSampling. When Photometric is RGB and the
+codestream's chroma is subsampled (luma at full resolution, and Cb and Cr with
+the same factors of 1, 2 or 4, not both 1), the decoder replicates each chroma
+sample over the luma samples it covers and converts to RGB with the full-range
+JFIF formula, in 16-bit fixed point with libjpeg's rounding, so 8-bit results
+match libjpeg's. YCbCrCoefficients and ReferenceBlackWhite are ignored.
+Full-resolution components, which Bio-Formats writes under 33003, are decoded
+as they are, like 34712. With Photometric YCbCr, 33003 is read like YCbCr under
+34712. COMPRESSION_APERIO_JP2000_UNKNOWN (33004) has no published definition;
 Bio-Formats and libvips write raw J2K codestreams with it. It is read like
 34712 and is never written.
 

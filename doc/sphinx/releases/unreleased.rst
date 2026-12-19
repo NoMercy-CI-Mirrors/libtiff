@@ -25,16 +25,23 @@ Major changes
   codestreams with full-resolution, signed or unsigned 8- or 16-bit samples
   in grayscale or RGB TIFF images (:issue:`762`). Compression 34712 is the
   default. The codec also reads and writes Leica Aperio RGB JPEG 2000
-  (33005), and recognises Aperio YCbCr JPEG 2000 (33003) without yet
-  decoding it; :file:`tiff.h` defines
-  :c:macro:`COMPRESSION_APERIO_JP2000_RGB` and
-  :c:macro:`COMPRESSION_APERIO_JP2000_YCBCR` for them. The decoder also
-  accepts JP2 files stored in strips and tiles.
+  (33005). :file:`tiff.h` defines :c:macro:`COMPRESSION_APERIO_JP2000_RGB`
+  for it, and :c:macro:`COMPRESSION_APERIO_JP2000_YCBCR` for Aperio YCbCr
+  JPEG 2000 (33003). The decoder also accepts JP2 files stored in strips and
+  tiles.
 
 * The JPEG 2000 codec reads compression 33004, which Bio-Formats and libvips
   write, as it reads 34712, but does not write it, because no definition of
   the value has been published. :file:`tiff.h` defines
   :c:macro:`COMPRESSION_APERIO_JP2000_UNKNOWN` for it (:issue:`732`).
+
+* The JPEG 2000 codec decodes Aperio YCbCr JPEG 2000 (33003) to RGB,
+  upsampling the subsampled chroma, so that Aperio slides can be read. It
+  decodes 33003 with full-resolution components, which Bio-Formats writes,
+  as it decodes 34712, and does not write 33003. The codec also reads and
+  writes YCbCr with chroma subsampling under compression 34712, storing the
+  TIFF data units as a luma component and two subsampled chroma components
+  (:issue:`1191`).
 
 * :program:`tiffcp` writes lossless JPEG 2000 with :command:`-c jpeg2000`.
 

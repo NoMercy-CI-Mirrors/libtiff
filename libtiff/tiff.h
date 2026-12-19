@@ -381,7 +381,10 @@ typedef enum
 /**
  * @brief Leica Aperio JPEG 2000 with YCbCr components and subsampled chroma.
  *
- * Private value; decoding is not yet supported.
+ * Private value; read but not written. Aperio stores it with Photometric
+ * RGB, and subsampled chroma is decoded to RGB. Full-resolution components,
+ * which Bio-Formats writes, are decoded as they are, like 34712. With
+ * Photometric YCbCr, it is read as packed YCbCr, like YCbCr under 34712.
  */
 #define COMPRESSION_APERIO_JP2000_YCBCR 33003
 /**
