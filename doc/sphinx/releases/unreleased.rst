@@ -990,6 +990,16 @@ Bug fixes:
   failed with "Sampling factors too large for interleaved scan", is encoded
   2x2 (:issue:`1213`)
 
+* tiff2pdf: show the partial right-edge and bottom-edge tiles of
+  JPEG-compressed images passed through to the PDF as their part of the
+  image.  The JPEG data of such a tile codes the whole padded tile, but its
+  image was declared at the size of the part inside the image: viewers that
+  read the samples in order (Poppler) sheared right-edge tiles, and those
+  that scale the image to its declared size (Quartz) squeezed right-edge
+  and bottom-edge tiles.  The image is now declared at the size of the
+  tile, and clipped to the part inside the image on the page
+  (:issue:`1197`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 
