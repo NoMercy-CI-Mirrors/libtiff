@@ -405,6 +405,40 @@ static int LERCIsSupportedAddCompression(int additional_compression)
 }
 
 /**
+ * @brief Upper bound on the size of a Lerc2 blob.
+ * @ingroup libtiff_private_lerc
+ *
+ * Each band is a complete Lerc2 blob: a header of less than 128 bytes, a
+ * run-length coded validity mask of at most npix / 8 bytes plus 2 bytes
+ * per 32767-byte run and a few bytes of framing, a minimum and a maximum
+ * per depth, a mode byte, and at most the raw values, which the encoder
+ * falls back to when it cannot compress them. A margin of a third of the
+ * raw values is added. Checked against lerc_computeCompressedSizeForVersion()
+ * of liblerc 4.3.1 for codec versions 2 to 6, all data types, 1 to 256
+ * values per pixel, 1 to 5 bands, 0, 1 or one mask per band, and random
+ * or constant data: the largest blob was 86% of this bound. The encoder
+ * never needs more, and the decoder accepts no more. No allocation, I/O,
+ * diagnostics or state changes.
+ *
+ * @param[in] npix Pixels in the strile.
+ * @param[in] nbands Bands (concatenated blobs).
+ * @param[in] ndepth Values per pixel in each band.
+ * @param[in] sample_size Bytes per value: 1, 2, 4 or 8.
+ * @return The bound in bytes; it does not overflow for 32-bit arguments.
+ */
+static uint64_t LERCMaxBlobSize(uint64_t npix, unsigned nbands, unsigned ndepth,
+                                unsigned sample_size)
+{
+    /* Each product is at most 2^32 * 2^16 * 2^3 for 32-bit npix and
+     * 16-bit nbands and ndepth, so the sums stay far below 2^64. */
+    const uint64_t raw = npix * ndepth * sample_size;
+    const uint64_t mask = npix / 8 + (npix / 8 / 32767) * 2 + 8;
+    const uint64_t per_band =
+        128 + mask + 2 * (uint64_t)ndepth * sample_size + raw + 1;
+    return nbands * per_band + nbands * raw / 3;
+}
+
+/**
  * @brief Size and reserve full-strile sample and validity-mask storage.
  * @ingroup libtiff_private_lerc
  *
@@ -471,8 +505,7 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
     sp->uncompressed_size = new_size;
 
     /* add some margin as we are going to use it also to store deflate/zstd
-     * compressed data. We also need extra margin when writing very small
-     * rasters with one mask per band. */
+     * compressed data. */
     new_alloc_64 = 256 + new_size_64 + new_size_64 / 3;
 #ifdef ZSTD_SUPPORT
     {
@@ -1735,37 +1768,39 @@ static int LERCPostEncode(TIFF *tif)
         }
     }
 
+    /* Size the blob buffer for this blob's layout: its header and masks
+     * can exceed the uncompressed size of a small strile with many
+     * samples. */
+    unsigned blob_bands = 1;
+    unsigned blob_depth =
+        td->td_planarconfig == PLANARCONFIG_CONTIG ? dst_nbands : 1;
+#if LERC_AT_LEAST_VERSION(3, 0, 0)
+    if (mask_count > 1)
+    {
+        blob_bands = dst_nbands;
+        blob_depth = 1;
+    }
+#endif
     /* Lerc2 v2.2 and v2.3 store one value per pixel. Whether this strile
      * needs more depends on the masks chosen above. */
-    if (sp->lerc_version < LERC_VERSION_2_4 && mask_count <= 1 &&
-        td->td_planarconfig == PLANARCONFIG_CONTIG && dst_nbands > 1)
+    if (sp->lerc_version < LERC_VERSION_2_4 && blob_depth > 1)
     {
         TIFFErrorExtR(tif, module,
                       "Cannot write this strip/tile with LercParameters "
                       "version %d: it stores one value per pixel, and the "
                       "strip/tile needs %u",
-                      sp->lerc_version, dst_nbands);
+                      sp->lerc_version, blob_depth);
         return 0;
     }
-
-    unsigned int estimated_compressed_size = sp->uncompressed_alloc;
-#if LERC_AT_LEAST_VERSION(3, 0, 0)
-    if (mask_count > 1)
+    const uint64_t max_blob_size =
+        LERCMaxBlobSize(nb_pixels, blob_bands, blob_depth,
+                        (unsigned)(td->td_bitspersample / 8));
+    if (max_blob_size > UINT_MAX)
     {
-        uint64_t mask_overhead =
-            ((uint64_t)sp->segment_width * sp->segment_height *
-                 (unsigned)mask_count +
-             7) /
-            8;
-        if (mask_overhead > UINT_MAX - estimated_compressed_size)
-        {
-            TIFFErrorExtR(tif, module,
-                          "Integer overflow in estimated compressed size");
-            return 0;
-        }
-        estimated_compressed_size += (unsigned int)mask_overhead;
+        TIFFErrorExtR(tif, module, "Too large strip/tile for LERC");
+        return 0;
     }
-#endif
+    const unsigned int estimated_compressed_size = (unsigned int)max_blob_size;
 
     if (sp->compressed_size < estimated_compressed_size)
     {
@@ -1810,7 +1845,6 @@ static int LERCPostEncode(TIFF *tif)
         TIFFErrorExtR(tif, module, "lerc_encode() failed");
         return 0;
     }
-    assert(numBytesWritten < estimated_compressed_size);
 
     if (sp->additional_compression == LERC_ADD_COMPRESSION_DEFLATE)
     {

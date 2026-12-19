@@ -815,6 +815,12 @@ Bug fixes:
   stores one value per sample and pixel, so such a strile failed to write with
   "Unexpected number of bytes in the buffer" (:issue:`1222`)
 
+* tif_lerc: size the encoder output buffer from the blob layout. Small strips
+  and tiles with many samples per pixel, for example 4x4 float with 5 samples
+  and NaN in some of them, or 1 or 2 pixels wide with 256 8-bit samples, could
+  not be written, and whether a short last strip could be written depended on
+  the strips written before it (:issue:`1217`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
