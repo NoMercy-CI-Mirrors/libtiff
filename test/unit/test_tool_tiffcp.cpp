@@ -32,6 +32,7 @@
  */
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -590,6 +591,219 @@ TEST(TiffcpConvert, Jpeg2000IsLossless)
     {
         (void)std::remove(file.c_str());
     }
+}
+
+/* Lossy JPEG 2000 (#1192): an 8-bit RGB source with a gradient and
+ * deterministic noise, so that lossy and lossless output differ. */
+void writeJpeg2000Source(const std::string &path)
+{
+    constexpr uint32_t kSize = 64;
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    ASSERT_NE(tif, nullptr);
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kSize);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kSize);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kSize);
+    std::vector<uint8_t> row(static_cast<size_t>(kSize) * 3);
+    for (uint32_t y = 0; y < kSize; y++)
+    {
+        for (uint32_t x = 0; x < kSize; x++)
+        {
+            for (uint32_t c = 0; c < 3; c++)
+            {
+                const int v =
+                    static_cast<int>(x * 4 + y * 2 + c * 40) +
+                    static_cast<int>((x * 37 + y * 101 + c * 7) % 33) - 16;
+                row[x * 3 + c] = static_cast<uint8_t>(std::clamp(v, 0, 255));
+            }
+        }
+        ASSERT_EQ(TIFFWriteScanline(tif, row.data(), y, 0), 1);
+    }
+    TIFFClose(tif);
+}
+
+/* The wavelet recorded in the COD marker of strip 0: 0 for 9/7, 1 for 5/3. */
+int jpeg2000Transform(const std::string &path)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return -1;
+    }
+    const tmsize_t size = TIFFRawStripSize(tif, 0);
+    std::vector<uint8_t> cs(size > 0 ? static_cast<size_t>(size) : 0);
+    const bool read =
+        size > 0 && TIFFReadRawStrip(tif, 0, cs.data(), size) == size;
+    TIFFClose(tif);
+    size_t i = 2;
+    while (read && i + 14 <= cs.size() && cs[i] == 0xFF && cs[i + 1] != 0x90)
+    {
+        if (cs[i + 1] == 0x52)
+        {
+            return cs[i + 13];
+        }
+        i += 2 + ((static_cast<size_t>(cs[i + 2]) << 8) | cs[i + 3]);
+    }
+    return -1;
+}
+
+double psnr8(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b)
+{
+    EXPECT_EQ(a.size(), b.size());
+    if (a.empty() || a.size() != b.size())
+    {
+        return 0.0;
+    }
+    double sum = 0.0;
+    for (size_t i = 0; i < a.size(); i++)
+    {
+        const double d = static_cast<double>(a[i]) - static_cast<double>(b[i]);
+        sum += d * d;
+    }
+    if (sum == 0.0)
+    {
+        return INFINITY;
+    }
+    return 10.0 *
+           std::log10(255.0 * 255.0 * static_cast<double>(a.size()) / sum);
+}
+
+long fileSize(const std::string &path)
+{
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    return in ? static_cast<long>(in.tellg()) : -1;
+}
+
+std::string fileContents(const std::string &path)
+{
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in),
+                       std::istreambuf_iterator<char>());
+}
+
+TEST(TiffcpConvert, Jpeg2000PsnrOptionIsLossy)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JP2000, "JPEG 2000");
+    const std::string source = "tool_tiffcp_jpeg2000_psnr_in.tif";
+    const std::string out = "tool_tiffcp_jpeg2000_psnr_out.tif";
+    ASSERT_NO_FATAL_FAILURE(writeJpeg2000Source(source));
+    runTiffcpOk({"-c", "jpeg2000:p40", source, out});
+    EXPECT_EQ(readTag16(out, TIFFTAG_COMPRESSION), COMPRESSION_JP2000);
+    EXPECT_EQ(jpeg2000Transform(out), 0);
+    std::vector<uint8_t> expected, actual;
+    uint32_t width = 0, length = 0;
+    ASSERT_TRUE(readScanlines(source, expected, width, length));
+    ASSERT_TRUE(readScanlines(out, actual, width, length));
+    EXPECT_NE(actual, expected);
+    EXPECT_GE(psnr8(actual, expected), 34.0);
+    (void)std::remove(source.c_str());
+    (void)std::remove(out.c_str());
+}
+
+TEST(TiffcpConvert, Jpeg2000RatioOptionIsLossy)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JP2000, "JPEG 2000");
+    const std::string source = "tool_tiffcp_jpeg2000_ratio_in.tif";
+    const std::string lossless = "tool_tiffcp_jpeg2000_ratio_lossless.tif";
+    const std::string out = "tool_tiffcp_jpeg2000_ratio_out.tif";
+    ASSERT_NO_FATAL_FAILURE(writeJpeg2000Source(source));
+    runTiffcpOk({"-c", "jpeg2000", source, lossless});
+    runTiffcpOk({"-c", "jpeg2000:r20", source, out});
+    EXPECT_EQ(jpeg2000Transform(lossless), 1);
+    EXPECT_EQ(jpeg2000Transform(out), 0);
+    EXPECT_LT(fileSize(out), fileSize(lossless));
+    for (const std::string &file : {source, lossless, out})
+    {
+        (void)std::remove(file.c_str());
+    }
+}
+
+TEST(TiffcpConvert, Jpeg2000OptionErrors)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JP2000, "JPEG 2000");
+    const std::string source = "tool_tiffcp_jpeg2000_opt_in.tif";
+    const std::string out = "tool_tiffcp_jpeg2000_opt_out.tif";
+    ASSERT_NO_FATAL_FAILURE(writeJpeg2000Source(source));
+    for (const char *option :
+         {"jpeg2000:", "jpeg2000:x1", "jpeg2000:p", "jpeg2000:r1",
+          "jpeg2000:p-3", "jpeg2000:p0.001", "jpeg2000:p1001", "jpeg2000:r1e39",
+          "jpeg2000:p40:r20"})
+    {
+        SCOPED_TRACE(option);
+        const ToolResult result = runTiffcp({"-c", option, source, out});
+        EXPECT_NE(result.exitCode, 0);
+        (void)std::remove(out.c_str());
+    }
+    /* Both targets in one option are refused before the output is opened,
+     * so an existing destination is left as it was. */
+    for (const char *option : {"jpeg2000:p40:r20", "jpeg2000:r20:p40"})
+    {
+        SCOPED_TRACE(option);
+        runTiffcpOk({source, out});
+        const std::string before = fileContents(out);
+        ASSERT_FALSE(before.empty());
+        const ToolResult result = runTiffcp({"-c", option, source, out});
+        EXPECT_NE(result.exitCode, 0);
+        EXPECT_NE(result.errors.find("cannot both be set"), std::string::npos)
+            << result.errors;
+        EXPECT_TRUE(fileContents(out) == before) << "destination changed";
+        (void)std::remove(out.c_str());
+    }
+    (void)std::remove(source.c_str());
+}
+
+/* A zero target means none, as in the library: p0 and r0 on their own are
+ * lossless, and a zero target beside a non-zero one is not a conflict. */
+TEST(TiffcpConvert, Jpeg2000ZeroTargetsAreLossless)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JP2000, "JPEG 2000");
+    const std::string source = "tool_tiffcp_jpeg2000_zero_in.tif";
+    const std::string out = "tool_tiffcp_jpeg2000_zero_out.tif";
+    ASSERT_NO_FATAL_FAILURE(writeJpeg2000Source(source));
+    std::vector<uint8_t> expected, actual;
+    uint32_t width = 0, length = 0;
+    ASSERT_TRUE(readScanlines(source, expected, width, length));
+    for (const char *option : {"jpeg2000:p0", "jpeg2000:r0", "jpeg2000:p0:r0"})
+    {
+        SCOPED_TRACE(option);
+        runTiffcpOk({"-c", option, source, out});
+        EXPECT_EQ(jpeg2000Transform(out), 1);
+        ASSERT_TRUE(readScanlines(out, actual, width, length));
+        EXPECT_EQ(actual, expected);
+        (void)std::remove(out.c_str());
+    }
+    runTiffcpOk({"-c", "jpeg2000:p0:r20", source, out});
+    EXPECT_EQ(jpeg2000Transform(out), 0);
+    (void)std::remove(out.c_str());
+    (void)std::remove(source.c_str());
+}
+
+/* Each -c jpeg2000 option replaces both targets, so the last one given
+ * decides: a plain option after a lossy one is lossless, and a ratio after a
+ * PSNR is used alone. */
+TEST(TiffcpConvert, Jpeg2000LastCompressOptionWins)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JP2000, "JPEG 2000");
+    const std::string source = "tool_tiffcp_jpeg2000_last_in.tif";
+    const std::string out = "tool_tiffcp_jpeg2000_last_out.tif";
+    ASSERT_NO_FATAL_FAILURE(writeJpeg2000Source(source));
+    std::vector<uint8_t> expected, actual;
+    uint32_t width = 0, length = 0;
+    ASSERT_TRUE(readScanlines(source, expected, width, length));
+
+    runTiffcpOk({"-c", "jpeg2000:p20", "-c", "jpeg2000", source, out});
+    EXPECT_EQ(jpeg2000Transform(out), 1);
+    ASSERT_TRUE(readScanlines(out, actual, width, length));
+    EXPECT_EQ(actual, expected);
+    (void)std::remove(out.c_str());
+
+    runTiffcpOk({"-c", "jpeg2000:p20", "-c", "jpeg2000:r20", source, out});
+    EXPECT_EQ(jpeg2000Transform(out), 0);
+    (void)std::remove(out.c_str());
+    (void)std::remove(source.c_str());
 }
 
 #ifdef TIFFTEST_HAVE_JPEG16

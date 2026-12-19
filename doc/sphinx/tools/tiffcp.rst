@@ -60,8 +60,8 @@ Options
   :command:`-c webp` for WebP compression,
   :command:`-c lerc` for LERC compression,
   :command:`-c jpeg` for baseline JPEG compression,
-  :command:`-c jpeg2000` for lossless JPEG 2000 compression (compression
-  value 34712),
+  :command:`-c jpeg2000` for JPEG 2000 compression (compression value
+  34712), lossless unless a target below is given,
   :command:`-c jbig` for ISO JBIG compression,
   :command:`-c g3` for CCITT Group 3 (T.4) compression,
   :command:`-c g4` for CCITT Group 4 (T.6) compression, or
@@ -148,6 +148,22 @@ Options
   LERC-specific options are specified by appending a ``:``-separated list
   to the ``lerc`` option; e.g. :command:`-c lerc:0.5:s2:p22` for a maximum
   error of 0.5 and Zstandard additional compression at its highest level.
+
+  JPEG 2000 compression is lossless by default. Either of these options,
+  appended with ``:`` and given a non-zero value, selects lossy compression
+  with the irreversible 9/7 wavelet:
+
+  * ``p`` and a target peak signal-to-noise ratio in dB, from 0.01 to 1000;
+    e.g. :command:`-c jpeg2000:p40`, or
+  * ``r`` and a target compression ratio, greater than 1 and at most 1e9;
+    e.g. :command:`-c jpeg2000:r20` for about 20:1. Small strips and tiles
+    may compress less, because each codestream has about 150 to 200 bytes
+    of headers.
+
+  A value of 0 means no target, as in the library, so :command:`-c
+  jpeg2000:p0` is lossless. At most one of them may be non-zero; with
+  neither, the output is lossless. Each ``-c jpeg2000`` option replaces the
+  targets of an earlier one, so the last one given decides.
 
 .. option:: -f fillorder
 

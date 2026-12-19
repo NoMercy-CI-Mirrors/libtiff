@@ -51,7 +51,9 @@ Major changes
   :c:macro:`TIFFTAG_JPEG2000_RATIO` (a target compression ratio) is set.
   Encoding stays lossless by default (:issue:`1192`).
 
-* :program:`tiffcp` writes lossless JPEG 2000 with :command:`-c jpeg2000`.
+* :program:`tiffcp` writes lossless JPEG 2000 with :command:`-c jpeg2000`,
+  and lossy JPEG 2000 with :command:`-c jpeg2000:p<dB>` or
+  :command:`-c jpeg2000:r<ratio>` (:issue:`1192`).
 
 Software configuration changes
 ------------------------------
