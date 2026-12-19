@@ -939,6 +939,16 @@ Bug fixes:
   rather than the tables.  Without ``-j`` or ``-z`` the output is
   uncompressed (:issue:`1146`)
 
+* tiff2pdf: with ``-j``, crop subsampled YCbCr tiles at the right edge by
+  whole subsampling blocks, and re-encode images whose YCbCrCoefficients or
+  ReferenceBlackWhite differ from JFIF's from their RGB conversion, as
+  OJPEG images are.  Those edge tiles were cropped through the blocks, which
+  corrupted them, and the colour tags were lost.  The RGB conversion of
+  JPEG-compressed data (with ``-n``) still ignores the colour tags
+  (:issue:`1225`).  Images re-encoded from RGB, OJPEG included, keep their
+  chroma subsampling, and 4x4 input, which failed with "Sampling factors
+  too large for interleaved scan", is encoded 2x2 (:issue:`1213`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 
