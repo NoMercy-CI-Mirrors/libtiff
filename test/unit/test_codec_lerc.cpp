@@ -2324,3 +2324,101 @@ TEST_F(Lerc, EncodeFailureDoesNotBreakNextStrile)
     TIFFClose(r);
     EXPECT_EQ(0, std::memcmp(out.data(), in.data() + big, kWidth));
 }
+
+namespace
+{
+
+// Incompressible bytes, so a LERC blob holds each value in full.
+std::vector<uint8_t> makeNoise(size_t count, uint32_t seed)
+{
+    std::vector<uint8_t> v(count);
+    for (uint8_t &b : v)
+    {
+        seed = seed * 1103515245u + 12345u;
+        b = static_cast<uint8_t>(seed >> 24);
+    }
+    return v;
+}
+
+// The additional compressions this build supports, with their names.
+std::vector<std::pair<int, const char *>> additionalCompressions()
+{
+    std::vector<std::pair<int, const char *>> v{
+        {LERC_ADD_COMPRESSION_DEFLATE, "Deflate"}};
+    if (TIFFIsCODECConfigured(COMPRESSION_ZSTD))
+    {
+        v.emplace_back(LERC_ADD_COMPRESSION_ZSTD, "ZSTD");
+    }
+    return v;
+}
+
+/*
+ * Write a 2x9 strip-per-row image of 256 8-bit samples, whose LERC blobs
+ * are larger than the strips, with an additional compression.
+ */
+bool writeNarrowWithAdditionalCompression(MemoryTiff &mem,
+                                          ErrorCapture &capture,
+                                          int additionalCompression,
+                                          const std::vector<uint8_t> &in)
+{
+    TIFF *w = mem.open("w", capture.options());
+    if (w == nullptr)
+    {
+        return false;
+    }
+    setFields(w, 2, 9, 1, 8, SAMPLEFORMAT_UINT, 256);
+    std::vector<uint16_t> extra(255, EXTRASAMPLE_UNSPECIFIED);
+    TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 255, extra.data());
+    bool ok = TIFFSetField(w, TIFFTAG_LERC_ADD_COMPRESSION,
+                           additionalCompression) == 1;
+    std::vector<uint8_t> src = in;
+    for (uint32_t s = 0; s < 9 && ok; s++)
+    {
+        ok = TIFFWriteEncodedStrip(w, s, src.data() + size_t{512} * s, 512) ==
+             512;
+    }
+    TIFFClose(w);
+    return ok;
+}
+
+} // namespace
+
+/*
+ * #1217: the Deflate or ZSTD output was written into a buffer of
+ * 256 + size + size / 3 bytes, too small for a LERC blob larger than the
+ * strile, and the write failed with "Output buffer for libdeflate too
+ * small" or a ZSTD error.
+ */
+TEST_F(Lerc, AdditionalCompressionOfLargeBlobIsWritable)
+{
+    const std::vector<uint8_t> in = makeNoise(size_t{2} * 9 * 256, 7);
+    for (const auto &[comp, name] : additionalCompressions())
+    {
+        SCOPED_TRACE(name);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        EXPECT_TRUE(
+            writeNarrowWithAdditionalCompression(mem, capture, comp, in));
+        EXPECT_TRUE(capture.errors().empty());
+    }
+}
+
+/*
+ * With separate planes, the buffers are sized for one plane.  Eight
+ * one-pixel planes, with an additional compression, round-trip.
+ */
+TEST_F(Lerc, SeparatePlanesWithAdditionalCompressionRoundTrip)
+{
+    const std::vector<uint8_t> in = makeNoise(8, 3);
+    for (const auto &[comp, name] : additionalCompressions())
+    {
+        SCOPED_TRACE(name);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        std::vector<uint8_t> out;
+        ASSERT_TRUE(stripsRoundTrip(mem, capture, 1, 1, 8, 1, SAMPLEFORMAT_UINT,
+                                    in, out, comp, PLANARCONFIG_SEPARATE));
+        EXPECT_EQ(out, in);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+}

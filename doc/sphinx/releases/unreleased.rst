@@ -821,6 +821,10 @@ Bug fixes:
   not be written, and whether a short last strip could be written depended on
   the strips written before it (:issue:`1217`)
 
+* tif_lerc: size the Deflate or ZSTD output buffer from the LERC blob, so that
+  a blob larger than its strip or tile can be written with an additional
+  compression (:issue:`1217`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

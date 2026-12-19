@@ -438,6 +438,47 @@ static uint64_t LERCMaxBlobSize(uint64_t npix, unsigned nbands, unsigned ndepth,
     return nbands * per_band + nbands * raw / 3;
 }
 
+#ifndef LERC_READ_ONLY
+/**
+ * @brief Grow the main staging buffer, discarding its contents.
+ * @ingroup libtiff_private_lerc
+ *
+ * Replaces uncompressed_buffer with one of at least size bytes when it is
+ * smaller. On failure, diagnoses and leaves the buffer NULL with a
+ * capacity of zero. No payload I/O or ownership transfer.
+ *
+ * @param[in,out] tif Non-NULL live LERC handle; serialise access.
+ * @param[in,out] sp Borrowed live LERC state owned by tif.
+ * @param[in] size Required capacity in bytes.
+ * @param[in] module Borrowed diagnostic context string, used synchronously.
+ * @return One when the buffer holds at least size bytes, zero otherwise.
+ */
+static int LERCGrowUncompressedBuffer(TIFF *tif, LERCState *sp, uint64_t size,
+                                      const char *module)
+{
+    if (size <= sp->uncompressed_alloc)
+    {
+        return 1;
+    }
+    _TIFFfreeExt(tif, sp->uncompressed_buffer);
+    sp->uncompressed_buffer = NULL;
+    sp->uncompressed_alloc = 0;
+    if (size > UINT_MAX)
+    {
+        TIFFErrorExtR(tif, module, "Too large strip/tile for LERC");
+        return 0;
+    }
+    sp->uncompressed_buffer = (uint8_t *)_TIFFmallocExt(tif, (tmsize_t)size);
+    if (sp->uncompressed_buffer == NULL)
+    {
+        TIFFErrorExtR(tif, module, "Cannot allocate buffer");
+        return 0;
+    }
+    sp->uncompressed_alloc = (unsigned int)size;
+    return 1;
+}
+#endif /* LERC_READ_ONLY */
+
 /**
  * @brief Size and reserve full-strile sample and validity-mask storage.
  * @ingroup libtiff_private_lerc
@@ -1865,12 +1906,14 @@ static int LERCPostEncode(TIFF *tif)
             }
         }
 
-        /* Should not happen normally */
-        if (libdeflate_zlib_compress_bound(
-                sp->libdeflate_enc, numBytesWritten) > sp->uncompressed_alloc)
+        /* The staged samples have been encoded, so the staging buffer
+         * takes the compressed blob, which can be larger than the strile. */
+        if (!LERCGrowUncompressedBuffer(
+                tif, sp,
+                libdeflate_zlib_compress_bound(sp->libdeflate_enc,
+                                               numBytesWritten),
+                module))
         {
-            TIFFErrorExtR(tif, module,
-                          "Output buffer for libdeflate too small");
             return 0;
         }
 
@@ -1901,6 +1944,14 @@ static int LERCPostEncode(TIFF *tif)
         if (zlib_ret != Z_OK)
         {
             TIFFErrorExtR(tif, module, "deflateInit() failed");
+            return 0;
+        }
+        /* The staged samples have been encoded, so the staging buffer
+         * takes the compressed blob, which can be larger than the strile. */
+        if (!LERCGrowUncompressedBuffer(
+                tif, sp, deflateBound(&strm, numBytesWritten), module))
+        {
+            deflateEnd(&strm);
             return 0;
         }
 
@@ -1938,6 +1989,13 @@ static int LERCPostEncode(TIFF *tif)
     else if (sp->additional_compression == LERC_ADD_COMPRESSION_ZSTD)
     {
 #ifdef ZSTD_SUPPORT
+        /* The staged samples have been encoded, so the staging buffer
+         * takes the compressed blob, which can be larger than the strile. */
+        if (!LERCGrowUncompressedBuffer(
+                tif, sp, ZSTD_compressBound(numBytesWritten), module))
+        {
+            return 0;
+        }
         size_t zstd_ret = ZSTD_compress(
             sp->uncompressed_buffer, sp->uncompressed_alloc,
             sp->compressed_buffer, numBytesWritten, sp->zstd_compress_level);
