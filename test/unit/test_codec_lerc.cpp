@@ -470,6 +470,47 @@ TEST_F(Lerc, PseudoTagDefaultsSetGetAndValidation)
     TIFFClose(w);
 }
 
+/*
+ * #1218: a NaN LercMaximumError used to be accepted and made the encoder
+ * write every sample as the first value; a negative one made every write
+ * fail with only "lerc_encode() failed".  Infinity behaves like NaN.  All
+ * three are rejected, and the previous value stays in effect.
+ */
+TEST_F(Lerc, InvalidMaxZErrorIsRejected)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, 4, 1, 1, 32, SAMPLEFORMAT_IEEEFP);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_MAXZERROR, 0.25), 1);
+
+    const double invalid[] = {std::numeric_limits<double>::quiet_NaN(), -1.0,
+                              std::numeric_limits<double>::infinity(),
+                              -std::numeric_limits<double>::infinity()};
+    for (const double v : invalid)
+    {
+        SCOPED_TRACE(v);
+        const size_t before = capture.errors().size();
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_MAXZERROR, v), 0);
+        ASSERT_EQ(capture.errors().size(), before + 1);
+        EXPECT_TRUE(isDiag(capture.errors().back(), "LERCVSetField",
+                           {"Invalid value for LercMaximumError"}));
+        double got = -1.0;
+        ASSERT_EQ(TIFFGetField(w, TIFFTAG_LERC_MAXZERROR, &got), 1);
+        EXPECT_DOUBLE_EQ(got, 0.25);
+    }
+
+    for (const double v : {0.0, 1e300})
+    {
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_MAXZERROR, v), 1);
+        double got = -1.0;
+        ASSERT_EQ(TIFFGetField(w, TIFFTAG_LERC_MAXZERROR, &got), 1);
+        EXPECT_DOUBLE_EQ(got, v);
+    }
+    TIFFClose(w);
+}
+
 TEST_F(Lerc, RejectedZipQualityDoesNotBreakDeflateWrites)
 {
     /* Regression test for #1023: a ZipQuality rejected by TIFFSetField()

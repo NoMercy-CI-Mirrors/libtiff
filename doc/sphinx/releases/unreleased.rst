@@ -792,6 +792,10 @@ Bug fixes:
   never used, but builds with ``-fsanitize=unsigned-integer-overflow``
   aborted there.  (:issue:`1239`)
 
+* tif_lerc: reject a NaN, negative or infinite LercMaximumError. A NaN or
+  infinite value made the encoder write every sample as the first value, and a
+  negative one made every write fail (:issue:`1218`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

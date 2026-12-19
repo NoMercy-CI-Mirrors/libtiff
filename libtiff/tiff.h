@@ -1710,7 +1710,17 @@ typedef enum
 #define LERC_ADD_COMPRESSION_DEFLATE 1
 /** @brief Zstandard compression around the LERC bitstream. */
 #define LERC_ADD_COMPRESSION_ZSTD 2
-/** @brief Pseudo-tag: LERC maximum error. */
+/**
+ * @brief Pseudo-tag: LERC maximum error (double).
+ *
+ * The largest absolute error allowed per sample. With 0, the default, valid
+ * samples are stored exactly as numbers, though the sign of a zero may be
+ * lost. NaN samples are stored as invalid, and read back as a quiet NaN,
+ * without their sign or payload. When an 8-bit contiguous image's binary
+ * unassociated alpha is stored as the LERC validity mask, the other samples
+ * of fully transparent pixels are not stored, and read back as 0. NaN,
+ * negative and infinite values are rejected.
+ */
 #define TIFFTAG_LERC_MAXZERROR 65567
 /** @brief Pseudo-tag: WebP quality setting. */
 #define TIFFTAG_WEBP_LEVEL 65568

@@ -1792,7 +1792,8 @@ static int LERCVSetFieldBase(TIFF *tif, uint32_t tag, ...)
  * LERC_PARAMETERS consumes int count then int*; a count below two is
  * rejected, otherwise it caches version/backend and delegates custom-array
  * storage; no validation of those array values is done here. MAXZERROR
- * consumes double without range validation. VERSION and ADD_COMPRESSION
+ * consumes double and rejects NaN, negative and infinite values, keeping
+ * the previous value. VERSION and ADD_COMPRESSION
  * consume int, validate supported values, cache and update the two-entry
  * custom tag through the parent. ZSTD_LEVEL (ZSTD_SUPPORT builds only;
  * otherwise delegated to the parent setter) consumes int and stores
@@ -1834,8 +1835,20 @@ static int LERCVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                      params);
         }
         case TIFFTAG_LERC_MAXZERROR:
-            sp->maxzerror = va_arg(ap, double);
+        {
+            const double maxzerror = va_arg(ap, double);
+            /* NaN or infinity makes liblerc encode every sample as the
+             * first value, and a negative value makes it fail. */
+            if (!(maxzerror >= 0.0) || isinf(maxzerror))
+            {
+                TIFFErrorExtR(tif, module,
+                              "Invalid value for LercMaximumError: %g",
+                              maxzerror);
+                return 0;
+            }
+            sp->maxzerror = maxzerror;
             return 1;
+        }
         case TIFFTAG_LERC_VERSION:
         {
             int params[2] = {0, 0};
