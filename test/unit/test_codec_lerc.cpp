@@ -2496,3 +2496,113 @@ TEST_F(Lerc, DecompressionGrowthRespectsMemoryLimit)
         TIFFClose(r);
     }
 }
+
+namespace
+{
+
+/*
+ * One-row LERC blobs of a 3x1 8-bit image holding 1, 2, 3, generated with
+ * liblerc 4.3.1 as
+ *   lerc_encodeForVersion(data, version, 1, 1, 3, 1, 1, 0, NULL, 0.0, ...)
+ * with versions 4 and 3, which liblerc 2.0 and later read.
+ */
+const uint8_t kLercV4Blob[] = {
+    0x4C, 0x65, 0x72, 0x63, 0x32, 0x20, 0x04, 0x00, 0x00, 0x00, 0xC7,
+    0x39, 0x93, 0xC1, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00,
+    0x00, 0x4C, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0xE0, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0xF0, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x40,
+    0x00, 0x00, 0x00, 0x00, 0x01, 0x03, 0x01, 0x01, 0x02, 0x03,
+};
+const uint8_t kLercV3Blob[] = {
+    0x4C, 0x65, 0x72, 0x63, 0x32, 0x20, 0x03, 0x00, 0x00, 0x00, 0xC4, 0x31,
+    0xC9, 0xEE, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x03, 0x00,
+    0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x46, 0x00, 0x00, 0x00, 0x01, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0x3F, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0xF0, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x08, 0x40, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x02, 0x03,
+};
+
+/*
+ * Build a file of two directories, each a 3x2 8-bit image of two
+ * one-row strips that both hold `blob`, recording LercParameters version
+ * `lercVersion` when it is not 0.
+ */
+void buildTwoDirectoryFile(MemoryTiff &mem, const uint8_t *blob, size_t size,
+                           uint32_t lercVersion = 0)
+{
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint32_t data = static_cast<uint32_t>(raw.addData(blob, size));
+    for (int d = 0; d < 2; d++)
+    {
+        std::vector<RawTiff::Entry> entries{
+            raw.entryLong(TIFFTAG_IMAGEWIDTH, {3}),
+            raw.entryLong(TIFFTAG_IMAGELENGTH, {2}),
+            raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+            raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_LERC}),
+            raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+            raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+            raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+            raw.entryLong(TIFFTAG_STRIPOFFSETS, {data, data}),
+            raw.entryLong(
+                TIFFTAG_STRIPBYTECOUNTS,
+                {static_cast<uint32_t>(size), static_cast<uint32_t>(size)}),
+        };
+        if (lercVersion != 0)
+        {
+            entries.push_back(
+                raw.entryLong(TIFFTAG_LERC_PARAMETERS, {lercVersion, 0}));
+        }
+        raw.addIfd(std::move(entries));
+    }
+    mem.data() = raw.bytes();
+}
+
+// Read every strip of every directory; return the version warnings.
+size_t countVersionWarnings(MemoryTiff &mem)
+{
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    EXPECT_NE(r, nullptr);
+    if (r == nullptr)
+    {
+        return 0;
+    }
+    do
+    {
+        for (uint32_t s = 0; s < 2; s++)
+        {
+            uint8_t out[3] = {0, 0, 0};
+            EXPECT_EQ(TIFFReadEncodedStrip(r, s, out, 3), 3);
+            EXPECT_EQ(out[0], 1);
+            EXPECT_EQ(out[2], 3);
+        }
+    } while (TIFFReadDirectory(r));
+    TIFFClose(r);
+    EXPECT_TRUE(capture.errors().empty());
+    return static_cast<size_t>(
+        std::count_if(capture.warnings().begin(), capture.warnings().end(),
+                      [](const std::string &w)
+                      { return w.find("version") != std::string::npos; }));
+}
+
+} // namespace
+
+/*
+ * #1219: the decoder warned "Unexpected version number" on every strile
+ * whose blob version differed from LercParameters (4 by default), though
+ * every version liblerc decodes is read correctly.  It now warns once per
+ * directory, and only for a blob newer than LercParameters says.
+ */
+TEST_F(Lerc, NewerBlobVersionWarnsOncePerDirectory)
+{
+    /* A version 4 blob in a file whose LercParameters say version 3. */
+    MemoryTiff v4;
+    buildTwoDirectoryFile(v4, kLercV4Blob, sizeof(kLercV4Blob), 3);
+    EXPECT_EQ(countVersionWarnings(v4), 2u);
+
+    MemoryTiff v3;
+    buildTwoDirectoryFile(v3, kLercV3Blob, sizeof(kLercV3Blob));
+    EXPECT_EQ(countVersionWarnings(v3), 0u);
+}

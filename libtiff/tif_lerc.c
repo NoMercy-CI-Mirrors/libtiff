@@ -87,6 +87,11 @@ typedef struct
     int zipquality;
     /** @brief Encode/decode mode flags. */
     int state;
+    /**
+     * @brief Nonzero once a newer blob version has been reported; reset
+     * by LERCSetupDecode(), so once per directory.
+     */
+    int version_warned;
 
     /** @brief Current strile width in pixels. */
     uint32_t segment_width;
@@ -199,6 +204,7 @@ static int LERCSetupDecode(TIFF *tif)
     }
 
     sp->state |= LSTATE_INIT_DECODE;
+    sp->version_warned = 0;
     return 1;
 }
 
@@ -695,19 +701,19 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
  * Selects data type, reserves buffers and optionally decompresses
  * Deflate/ZSTD into reusable compressed storage, which grows (ZSTD: to the
  * size recorded in the frame; Deflate: by doubling) up to LERCMaxBlobSize()
- * for one band per sample. Inspects blob type,
- * dimensions, bands, size and masks, warning on unexpected version. Decodes
- * samples, expands binary alpha masks or restores invalid floating samples
- * as NaNs; supported multi-band mask layouts depend on LERC version.
- * Pixel-count and multiband byte-count products are checked and an overflow
- * is diagnosed. Requires valid representable geometry/counts and raw extents
- * within dependency unsigned sizes. Buffers/dependency state can change on
- * failure and staged data must not be used after failure. Allocations remain
- * codec-owned until replacement/cleanup. Does not copy caller output,
- * consume it, or transfer ownership; dependency/validation errors diagnose.
- * Failure to allocate the multiband staging buffer returns zero without a
- * codec diagnostic (only _TIFFmallocExt()'s memory-limit error, if a
- * configured limit was exceeded).
+ * for one band per sample. Inspects blob type, dimensions, bands, size and
+ * masks, warning once per directory about a blob version newer than
+ * LercParameters records. Decodes samples, expands binary alpha masks or
+ * restores invalid floating samples as NaNs; supported multi-band mask layouts
+ * depend on LERC version. Pixel-count and multiband byte-count products are
+ * checked and an overflow is diagnosed. Requires valid representable
+ * geometry/counts and raw extents within dependency unsigned sizes.
+ * Buffers/dependency state can change on failure and staged data must not be
+ * used after failure. Allocations remain codec-owned until replacement/cleanup.
+ * Does not copy caller output, consume it, or transfer ownership;
+ * dependency/validation errors diagnose. Failure to allocate the multiband
+ * staging buffer returns zero without a codec diagnostic (only
+ * _TIFFmallocExt()'s memory-limit error, if a configured limit was exceeded).
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
@@ -957,11 +963,17 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     /* Info returned in infoArray is { version, dataType, nDim/nDepth, nCols,
         nRows, nBands, nValidPixels, blobSize,
         and starting with liblerc 3.0 nRequestedMasks } */
-    if (infoArray[0] != (unsigned)sp->lerc_version)
+    /* liblerc decodes every version it knows, and fails on the others,
+     * so a version other than the one LercParameters records is only
+     * worth noting, once per directory, when it is newer. */
+    if (sp->lerc_version >= 0 && infoArray[0] > (unsigned)sp->lerc_version &&
+        !sp->version_warned)
     {
         TIFFWarningExtR(tif, module,
-                        "Unexpected version number: %u. Expected: %d",
+                        "LERC blob version %u is newer than the LercParameters "
+                        "version %d",
                         infoArray[0], sp->lerc_version);
+        sp->version_warned = 1;
     }
     if (infoArray[1] != (unsigned)lerc_data_type)
     {

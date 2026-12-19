@@ -833,6 +833,10 @@ Bug fixes:
   valid LERC blob of the strip or tile, so that a blob larger than its strip
   or tile can be read (:issue:`1217`)
 
+* tif_lerc: warn about a LERC blob version at most once per directory, and
+  only when it is newer than the LercParameters version, instead of on every
+  strip or tile whose version differs (:issue:`1219`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
