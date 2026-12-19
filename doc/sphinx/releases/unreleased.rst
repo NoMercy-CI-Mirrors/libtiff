@@ -837,6 +837,10 @@ Bug fixes:
   only when it is newer than the LercParameters version, instead of on every
   strip or tile whose version differs (:issue:`1219`)
 
+* tif_lerc: read LERC blobs that hold one band per sample for every data type,
+  not only floating point, and with a validity mask shared by the bands, as
+  other LERC encoders may write them (:issue:`1219`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

@@ -173,6 +173,11 @@ if(HAVE_JPEGTURBO_LOSSLESS_16_ANY_PRECISION)
     TIFFTEST_HAVE_JPEG16_ANY_PRECISION)
 endif()
 tiff_public_test(codec_lerc)
+if(LERC_SUPPORT)
+  # Some tests depend on the liblerc API version libtiff was built with.
+  target_include_directories(unit_codec_lerc PRIVATE
+    $<TARGET_PROPERTY:LERC::LERC,INTERFACE_INCLUDE_DIRECTORIES>)
+endif()
 if(JBIG_SUPPORT)
   tiff_unit_test(codec_jbig)
   # The TIFF-FX tests encode their data with jbig-kit directly.
