@@ -807,6 +807,10 @@ Bug fixes:
   data. The encoder used to take the alpha-mask path, leaving no sample to
   encode, and the write failed (:issue:`1222`)
 
+* tif_lerc: reject a sample type that LERC cannot store when encoding or
+  decoding is set up, with an error that names SampleFormat and BitsPerSample
+  (:issue:`1222`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

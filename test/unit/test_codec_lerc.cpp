@@ -272,6 +272,12 @@ TEST_F(Lerc, AllSupportedSampleTypesRoundTripLosslessly)
     }
 }
 
+/*
+ * #1222: an unsupported sample type is rejected when encoding or
+ * decoding is set up, with an error that names SampleFormat and
+ * BitsPerSample.  It used to be reported by GetLercDataType() at each
+ * PreEncode or PreDecode, naming an internal field instead of the values.
+ */
 TEST_F(Lerc, UnsupportedSampleTypesAreRejectedOnWrite)
 {
     struct Case
@@ -279,11 +285,15 @@ TEST_F(Lerc, UnsupportedSampleTypesAreRejectedOnWrite)
         const char *name;
         uint16_t bitsPerSample;
         uint16_t sampleFormat;
+        const char *expected;
     };
     const Case cases[] = {
-        {"1-bit bilevel", 1, SAMPLEFORMAT_UINT},
-        {"64-bit integer", 64, SAMPLEFORMAT_INT},
-        {"16-bit float", 16, SAMPLEFORMAT_IEEEFP},
+        {"1-bit bilevel", 1, SAMPLEFORMAT_UINT,
+         "SampleFormat=UINT with BitsPerSample=1"},
+        {"64-bit integer", 64, SAMPLEFORMAT_INT,
+         "SampleFormat=INT with BitsPerSample=64"},
+        {"16-bit float", 16, SAMPLEFORMAT_IEEEFP,
+         "SampleFormat=IEEEFP with BitsPerSample=16"},
     };
 
     for (const Case &c : cases)
@@ -293,17 +303,54 @@ TEST_F(Lerc, UnsupportedSampleTypesAreRejectedOnWrite)
         ErrorCapture capture;
         TIFF *w = mem.open("w", capture.options());
         ASSERT_NE(w, nullptr);
-        setFields(w, 8, 8, 8, c.bitsPerSample, c.sampleFormat);
+        /* Two strips: each failing write reports one error, from setup. */
+        setFields(w, 8, 8, 4, c.bitsPerSample, c.sampleFormat);
         const tmsize_t stripBytes = TIFFStripSize(w);
         ASSERT_GT(stripBytes, 0);
         std::vector<uint8_t> data(static_cast<size_t>(stripBytes), 0x5A);
-        EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, data.data(), stripBytes),
-                  static_cast<tmsize_t>(-1));
-        ASSERT_FALSE(capture.errors().empty());
-        EXPECT_TRUE(isDiag(capture.errors()[0], "GetLercDataType",
-                           {"Unsupported combination"}));
+        for (uint32_t s = 0; s < 2; s++)
+        {
+            EXPECT_EQ(TIFFWriteEncodedStrip(w, s, data.data(), stripBytes),
+                      static_cast<tmsize_t>(-1));
+            ASSERT_EQ(capture.errors().size(), s + 1u);
+            EXPECT_TRUE(isDiag(capture.errors()[s], "LERCSetupEncode",
+                               {"LERC does not support", c.expected}));
+        }
         TIFFClose(w);
     }
+}
+
+TEST_F(Lerc, UnsupportedSampleTypeIsRejectedOnRead)
+{
+    const uint8_t garbage[16] = {0};
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t data = raw.addData(garbage, sizeof(garbage));
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {4}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {16}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_LERC}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {sizeof(garbage)}),
+        raw.entryShort(TIFFTAG_SAMPLEFORMAT, {SAMPLEFORMAT_IEEEFP}),
+    });
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    uint16_t out[4];
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out, sizeof(out)),
+              static_cast<tmsize_t>(-1));
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(isDiag(capture.errors()[0], "LERCSetupDecode",
+                       {"LERC does not support",
+                        "SampleFormat=IEEEFP with BitsPerSample=16"}));
+    TIFFClose(r);
 }
 
 TEST_F(Lerc, FloatMaxZErrorBoundsTheErrorAndQuantizes)

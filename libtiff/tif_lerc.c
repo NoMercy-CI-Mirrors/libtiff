@@ -147,6 +147,7 @@ typedef struct
 #define LERCEncoderState(tif) GetLERCState(tif)
 
 static int LERCDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s);
+static int LERCCheckSampleType(TIFF *tif, const char *module);
 
 /**
  * @brief Accept LERC tag fixup without changes.
@@ -167,19 +168,27 @@ static int LERCFixupTags(TIFF *tif)
  * @brief Select LERC decode mode.
  * @ingroup libtiff_private_lerc
  *
- * Clears previous encode mode bits and marks decode initialisation without
- * freeing reusable staging/dependency objects. No allocation, pixel I/O,
- * diagnostics or ownership transfer.
+ * Rejects, with a diagnostic, a sample type LERC cannot store. Otherwise
+ * clears previous encode mode bits and marks decode initialisation without
+ * freeing reusable staging/dependency objects. No allocation, pixel I/O or
+ * ownership transfer.
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
- * @return One unconditionally.
+ * @return One when decoding is set up, zero on an unsupported sample
+ * type.
  */
 static int LERCSetupDecode(TIFF *tif)
 {
+    static const char module[] = "LERCSetupDecode";
     LERCState *sp = LERCDecoderState(tif);
 
     assert(sp != NULL);
+
+    if (!LERCCheckSampleType(tif, module))
+    {
+        return 0;
+    }
 
     /* if we were last encoding, terminate this mode */
     if (sp->state & LSTATE_INIT_ENCODE)
@@ -196,18 +205,17 @@ static int LERCSetupDecode(TIFF *tif)
  * @ingroup libtiff_private_lerc
  *
  * Recognises signed/unsigned 8/16/32-bit integers and IEEE 32/64-bit
- * floats. Diagnoses unsupported combinations; no allocation, I/O, state
- * mutation or ownership transfer.
+ * floats. No diagnostics (LERCCheckSampleType() reports an unsupported
+ * combination), allocation, I/O, state mutation or ownership transfer.
  *
  * @param[in] tif Non-NULL live LERC handle; only its SampleFormat and
- * BitsPerSample are read (and it is passed to the error handler).
+ * BitsPerSample are read.
  * @return LERC data type code zero through seven, or minus one on
  * unsupported input.
  */
 static int GetLercDataType(TIFF *tif)
 {
     TIFFDirectory *td = &tif->tif_dir;
-    static const char module[] = "GetLercDataType";
 
     if (td->td_sampleformat == SAMPLEFORMAT_INT && td->td_bitspersample == 8)
     {
@@ -251,10 +259,49 @@ static int GetLercDataType(TIFF *tif)
         return 7;
     }
 
-    TIFFErrorExtR(
-        tif, module,
-        "Unsupported combination of SampleFormat and td_bitspersample");
     return -1;
+}
+
+/**
+ * @brief Check that LERC can store the directory's sample type.
+ * @ingroup libtiff_private_lerc
+ *
+ * Diagnoses an unsupported SampleFormat and BitsPerSample combination,
+ * naming both. No allocation, I/O, state mutation or ownership transfer.
+ *
+ * @param[in] tif Non-NULL live LERC handle; only its SampleFormat and
+ * BitsPerSample are read (and it is passed to the error handler).
+ * @param[in] module Borrowed diagnostic context string, used synchronously.
+ * @return One when the sample type is supported, zero otherwise.
+ */
+static int LERCCheckSampleType(TIFF *tif, const char *module)
+{
+    static const char *const format_names[] = {
+        NULL, "UINT", "INT", "IEEEFP", "VOID", "COMPLEXINT", "COMPLEXIEEEFP"};
+    const TIFFDirectory *td = &tif->tif_dir;
+
+    if (GetLercDataType(tif) >= 0)
+    {
+        return 1;
+    }
+    if (td->td_sampleformat >= 1 &&
+        td->td_sampleformat < TIFFArrayCount(format_names))
+    {
+        TIFFErrorExtR(tif, module,
+                      "LERC does not support SampleFormat=%s with "
+                      "BitsPerSample=%u",
+                      format_names[td->td_sampleformat],
+                      (unsigned)td->td_bitspersample);
+    }
+    else
+    {
+        TIFFErrorExtR(tif, module,
+                      "LERC does not support SampleFormat=%u with "
+                      "BitsPerSample=%u",
+                      (unsigned)td->td_sampleformat,
+                      (unsigned)td->td_bitspersample);
+    }
+    return 0;
 }
 
 /**
@@ -518,14 +565,18 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     assert(sp != NULL);
     if (sp->state != LSTATE_INIT_DECODE)
     {
-        tif->tif_setupdecode(tif);
+        if (!tif->tif_setupdecode(tif))
+        {
+            return 0;
+        }
     }
 
-    lerc_data_type = GetLercDataType(tif);
-    if (lerc_data_type < 0)
+    /* Normally checked by the setup; the directory may have changed. */
+    if (!LERCCheckSampleType(tif, module))
     {
         return 0;
     }
+    lerc_data_type = GetLercDataType(tif);
 
     if (!SetupBuffers(tif, sp, module))
     {
@@ -1160,16 +1211,18 @@ static int LERCNeedsSeveralValuesPerPixel(TIFF *tif)
  * @brief Select LERC encode mode.
  * @ingroup libtiff_private_lerc
  *
- * Rejects, with a diagnostic, a LercParameters version or additional
- * compression that the encoder cannot write, or version 2 or 3 for an
- * image whose blobs always have several values per pixel. The tags cannot
- * change while writing, so this is checked once per directory. Otherwise clears
- * previous decode mode bits and marks encoding without freeing reusable
- * buffers. No allocation, payload I/O or ownership transfer.
+ * Rejects, with a diagnostic, a sample type LERC cannot store, a
+ * LercParameters version or additional compression that the encoder cannot
+ * write, or version 2 or 3 for an image whose blobs always have several
+ * values per pixel. The tags cannot change while writing, so this is
+ * checked once per directory. Otherwise clears previous decode mode bits
+ * and marks encoding without freeing reusable buffers. No allocation,
+ * payload I/O or ownership transfer.
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
- * @return One when encoding is set up, zero on unsupported LercParameters.
+ * @return One when encoding is set up, zero on an unsupported sample type
+ * or LercParameters.
  */
 static int LERCSetupEncode(TIFF *tif)
 {
@@ -1177,6 +1230,11 @@ static int LERCSetupEncode(TIFF *tif)
     LERCState *sp = LERCEncoderState(tif);
 
     assert(sp != NULL);
+
+    if (!LERCCheckSampleType(tif, module))
+    {
+        return 0;
+    }
 
     /* LercParameters read from a file, or set through the API, are kept
      * with only a warning; they cannot be used for writing. */
@@ -1248,17 +1306,19 @@ static int LERCPreEncode(TIFF *tif, uint16_t s)
 {
     static const char module[] = "LERCPreEncode";
     LERCState *sp = LERCEncoderState(tif);
-    int lerc_data_type;
 
     (void)s;
     assert(sp != NULL);
     if (sp->state != LSTATE_INIT_ENCODE)
     {
-        tif->tif_setupencode(tif);
+        if (!tif->tif_setupencode(tif))
+        {
+            return 0;
+        }
     }
 
-    lerc_data_type = GetLercDataType(tif);
-    if (lerc_data_type < 0)
+    /* Normally checked by the setup; the directory may have changed. */
+    if (!LERCCheckSampleType(tif, module))
     {
         return 0;
     }
