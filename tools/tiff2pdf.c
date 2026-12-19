@@ -341,6 +341,7 @@ static unsigned char *t2p_read_tile_ycbcr_to_rgb(T2P *, TIFF *, ttile_t);
 static int t2p_process_jpeg_strip(unsigned char *, tsize_t *, unsigned char *,
                                   tsize_t, tsize_t *, tstrip_t, tstrip_t,
                                   uint32_t);
+static int t2p_jpeg_subsampling_ok(uint16_t, uint16_t);
 static int t2p_ycbcr_raw_reencodable(T2P *, TIFF *);
 #endif
 static int t2p_tile_collapse_left(tdata_t, tsize_t, uint32_t, uint32_t,
@@ -1563,6 +1564,23 @@ static int t2p_cmp_t2p_page(const void *e1, const void *e2)
 
 #ifdef JPEG_SUPPORT
 /*
+ * This function tells whether @hor and @ver are YCbCrSubsampling values
+ * that the JPEG output can keep: each 1, 2 or 4, as TIFF allows, and at
+ * most 10 blocks per MCU, as libjpeg allows in one interleaved scan (so
+ * not 4x4).  The factors are checked before they are multiplied, so the
+ * product cannot overflow.  Returns 1 if so, else 0.
+ */
+static int t2p_jpeg_subsampling_ok(uint16_t hor, uint16_t ver)
+{
+    if ((hor != 1 && hor != 2 && hor != 4) ||
+        (ver != 1 && ver != 2 && ver != 4))
+    {
+        return 0;
+    }
+    return hor * ver + 2 <= 10;
+}
+
+/*
  * This function tells whether -j can re-encode the contiguous YCbCr image
  * @input from its raw samples, which libjpeg takes as they are in
  * JPEGCOLORMODE_RAW, with the same result as re-encoding its RGB
@@ -1602,8 +1620,7 @@ static int t2p_ycbcr_raw_reencodable(T2P *t2p, TIFF *input)
         return 0;
     }
     TIFFGetFieldDefaulted(input, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver);
-    if ((hor != 1 && hor != 2 && hor != 4) ||
-        (ver != 1 && ver != 2 && ver != 4) || hor * ver + 2 > 10)
+    if (!t2p_jpeg_subsampling_ok(hor, ver))
     {
         return 0;
     }
@@ -3382,22 +3399,25 @@ dataready:
             {
                 /* Keep the chroma resolution of YCbCr input re-encoded
                  * from RGB, which would be subsampled 2x2 by default, where
-                 * libjpeg allows it: at most 10 blocks per MCU, so not
-                 * 4x4. */
+                 * TIFF and libjpeg allow it. */
                 uint16_t hor = 0, ver = 0;
                 if (TIFFGetField(input, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver) !=
                         0 &&
-                    hor != 0 && ver != 0 && hor * ver + 2 <= 10)
+                    t2p_jpeg_subsampling_ok(hor, ver))
                 {
                     TIFFSetField(output, TIFFTAG_YCBCRSUBSAMPLING, hor, ver);
                 }
             }
             if (t2p->tiff_photometric == PHOTOMETRIC_YCBCR)
             {
+                /* YCbCr re-encoded from its samples, which
+                 * t2p_ycbcr_raw_reencodable() allows.  Separate-plane
+                 * YCbCr also comes here, with a subsampling that libtiff
+                 * does not check, so check it again. */
                 uint16_t hor = 0, ver = 0;
                 if (TIFFGetField(input, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver) !=
                         0 &&
-                    hor != 0 && ver != 0)
+                    t2p_jpeg_subsampling_ok(hor, ver))
                 {
                     TIFFSetField(output, TIFFTAG_YCBCRSUBSAMPLING, hor, ver);
                 }
@@ -4129,22 +4149,25 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
             {
                 /* Keep the chroma resolution of YCbCr input re-encoded
                  * from RGB, which would be subsampled 2x2 by default, where
-                 * libjpeg allows it: at most 10 blocks per MCU, so not
-                 * 4x4. */
+                 * TIFF and libjpeg allow it. */
                 uint16_t hor = 0, ver = 0;
                 if (TIFFGetField(input, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver) !=
                         0 &&
-                    hor != 0 && ver != 0 && hor * ver + 2 <= 10)
+                    t2p_jpeg_subsampling_ok(hor, ver))
                 {
                     TIFFSetField(output, TIFFTAG_YCBCRSUBSAMPLING, hor, ver);
                 }
             }
             if (t2p->tiff_photometric == PHOTOMETRIC_YCBCR)
             {
+                /* YCbCr re-encoded from its samples, which
+                 * t2p_ycbcr_raw_reencodable() allows.  Separate-plane
+                 * YCbCr also comes here, with a subsampling that libtiff
+                 * does not check, so check it again. */
                 uint16_t hor = 0, ver = 0;
                 if (TIFFGetField(input, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver) !=
                         0 &&
-                    hor != 0 && ver != 0)
+                    t2p_jpeg_subsampling_ok(hor, ver))
                 {
                     TIFFSetField(output, TIFFTAG_YCBCRSUBSAMPLING, hor, ver);
                 }

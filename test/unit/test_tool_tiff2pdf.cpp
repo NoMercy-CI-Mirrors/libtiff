@@ -35,6 +35,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -2115,6 +2116,57 @@ INSTANTIATE_TEST_SUITE_P(Images, Tiff2PdfYcbcrJpegSubsampling,
                          [](const testing::TestParamInfo<PackedYcbcr> &info)
                          { return std::string(info.param.name); });
 
+class Tiff2PdfYcbcrJpegConvertedSubsampling
+    : public testing::TestWithParam<PackedYcbcr>
+{
+};
+
+/* The same for an image converted to RGB, here for its ReferenceBlackWhite:
+ * libjpeg subsamples the RGB with the factors of the source, not its
+ * default of 2x2, in strips and in tiles. */
+TEST_P(Tiff2PdfYcbcrJpegConvertedSubsampling, SourceSubsamplingIsKept)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    const PackedYcbcr &image = GetParam();
+    tifftest::ScratchFiles scratch;
+    const std::string prefix =
+        std::string("tool_tiff2pdf_ycbcr_conv_sub_") + image.name;
+    const std::string in = scratch.add(prefix + ".tiff");
+    const std::string out = scratch.add(prefix + ".pdf");
+    ASSERT_TRUE(writePackedYcbcr(in, image, YcbcrPattern::Smooth, true));
+    const ToolResult result = runTool("tiff2pdf", {"-j", "-o", out, in});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+
+    const std::string pdf = slurpFile(out);
+    /* the stream holds the YCbCr libjpeg made from the RGB */
+    EXPECT_TRUE(tifftest::contains(pdf, "/ColorTransform 1"));
+    const std::vector<std::string> streams = imageStreams(pdf);
+    ASSERT_EQ(streams.size(), image.tile != 0 ? 4u : 1u);
+    for (size_t t = 0; t < streams.size(); t++)
+    {
+        StripLayout layout;
+        ASSERT_TRUE(readJpegFrame(
+            reinterpret_cast<const unsigned char *>(streams[t].data()),
+            streams[t].size(), layout))
+            << "image stream " << t;
+        EXPECT_EQ(layout.subsampling[0], image.hs) << "image stream " << t;
+        EXPECT_EQ(layout.subsampling[1], image.vs) << "image stream " << t;
+    }
+}
+
+constexpr PackedYcbcr kConvertedSubsampledYcbcrImages[] = {
+    {"Lzw11", 25, 21, 0, 1, 1, COMPRESSION_LZW},
+    {"Lzw21", 25, 21, 0, 2, 1, COMPRESSION_LZW},
+    {"LzwTiled11", 25, 21, 16, 1, 1, COMPRESSION_LZW},
+    {"LzwTiled21", 25, 21, 16, 2, 1, COMPRESSION_LZW},
+};
+
+INSTANTIATE_TEST_SUITE_P(Images, Tiff2PdfYcbcrJpegConvertedSubsampling,
+                         testing::ValuesIn(kConvertedSubsampledYcbcrImages),
+                         [](const testing::TestParamInfo<PackedYcbcr> &info)
+                         { return std::string(info.param.name); });
+
 /* libjpeg takes at most 10 blocks per MCU, so 4x4 subsampling (16 luma
  * blocks) cannot be kept: such an image is re-encoded with the default
  * subsampling instead of failing with "Sampling factors too large for
@@ -2273,8 +2325,9 @@ INSTANTIATE_TEST_SUITE_P(Images, Tiff2PdfYcbcrJpegSaturated,
  * is for contiguous data, must not take them, with or without -j.  It did,
  * and failed with "Can't crop tile" when the subsampling does not divide
  * the tile, here 3x1 in 16x16 tiles, which tiff2pdf converted before.
- * tiff2pdf does not convert separate-plane YCbCr correctly in any mode; the
- * test checks only that its edge tiles take the crop they took before. */
+ * tiff2pdf does not convert separate-plane YCbCr correctly in any mode
+ * (#1232); the test checks only that its edge tiles take the crop they took
+ * before. */
 TEST(Tiff2PdfYcbcrSeparate, EdgeTilesAreNotCroppedAsPackedBlocks)
 {
     tifftest::ScratchFiles scratch;
@@ -2319,6 +2372,139 @@ TEST(Tiff2PdfYcbcrSeparate, EdgeTilesAreNotCroppedAsPackedBlocks)
         check({"-j", "-o", out, in});
     }
 }
+
+/* The sampling factors of every component in the SOF marker of the
+ * baseline JPEG stream @p jpeg, as {horizontal, vertical} pairs. */
+testing::AssertionResult
+jpegSamplingFactors(const std::string &jpeg,
+                    std::vector<std::pair<int, int>> &factors)
+{
+    const auto *d = reinterpret_cast<const unsigned char *>(jpeg.data());
+    const size_t len = jpeg.size();
+    for (size_t i = 2; i + 9 < len;)
+    {
+        if (d[i] != 0xff || d[i + 1] == 0xda)
+        {
+            break;
+        }
+        const size_t seglen = (static_cast<size_t>(d[i + 2]) << 8) | d[i + 3];
+        if (d[i + 1] == 0xc0 || d[i + 1] == 0xc1)
+        {
+            const size_t ncomp = d[i + 9];
+            if (seglen != 8 + 3 * ncomp || i + 2 + seglen > len)
+            {
+                return testing::AssertionFailure() << "malformed SOF marker";
+            }
+            factors.clear();
+            for (size_t c = 0; c < ncomp; c++)
+            {
+                const unsigned char hv = d[i + 11 + 3 * c];
+                factors.emplace_back(hv >> 4, hv & 0x0f);
+            }
+            return testing::AssertionSuccess();
+        }
+        i += 2 + seglen;
+    }
+    return testing::AssertionFailure() << "no baseline SOF marker";
+}
+
+class Tiff2PdfYcbcrSubsamplingTag : public testing::TestWithParam<bool>
+{
+};
+
+/* YCbCrSubsampling values other than 1, 2 and 4, which TIFF does not
+ * allow, are not passed to the JPEG encoder (the review of !1205).  libtiff
+ * refuses to open contiguous YCbCr with such values, but not separate-plane
+ * YCbCr, which tiff2pdf -j re-encodes from its samples, and whose
+ * subsampling it copied to the output unchecked.  That did not change the
+ * output, since only the first plane is encoded, as one component:
+ * tiff2pdf does not convert separate-plane YCbCr correctly (#1232, see
+ * Tiff2PdfYcbcrSeparate above), and this test does not pin that.  So the
+ * test passes without the check too: it pins that the conversion succeeds
+ * and that every component is sampled as TIFF and libjpeg allow, and,
+ * under UBSan, that the factors are checked before they are multiplied,
+ * since 65535 squared overflows int. */
+TEST_P(Tiff2PdfYcbcrSubsamplingTag, InvalidValuesConvert)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    const bool tiled = GetParam();
+    tifftest::ScratchFiles scratch;
+    const std::string prefix = std::string("tool_tiff2pdf_ycbcr_sub_tag_") +
+                               (tiled ? "tiled" : "strip");
+    const std::string in = scratch.add(prefix + ".tiff");
+    const std::string out = scratch.add(prefix + ".pdf");
+    const uint16_t kInvalid[][2] = {{3, 2}, {8, 1}, {1, 3}, {65535, 65535}};
+    for (const auto &sub : kInvalid)
+    {
+        SCOPED_TRACE(testing::Message()
+                     << "YCbCrSubsampling " << sub[0] << "," << sub[1]);
+        {
+            TIFF *tif = TIFFOpen(in.c_str(), "w");
+            ASSERT_NE(tif, nullptr);
+            TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 32);
+            TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 32);
+            TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+            TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+            TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
+            TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_SEPARATE);
+            TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, sub[0], sub[1]);
+            TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+            if (tiled)
+            {
+                TIFFSetField(tif, TIFFTAG_TILEWIDTH, 16);
+                TIFFSetField(tif, TIFFTAG_TILELENGTH, 16);
+            }
+            else
+            {
+                TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 32);
+            }
+            const tmsize_t size =
+                tiled ? TIFFTileSize(tif) : TIFFStripSize(tif);
+            ASSERT_GT(size, 0);
+            std::vector<unsigned char> samples(static_cast<size_t>(size), 128);
+            const uint32_t count =
+                tiled ? TIFFNumberOfTiles(tif) : TIFFNumberOfStrips(tif);
+            bool written = true;
+            for (uint32_t s = 0; s < count; s++)
+            {
+                written =
+                    written &&
+                    (tiled ? TIFFWriteEncodedTile(tif, s, samples.data(), size)
+                           : TIFFWriteEncodedStrip(tif, s, samples.data(),
+                                                   size)) == size;
+            }
+            TIFFClose(tif);
+            ASSERT_TRUE(written);
+        }
+        const ToolResult result = runTool("tiff2pdf", {"-j", "-o", out, in});
+        EXPECT_FALSE(result.signalled) << result.errors;
+        ASSERT_EQ(result.exitCode, 0) << result.errors;
+        const std::vector<std::string> streams = imageStreams(slurpFile(out));
+        ASSERT_EQ(streams.size(), tiled ? 4u : 1u);
+        for (size_t t = 0; t < streams.size(); t++)
+        {
+            std::vector<std::pair<int, int>> factors;
+            ASSERT_TRUE(jpegSamplingFactors(streams[t], factors))
+                << "image stream " << t;
+            int blocks = 0;
+            for (const auto &[h, v] : factors)
+            {
+                EXPECT_TRUE(h == 1 || h == 2 || h == 4)
+                    << "image stream " << t << ": horizontal factor " << h;
+                EXPECT_TRUE(v == 1 || v == 2 || v == 4)
+                    << "image stream " << t << ": vertical factor " << v;
+                blocks += h * v;
+            }
+            EXPECT_LE(blocks, 10) << "image stream " << t;
+        }
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Layouts, Tiff2PdfYcbcrSubsamplingTag, testing::Bool(),
+                         [](const testing::TestParamInfo<bool> &info)
+                         {
+                             return std::string(info.param ? "Tiled" : "Strip");
+                         });
 
 /* DCTDecode assumes the JFIF coefficients, so an image with others is
  * converted to RGB, whatever its layout. */
