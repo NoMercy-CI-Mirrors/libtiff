@@ -11,10 +11,12 @@
  * order.  Every error exits 1 without writing any of the changes.
  */
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -86,25 +88,146 @@ int shortField(const std::string &path, ttag_t tag)
     return value;
 }
 
+/* The double value of @p tag in the first directory, or NaN. */
+double doubleField(const std::string &path, ttag_t tag)
+{
+    double value = std::numeric_limits<double>::quiet_NaN();
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return value;
+    }
+    double v = 0.0;
+    if (TIFFGetField(tif, tag, &v) == 1)
+    {
+        value = v;
+    }
+    TIFFClose(tif);
+    return value;
+}
+
+/* The bytes of a TIFF_VARIABLE2 field with a 32-bit count, or "<none>". */
+std::string bytesField32(const std::string &path, ttag_t tag)
+{
+    std::string value = "<none>";
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return "<cannot open>";
+    }
+    uint32_t count = 0;
+    const uint8_t *data = nullptr;
+    if (TIFFGetField(tif, tag, &count, &data) == 1 && data != nullptr)
+    {
+        value.assign(reinterpret_cast<const char *>(data), count);
+    }
+    TIFFClose(tif);
+    return value;
+}
+
+/* The bytes of AsShotICCProfile (50831), or "<none>". */
+std::string asShotProfile(const std::string &path)
+{
+    std::string value = "<none>";
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return "<cannot open>";
+    }
+    uint16_t count = 0;
+    const uint8_t *data = nullptr;
+    if (TIFFGetField(tif, TIFFTAG_ASSHOTICCPROFILE, &count, &data) == 1 &&
+        data != nullptr)
+    {
+        value.assign(reinterpret_cast<const char *>(data), count);
+    }
+    TIFFClose(tif);
+    return value;
+}
+
+/* Curve @p index (0 to 2) of the TransferFunction or ColorMap @p tag in the
+ * first directory, with 2**BitsPerSample values, or empty if it is not set. */
+std::vector<uint16_t> curve(const std::string &path, ttag_t tag, int index)
+{
+    std::vector<uint16_t> values;
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return values;
+    }
+    uint16_t bps = 0;
+    const uint16_t *curves[3] = {nullptr, nullptr, nullptr};
+    if (TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bps) == 1 &&
+        bps <= 16 &&
+        TIFFGetField(tif, tag, &curves[0], &curves[1], &curves[2]) == 1 &&
+        curves[index] != nullptr)
+    {
+        values.assign(curves[index], curves[index] + (size_t{1} << bps));
+    }
+    TIFFClose(tif);
+    return values;
+}
+
+/* The values i * @p step (modulo 65536) for i in [@p first, @p last). */
+std::vector<uint16_t> ramp(unsigned first, unsigned last, unsigned step)
+{
+    std::vector<uint16_t> values;
+    for (unsigned i = first; i < last; i++)
+    {
+        values.push_back(static_cast<uint16_t>(i * step % 65536U));
+    }
+    return values;
+}
+
+/* The arguments that set @p tag to @p count values ramp(0, count, step),
+ * without the file name. */
+std::vector<std::string> curveArgs(const char *tag, unsigned count,
+                                   unsigned step)
+{
+    std::vector<std::string> args = {"-s", tag, std::to_string(count)};
+    for (const uint16_t value : ramp(0, count, step))
+    {
+        args.push_back(std::to_string(value));
+    }
+    return args;
+}
+
+/* Run tiffset with @p args followed by the file @p path. */
+ToolResult runOnFile(std::vector<std::string> args, const std::string &path)
+{
+    args.push_back(path);
+    return runTool("tiffset", args);
+}
+
 class TiffSet : public ::testing::Test
 {
   protected:
     void SetUp() override
     {
+        copy_ = copyImage(kSource);
+        ASSERT_FALSE(HasFailure());
+    }
+
+    /* A scratch copy of the distributed image @p source, for tiffset to
+     * modify. */
+    std::string copyImage(const char *source)
+    {
         const std::string name =
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
-        copy_ = scratch_.add("tool_tiffset_" + name + ".tif");
+        const std::string path =
+            scratch_.add("tool_tiffset_" + name + "_" + source);
         std::error_code ec;
-        ASSERT_TRUE(std::filesystem::copy_file(imagePath(kSource), copy_, ec))
+        EXPECT_TRUE(std::filesystem::copy_file(imagePath(source), path, ec))
             << ec.message();
         /* copy_file() keeps the source's permissions, and the distributed
          * images are read-only in some trees (make distcheck), but tiffset
          * opens the file for update. */
-        std::filesystem::permissions(copy_,
+        std::filesystem::permissions(path,
                                      std::filesystem::perms::owner_read |
                                          std::filesystem::perms::owner_write,
                                      std::filesystem::perm_options::add, ec);
-        ASSERT_FALSE(ec) << ec.message();
+        EXPECT_FALSE(ec) << ec.message();
+        return path;
     }
 
     ScratchFiles scratch_;
@@ -369,6 +492,159 @@ TEST_F(TiffSet, SetMinAndMaxSampleValue)
     EXPECT_EQ(shortField(copy_, TIFFTAG_MAXSAMPLEVALUE), 200);
 }
 
+/* SMinSampleValue and SMaxSampleValue take one double for all samples; the
+ * value was ignored and 0 written (#879, #1150). */
+TEST_F(TiffSet, SetSMinAndSMaxSampleValue)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "SMinSampleValue", "1", "10", "-s",
+                            "SMaxSampleValue", "1", "200", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_DOUBLE_EQ(doubleField(copy_, TIFFTAG_SMINSAMPLEVALUE), 10.0);
+    EXPECT_DOUBLE_EQ(doubleField(copy_, TIFFTAG_SMAXSAMPLEVALUE), 200.0);
+}
+
+TEST_F(TiffSet, SetSMaxSampleValueByNumber16Bit)
+{
+    const std::string file = copyImage("minisblack-1c-16b.tiff");
+    const ToolResult result =
+        runTool("tiffset", {"-s", "341", "1", "4095", file});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_DOUBLE_EQ(doubleField(file, TIFFTAG_SMAXSAMPLEVALUE), 4095.0);
+}
+
+TEST_F(TiffSet, SetSMaxSampleValueWithAValuePerSample)
+{
+    ToolResult result =
+        runTool("tiffset", {"-s", "SMaxSampleValue", "1", "7", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_DOUBLE_EQ(doubleField(copy_, TIFFTAG_SMAXSAMPLEVALUE), 7.0);
+
+    const std::string rgb = copyImage("rgb-3c-8b.tiff");
+    result =
+        runTool("tiffset", {"-s", "SMaxSampleValue", "3", "7", "7", "7", rgb});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_DOUBLE_EQ(doubleField(rgb, TIFFTAG_SMAXSAMPLEVALUE), 7.0);
+}
+
+TEST_F(TiffSet, SetSMaxSampleValueRejectsDifferentValuesPerSample)
+{
+    const std::string rgb = copyImage("rgb-3c-8b.tiff");
+    EXPECT_TRUE(failsWith(
+        runTool("tiffset", {"-s", "SMaxSampleValue", "3", "1", "2", "3", rgb}),
+        1, "takes one value, the same for every sample"));
+    EXPECT_TRUE(std::isnan(doubleField(rgb, TIFFTAG_SMAXSAMPLEVALUE)));
+}
+
+TEST_F(TiffSet, SetSMaxSampleValueInvalidValueFails)
+{
+    EXPECT_TRUE(failsWith(
+        runTool("tiffset", {"-s", "SMaxSampleValue", "1", "abc", copy_}), 1,
+        "Invalid value"));
+    EXPECT_TRUE(std::isnan(doubleField(copy_, TIFFTAG_SMAXSAMPLEVALUE)));
+}
+
+/* tiffset does not check the range itself: libtiff limits the value to the
+ * range of the sample type when it writes the tag. */
+TEST_F(TiffSet, SetSMaxSampleValueClampedToSampleType)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "SMaxSampleValue", "1", "300", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_DOUBLE_EQ(doubleField(copy_, TIFFTAG_SMAXSAMPLEVALUE), 255.0);
+}
+
+/* Write a one-pixel image of 64-bit integer samples to path. */
+static void writeWideImage(const std::string &path, uint16_t format,
+                           uint64_t pixel = 0)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 64), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, format), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+              1);
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, &pixel, sizeof(pixel)),
+              static_cast<tmsize_t>(sizeof(pixel)));
+    TIFFClose(tif);
+}
+
+/* Values for integer samples wider than 32 bits are kept, as libtiff writes
+ * them as DOUBLE; they were clamped to the 32-bit range (#1216). */
+TEST_F(TiffSet, SetSampleValueRangeFor64BitSamplesIsKept)
+{
+    for (const uint16_t format : {SAMPLEFORMAT_UINT, SAMPLEFORMAT_INT})
+    {
+        SCOPED_TRACE(format);
+        const std::string wide = scratch_.add("tool_tiffset_64bit_" +
+                                              std::to_string(format) + ".tif");
+        ASSERT_NO_FATAL_FAILURE(writeWideImage(wide, format));
+        const char *min =
+            format == SAMPLEFORMAT_INT ? "-5000000000" : "4294967296";
+        const ToolResult result =
+            runTool("tiffset", {"-s", "SMinSampleValue", "1", min, "-s",
+                                "SMaxSampleValue", "1", "5000000000", wide});
+        ASSERT_EQ(result.exitCode, 0) << result.errors;
+        EXPECT_EQ(doubleField(wide, TIFFTAG_SMINSAMPLEVALUE),
+                  format == SAMPLEFORMAT_INT ? -5000000000.0 : 4294967296.0);
+        EXPECT_EQ(doubleField(wide, TIFFTAG_SMAXSAMPLEVALUE), 5000000000.0);
+    }
+}
+
+/* Values outside the range of 64-bit samples are still limited to it: to 0
+ * and 2^64, the double that UINT64_MAX rounds to. */
+TEST_F(TiffSet, SetSampleValueRangeFor64BitSamplesIsClamped)
+{
+    const std::string wide = scratch_.add("tool_tiffset_64bit_clamp.tif");
+    ASSERT_NO_FATAL_FAILURE(writeWideImage(wide, SAMPLEFORMAT_UINT));
+    const ToolResult result =
+        runTool("tiffset", {"-s", "SMinSampleValue", "1", "-1", "-s",
+                            "SMaxSampleValue", "1", "1e30", wide});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(doubleField(wide, TIFFTAG_SMINSAMPLEVALUE), 0.0);
+    EXPECT_EQ(doubleField(wide, TIFFTAG_SMAXSAMPLEVALUE),
+              18446744073709551616.0);
+}
+
+/* For a pixel of UINT64_MAX, both the value and the next integer become 2^64
+ * as doubles, and SMaxSampleValue stays at or above the pixel: no double lies
+ * between them. */
+TEST_F(TiffSet, SetSMaxSampleValueAtUInt64MaxBoundsPixel)
+{
+    const std::string wide = scratch_.add("tool_tiffset_64bit_max.tif");
+    for (const char *value : {"18446744073709551615", "18446744073709551616"})
+    {
+        SCOPED_TRACE(value);
+        ASSERT_NO_FATAL_FAILURE(writeWideImage(
+            wide, SAMPLEFORMAT_UINT, std::numeric_limits<uint64_t>::max()));
+        const ToolResult result =
+            runTool("tiffset", {"-s", "SMaxSampleValue", "1", value, wide});
+        ASSERT_EQ(result.exitCode, 0) << result.errors;
+        const double max = doubleField(wide, TIFFTAG_SMAXSAMPLEVALUE);
+        EXPECT_EQ(max, 18446744073709551616.0);
+        EXPECT_GE(max,
+                  static_cast<double>(std::numeric_limits<uint64_t>::max()));
+    }
+}
+
+/* The file name, which is always the last argument, is not a tag value. */
+TEST_F(TiffSet, SetValuesMustNotConsumeFileName)
+{
+    EXPECT_TRUE(failsWith(
+        runTool("tiffset", {"-s", "SMaxSampleValue", "2", "7", copy_}), 1,
+        "Number of tag values is not enough"));
+    EXPECT_TRUE(
+        failsWith(runTool("tiffset", {"-s", "SampleFormat", "2", "2", copy_}),
+                  1, "Number of tag values is not enough"));
+    EXPECT_EQ(shortField(copy_, TIFFTAG_SAMPLEFORMAT), SAMPLEFORMAT_UINT);
+}
+
 /* The options can be repeated: each -s consumes exactly its own values. */
 TEST_F(TiffSet, SetSingleValueTagThenAnother)
 {
@@ -448,4 +724,297 @@ TEST_F(TiffSet, InvalidCountFails)
     EXPECT_TRUE(
         failsWith(runTool("tiffset", {"-s", "SampleFormat", "1x", "1", copy_}),
                   1, "Invalid count"));
+}
+
+/* ------------------------- TransferFunction, ColorMap -------------------- */
+
+/* TransferFunction and ColorMap take 2**BitsPerSample values per curve,
+ * passed to libtiff as one or three curves; a lone array pointer was read
+ * as three curves of the full length (#1150). */
+TEST_F(TiffSet, SetTransferFunctionGray)
+{
+    const ToolResult result =
+        runOnFile(curveArgs("TransferFunction", 256, 3), copy_);
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_EQ(curve(copy_, TIFFTAG_TRANSFERFUNCTION, 0), ramp(0, 256, 3));
+}
+
+TEST_F(TiffSet, SetTransferFunctionRgbThreeCurves)
+{
+    const std::string rgb = copyImage("rgb-3c-8b.tiff");
+    const ToolResult result =
+        runOnFile(curveArgs("TransferFunction", 768, 1), rgb);
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_EQ(curve(rgb, TIFFTAG_TRANSFERFUNCTION, 0), ramp(0, 256, 1));
+    EXPECT_EQ(curve(rgb, TIFFTAG_TRANSFERFUNCTION, 1), ramp(256, 512, 1));
+    EXPECT_EQ(curve(rgb, TIFFTAG_TRANSFERFUNCTION, 2), ramp(512, 768, 1));
+}
+
+/* One curve given for a colour image applies to every channel, as libtiff
+ * reads a file with one curve. */
+TEST_F(TiffSet, SetTransferFunctionRgbOneCurveForAll)
+{
+    const std::string rgb = copyImage("rgb-3c-8b.tiff");
+    const ToolResult result =
+        runOnFile(curveArgs("TransferFunction", 256, 2), rgb);
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    for (int i = 0; i < 3; i++)
+    {
+        EXPECT_EQ(curve(rgb, TIFFTAG_TRANSFERFUNCTION, i), ramp(0, 256, 2))
+            << "curve " << i;
+    }
+}
+
+/* Extra samples have no curve: grey with alpha takes one. */
+TEST_F(TiffSet, SetTransferFunctionGrayAlphaOneCurve)
+{
+    const std::string gray = copyImage("minisblack-2c-8b-alpha.tiff");
+    const ToolResult result =
+        runOnFile(curveArgs("TransferFunction", 256, 1), gray);
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(curve(gray, TIFFTAG_TRANSFERFUNCTION, 0), ramp(0, 256, 1));
+    EXPECT_TRUE(
+        failsWith(runOnFile(curveArgs("TransferFunction", 768, 1), gray), 1,
+                  "Expected 256 values for TransferFunction tag, got 768"));
+}
+
+/* The #1150 reproducer, which read past the three values given. */
+TEST_F(TiffSet, SetTransferFunctionWrongCountFails)
+{
+    EXPECT_TRUE(failsWith(runTool("tiffset", {"-s", "TransferFunction", "3",
+                                              "0", "1", "2", copy_}),
+                          1, "Expected 256 values"));
+    EXPECT_TRUE(curve(copy_, TIFFTAG_TRANSFERFUNCTION, 0).empty());
+}
+
+TEST_F(TiffSet, SetTransferFunctionRgbWrongCountFails)
+{
+    const std::string rgb = copyImage("rgb-3c-8b.tiff");
+    EXPECT_TRUE(failsWith(runOnFile(curveArgs("TransferFunction", 512, 1), rgb),
+                          1, "Expected 768 or 256 values"));
+    EXPECT_TRUE(curve(rgb, TIFFTAG_TRANSFERFUNCTION, 0).empty());
+}
+
+/* No test passes 65536 values: the command line would be too long for
+ * Windows. */
+TEST_F(TiffSet, SetTransferFunction16BitWrongCountFails)
+{
+    const std::string gray16 = copyImage("minisblack-1c-16b.tiff");
+    EXPECT_TRUE(failsWith(runTool("tiffset", {"-s", "TransferFunction", "3",
+                                              "0", "1", "2", gray16}),
+                          1, "Expected 65536 values"));
+}
+
+/* libtiff cannot hold curves of 2**32 values. */
+TEST_F(TiffSet, SetCurveOver16BitsFails)
+{
+    const std::string wide = scratch_.add("tool_tiffset_32bit.tif");
+    {
+        TIFF *tif = TIFFOpen(wide.c_str(), "w");
+        ASSERT_NE(tif, nullptr);
+        uint32_t pixel = 0;
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 32), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(
+            TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK), 1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, &pixel, sizeof(pixel)),
+                  static_cast<tmsize_t>(sizeof(pixel)));
+        TIFFClose(tif);
+    }
+    EXPECT_TRUE(failsWith(
+        runTool("tiffset", {"-s", "TransferFunction", "1", "0", wide}), 1,
+        "TransferFunction needs BitsPerSample of 16 or less"));
+    EXPECT_TRUE(
+        failsWith(runTool("tiffset", {"-s", "ColorMap", "1", "0", wide}), 1,
+                  "ColorMap needs BitsPerSample of 16 or less"));
+}
+
+TEST_F(TiffSet, SetColorMap)
+{
+    const std::string palette = copyImage("palette-1c-8b.tiff");
+    const ToolResult result = runOnFile(curveArgs("ColorMap", 768, 5), palette);
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_EQ(curve(palette, TIFFTAG_COLORMAP, 0), ramp(0, 256, 5));
+    EXPECT_EQ(curve(palette, TIFFTAG_COLORMAP, 1), ramp(256, 512, 5));
+    EXPECT_EQ(curve(palette, TIFFTAG_COLORMAP, 2), ramp(512, 768, 5));
+}
+
+TEST_F(TiffSet, SetColorMapWrongCountFails)
+{
+    const std::string palette = copyImage("palette-1c-8b.tiff");
+    const std::vector<uint16_t> before = curve(palette, TIFFTAG_COLORMAP, 0);
+    ASSERT_EQ(before.size(), 256U);
+    EXPECT_TRUE(failsWith(
+        runTool("tiffset", {"-s", "ColorMap", "3", "0", "1", "2", palette}), 1,
+        "Expected 768 values for ColorMap tag, got 3"));
+    /* One curve is not enough for a colour map. */
+    EXPECT_TRUE(failsWith(runOnFile(curveArgs("ColorMap", 256, 1), palette), 1,
+                          "Expected 768 values for ColorMap tag, got 256"));
+    EXPECT_EQ(curve(palette, TIFFTAG_COLORMAP, 0), before);
+}
+
+TEST_F(TiffSet, SetCurveInvalidValueFails)
+{
+    std::vector<std::string> args = curveArgs("TransferFunction", 256, 1);
+    args[3 + 100] = "65536";
+    EXPECT_TRUE(failsWith(runOnFile(args, copy_), 1,
+                          "Invalid value 65536 for TransferFunction tag"));
+    args[3 + 100] = "x";
+    EXPECT_TRUE(failsWith(runOnFile(args, copy_), 1,
+                          "Invalid value x for TransferFunction tag"));
+    EXPECT_TRUE(curve(copy_, TIFFTAG_TRANSFERFUNCTION, 0).empty());
+}
+
+TEST_F(TiffSet, SetCurveInvalidCountFails)
+{
+    EXPECT_TRUE(failsWith(
+        runTool("tiffset", {"-s", "TransferFunction", "256x", "0", copy_}), 1,
+        "Invalid count 256x for TransferFunction tag"));
+    EXPECT_TRUE(
+        failsWith(runTool("tiffset", {"-s", "ColorMap", "196609", "0", copy_}),
+                  1, "Invalid count 196609 for ColorMap tag"));
+}
+
+/* The count is right, but the values stop before it: the file name is not
+ * one of them. */
+TEST_F(TiffSet, SetCurveTooFewValuesFails)
+{
+    std::vector<std::string> args = curveArgs("TransferFunction", 256, 1);
+    args.pop_back();
+    EXPECT_TRUE(failsWith(runOnFile(args, copy_), 1,
+                          "Number of tag values is not enough. Expected 256 "
+                          "values for TransferFunction tag, got 255"));
+    EXPECT_TRUE(curve(copy_, TIFFTAG_TRANSFERFUNCTION, 0).empty());
+}
+
+TEST_F(TiffSet, SetTransferFunctionThenAnother)
+{
+    std::vector<std::string> args = curveArgs("TransferFunction", 256, 1);
+    args.insert(args.end(), {"-s", "270", "after"});
+    const ToolResult result = runOnFile(args, copy_);
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(curve(copy_, TIFFTAG_TRANSFERFUNCTION, 0), ramp(0, 256, 1));
+    EXPECT_EQ(description(copy_), "after");
+}
+
+/* Other tags with a variable count and no count argument in TIFFSetField()
+ * have no calling convention tiffset knows: they were passed a lone array
+ * pointer, which libtiff may read as something else. */
+TEST_F(TiffSet, SetUnsupportedVariableCountTagFails)
+{
+    EXPECT_TRUE(failsWith(
+        runTool("tiffset", {"-s", "GrayResponseCurve", "2", "1", "2", copy_}),
+        1, "tiffset cannot set GrayResponseCurve"));
+}
+
+/* ----------------------------- UNDEFINED tags ---------------------------- */
+
+/* The values of UNDEFINED tags are bytes; they were not stored, and the
+ * uninitialised array was written (#1151). */
+TEST_F(TiffSet, SetUndefinedArrayTag)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "AsShotICCProfile", "8", "65", "66", "67",
+                            "68", "69", "70", "71", "72", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_EQ(asShotProfile(copy_), "ABCDEFGH");
+}
+
+TEST_F(TiffSet, SetUndefinedArrayTagByNumber)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "50831", "2", "0", "255", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(asShotProfile(copy_), std::string("\0\xff", 2));
+}
+
+TEST_F(TiffSet, SetUndefinedValueOutOfRangeFails)
+{
+    for (const char *value : {"256", "-1", "x"})
+    {
+        EXPECT_TRUE(failsWith(
+            runTool("tiffset", {"-s", "AsShotICCProfile", "1", value, copy_}),
+            1, "Invalid value"))
+            << value;
+    }
+    EXPECT_EQ(asShotProfile(copy_), "<none>");
+}
+
+/* Tags with a 32-bit count, UNDEFINED like "ICC Profile" or BYTE like
+ * XMLPacket, were skipped: the values were read as options, and a count
+ * alone set nothing and succeeded. */
+TEST_F(TiffSet, SetCount32UndefinedTag)
+{
+    const ToolResult result = runTool(
+        "tiffset", {"-s", "ICC Profile", "4", "65", "66", "67", "68", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(result.errors, "");
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_ICCPROFILE), "ABCD");
+}
+
+TEST_F(TiffSet, SetCount32UndefinedTagByNumber)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "34675", "1", "65", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_ICCPROFILE), "A");
+}
+
+TEST_F(TiffSet, SetCount32ByteTagThenAnother)
+{
+    const ToolResult result =
+        runTool("tiffset", {"-s", "XMLPacket", "3", "60", "120", "62", "-s",
+                            "270", "after", copy_});
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_XMLPACKET), "<x>");
+    EXPECT_EQ(description(copy_), "after");
+}
+
+/* The count of a tag with a 32-bit count may exceed the 16-bit limit, which
+ * was applied to it: "Invalid count 40000".  Too few values still fail, before
+ * anything is allocated. */
+TEST_F(TiffSet, SetCount32TagCountAbove16Bits)
+{
+    EXPECT_TRUE(
+        failsWith(runTool("tiffset", {"-s", "XMLPacket", "40000", "65", copy_}),
+                  1, "Expected 40000 values for XMLPacket tag, got 1"));
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_XMLPACKET), "<none>");
+}
+
+/* A whole packet of more than 32767 bytes.  Its 32768 arguments take about
+ * 100 KB, more than a Windows command line holds. */
+TEST_F(TiffSet, SetCount32TagWithMoreThan32767Values)
+{
+#ifdef _WIN32
+    GTEST_SKIP() << "the arguments exceed the Windows command line limit";
+#else
+    const std::string packet = "<x>" + std::string(32768 - 7, 'A') + "</x>";
+    std::vector<std::string> args = {"-s", "XMLPacket",
+                                     std::to_string(packet.size())};
+    for (const char c : packet)
+    {
+        args.push_back(std::to_string(static_cast<unsigned char>(c)));
+    }
+    args.push_back(copy_);
+    const ToolResult result = runTool("tiffset", args);
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_XMLPACKET), packet);
+#endif
+}
+
+TEST_F(TiffSet, SetCount32TagWithoutValuesFails)
+{
+    EXPECT_TRUE(failsWith(runTool("tiffset", {"-s", "34675", "1", copy_}), 1,
+                          "Number of tag values is not enough"));
+    EXPECT_TRUE(
+        failsWith(runTool("tiffset", {"-s", "ICC Profile", "1", "256", copy_}),
+                  1, "Invalid value"));
+    EXPECT_EQ(bytesField32(copy_, TIFFTAG_ICCPROFILE), "<none>");
 }

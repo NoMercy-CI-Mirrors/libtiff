@@ -742,6 +742,14 @@ Bug fixes:
   "Improper call to JPEG library in state 202", even once valid tables were
   set
 
+* SMinSampleValue and SMaxSampleValue: for integer samples wider than 32
+  bits, write the values as DOUBLE, in classic TIFF and BigTIFF alike, clamped
+  to the 64-bit range of the sample format (up to 2**64 or 2**63, the doubles
+  that UINT64_MAX and INT64_MAX round to), rather than clamping them to a
+  32-bit LONG or SLONG, which cannot hold them.  As the values are passed as
+  double, integers larger than 2**53 in magnitude are not kept exactly
+  (:issue:`1216`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
@@ -813,6 +821,22 @@ Bug fixes:
 * tiffset: pass the values of an IFD tag as 64-bit values when the library
   stores them so, as it does for tags registered with TIFFMergeFieldInfo() and
   for unknown tags, rather than always as 32-bit values (:issue:`745`)
+
+* tiffset: set SMinSampleValue and SMaxSampleValue to the value given, which
+  was ignored and written as 0, and do not take the file name as a tag value
+  (:issue:`879`, :issue:`1150`)
+
+* tiffset: pass TransferFunction and ColorMap values as the curves libtiff
+  reads, checking their number against BitsPerSample, instead of reading past
+  the values given; refuse other tags of a variable number of values that are
+  set without a count, such as GrayResponseCurve, instead of passing them an
+  array libtiff may read as something else (:issue:`1150`)
+
+* tiffset: write the values given for an UNDEFINED tag, such as
+  AsShotICCProfile, instead of uninitialised memory; set tags with a 32-bit
+  count, such as ICC Profile and XMLPacket, which were skipped, so that their
+  values were read as options; and refuse, rather than skip, any tag that
+  tiffset cannot set (:issue:`1151`, :issue:`1212`)
 
 * tiffgt: check the TIFFReadDirectory() return value (:issue:`883`)
 

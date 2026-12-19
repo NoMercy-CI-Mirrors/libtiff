@@ -279,11 +279,11 @@ Consult the TIFF specification for information on the meaning of each tag.
     * - :c:macro:`TIFFTAG_SMAXSAMPLEVALUE`
       - 1
       - :c:expr:`double`
-      -
+      - §
     * - :c:macro:`TIFFTAG_SMINSAMPLEVALUE`
       - 1
       - :c:expr:`double`
-      -
+      - §
     * - :c:macro:`TIFFTAG_SOFTWARE`
       - 1
       - :c:expr:`char*`
@@ -368,6 +368,19 @@ Consult the TIFF specification for information on the meaning of each tag.
 
   If ``SamplesPerPixel`` is one, then a single array is passed;
   otherwise three arrays should be passed.
+
+§:
+  When the directory is written, the value is clamped to the range of the
+  type the tag is written with, which ``SampleFormat`` and
+  ``BitsPerSample`` select, not to the range of ``BitsPerSample`` itself.
+  For integer samples wider than 32 bits, the tag is written as ``DOUBLE``,
+  clamped to the 64-bit integer range as doubles: the largest values are
+  ``2**64`` and ``2**63``, the doubles that the largest unsigned and signed
+  64-bit integers round to, which a reader converting them to an integer
+  must saturate.  As the
+  value is a ``double``, integers larger than ``2**53``
+  (9007199254740992) in magnitude are rounded to the nearest ``double``
+  before libtiff receives them.
 
 \*:
   The contents of this field are quite complex.  See
