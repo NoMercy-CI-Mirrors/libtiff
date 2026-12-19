@@ -24,21 +24,23 @@ Major changes
   2.5 or later (compression value 34712). The codec handles raw J2K
   codestreams with full-resolution, signed or unsigned 8- or 16-bit samples
   in grayscale or RGB TIFF images (:issue:`762`). Compression 34712 is the
-  default. The codec also reads and writes Leica Aperio RGB JPEG 2000
-  (33005). :file:`tiff.h` defines :c:macro:`COMPRESSION_APERIO_JP2000_RGB`
-  for it, and :c:macro:`COMPRESSION_APERIO_JP2000_YCBCR` for Aperio YCbCr
-  JPEG 2000 (33003). The decoder also accepts JP2 files stored in strips and
+  default. The codec also reads and writes Leica Aperio JPEG 2000 from
+  Aperio's Kakadu encoder (33005). :file:`tiff.h` defines
+  :c:macro:`COMPRESSION_APERIO_JP2000_KAKADU` for it, and
+  :c:macro:`COMPRESSION_APERIO_JP2000_MIL` for Aperio JPEG 2000 from its MIL
+  encoder (33003). The decoder also accepts JP2 files stored in strips and
   tiles.
 
-* The JPEG 2000 codec reads compression 33004, which Bio-Formats and libvips
-  write, as it reads 34712, but does not write it, because no definition of
-  the value has been published. :file:`tiff.h` defines
-  :c:macro:`COMPRESSION_APERIO_JP2000_UNKNOWN` for it (:issue:`732`).
+* The JPEG 2000 codec reads compression 33004, which Bio-Formats, QuPath and
+  libvips write, as it reads 34712, but does not write it. Aperio assigns
+  the same value to JPEG with YCbCr, which is not supported. :file:`tiff.h`
+  defines :c:macro:`COMPRESSION_JP2000_BIOFORMATS` for it (:issue:`732`).
 
-* The JPEG 2000 codec decodes Aperio YCbCr JPEG 2000 (33003) to RGB,
-  upsampling the subsampled chroma, so that Aperio slides can be read. It
-  decodes 33003 with full-resolution components, which Bio-Formats writes,
-  as it decodes 34712, and does not write 33003. The codec also reads and
+* The JPEG 2000 codec decodes Aperio JPEG 2000 (33003 and 33005) with
+  subsampled YCbCr under Photometric RGB to RGB, upsampling the chroma, so
+  that Aperio slides can be read. Full-resolution components, which Kakadu
+  writes and Bio-Formats writes under 33003, are decoded as they are. It
+  does not write 33003. The codec also reads and
   writes YCbCr with chroma subsampling under compression 34712, storing the
   TIFF data units as a luma component and two subsampled chroma components
   (:issue:`1191`).

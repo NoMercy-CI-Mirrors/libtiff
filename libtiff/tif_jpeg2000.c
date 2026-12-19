@@ -70,7 +70,8 @@ typedef enum
     JPEG2000_INTERLEAVED,  /**< @brief Interleaved samples, full resolution. */
     JPEG2000_YCBCR_PACKED, /**< @brief Packed YCbCr data units, subsampled
                                 chroma. */
-    JPEG2000_YCBCR_TO_RGB  /**< @brief Aperio YCbCr decoded to RGB. */
+    JPEG2000_YCBCR_TO_RGB  /**< @brief Aperio subsampled YCbCr decoded to
+                                RGB. */
 } JPEG2000Mode;
 
 /** @brief TIFF dimensions and sample counts for one J2K codestream.
@@ -344,12 +345,13 @@ static void JPEG2000Warning(const char *message, void *user_data)
 /** @brief Validate TIFF sample layout and select native-endian samples.
  *  @ingroup libtiff_private_jpeg2000
  *
- *  All four compression values carry raw J2K codestreams. Aperio YCbCr
- *  (33003) is read, and converted to RGB when its chroma is subsampled (see
- *  JPEG2000ClassifyAperio()), but never written. Aperio RGB (33005) is
- *  written only for 8-bit unsigned RGB with contiguous samples, the layout
- *  Aperio uses; it is read like 34712. The meaning of 33004 is undocumented,
- *  so it is read like 34712 but never written.
+ *  All four compression values carry raw J2K codestreams. The Aperio
+ *  values name Aperio's encoders, MIL (33003) and Kakadu (33005), and are
+ *  read alike: subsampled chroma under Photometric RGB is converted to RGB
+ *  (see JPEG2000ClassifyAperio()). 33003 is never written; 33005 is written
+ *  only for 8-bit unsigned RGB with contiguous samples, the layout Aperio
+ *  uses. 33004, which Bio-Formats writes, is read like 34712 but never
+ *  written.
  *
  *  @param[in,out] tif TIFF handle.
  *  @param[in] encode Nonzero when preparing to write.
@@ -374,14 +376,6 @@ static int JPEG2000Setup(TIFF *tif, int encode)
     {
         const uint16_t sub_x = td->td_ycbcrsubsampling[0];
         const uint16_t sub_y = td->td_ycbcrsubsampling[1];
-        if (td->td_compression == COMPRESSION_APERIO_JP2000_RGB)
-        {
-            TIFFErrorExtR(tif, jpeg2000_module,
-                          "JPEG 2000 YCbCr is not supported with Aperio RGB "
-                          "(compression %d)",
-                          COMPRESSION_APERIO_JP2000_RGB);
-            return 0;
-        }
         if (td->td_samplesperpixel != 3 ||
             td->td_planarconfig != PLANARCONFIG_CONTIG ||
             td->td_sampleformat != SAMPLEFORMAT_UINT)
@@ -400,30 +394,30 @@ static int JPEG2000Setup(TIFF *tif, int encode)
             return 0;
         }
     }
-    if (encode && td->td_compression == COMPRESSION_APERIO_JP2000_YCBCR)
+    if (encode && td->td_compression == COMPRESSION_APERIO_JP2000_MIL)
     {
         TIFFErrorExtR(tif, jpeg2000_module,
                       "Writing JPEG 2000 compression %d is not supported",
-                      COMPRESSION_APERIO_JP2000_YCBCR);
+                      COMPRESSION_APERIO_JP2000_MIL);
         return 0;
     }
-    if (encode && td->td_compression == COMPRESSION_APERIO_JP2000_UNKNOWN)
+    if (encode && td->td_compression == COMPRESSION_JP2000_BIOFORMATS)
     {
         TIFFErrorExtR(tif, jpeg2000_module,
                       "Writing JPEG 2000 compression %d is not supported",
-                      COMPRESSION_APERIO_JP2000_UNKNOWN);
+                      COMPRESSION_JP2000_BIOFORMATS);
         return 0;
     }
-    if (encode && td->td_compression == COMPRESSION_APERIO_JP2000_RGB &&
+    if (encode && td->td_compression == COMPRESSION_APERIO_JP2000_KAKADU &&
         (td->td_photometric != PHOTOMETRIC_RGB || td->td_samplesperpixel != 3 ||
          td->td_bitspersample != 8 ||
          td->td_sampleformat != SAMPLEFORMAT_UINT ||
          td->td_planarconfig != PLANARCONFIG_CONTIG))
     {
         TIFFErrorExtR(tif, jpeg2000_module,
-                      "Aperio RGB JPEG 2000 (compression %d) requires 8-bit "
-                      "unsigned RGB with contiguous samples",
-                      COMPRESSION_APERIO_JP2000_RGB);
+                      "Aperio Kakadu JPEG 2000 (compression %d) requires "
+                      "8-bit unsigned RGB with contiguous samples",
+                      COMPRESSION_APERIO_JP2000_KAKADU);
         return 0;
     }
     tif->tif_postdecode = _TIFFNoPostDecode;
@@ -454,14 +448,14 @@ static int JPEG2000IsJP2(const uint8_t *data, tmsize_t size)
  *  OpenJPEG returns components without colour conversion, so the JP2
  *  colour specification must describe the samples as the TIFF directory
  *  does. sRGB matches contiguous RGB, and sYCC matches YCbCr. An Aperio
- *  YCbCr strile that is converted to RGB (JPEG2000_YCBCR_TO_RGB) holds YCbCr
- *  components under Photometric RGB, so it matches sYCC and not sRGB.
- *  Greyscale matches MinIsBlack, and one plane of a separate-plane image,
- *  which JP2 cannot label as a colour channel. Everything else is refused:
- *  sYCC for other RGB, e-sYCC, CMYK, CIELab, ICC profiles and other colour
- *  spaces, which OpenJPEG reports as OPJ_CLRSPC_UNKNOWN, and greyscale for
- *  MinIsWhite, since JP2 greyscale is min-is-black. Raw J2K codestreams carry
- *  no colour specification and are not checked.
+ *  strile with subsampled YCbCr that is converted to RGB
+ * (JPEG2000_YCBCR_TO_RGB) holds YCbCr components under Photometric RGB, so it
+ * matches sYCC and not sRGB. Greyscale matches MinIsBlack, and one plane of a
+ * separate-plane image, which JP2 cannot label as a colour channel. Everything
+ * else is refused: sYCC for other RGB, e-sYCC, CMYK, CIELab, ICC profiles and
+ * other colour spaces, which OpenJPEG reports as OPJ_CLRSPC_UNKNOWN, and
+ * greyscale for MinIsWhite, since JP2 greyscale is min-is-black. Raw J2K
+ * codestreams carry no colour specification and are not checked.
  *
  *  Call this after decoding: OpenJPEG before 2.5.1 sets the colour space
  *  only when it decodes the image, not when it reads the header.
@@ -548,13 +542,16 @@ static int JPEG2000CheckImage(TIFF *tif, const opj_image_t *image,
     return 0;
 }
 
-/** @brief Choose RGB conversion for subsampled Aperio YCbCr (33003).
+/** @brief Choose RGB conversion for subsampled Aperio YCbCr (33003,
+ *  33005).
  *  @ingroup libtiff_private_jpeg2000
  *
- *  Aperio stores YCbCr components with subsampled chroma under compression
- *  33003 and Photometric RGB, without YCbCrSubSampling. Other writers, such
- *  as Bio-Formats, use 33003 for full-resolution components that need no
- *  conversion. So a 33003 strile with Photometric RGB and three unsigned
+ *  Aperio's MIL encoder stores YCbCr components with subsampled chroma
+ *  under compression 33003 and Photometric RGB, without YCbCrSubSampling.
+ *  Its Kakadu encoder (33005) stores full-resolution RGB, and Bio-Formats
+ *  uses 33003 for full-resolution components; neither needs conversion. The
+ *  values name the encoder, not a colour model, so for either value a strile
+ *  with Photometric RGB and three unsigned
  *  contiguous samples is converted to RGB only when the codestream's chroma
  *  is subsampled: component 0 at full resolution, and components 1 and 2
  *  with the same factors, at least one of them above 1. The layout then
@@ -576,7 +573,8 @@ static int JPEG2000ClassifyAperio(TIFF *tif, const opj_image_t *image,
     const opj_image_comp_t *comps = image->comps;
     OPJ_UINT32 dx;
     OPJ_UINT32 dy;
-    if (td->td_compression != COMPRESSION_APERIO_JP2000_YCBCR ||
+    if ((td->td_compression != COMPRESSION_APERIO_JP2000_MIL &&
+         td->td_compression != COMPRESSION_APERIO_JP2000_KAKADU) ||
         td->td_photometric != PHOTOMETRIC_RGB || layout->samples != 3 ||
         td->td_planarconfig != PLANARCONFIG_CONTIG ||
         td->td_sampleformat != SAMPLEFORMAT_UINT || image->numcomps != 3 ||
@@ -590,7 +588,7 @@ static int JPEG2000ClassifyAperio(TIFF *tif, const opj_image_t *image,
     if ((dx != 1 && dx != 2 && dx != 4) || (dy != 1 && dy != 2 && dy != 4))
     {
         TIFFErrorExtR(tif, jpeg2000_module,
-                      "Unsupported Aperio YCbCr JPEG 2000 chroma subsampling "
+                      "Unsupported Aperio JPEG 2000 chroma subsampling "
                       "%u,%u",
                       (unsigned)dx, (unsigned)dy);
         return 0;
@@ -717,7 +715,8 @@ static int64_t JPEG2000FloorDiv65536(int64_t value)
     return value >= 0 ? value / 65536 : -((-value + 65535) / 65536);
 }
 
-/** @brief Convert Aperio YCbCr components to interleaved RGB samples.
+/** @brief Convert subsampled Aperio YCbCr components to interleaved RGB
+ *  samples.
  *  @ingroup libtiff_private_jpeg2000
  *
  *  Pixel (x, y) takes chroma sample (x / sub_x, y / sub_y), so chroma is
@@ -780,7 +779,7 @@ static void JPEG2000StoreYCbCrAsRgb(const opj_image_t *image,
  *  The components are checked against the TIFF layout before and after
  *  decoding, then stored as the layout requires: interleaved samples,
  *  packed YCbCr data units for subsampled YCbCr, or interleaved RGB samples
- *  converted from subsampled Aperio YCbCr (33003), which
+ *  converted from subsampled Aperio YCbCr (33003 or 33005), which
  *  JPEG2000ClassifyAperio() identifies from the codestream header.
  *
  *  @param[in,out] tif TIFF handle with compressed strile data loaded.
@@ -840,7 +839,8 @@ static int JPEG2000PreDecode(TIFF *tif, uint16_t sample)
     {
         goto cleanup;
     }
-    if ((tif->tif_dir.td_compression == COMPRESSION_APERIO_JP2000_YCBCR &&
+    if (((tif->tif_dir.td_compression == COMPRESSION_APERIO_JP2000_MIL ||
+          tif->tif_dir.td_compression == COMPRESSION_APERIO_JP2000_KAKADU) &&
          !JPEG2000ClassifyAperio(tif, image, &layout)) ||
         !JPEG2000CheckImage(tif, image, &layout, 0))
     {

@@ -379,28 +379,34 @@ typedef enum
 /** @brief Kodak DCS encoding. */
 #define COMPRESSION_DCS 32947
 /**
- * @brief Leica Aperio JPEG 2000 with YCbCr components and subsampled chroma.
+ * @brief Leica Aperio JPEG 2000 from Aperio's MIL encoder.
  *
- * Private value; read but not written. Aperio stores it with Photometric
- * RGB, and subsampled chroma is decoded to RGB. Full-resolution components,
- * which Bio-Formats writes, are decoded as they are, like 34712. With
- * Photometric YCbCr, it is read as packed YCbCr, like YCbCr under 34712.
+ * Private value, Aperio's type code 3, which Aperio's ImageDescription
+ * calls J2K/YUV16. The value names the encoder, not a colour model. Aperio
+ * stores YCbCr with 4:2:2 chroma under Photometric RGB. Read, like
+ * COMPRESSION_APERIO_JP2000_KAKADU, with the photometric inferred from the
+ * codestream, but not written.
  */
-#define COMPRESSION_APERIO_JP2000_YCBCR 33003
+#define COMPRESSION_APERIO_JP2000_MIL 33003
 /**
- * @brief JPEG 2000 of undocumented meaning, used with the Aperio values.
+ * @brief JPEG 2000 written by Bio-Formats, QuPath and libvips.
  *
- * Private value; read like 34712 but not written. Bio-Formats and libvips
- * write raw J2K codestreams with it.
+ * Private value; read like 34712 but not written. Bio-Formats calls it
+ * lossy JPEG 2000. Aperio assigns the same value, its type code 4, to JPEG
+ * with YCbCr ("JPEG / YCC"), but no such files are known, and JPEG data
+ * under this value is refused.
  */
-#define COMPRESSION_APERIO_JP2000_UNKNOWN 33004
+#define COMPRESSION_JP2000_BIOFORMATS 33004
 /**
- * @brief Leica Aperio JPEG 2000 with RGB components and a multi-component
- * transform.
+ * @brief Leica Aperio JPEG 2000 from Aperio's Kakadu encoder.
  *
- * Private value; written only when set explicitly, for 8-bit RGB images.
+ * Private value, Aperio's type code 5, which Aperio's ImageDescription
+ * calls J2K/KDU. The value names the encoder, not a colour model. Aperio
+ * stores RGB with a multi-component transform. Read, like
+ * COMPRESSION_APERIO_JP2000_MIL, with the photometric inferred from the
+ * codestream. Written only when set explicitly, for 8-bit RGB images.
  */
-#define COMPRESSION_APERIO_JP2000_RGB 33005
+#define COMPRESSION_APERIO_JP2000_KAKADU 33005
 /** @brief ISO JBIG. */
 #define COMPRESSION_JBIG 34661
 /** @brief SGI Log Luminance RLE. */
