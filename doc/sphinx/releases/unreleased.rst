@@ -942,6 +942,10 @@ New/improved functionality:
   each file, as the cumulated allocation limit of TIFFOpenOptions does
   (:issue:`1137`)
 
+* :program:`tiffcp`: add the ``v`` sub-option of :command:`-c lerc`, to select
+  the Lerc2 version written, for example :command:`-c lerc:v6` for version
+  2.6, which compresses lossless floating-point data (:issue:`1223`)
+
 Bug fixes:
 
 * tiffcp: copy YCbCr images that are not JPEG-compressed as YCbCr, with their

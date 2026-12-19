@@ -534,6 +534,37 @@ TEST(TiffcpConvert, Jpeg32bpp)
     (void)std::remove(out.c_str());
 }
 
+/* -c lerc:v# selects the Lerc2 version written (#1223); the codec
+ * validates the value. */
+TEST(TiffcpConvert, LercVersionOption)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_LERC, "LERC");
+    const std::string source = imagePath("minisblack-1c-8b.tiff");
+    const std::string out = "tool_tiffcp_lerc_version.tif";
+
+    const ToolResult result = runTiffcp({"-c", "lerc:v6", source, out});
+    if (result.exitCode != 0 &&
+        result.errors.find("not supported by this liblerc") !=
+            std::string::npos)
+    {
+        GTEST_SKIP() << "liblerc cannot write Lerc2 v2.6";
+    }
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    TIFF *tif = TIFFOpen(out.c_str(), "r");
+    ASSERT_NE(tif, nullptr);
+    uint32_t count = 0;
+    uint32_t *params = nullptr;
+    ASSERT_EQ(TIFFGetField(tif, TIFFTAG_LERC_PARAMETERS, &count, &params), 1);
+    ASSERT_EQ(count, 2u);
+    EXPECT_EQ(params[0], static_cast<uint32_t>(LERC_VERSION_2_6));
+    EXPECT_EQ(params[1], static_cast<uint32_t>(LERC_ADD_COMPRESSION_NONE));
+    TIFFClose(tif);
+
+    EXPECT_TRUE(tifftest::failsWith(runTiffcp({"-c", "lerc:v9", source, out}),
+                                    1, "Invalid value for LercVersion"));
+    (void)std::remove(out.c_str());
+}
+
 /* JPEG 2000 compression is lossless in strips and tiles. */
 TEST(TiffcpConvert, Jpeg2000IsLossless)
 {
@@ -2937,9 +2968,10 @@ TEST(TiffcpCli, UnwritableOutputFails)
 TEST(TiffcpCli, InvalidNumbersShowUsageAndFail)
 {
     const std::vector<std::vector<std::string>> cases = {
-        {"-r", "abc"},   {"-r", "4294967296"}, {"-w", "16x"},
-        {"-l", "-5"},    {"-c", "lzw:x2"},     {"-c", "zip:p9x"},
-        {"-c", "zip:s"}, {"-c", "lerc:0.5x"},  {"-c", "jpeg:9o"}};
+        {"-r", "abc"},      {"-r", "4294967296"}, {"-w", "16x"},
+        {"-l", "-5"},       {"-c", "lzw:x2"},     {"-c", "zip:p9x"},
+        {"-c", "zip:s"},    {"-c", "lerc:0.5x"},  {"-c", "lerc:v"},
+        {"-c", "lerc:v-1"}, {"-c", "jpeg:9o"}};
     for (const auto &args : cases)
     {
         std::vector<std::string> argv = args;

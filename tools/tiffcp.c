@@ -83,6 +83,7 @@ static uint16_t compression;
 static double max_z_error = 0.0;
 static double jpeg2000_psnr = 0.0;  /* JPEG 2000 target PSNR, 0 for none */
 static double jpeg2000_ratio = 0.0; /* JPEG 2000 target ratio, 0 for none */
+static int lerc_version = -1;
 static uint16_t predictor;
 static int preset;
 static uint16_t fillorder;
@@ -591,6 +592,14 @@ static void processLERCOptions(char *cp)
                     usage(EXIT_FAILURE);
                 }
             }
+            else if (*cp == 'v')
+            {
+                /* The codec validates the version; -1 means "not given". */
+                if (!TIFFToolsParseSuboptInt(++cp, 0, INT_MAX, &lerc_version))
+                {
+                    usage(EXIT_FAILURE);
+                }
+            }
             else
             {
                 usage(EXIT_FAILURE);
@@ -834,6 +843,7 @@ static const char usage_info[] =
     /* "    LERC options:", */
     "    #            set max_z_error value\n"
     "    p#           set compression level (preset)\n"
+    "    v#           set Lerc2 version: 2 to 6 (default 4)\n"
 #ifdef ZSTD_SUPPORT
     "    s#           set subcodec: 0=none, 1=deflate, 2=zstd (default 0)\n"
     "    For example, -c lerc:0.5:s2:p22 for max_z_error 0.5,\n"
@@ -1915,6 +1925,11 @@ static int tiffcp(TIFF *in, TIFF *out)
         case COMPRESSION_LERC:
             if (max_z_error > 0 &&
                 TIFFSetField(out, TIFFTAG_LERC_MAXZERROR, max_z_error) != 1)
+            {
+                return FALSE;
+            }
+            if (lerc_version != -1 &&
+                TIFFSetField(out, TIFFTAG_LERC_VERSION, lerc_version) != 1)
             {
                 return FALSE;
             }
