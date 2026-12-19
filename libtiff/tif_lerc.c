@@ -258,6 +258,47 @@ static int GetLercDataType(TIFF *tif)
 }
 
 /**
+ * @brief Report whether a Lerc2 codec version is a known one.
+ * @ingroup libtiff_private_lerc
+ *
+ * Versions 2 (Lerc2 v2.2) to 6 (v2.6) are known. No allocation, I/O,
+ * diagnostics or state changes.
+ *
+ * @param[in] version Lerc2 codec version, as in LercParameters.
+ * @return One for a known version, zero otherwise.
+ */
+static int LERCIsKnownVersion(int version)
+{
+    return version >= 2 && version <= 6;
+}
+
+/**
+ * @brief Report whether the codec supports an additional compression.
+ * @ingroup libtiff_private_lerc
+ *
+ * ZSTD is supported only in builds with ZSTD_SUPPORT. No allocation, I/O,
+ * diagnostics or state changes.
+ *
+ * @param[in] additional_compression LERC_ADD_COMPRESSION_* value, as in
+ * LercParameters.
+ * @return One for a supported value, zero otherwise.
+ */
+static int LERCIsSupportedAddCompression(int additional_compression)
+{
+    switch (additional_compression)
+    {
+        case LERC_ADD_COMPRESSION_NONE:
+        case LERC_ADD_COMPRESSION_DEFLATE:
+#ifdef ZSTD_SUPPORT
+        case LERC_ADD_COMPRESSION_ZSTD:
+#endif
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+/**
  * @brief Size and reserve full-strile sample and validity-mask storage.
  * @ingroup libtiff_private_lerc
  *
@@ -1033,22 +1074,128 @@ static int LERCDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
 #ifndef LERC_READ_ONLY
 
 /**
+ * @brief Report whether the liblerc in use can write a Lerc2 codec version.
+ * @ingroup libtiff_private_lerc
+ *
+ * Encodes one 8-bit pixel with that version into a local buffer: liblerc
+ * refuses a version it does not know. liblerc allocates while encoding, so
+ * this is called only when writing. No I/O, diagnostics or state changes.
+ *
+ * @param[in] version Lerc2 codec version.
+ * @return One when liblerc can write the version, zero otherwise.
+ */
+static int LERCCanWriteVersion(int version)
+{
+    const unsigned char pixel = 0;
+    unsigned char blob[256];
+    unsigned int written = 0;
+
+    return lerc_encodeForVersion(&pixel, version, 1, 1, 1, 1, 1,
+#if LERC_AT_LEAST_VERSION(3, 0, 0)
+                                 0,
+#endif
+                                 NULL, 0.0, blob, sizeof(blob), &written) == 0;
+}
+
+/**
+ * @brief Report whether every blob of the image has several values per pixel.
+ * @ingroup libtiff_private_lerc
+ *
+ * Lerc2 v2.2 and v2.3 store one value per pixel. A contiguous image of
+ * several samples has such blobs only when binary unassociated alpha, as
+ * the second of two 8-bit samples, is stored as the LERC mask, or, with
+ * liblerc 3.0 or later, when floating-point data with NaN in some samples
+ * of a pixel is stored as one band per sample. Both depend on the data.
+ * No allocation, I/O, diagnostics or state changes.
+ *
+ * @param[in] tif Non-NULL live LERC handle; only its directory is read.
+ * @return One when every blob has several values per pixel, zero otherwise.
+ */
+static int LERCNeedsSeveralValuesPerPixel(TIFF *tif)
+{
+    const TIFFDirectory *td = &tif->tif_dir;
+
+    if (td->td_planarconfig != PLANARCONFIG_CONTIG ||
+        td->td_samplesperpixel <= 1)
+    {
+        return 0;
+    }
+    if (td->td_samplesperpixel == 2 && td->td_extrasamples > 0 &&
+        td->td_sampleinfo &&
+        td->td_sampleinfo[td->td_extrasamples - 1] == EXTRASAMPLE_UNASSALPHA &&
+        td->td_sampleformat == SAMPLEFORMAT_UINT && td->td_bitspersample == 8)
+    {
+        return 0;
+    }
+#if LERC_AT_LEAST_VERSION(3, 0, 0)
+    if (td->td_sampleformat == SAMPLEFORMAT_IEEEFP)
+    {
+        return 0;
+    }
+#endif
+    return 1;
+}
+
+/**
  * @brief Select LERC encode mode.
  * @ingroup libtiff_private_lerc
  *
- * Clears previous decode mode bits and marks encoding without freeing
- * reusable buffers. No allocation, diagnostics, payload I/O or ownership
- * transfer.
+ * Rejects, with a diagnostic, a LercParameters version or additional
+ * compression that the encoder cannot write, or version 2 or 3 for an
+ * image whose blobs always have several values per pixel. The tags cannot
+ * change while writing, so this is checked once per directory. Otherwise clears
+ * previous decode mode bits and marks encoding without freeing reusable
+ * buffers. No allocation, payload I/O or ownership transfer.
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
- * @return One unconditionally.
+ * @return One when encoding is set up, zero on unsupported LercParameters.
  */
 static int LERCSetupEncode(TIFF *tif)
 {
+    static const char module[] = "LERCSetupEncode";
     LERCState *sp = LERCEncoderState(tif);
 
     assert(sp != NULL);
+
+    /* LercParameters read from a file, or set through the API, are kept
+     * with only a warning; they cannot be used for writing. */
+    if (!LERCIsKnownVersion(sp->lerc_version))
+    {
+        TIFFErrorExtR(tif, module,
+                      "Cannot write LercParameters version %d: not supported",
+                      sp->lerc_version);
+        return 0;
+    }
+    if (!LERCCanWriteVersion(sp->lerc_version))
+    {
+        TIFFErrorExtR(tif, module,
+                      "Cannot write LercParameters version %d: not supported "
+                      "by this liblerc",
+                      sp->lerc_version);
+        return 0;
+    }
+    if (!LERCIsSupportedAddCompression(sp->additional_compression))
+    {
+        TIFFErrorExtR(tif, module,
+                      "Cannot write LercParameters additional compression "
+                      "%d: not supported",
+                      sp->additional_compression);
+        return 0;
+    }
+    /* Lerc2 v2.2 and v2.3 store one value per pixel. When some striles
+     * may still have one, LERCPostEncode() checks each. */
+    if (sp->lerc_version < LERC_VERSION_2_4 &&
+        LERCNeedsSeveralValuesPerPixel(tif))
+    {
+        TIFFErrorExtR(tif, module,
+                      "Cannot write LercParameters version %d with %u samples "
+                      "per pixel: it stores one value per pixel; use version "
+                      "4 or later, or PlanarConfig separate",
+                      sp->lerc_version,
+                      (unsigned)tif->tif_dir.td_samplesperpixel);
+        return 0;
+    }
     if (sp->state & LSTATE_INIT_DECODE)
     {
         sp->state = 0;
@@ -1478,6 +1625,19 @@ static int LERCPostEncode(TIFF *tif)
         }
     }
 
+    /* Lerc2 v2.2 and v2.3 store one value per pixel. Whether this strile
+     * needs more depends on the masks chosen above. */
+    if (sp->lerc_version < LERC_VERSION_2_4 && mask_count <= 1 &&
+        td->td_planarconfig == PLANARCONFIG_CONTIG && dst_nbands > 1)
+    {
+        TIFFErrorExtR(tif, module,
+                      "Cannot write this strip/tile with LercParameters "
+                      "version %d: it stores one value per pixel, and the "
+                      "strip/tile needs %u",
+                      sp->lerc_version, dst_nbands);
+        return 0;
+    }
+
     unsigned int estimated_compressed_size = sp->uncompressed_alloc;
 #if LERC_AT_LEAST_VERSION(3, 0, 0)
     if (mask_count > 1)
@@ -1791,7 +1951,9 @@ static int LERCVSetFieldBase(TIFF *tif, uint32_t tag, ...)
  *
  * LERC_PARAMETERS consumes int count then int*; a count below two is
  * rejected, otherwise it caches version/backend and delegates custom-array
- * storage; no validation of those array values is done here. MAXZERROR
+ * storage; an unsupported version or additional compression is kept
+ * with a warning, so that a file carrying it stays readable, and
+ * LERCSetupEncode() refuses to write with it. MAXZERROR
  * consumes double and rejects NaN, negative and infinite values, keeping
  * the previous value. VERSION and ADD_COMPRESSION
  * consume int, validate supported values, cache and update the two-entry
@@ -1828,6 +1990,22 @@ static int LERCVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 TIFFErrorExtR(tif, module,
                               "Invalid count for LercParameters: %u", count);
                 return 0;
+            }
+            /* The values may come from a file being read, so an unknown
+             * value is kept with a warning, to leave the file readable;
+             * LERCSetupEncode() refuses to write with it. */
+            if (!LERCIsKnownVersion(params[0]))
+            {
+                TIFFWarningExtR(tif, module,
+                                "Unsupported LercParameters version %d",
+                                params[0]);
+            }
+            if (!LERCIsSupportedAddCompression(params[1]))
+            {
+                TIFFWarningExtR(
+                    tif, module,
+                    "Unsupported LercParameters additional compression %d",
+                    params[1]);
             }
             sp->lerc_version = params[0];
             sp->additional_compression = params[1];
@@ -1876,9 +2054,7 @@ static int LERCVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 return 0;
             }
 #endif
-            if (additional_compression != LERC_ADD_COMPRESSION_NONE &&
-                additional_compression != LERC_ADD_COMPRESSION_DEFLATE &&
-                additional_compression != LERC_ADD_COMPRESSION_ZSTD)
+            if (!LERCIsSupportedAddCompression(additional_compression))
             {
                 TIFFErrorExtR(tif, module,
                               "Invalid value for LercAdditionalCompression: %d",

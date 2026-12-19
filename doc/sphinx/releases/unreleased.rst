@@ -796,6 +796,13 @@ Bug fixes:
   infinite value made the encoder write every sample as the first value, and a
   negative one made every write fail (:issue:`1218`)
 
+* tif_lerc: warn about a LercParameters version or additional compression that
+  the codec does not support, and refuse to write with it when encoding is set
+  up, naming the value, instead of failing each strile with "lerc_encode()
+  failed". Versions 2 to 6 stay writable where the liblerc in use writes them.
+  Versions 2 and 3 store one value per pixel, so a strip or tile that needs
+  several fails with an error naming the version (:issue:`1218`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

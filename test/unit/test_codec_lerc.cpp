@@ -511,6 +511,285 @@ TEST_F(Lerc, InvalidMaxZErrorIsRejected)
     TIFFClose(w);
 }
 
+/*
+ * #1218: LercParameters set through the API used to be stored without
+ * the checks of the LercVersion and LercAdditionalCompression
+ * pseudo-tags, and the write then failed with only "lerc_encode()
+ * failed".  The setter cannot tell a value read from a file from one
+ * set by the caller, so it warns and keeps the value, and the write
+ * fails when encoding is set up, naming the value.
+ */
+TEST_F(Lerc, UnsupportedLercParametersFailAtEncodeSetup)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, 4, 1, 1, 8, SAMPLEFORMAT_UINT);
+
+    int params[2] = {99, 7};
+    EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+    ASSERT_EQ(capture.warnings().size(), 2u);
+    EXPECT_TRUE(isDiag(capture.warnings()[0], "LERCVSetField",
+                       {"LercParameters", "version", "99"}));
+    EXPECT_TRUE(isDiag(capture.warnings()[1], "LERCVSetField",
+                       {"LercParameters", "additional compression", "7"}));
+
+    uint8_t pixels[4] = {1, 2, 3, 4};
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, pixels, 4),
+              static_cast<tmsize_t>(-1));
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(isDiag(capture.errors()[0], "LERCSetupEncode",
+                       {"LercParameters", "version 99"}));
+    TIFFClose(w);
+}
+
+TEST_F(Lerc, UnsupportedLercParametersInFileAreReadable)
+{
+    constexpr uint32_t kWidth = 4;
+    MemoryTiff enc;
+    const std::vector<uint8_t> pixels = makePixels<uint8_t>(kWidth);
+    const std::vector<uint8_t> strip = encodeLercStrip(enc, pixels, kWidth, 1);
+    ASSERT_FALSE(strip.empty());
+
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t data = raw.addData(strip.data(), strip.size());
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {kWidth}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_LERC}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS,
+                      {static_cast<uint32_t>(strip.size())}),
+        raw.entryLong(TIFFTAG_LERC_PARAMETERS, {99, 0}),
+    });
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    EXPECT_TRUE(std::any_of(
+        capture.warnings().begin(), capture.warnings().end(),
+        [](const std::string &e)
+        {
+            return static_cast<bool>(isDiag(
+                e, "LERCVSetField", {"LercParameters", "version", "99"}));
+        }));
+    uint32_t count = 0;
+    uint32_t *stored = nullptr;
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_LERC_PARAMETERS, &count, &stored), 1);
+    ASSERT_EQ(count, 2u);
+    EXPECT_EQ(stored[0], 99u);
+    EXPECT_EQ(stored[1], 0u);
+
+    std::vector<uint8_t> out(kWidth);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), kWidth),
+              static_cast<tmsize_t>(kWidth));
+    EXPECT_EQ(out, pixels);
+    EXPECT_TRUE(capture.errors().empty());
+    TIFFClose(r);
+}
+
+/*
+ * LercParameters versions 2, 3, 5 and 6 (Lerc2 v2.2 to v2.6) could be
+ * written before LercParameters was validated, and still can, where the
+ * liblerc in use writes them.  Versions 2 and 3 store one sample per
+ * pixel, so they are refused at setup for a contiguous image of several:
+ * lerc_encode() used to fail on such striles.
+ */
+TEST_F(Lerc, LercParametersKeepEarlierWritableVersions)
+{
+    for (const int version : {2, 3, 5, 6})
+    {
+        SCOPED_TRACE(version);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        const std::vector<uint8_t> pixels = makePixels<uint8_t>(4);
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setFields(w, 4, 1, 1, 8, SAMPLEFORMAT_UINT);
+        int params[2] = {version, LERC_ADD_COMPRESSION_NONE};
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+        std::vector<uint8_t> src = pixels;
+        const tmsize_t written = TIFFWriteEncodedStrip(w, 0, src.data(), 4);
+        TIFFClose(w);
+        if (written < 0)
+        {
+            /* Only a liblerc too old to write the version may refuse it. */
+            ASSERT_FALSE(capture.errors().empty());
+            EXPECT_TRUE(isDiag(capture.errors()[0], "LERCSetupEncode",
+                               {"not supported by this liblerc"}));
+            continue;
+        }
+        ASSERT_EQ(written, 4);
+        EXPECT_TRUE(capture.warnings().empty());
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(4);
+        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 4), 4);
+        TIFFClose(r);
+        EXPECT_EQ(out, pixels);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+
+    for (const int version : {2, 3})
+    {
+        SCOPED_TRACE(version);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setFields(w, 4, 4, 4, 8, SAMPLEFORMAT_UINT, 3);
+        int params[2] = {version, LERC_ADD_COMPRESSION_NONE};
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+        std::vector<uint8_t> px = makePixels<uint8_t>(48);
+        EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, px.data(), 48),
+                  static_cast<tmsize_t>(-1));
+        ASSERT_FALSE(capture.errors().empty());
+        EXPECT_TRUE(isDiag(capture.errors()[0], "LERCSetupEncode",
+                           {"version " + std::to_string(version)}));
+        TIFFClose(w);
+    }
+}
+
+/*
+ * Versions 2 and 3 store one value per pixel, which a contiguous image of
+ * two samples can still have: grey and binary alpha stored with the alpha
+ * as the mask, or floating-point data with NaN in some samples of a pixel,
+ * stored as one band per sample (liblerc 3.0 or later).  Such striles are
+ * written; one that needs two values per pixel fails, naming the version.
+ */
+TEST_F(Lerc, OldVersionsWriteOneValuePerPixelBlobs)
+{
+    for (const int version : {2, 3})
+    {
+        SCOPED_TRACE(version);
+        int params[2] = {version, LERC_ADD_COMPRESSION_NONE};
+        {
+            /* Grey and binary alpha, 0 under alpha 0. */
+            const std::vector<uint8_t> pixels = {0, 0, 2, 255, 0, 0, 4, 255};
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *w = mem.open("w", capture.options());
+            ASSERT_NE(w, nullptr);
+            setFields(w, 4, 1, 1, 8, SAMPLEFORMAT_UINT, 2);
+            uint16_t extra[] = {EXTRASAMPLE_UNASSALPHA};
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+            std::vector<uint8_t> src = pixels;
+            const tmsize_t written = TIFFWriteEncodedStrip(w, 0, src.data(), 8);
+            TIFFClose(w);
+            if (written < 0 && !capture.errors().empty() &&
+                isDiag(capture.errors()[0], "LERCSetupEncode",
+                       {"not supported by this liblerc"}))
+            {
+                continue;
+            }
+            ASSERT_EQ(written, 8);
+            TIFF *r = mem.open("r", capture.options());
+            ASSERT_NE(r, nullptr);
+            std::vector<uint8_t> out(8);
+            EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 8), 8);
+            TIFFClose(r);
+            EXPECT_EQ(out, pixels);
+            EXPECT_TRUE(capture.errors().empty());
+        }
+        {
+            /* Float64 with NaN in one sample of one pixel. */
+            const std::vector<double> pixels = {
+                std::numeric_limits<double>::quiet_NaN(), 1, 2, 3, 4, 5, 6, 7};
+            MemoryTiff mem;
+            ErrorCapture capture;
+            std::vector<double> out;
+            TIFF *w = mem.open("w", capture.options());
+            ASSERT_NE(w, nullptr);
+            setFields(w, 4, 1, 1, 64, SAMPLEFORMAT_IEEEFP, 2);
+            uint16_t extra[] = {EXTRASAMPLE_UNSPECIFIED};
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+            std::vector<double> src = pixels;
+            const tmsize_t written =
+                TIFFWriteEncodedStrip(w, 0, src.data(), 64);
+            TIFFClose(w);
+            /* Without liblerc 3.0 there is no band per sample, so the
+             * floating-point image is refused when encoding is set up. */
+            const bool needsLiblerc3 =
+                written < 0 && !capture.errors().empty() &&
+                isDiag(capture.errors()[0], "LERCSetupEncode",
+                       {"version " + std::to_string(version),
+                        "one value per pixel"});
+            if (!needsLiblerc3)
+            {
+                ASSERT_EQ(written, 64);
+                TIFF *r = mem.open("r", capture.options());
+                ASSERT_NE(r, nullptr);
+                out.assign(8, 0.0);
+                EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 64), 64);
+                TIFFClose(r);
+                EXPECT_TRUE(std::isnan(out[0]));
+                for (size_t i = 1; i < 8; i++)
+                {
+                    EXPECT_EQ(std::bit_cast<uint64_t>(out[i]),
+                              std::bit_cast<uint64_t>(pixels[i]))
+                        << i;
+                }
+                EXPECT_TRUE(capture.errors().empty());
+            }
+        }
+        {
+            /* Float64 without NaN: two values per pixel. */
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *w = mem.open("w", capture.options());
+            ASSERT_NE(w, nullptr);
+            setFields(w, 4, 1, 1, 64, SAMPLEFORMAT_IEEEFP, 2);
+            uint16_t extra[] = {EXTRASAMPLE_UNSPECIFIED};
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+            std::vector<double> src = {0, 1, 2, 3, 4, 5, 6, 7};
+            EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, src.data(), 64),
+                      static_cast<tmsize_t>(-1));
+            TIFFClose(w);
+            /* Refused for this strile, or, without liblerc 3.0, when
+             * encoding is set up. */
+            ASSERT_FALSE(capture.errors().empty());
+            const std::string &e = capture.errors()[0];
+            EXPECT_TRUE(isDiag(e, "LERCPostEncode",
+                               {"version " + std::to_string(version),
+                                "one value per pixel"}) ||
+                        isDiag(e, "LERCSetupEncode",
+                               {"version " + std::to_string(version),
+                                "one value per pixel"}))
+                << e;
+        }
+    }
+}
+
+/*
+ * LercParameters are checked once per directory, when encoding is set up.
+ * That is enough because they cannot change once writing has started.
+ */
+TEST_F(Lerc, LercParametersCannotChangeWhileWriting)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, 4, 2, 1, 8, SAMPLEFORMAT_UINT);
+    std::vector<uint8_t> px = makePixels<uint8_t>(8);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, px.data(), 4), 4);
+    int params[2] = {99, LERC_ADD_COMPRESSION_NONE};
+    EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 0);
+    EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_VERSION, 99), 0);
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 1, px.data() + 4, 4), 4);
+    TIFFClose(w);
+}
+
 TEST_F(Lerc, RejectedZipQualityDoesNotBreakDeflateWrites)
 {
     /* Regression test for #1023: a ZipQuality rejected by TIFFSetField()
