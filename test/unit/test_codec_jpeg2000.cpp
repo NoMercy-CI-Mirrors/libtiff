@@ -1227,7 +1227,7 @@ TEST_F(Jpeg2000, RejectsTruncatedJp2Boxes)
 
 /* TIFFWriteScanline() passes TIFFScanlineSize() bytes, a 1/v share of a row
  * of data units, as the core does for the other codecs. The strips are those
- * that TIFFWriteEncodedStrip() writes. */
+ * that TIFFWriteEncodedStrip() writes, and decode to the data units. */
 TEST_F(Jpeg2000, YCbCrScanlineWritesRoundTrip)
 {
     constexpr uint32_t width = 16;
@@ -1294,6 +1294,15 @@ TEST_F(Jpeg2000, YCbCrScanlineWritesRoundTrip)
             ASSERT_EQ(TIFFReadRawStrip(scan.get(), s, actual.data(), size),
                       size);
             EXPECT_EQ(actual, expected) << s;
+        }
+        std::vector<uint8_t> out(
+            static_cast<size_t>(TIFFStripSize(scan.get())));
+        for (uint32_t s = 0; s < strips; ++s)
+        {
+            ASSERT_EQ(TIFFReadEncodedStrip(scan.get(), s, out.data(), -1),
+                      static_cast<tmsize_t>(data.size()))
+                << s;
+            EXPECT_TRUE(std::equal(data.begin(), data.end(), out.begin())) << s;
         }
     }
 }
@@ -1390,6 +1399,8 @@ TEST_F(Jpeg2000, YCbCrFullResolutionCodestreamIsNotOverrun)
         std::vector<uint8_t> out(static_cast<size_t>(TIFFStripSize(tif.get())));
         EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), -1), -1)
             << bits;
+        EXPECT_TRUE(diag.errorsContain("Codestream components do not match"))
+            << bits;
     }
 }
 
@@ -1448,6 +1459,482 @@ TEST_F(Jpeg2000, YCbCrWriteRefusesUnsupportedLayouts)
             EXPECT_TRUE(diag.errorsContain("YCbCr")) << c;
         }
     }
+}
+
+/* Encode width x height packed YCbCr, with replicated padding, as one 34712
+ * strip and return its raw codestream. */
+void encodeYCbCr(uint32_t width, uint32_t height, uint16_t subX, uint16_t subY,
+                 uint16_t bits, std::vector<uint8_t> &raw)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setYCbCrFields(tif.get(), width, height, bits, subX, subY));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, height), 1);
+    const std::vector<uint8_t> data =
+        packYCbCr(width, height, subX, subY, bits, -1);
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0,
+                                    const_cast<uint8_t *>(data.data()),
+                                    static_cast<tmsize_t>(data.size())),
+              static_cast<tmsize_t>(data.size()));
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    const tmsize_t size = TIFFRawStripSize(tif.get(), 0);
+    ASSERT_GT(size, 0);
+    std::vector<uint8_t> out(static_cast<size_t>(size));
+    ASSERT_EQ(TIFFReadRawStrip(tif.get(), 0, out.data(), size), size);
+    raw = std::move(out);
+}
+
+/* Store raw as the single strip of an 8-bit, 3-sample directory and decode
+ * it. Photometric YCbCr uses the given subsampling factors. */
+void decodeRaw(const std::vector<uint8_t> &raw, uint32_t width, uint32_t height,
+               uint16_t photometric, uint16_t compression, uint16_t subX,
+               uint16_t subY, ErrorCapture &diag, std::vector<uint8_t> &out,
+               tmsize_t &result)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    if (photometric == PHOTOMETRIC_YCBCR)
+    {
+        ASSERT_NO_FATAL_FAILURE(
+            setYCbCrFields(tif.get(), width, height, 8, subX, subY));
+    }
+    else
+    {
+        ASSERT_NO_FATAL_FAILURE(
+            setFields(tif.get(), width, height, 3, 8, SAMPLEFORMAT_UINT));
+    }
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COMPRESSION, compression), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, height), 1);
+    std::vector<uint8_t> data(raw);
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, data.data(),
+                                static_cast<tmsize_t>(data.size())),
+              static_cast<tmsize_t>(data.size()));
+    tif.reset();
+    tif.reset(mem.open("r", diag.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> buffer(static_cast<size_t>(TIFFStripSize(tif.get())));
+    result = TIFFReadEncodedStrip(tif.get(), 0, buffer.data(), -1);
+    out = std::move(buffer);
+}
+
+uint32_t getBigEndian32(const std::vector<uint8_t> &data, size_t offset)
+{
+    return (static_cast<uint32_t>(data[offset]) << 24) |
+           (static_cast<uint32_t>(data[offset + 1]) << 16) |
+           (static_cast<uint32_t>(data[offset + 2]) << 8) |
+           static_cast<uint32_t>(data[offset + 3]);
+}
+
+void putBigEndian32(std::vector<uint8_t> &data, size_t offset, uint32_t value)
+{
+    data[offset] = static_cast<uint8_t>(value >> 24);
+    data[offset + 1] = static_cast<uint8_t>((value >> 16) & 0xFFU);
+    data[offset + 2] = static_cast<uint8_t>((value >> 8) & 0xFFU);
+    data[offset + 3] = static_cast<uint8_t>(value & 0xFFU);
+}
+
+/* Offsets in a raw codestream's SIZ marker. */
+constexpr size_t sizXsiz = 8;
+constexpr size_t sizXOsiz = 16;
+constexpr size_t sizXRsiz0 = 43;
+/* Offset of the codestream box length in jp2Header. */
+constexpr size_t jp2CodestreamLength = 77;
+
+TEST_F(Jpeg2000, YCbCrRoundTripsStrips)
+{
+    constexpr uint32_t width = 13;
+    constexpr uint32_t height = 10;
+    constexpr uint32_t rowsPerStrip = 4;
+    for (uint16_t bits : {8, 16})
+    {
+        for (uint16_t h : {1, 2, 4})
+        {
+            for (uint16_t v : {1, 2, 4})
+            {
+                SCOPED_TRACE(testing::Message()
+                             << bits << "-bit " << h << "x" << v);
+                MemoryTiff mem;
+                TiffPtr tif(mem.open("wl"), TIFFClose);
+                ASSERT_NO_FATAL_FAILURE(
+                    setYCbCrFields(tif.get(), width, height, bits, h, v));
+                ASSERT_EQ(
+                    TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, rowsPerStrip),
+                    1);
+                const uint32_t strips =
+                    (height + rowsPerStrip - 1) / rowsPerStrip;
+                for (uint32_t s = 0; s < strips; ++s)
+                {
+                    const uint32_t rows =
+                        std::min(rowsPerStrip, height - s * rowsPerStrip);
+                    const std::vector<uint8_t> data =
+                        packYCbCr(width, rows, h, v, bits, -1);
+                    ASSERT_EQ(TIFFWriteEncodedStrip(
+                                  tif.get(), s,
+                                  const_cast<uint8_t *>(data.data()),
+                                  static_cast<tmsize_t>(data.size())),
+                              static_cast<tmsize_t>(data.size()))
+                        << s;
+                }
+                tif.reset();
+                tif.reset(mem.open("r"));
+                ASSERT_NE(tif, nullptr);
+                std::vector<uint8_t> out(
+                    static_cast<size_t>(TIFFStripSize(tif.get())));
+                for (uint32_t s = 0; s < strips; ++s)
+                {
+                    const uint32_t rows =
+                        std::min(rowsPerStrip, height - s * rowsPerStrip);
+                    const std::vector<uint8_t> expected =
+                        packYCbCr(width, rows, h, v, bits, -1);
+                    ASSERT_EQ(
+                        TIFFReadEncodedStrip(tif.get(), s, out.data(), -1),
+                        static_cast<tmsize_t>(expected.size()))
+                        << s;
+                    EXPECT_TRUE(std::equal(expected.begin(), expected.end(),
+                                           out.begin()))
+                        << s;
+                }
+            }
+        }
+    }
+}
+
+TEST_F(Jpeg2000, YCbCrRoundTripsTiles)
+{
+    for (uint16_t v : {1, 2})
+    {
+        SCOPED_TRACE(testing::Message() << "2x" << v);
+        MemoryTiff mem;
+        TiffPtr tif(mem.open("wl"), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif.get(), 20, 18, 8, 2, v));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TILEWIDTH, 16), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TILELENGTH, 16), 1);
+        const std::vector<uint8_t> data = packYCbCr(16, 16, 2, v, 8, -1);
+        ASSERT_EQ(TIFFTileSize(tif.get()), static_cast<tmsize_t>(data.size()));
+        const uint32_t tiles = TIFFNumberOfTiles(tif.get());
+        ASSERT_EQ(tiles, 4U);
+        for (uint32_t t = 0; t < tiles; ++t)
+        {
+            ASSERT_EQ(TIFFWriteEncodedTile(tif.get(), t,
+                                           const_cast<uint8_t *>(data.data()),
+                                           static_cast<tmsize_t>(data.size())),
+                      static_cast<tmsize_t>(data.size()))
+                << t;
+        }
+        tif.reset();
+        tif.reset(mem.open("r"));
+        ASSERT_NE(tif, nullptr);
+        for (uint32_t t = 0; t < tiles; ++t)
+        {
+            std::vector<uint8_t> out(data.size());
+            ASSERT_EQ(TIFFReadEncodedTile(tif.get(), t, out.data(), -1),
+                      static_cast<tmsize_t>(data.size()))
+                << t;
+            EXPECT_EQ(out, data) << t;
+        }
+    }
+}
+
+/* Padding luma written as 0xEE is dropped by the encoder; the decoder
+ * fills it from the nearest sample inside the strip. */
+TEST_F(Jpeg2000, YCbCrDecodeReplicatesEdgePadding)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif.get(), 13, 10, 8, 2, 2));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 10), 1);
+    const std::vector<uint8_t> data = packYCbCr(13, 10, 2, 2, 8, 0xEE);
+    const std::vector<uint8_t> expected = packYCbCr(13, 10, 2, 2, 8, -1);
+    ASSERT_NE(data, expected);
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0,
+                                    const_cast<uint8_t *>(data.data()),
+                                    static_cast<tmsize_t>(data.size())),
+              static_cast<tmsize_t>(data.size()));
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> out(expected.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(), -1),
+              static_cast<tmsize_t>(expected.size()));
+    EXPECT_EQ(out, expected);
+}
+
+TEST_F(Jpeg2000, YCbCrReadRGBAImageMatchesUncompressed)
+{
+    const std::vector<uint8_t> data = packYCbCr(16, 16, 2, 1, 8, -1);
+    std::array<std::vector<uint32_t>, 2> rasters;
+    const std::array<uint16_t, 2> compressions = {COMPRESSION_JP2000,
+                                                  COMPRESSION_NONE};
+    for (size_t i = 0; i < compressions.size(); ++i)
+    {
+        SCOPED_TRACE(compressions[i]);
+        MemoryTiff mem;
+        TiffPtr tif(mem.open("wl"), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif.get(), 16, 16, 8, 2, 1));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COMPRESSION, compressions[i]),
+                  1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0,
+                                        const_cast<uint8_t *>(data.data()),
+                                        static_cast<tmsize_t>(data.size())),
+                  static_cast<tmsize_t>(data.size()));
+        tif.reset();
+        tif.reset(mem.open("r"));
+        ASSERT_NE(tif, nullptr);
+        std::vector<uint32_t> raster(256);
+        ASSERT_EQ(TIFFReadRGBAImage(tif.get(), 16, 16, raster.data(), 0), 1);
+        rasters[i] = std::move(raster);
+    }
+    EXPECT_EQ(rasters[0], rasters[1]);
+}
+
+TEST_F(Jpeg2000, YCbCrSubsamplingMismatchIsRefused)
+{
+    std::vector<uint8_t> raw;
+    ASSERT_NO_FATAL_FAILURE(encodeYCbCr(16, 16, 2, 1, 8, raw));
+    {
+        /* The matching directory decodes. */
+        ErrorCapture diag;
+        std::vector<uint8_t> out;
+        tmsize_t result = 0;
+        ASSERT_NO_FATAL_FAILURE(decodeRaw(raw, 16, 16, PHOTOMETRIC_YCBCR,
+                                          COMPRESSION_JP2000, 2, 1, diag, out,
+                                          result));
+        const std::vector<uint8_t> expected = packYCbCr(16, 16, 2, 1, 8, -1);
+        ASSERT_EQ(result, static_cast<tmsize_t>(expected.size()));
+        EXPECT_EQ(out, expected);
+    }
+    ErrorCapture diag;
+    std::vector<uint8_t> out;
+    tmsize_t result = 0;
+    ASSERT_NO_FATAL_FAILURE(decodeRaw(raw, 16, 16, PHOTOMETRIC_YCBCR,
+                                      COMPRESSION_JP2000, 2, 2, diag, out,
+                                      result));
+    EXPECT_EQ(result, -1);
+    EXPECT_TRUE(diag.errorsContain("Codestream components do not match"));
+}
+
+TEST_F(Jpeg2000, SubsampledComponentsUnderRgbAreRefused)
+{
+    std::vector<uint8_t> raw;
+    ASSERT_NO_FATAL_FAILURE(encodeYCbCr(16, 16, 2, 1, 8, raw));
+    ErrorCapture diag;
+    std::vector<uint8_t> out;
+    tmsize_t result = 0;
+    ASSERT_NO_FATAL_FAILURE(decodeRaw(raw, 16, 16, PHOTOMETRIC_RGB,
+                                      COMPRESSION_JP2000, 1, 1, diag, out,
+                                      result));
+    EXPECT_EQ(result, -1);
+    EXPECT_TRUE(diag.errorsContain("Codestream components do not match"));
+}
+
+/* With XOsiz 1 and Xsiz 17 the image is still 16 wide, and the chroma
+ * components are still 8 wide, but their samples no longer line up with
+ * the TIFF data units. */
+TEST_F(Jpeg2000, SubsampledCodestreamWithOffsetOriginIsRefused)
+{
+    std::vector<uint8_t> raw;
+    ASSERT_NO_FATAL_FAILURE(encodeYCbCr(16, 16, 2, 1, 8, raw));
+    ASSERT_EQ(getBigEndian32(raw, sizXsiz), 16U);
+    ASSERT_EQ(getBigEndian32(raw, sizXOsiz), 0U);
+    putBigEndian32(raw, sizXsiz, 17);
+    putBigEndian32(raw, sizXOsiz, 1);
+    ErrorCapture diag;
+    std::vector<uint8_t> out;
+    tmsize_t result = 0;
+    ASSERT_NO_FATAL_FAILURE(decodeRaw(raw, 16, 16, PHOTOMETRIC_YCBCR,
+                                      COMPRESSION_JP2000, 2, 1, diag, out,
+                                      result));
+    EXPECT_EQ(result, -1);
+    EXPECT_TRUE(diag.errorsContain("Codestream components do not match"));
+}
+
+TEST_F(Jpeg2000, LumaSubsampledCodestreamIsRefused)
+{
+    std::vector<uint8_t> raw;
+    ASSERT_NO_FATAL_FAILURE(encodeYCbCr(16, 16, 2, 1, 8, raw));
+    ASSERT_EQ(raw[sizXRsiz0], 1);
+    raw[sizXRsiz0] = 2;
+    ErrorCapture diag;
+    std::vector<uint8_t> out;
+    tmsize_t result = 0;
+    ASSERT_NO_FATAL_FAILURE(decodeRaw(raw, 16, 16, PHOTOMETRIC_YCBCR,
+                                      COMPRESSION_JP2000, 2, 1, diag, out,
+                                      result));
+    EXPECT_EQ(result, -1);
+    EXPECT_TRUE(diag.errorsContain("Codestream components do not match"));
+}
+
+/* TIFFScanlineSize() of subsampled YCbCr is a row of data units divided by
+ * the vertical factor, and a skip can only land on the first row of a data
+ * unit. */
+TEST_F(Jpeg2000, YCbCrScanlineSeekInWholeBlockRows)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif.get(), 16, 16, 8, 2, 2));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+    const std::vector<uint8_t> data = packYCbCr(16, 16, 2, 2, 8, -1);
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0,
+                                    const_cast<uint8_t *>(data.data()),
+                                    static_cast<tmsize_t>(data.size())),
+              static_cast<tmsize_t>(data.size()));
+    tif.reset();
+    tif.reset(mem.open("r"));
+    ASSERT_NE(tif, nullptr);
+    /* Eight data units of 2 x 2 luma, Cb and Cr per row of data units. */
+    constexpr size_t blockRowSize = 8 * 6;
+    const tmsize_t scanlineSize = TIFFScanlineSize(tif.get());
+    ASSERT_EQ(scanlineSize, static_cast<tmsize_t>(blockRowSize / 2));
+    std::vector<uint8_t> line(static_cast<size_t>(scanlineSize));
+    ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 4, 0), 1);
+    EXPECT_TRUE(
+        std::equal(line.begin(), line.end(), data.begin() + 2 * blockRowSize));
+
+    tif.reset();
+    ErrorCapture diag;
+    tif.reset(mem.open("r", diag.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFReadScanline(tif.get(), line.data(), 3, 0), -1);
+    EXPECT_TRUE(diag.errorsContain("YCbCr"));
+}
+
+/* Write a 16 x 16 8-bit 4:2:0 image whose strips each hold
+ * packYCbCr(16, rowsPerStrip, 2, 2, 8, -1), and return that strip. */
+void writeYCbCr420(MemoryTiff &mem, uint32_t rowsPerStrip,
+                   std::vector<uint8_t> &strip)
+{
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(setYCbCrFields(tif.get(), 16, 16, 8, 2, 2));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, rowsPerStrip), 1);
+    const std::vector<uint8_t> data = packYCbCr(16, rowsPerStrip, 2, 2, 8, -1);
+    for (uint32_t s = 0; s < 16 / rowsPerStrip; ++s)
+    {
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), s,
+                                        const_cast<uint8_t *>(data.data()),
+                                        static_cast<tmsize_t>(data.size())),
+                  static_cast<tmsize_t>(data.size()));
+    }
+    strip = data;
+}
+
+/* Whether a skip lands on a row of data units depends on the row it lands
+ * on, counted from the start of the strip, not on how far it skips. */
+TEST_F(Jpeg2000, YCbCrScanlineSeekAfterSequentialRead)
+{
+    /* Eight data units of 2 x 2 luma, Cb and Cr per row of data units. */
+    constexpr size_t blockRowSize = 8 * 6;
+    constexpr size_t scanlineSize = blockRowSize / 2;
+    std::vector<uint8_t> line(scanlineSize);
+    const auto matches =
+        [&line](const std::vector<uint8_t> &data, size_t offset)
+    {
+        return std::equal(line.begin(), line.end(),
+                          data.begin() + static_cast<std::ptrdiff_t>(offset));
+    };
+    {
+        SCOPED_TRACE("one strip");
+        MemoryTiff mem;
+        std::vector<uint8_t> data;
+        ASSERT_NO_FATAL_FAILURE(writeYCbCr420(mem, 16, data));
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("r", diag.options()), TIFFClose);
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFScanlineSize(tif.get()),
+                  static_cast<tmsize_t>(scanlineSize));
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 0, 0), 1);
+        EXPECT_TRUE(matches(data, 0));
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 2, 0), 1);
+        EXPECT_TRUE(matches(data, blockRowSize));
+        /* The last row of data units, then its second scanline in order. */
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 14, 0), 1);
+        EXPECT_TRUE(matches(data, 7 * blockRowSize));
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 15, 0), 1);
+        EXPECT_TRUE(matches(data, 7 * blockRowSize + scanlineSize));
+        EXPECT_FALSE(diag.errorsContain("JPEG2000"));
+
+        /* Row 15 is inside a row of data units, so skipping to it fails. */
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 2, 0), 1);
+        EXPECT_EQ(TIFFReadScanline(tif.get(), line.data(), 15, 0), -1);
+        EXPECT_TRUE(diag.errorsContain("YCbCr"));
+    }
+    {
+        SCOPED_TRACE("row 0, then row 3");
+        MemoryTiff mem;
+        std::vector<uint8_t> data;
+        ASSERT_NO_FATAL_FAILURE(writeYCbCr420(mem, 16, data));
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("r", diag.options()), TIFFClose);
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 0, 0), 1);
+        EXPECT_EQ(TIFFReadScanline(tif.get(), line.data(), 3, 0), -1);
+        EXPECT_TRUE(diag.errorsContain("YCbCr"));
+    }
+    {
+        /* Rows are counted from the first row of the second strip. */
+        SCOPED_TRACE("second strip");
+        MemoryTiff mem;
+        std::vector<uint8_t> data;
+        ASSERT_NO_FATAL_FAILURE(writeYCbCr420(mem, 8, data));
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("r", diag.options()), TIFFClose);
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 8, 0), 1);
+        EXPECT_TRUE(matches(data, 0));
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 10, 0), 1);
+        EXPECT_TRUE(matches(data, blockRowSize));
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 14, 0), 1);
+        EXPECT_TRUE(matches(data, 3 * blockRowSize));
+        EXPECT_FALSE(diag.errorsContain("JPEG2000"));
+        ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), 8, 0), 1);
+        EXPECT_EQ(TIFFReadScanline(tif.get(), line.data(), 11, 0), -1);
+        EXPECT_TRUE(diag.errorsContain("YCbCr"));
+    }
+}
+
+TEST_F(Jpeg2000, YCbCrUnder33004Decodes)
+{
+    std::vector<uint8_t> raw;
+    ASSERT_NO_FATAL_FAILURE(encodeYCbCr(16, 16, 2, 1, 8, raw));
+    ErrorCapture diag;
+    std::vector<uint8_t> out;
+    tmsize_t result = 0;
+    ASSERT_NO_FATAL_FAILURE(decodeRaw(raw, 16, 16, PHOTOMETRIC_YCBCR,
+                                      COMPRESSION_APERIO_JP2000_UNKNOWN, 2, 1,
+                                      diag, out, result));
+    const std::vector<uint8_t> expected = packYCbCr(16, 16, 2, 1, 8, -1);
+    ASSERT_EQ(result, static_cast<tmsize_t>(expected.size()));
+    EXPECT_EQ(out, expected);
+}
+
+/* A JP2 file with an sYCC colour specification describes the components of
+ * Photometric YCbCr. */
+TEST_F(Jpeg2000, Jp2SyccMatchesYCbCr)
+{
+    std::vector<uint8_t> raw;
+    ASSERT_NO_FATAL_FAILURE(encodeYCbCr(16, 16, 2, 1, 8, raw));
+    std::vector<uint8_t> jp2(jp2Header.size() + raw.size());
+    std::copy(jp2Header.begin(), jp2Header.end(), jp2.begin());
+    std::copy(raw.begin(), raw.end(),
+              jp2.begin() + static_cast<std::ptrdiff_t>(jp2Header.size()));
+    ASSERT_EQ(jp2[jp2EnumCs], 16); /* sRGB */
+    ASSERT_EQ(getBigEndian32(jp2, jp2CodestreamLength + 4),
+              0x6a703263U); /* jp2c */
+    jp2[jp2EnumCs] = 18;    /* sYCC */
+    putBigEndian32(jp2, jp2CodestreamLength,
+                   static_cast<uint32_t>(8 + raw.size()));
+    ErrorCapture diag;
+    std::vector<uint8_t> out;
+    tmsize_t result = 0;
+    ASSERT_NO_FATAL_FAILURE(decodeRaw(jp2, 16, 16, PHOTOMETRIC_YCBCR,
+                                      COMPRESSION_JP2000, 2, 1, diag, out,
+                                      result));
+    const std::vector<uint8_t> expected = packYCbCr(16, 16, 2, 1, 8, -1);
+    ASSERT_EQ(result, static_cast<tmsize_t>(expected.size()));
+    EXPECT_EQ(out, expected);
 }
 
 } // namespace

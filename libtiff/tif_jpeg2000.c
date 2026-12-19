@@ -41,11 +41,15 @@ static const char jpeg2000_module[] = "JPEG2000";
  */
 typedef struct
 {
-    uint8_t *pixels;   /**< @brief Interleaved, native-endian samples. */
-    tmsize_t capacity; /**< @brief Allocated sample storage. */
-    tmsize_t size;     /**< @brief Number of sample bytes held. */
-    tmsize_t position; /**< @brief Next byte to return or skip. */
-    tmsize_t row_size; /**< @brief Number of bytes per decoded row. */
+    uint8_t *pixels;         /**< @brief Native-endian samples, interleaved
+                                  or packed in YCbCr data units. */
+    tmsize_t capacity;       /**< @brief Allocated sample storage. */
+    tmsize_t size;           /**< @brief Number of sample bytes held. */
+    tmsize_t position;       /**< @brief Next byte to return or skip. */
+    uint16_t row_block;      /**< @brief Rows in one row of data units: the
+                                  vertical subsampling factor for packed YCbCr,
+                                  otherwise 1. */
+    tmsize_t block_row_size; /**< @brief Bytes of one row of data units. */
 } JPEG2000State;
 
 /** @brief Bounded OpenJPEG input view of a single TIFF strile.
@@ -450,12 +454,13 @@ static int JPEG2000IsJP2(const uint8_t *data, tmsize_t size)
  *
  *  OpenJPEG returns components without colour conversion, so the JP2
  *  colour specification must describe the samples as the TIFF directory
- *  does. sRGB matches contiguous RGB. Greyscale matches MinIsBlack, and one
- *  plane of a separate-plane image, which JP2 cannot label as a colour
- *  channel. Everything else is refused: YCC, CMYK, CIELab, ICC profiles and
- *  other colour spaces, which OpenJPEG reports as OPJ_CLRSPC_UNKNOWN, and
- *  greyscale for MinIsWhite, since JP2 greyscale is min-is-black. Raw J2K
- *  codestreams carry no colour specification and are not checked.
+ *  does. sRGB matches contiguous RGB, and sYCC matches YCbCr. Greyscale
+ *  matches MinIsBlack, and one plane of a separate-plane image, which JP2
+ *  cannot label as a colour channel. Everything else is refused: sYCC for
+ *  RGB, e-sYCC, CMYK, CIELab, ICC profiles and other colour spaces, which
+ *  OpenJPEG reports as OPJ_CLRSPC_UNKNOWN, and greyscale for MinIsWhite,
+ *  since JP2 greyscale is min-is-black. Raw J2K codestreams carry no colour
+ *  specification and are not checked.
  *
  *  Call this after decoding: OpenJPEG before 2.5.1 sets the colour space
  *  only when it decodes the image, not when it reads the header.
@@ -470,6 +475,8 @@ static int JPEG2000CheckColour(TIFF *tif, const opj_image_t *image)
     if ((image->color_space == OPJ_CLRSPC_SRGB &&
          td->td_photometric == PHOTOMETRIC_RGB &&
          td->td_planarconfig == PLANARCONFIG_CONTIG) ||
+        (image->color_space == OPJ_CLRSPC_SYCC &&
+         td->td_photometric == PHOTOMETRIC_YCBCR) ||
         (image->color_space == OPJ_CLRSPC_GRAY &&
          td->td_photometric != PHOTOMETRIC_MINISWHITE &&
          (td->td_photometric == PHOTOMETRIC_MINISBLACK ||
@@ -486,29 +493,40 @@ static int JPEG2000CheckColour(TIFF *tif, const opj_image_t *image)
 
 /** @brief Check that every component agrees with the TIFF strile layout.
  *  @ingroup libtiff_private_jpeg2000
+ *
+ *  Component 0, and any component after the third, must be at full
+ *  resolution. Components 1 and 2 must have the layout's chroma subsampling
+ *  factors and dimensions, which are those of component 0 unless the strile
+ *  holds subsampled YCbCr. Subsampled components must start at the image
+ *  origin, so that each chroma sample covers the luma samples of one TIFF
+ *  data unit.
+ *
  *  @param[in] tif TIFF handle.
  *  @param[in] image JPEG 2000 image.
- *  @param[in] width Expected component width.
- *  @param[in] height Expected component height.
- *  @param[in] samples Expected component count.
+ *  @param[in] layout Expected dimensions, sample count and subsampling.
  *  @param[in] decoded Require sample storage after decode.
  *  @return 1 for a match or 0 on failure.
  */
 static int JPEG2000CheckImage(TIFF *tif, const opj_image_t *image,
-                              uint32_t width, uint32_t height, uint16_t samples,
-                              int decoded)
+                              const JPEG2000Layout *layout, int decoded)
 {
     const TIFFDirectory *td = &tif->tif_dir;
-    if (image->x1 >= image->x0 && image->x1 - image->x0 == width &&
-        image->y1 >= image->y0 && image->y1 - image->y0 == height &&
-        image->numcomps == samples)
+    const int subsampled = layout->sub_x > 1 || layout->sub_y > 1;
+    if (image->x1 >= image->x0 && image->x1 - image->x0 == layout->width &&
+        image->y1 >= image->y0 && image->y1 - image->y0 == layout->height &&
+        image->numcomps == layout->samples &&
+        (!subsampled || (image->x0 == 0 && image->y0 == 0)))
     {
         uint16_t c;
-        for (c = 0; c < samples; ++c)
+        for (c = 0; c < layout->samples; ++c)
         {
             const opj_image_comp_t *comp = &image->comps[c];
-            if (comp->dx != 1 || comp->dy != 1 || comp->w != width ||
-                comp->h != height || comp->prec != td->td_bitspersample ||
+            const int chroma = c == 1 || c == 2;
+            if (comp->dx != (chroma ? layout->sub_x : 1U) ||
+                comp->dy != (chroma ? layout->sub_y : 1U) ||
+                comp->w != (chroma ? layout->chroma_width : layout->width) ||
+                comp->h != (chroma ? layout->chroma_height : layout->height) ||
+                comp->prec != td->td_bitspersample ||
                 comp->sgnd !=
                     (OPJ_UINT32)(td->td_sampleformat == SAMPLEFORMAT_INT) ||
                 (decoded && comp->data == NULL))
@@ -516,7 +534,7 @@ static int JPEG2000CheckImage(TIFF *tif, const opj_image_t *image,
                 break;
             }
         }
-        if (c == samples)
+        if (c == layout->samples)
         {
             return 1;
         }
@@ -526,8 +544,113 @@ static int JPEG2000CheckImage(TIFF *tif, const opj_image_t *image,
     return 0;
 }
 
-/** @brief Decode and interleave one raw J2K strip or tile.
+/** @brief Write a decoded sample as a native-endian TIFF sample.
  *  @ingroup libtiff_private_jpeg2000
+ *  @param[out] dest Destination for the sample bytes.
+ *  @param[in] value Decoded sample, within the TIFF sample range.
+ *  @param[in] bytes Bytes per TIFF sample, 1 or 2.
+ */
+static void JPEG2000StoreSample(uint8_t *dest, OPJ_INT32 value, tmsize_t bytes)
+{
+    if (bytes == 1)
+    {
+        *dest = (uint8_t)value;
+    }
+    else
+    {
+        const uint16_t sample = (uint16_t)value;
+        memcpy(dest, &sample, sizeof(sample));
+    }
+}
+
+/** @brief Interleave full-resolution components as TIFF samples.
+ *  @ingroup libtiff_private_jpeg2000
+ *  @param[in] image Decoded image, checked against @p layout.
+ *  @param[in] layout Strile layout, which must be JPEG2000_INTERLEAVED.
+ *  @param[out] out Destination for layout->size bytes.
+ */
+static void JPEG2000StoreInterleaved(const opj_image_t *image,
+                                     const JPEG2000Layout *layout, uint8_t *out)
+{
+    for (uint16_t c = 0; c < layout->samples; ++c)
+    {
+        const OPJ_INT32 *component = image->comps[c].data;
+        if (layout->bytes_per_sample == 1)
+        {
+            for (tmsize_t i = 0; i < layout->pixels; ++i)
+            {
+                out[i * layout->samples + c] = (uint8_t)component[i];
+            }
+        }
+        else
+        {
+            for (tmsize_t i = 0; i < layout->pixels; ++i)
+            {
+                const uint16_t value = (uint16_t)component[i];
+                memcpy(out +
+                           (i * layout->samples + c) * layout->bytes_per_sample,
+                       &value, sizeof(value));
+            }
+        }
+    }
+}
+
+/** @brief Pack luma and subsampled chroma components into YCbCr data units.
+ *  @ingroup libtiff_private_jpeg2000
+ *
+ *  This is the inverse of JPEG2000LoadPackedYCbCr(). Luma samples of edge
+ *  data units that lie outside the strile are padding. Each is replicated
+ *  from the nearest sample inside the strile, at
+ *  (min(x, width - 1), min(y, height - 1)), so that the decoded bytes do not
+ *  depend on what the writer stored there.
+ *
+ *  @param[in] image Decoded image, checked against @p layout.
+ *  @param[in] layout Strile layout, which must be JPEG2000_YCBCR_PACKED.
+ *  @param[out] out Destination for layout->size bytes.
+ */
+static void JPEG2000StorePackedYCbCr(const opj_image_t *image,
+                                     const JPEG2000Layout *layout, uint8_t *out)
+{
+    const tmsize_t bytes = layout->bytes_per_sample;
+    const OPJ_INT32 *luma = image->comps[0].data;
+    const OPJ_INT32 *cb = image->comps[1].data;
+    const OPJ_INT32 *cr = image->comps[2].data;
+    uint8_t *unit = out;
+
+    for (uint32_t by = 0; by < layout->chroma_height; ++by)
+    {
+        for (uint32_t bx = 0; bx < layout->chroma_width; ++bx)
+        {
+            for (uint32_t j = 0; j < layout->sub_y; ++j)
+            {
+                const uint32_t y =
+                    TIFFmin(by * layout->sub_y + j, layout->height - 1);
+                const OPJ_INT32 *row = luma + (size_t)y * layout->width;
+                for (uint32_t i = 0; i < layout->sub_x; ++i)
+                {
+                    const uint32_t x =
+                        TIFFmin(bx * layout->sub_x + i, layout->width - 1);
+                    JPEG2000StoreSample(unit, row[x], bytes);
+                    unit += bytes;
+                }
+            }
+            JPEG2000StoreSample(
+                unit, cb[(size_t)by * layout->chroma_width + bx], bytes);
+            unit += bytes;
+            JPEG2000StoreSample(
+                unit, cr[(size_t)by * layout->chroma_width + bx], bytes);
+            unit += bytes;
+        }
+    }
+}
+
+/** @brief Decode one J2K strip or tile into native TIFF samples.
+ *  @ingroup libtiff_private_jpeg2000
+ *
+ *  The components are checked against the TIFF layout before and after
+ *  decoding, then stored as the layout requires: interleaved samples, or
+ *  packed YCbCr data units for subsampled YCbCr.
+ *
  *  @param[in,out] tif TIFF handle with compressed strile data loaded.
  *  @param[in] sample Plane index, unused because each strile is self-contained.
  *  @return 1 on success or 0 on failure.
@@ -541,23 +664,20 @@ static int JPEG2000PreDecode(TIFF *tif, uint16_t sample)
     opj_stream_t *stream = NULL;
     opj_image_t *image = NULL;
     opj_dparameters_t parameters;
+    void (*store)(const opj_image_t *, const JPEG2000Layout *, uint8_t *) =
+        NULL;
     int jp2 = 0;
     int ok = 0;
     (void)sample;
 
     state->size = 0;
     state->position = 0;
-    state->row_size = 0;
+    state->row_block = 1;
+    state->block_row_size = 0;
 
     if (!JPEG2000Setup(tif, 0) ||
         !JPEG2000GetLayout(tif, tif->tif_dir.td_row, &layout))
     {
-        return 0;
-    }
-    if (layout.mode != JPEG2000_INTERLEAVED)
-    {
-        TIFFErrorExtR(tif, jpeg2000_module,
-                      "Decoding JPEG 2000 YCbCr is not supported");
         return 0;
     }
     if (input.data == NULL || input.size <= 0)
@@ -588,10 +708,23 @@ static int JPEG2000PreDecode(TIFF *tif, uint16_t sample)
     {
         goto cleanup;
     }
-    if (!JPEG2000CheckImage(tif, image, layout.width, layout.height,
-                            layout.samples, 0))
+    if (!JPEG2000CheckImage(tif, image, &layout, 0))
     {
         goto cleanup;
+    }
+    switch (layout.mode)
+    {
+        case JPEG2000_INTERLEAVED:
+            store = JPEG2000StoreInterleaved;
+            break;
+        case JPEG2000_YCBCR_PACKED:
+            store = JPEG2000StorePackedYCbCr;
+            break;
+        case JPEG2000_YCBCR_TO_RGB:
+        default:
+            TIFFErrorExtR(tif, jpeg2000_module,
+                          "Unsupported JPEG 2000 sample arrangement");
+            goto cleanup;
     }
 
     /* Check libtiff's output allocation limit before decompressing. OpenJPEG
@@ -600,35 +733,16 @@ static int JPEG2000PreDecode(TIFF *tif, uint16_t sample)
         !opj_decode(codec, stream, image) ||
         !opj_end_decompress(codec, stream) ||
         (jp2 && !JPEG2000CheckColour(tif, image)) ||
-        !JPEG2000CheckImage(tif, image, layout.width, layout.height,
-                            layout.samples, 1))
+        !JPEG2000CheckImage(tif, image, &layout, 1))
     {
         goto cleanup;
     }
 
-    for (uint16_t c = 0; c < layout.samples; ++c)
-    {
-        const OPJ_INT32 *component = image->comps[c].data;
-        if (layout.bytes_per_sample == 1)
-        {
-            for (tmsize_t i = 0; i < layout.pixels; ++i)
-            {
-                state->pixels[i * layout.samples + c] = (uint8_t)component[i];
-            }
-        }
-        else
-        {
-            for (tmsize_t i = 0; i < layout.pixels; ++i)
-            {
-                const uint16_t value = (uint16_t)component[i];
-                memcpy(state->pixels +
-                           (i * layout.samples + c) * layout.bytes_per_sample,
-                       &value, sizeof(value));
-            }
-        }
-    }
+    /* Each store function writes exactly layout.size bytes. */
+    store(image, &layout, state->pixels);
     state->size = layout.size;
-    state->row_size = layout.size / layout.height;
+    state->row_block = layout.mode == JPEG2000_YCBCR_PACKED ? layout.sub_y : 1;
+    state->block_row_size = layout.block_row_size;
     ok = 1;
 
 cleanup:
@@ -678,7 +792,7 @@ static int JPEG2000Decode(TIFF *tif, uint8_t *buffer, tmsize_t count,
     return 1;
 }
 
-/** @brief Advance the scanline cursor inside the decoded strip.
+/** @brief Move the scanline cursor forward to a row of the decoded strip.
  *  @ingroup libtiff_private_jpeg2000
  *
  *  Installed only on read-only handles. TIFFWriteScanline() refuses a
@@ -686,20 +800,51 @@ static int JPEG2000Decode(TIFF *tif, uint8_t *buffer, tmsize_t count,
  *  _TIFFNoSeek, and this seek cannot move the encoder. Writable handles
  *  therefore read scanlines in order, as with the other compressed codecs.
  *
- *  @param[in,out] tif TIFF handle.
- *  @param[in] rows Number of rows to skip.
- *  @return 1 on success or 0 if the requested row is outside the strip.
+ *  The cursor is set from the target row, counted from the first row of the
+ *  strip, rather than moved by @p rows. The decoded strip is a sequence of
+ *  rows of data units, each block_row_size bytes and row_block scanlines
+ *  high: one row of samples, or row_block rows of subsampled YCbCr. The
+ *  scanlines of a row of YCbCr data units cannot be separated, so the
+ *  target row must be the first of a row of data units. Reading on from
+ *  there in order reaches the other rows.
+ *
+ *  @param[in,out] tif TIFF handle, whose current row is tif_dir.td_row.
+ *  @param[in] rows Number of rows to skip from the current row.
+ *  @return 1 on success or 0 if the target row is outside the strip or
+ *          inside a row of YCbCr data units.
  */
 static int JPEG2000SeekRows(TIFF *tif, uint32_t rows)
 {
+    const TIFFDirectory *td = &tif->tif_dir;
     JPEG2000State *state = (JPEG2000State *)tif->tif_data;
-    if (state->row_size == 0 ||
-        rows >= (uint64_t)((state->size - state->position) / state->row_size))
+    uint32_t first = 0;
+    uint64_t target;
+    uint64_t block;
+    if (state->block_row_size == 0 || state->row_block == 0 ||
+        td->td_stripsperimage == 0 ||
+        TIFFSafeModMul32(tif, jpeg2000_module, td->td_curstrip,
+                         td->td_stripsperimage, td->td_rowsperstrip, &first) ||
+        (uint64_t)td->td_row + rows < first)
     {
         TIFFErrorExtR(tif, jpeg2000_module, "Seek exceeds decoded strip");
         return 0;
     }
-    state->position += (tmsize_t)rows * state->row_size;
+    target = (uint64_t)td->td_row + rows - first;
+    if (target % state->row_block != 0)
+    {
+        TIFFErrorExtR(tif, jpeg2000_module,
+                      "JPEG 2000 YCbCr scanlines can only be skipped to the "
+                      "first row of %u-row data units",
+                      (unsigned)state->row_block);
+        return 0;
+    }
+    block = target / state->row_block;
+    if (block >= (uint64_t)(state->size / state->block_row_size))
+    {
+        TIFFErrorExtR(tif, jpeg2000_module, "Seek exceeds decoded strip");
+        return 0;
+    }
+    state->position = (tmsize_t)block * state->block_row_size;
     return 1;
 }
 
@@ -728,7 +873,8 @@ static int JPEG2000PreEncode(TIFF *tif, uint16_t sample)
     (void)sample;
     state->size = 0;
     state->position = 0;
-    state->row_size = 0;
+    state->row_block = 1;
+    state->block_row_size = 0;
     return JPEG2000Setup(tif, 1);
 }
 
