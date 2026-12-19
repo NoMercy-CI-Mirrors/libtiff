@@ -162,6 +162,10 @@ New/improved functionalities:
   file name as the module, and a few passed a wrong or stale function name.
   Applications that match diagnostic text may need updating (:issue:`71`)
 
+* tif_lerc: support skipping rows within a strip, so that TIFFReadScanline()
+  can read the rows of a strip in any order from a file opened for reading
+  only (:issue:`1221`)
+
 API/ABI breaks:
 
 * None

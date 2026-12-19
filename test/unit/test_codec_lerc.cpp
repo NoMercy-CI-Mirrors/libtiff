@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <fcntl.h>
 #include <limits>
 #include <string>
 #include <type_traits>
@@ -3177,4 +3178,115 @@ TEST_F(Lerc, FloatBlobWithNoDataValueIsRead)
         }
     }
     EXPECT_TRUE(capture.errors().empty());
+}
+
+/*
+ * #1221: the codec had no seek method, so TIFFReadScanline() failed with
+ * "Compression algorithm does not support random access" whenever it had
+ * to skip rows within a strip.  The whole strip is decoded at once, so
+ * skipping rows is an offset change.
+ */
+TEST_F(Lerc, ScanlineReadsCanSkipRows)
+{
+    constexpr uint32_t kWidth = 4;
+    constexpr uint32_t kLength = 8;
+    const std::vector<uint8_t> pixels =
+        makePixels<uint8_t>(static_cast<size_t>(kWidth) * kLength);
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, 4, 8, SAMPLEFORMAT_UINT);
+    std::vector<uint8_t> src = pixels;
+    for (uint32_t s = 0; s < 2; s++)
+    {
+        const tmsize_t stripBytes = tmsize_t{4} * kWidth;
+        ASSERT_EQ(TIFFWriteEncodedStrip(
+                      w, s, src.data() + static_cast<size_t>(stripBytes) * s,
+                      stripBytes),
+                  stripBytes);
+    }
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    for (const uint32_t row : {2u, 0u, 3u, 1u, 6u, 7u})
+    {
+        SCOPED_TRACE(row);
+        uint8_t line[kWidth];
+        ASSERT_EQ(TIFFReadScanline(r, line, row, 0), 1);
+        EXPECT_EQ(
+            std::memcmp(line, pixels.data() + size_t{kWidth} * row, kWidth), 0);
+    }
+    TIFFClose(r);
+    EXPECT_TRUE(capture.errors().empty());
+}
+
+/*
+ * The seek is for reading only.  TIFFWriteScanline() refuses a skipped row
+ * before changing the image only when the codec has no seek method; with
+ * one installed it grew the image first, and the strip it started could
+ * not be completed, so the flush failed and the file kept the new height.
+ */
+TEST_F(Lerc, RejectedScanlineSkipLeavesImageUnchanged)
+{
+    constexpr uint32_t kWidth = 4;
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, 2, 2, 8, SAMPLEFORMAT_UINT);
+    uint8_t line[kWidth] = {1, 2, 3, 4};
+    ASSERT_EQ(TIFFWriteScanline(w, line, 0, 0), 1);
+    ASSERT_EQ(TIFFWriteScanline(w, line, 1, 0), 1);
+    EXPECT_EQ(TIFFWriteScanline(w, line, 3, 0), -1);
+    uint32_t length = 0;
+    ASSERT_EQ(TIFFGetField(w, TIFFTAG_IMAGELENGTH, &length), 1);
+    EXPECT_EQ(length, 2u);
+    EXPECT_EQ(TIFFNumberOfStrips(w), 1u);
+    EXPECT_EQ(TIFFFlush(w), 1);
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_IMAGELENGTH, &length), 1);
+    EXPECT_EQ(length, 2u);
+    TIFFClose(r);
+}
+
+/*
+ * A read-only handle has the seek, and keeps it when TIFFSetMode()
+ * switches it to writing.  A skipped row is still refused before the image
+ * changes.
+ */
+TEST_F(Lerc, SkippedScanlineAfterSetModeLeavesImageUnchanged)
+{
+    constexpr uint32_t kWidth = 4;
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, 2, 2, 8, SAMPLEFORMAT_UINT);
+    uint8_t line[kWidth] = {1, 2, 3, 4};
+    ASSERT_EQ(TIFFWriteScanline(w, line, 0, 0), 1);
+    ASSERT_EQ(TIFFWriteScanline(w, line, 1, 0), 1);
+    TIFFClose(w);
+
+    TIFF *rw = mem.open("r", capture.options());
+    ASSERT_NE(rw, nullptr);
+    TIFFSetMode(rw, O_RDWR);
+    EXPECT_EQ(TIFFWriteScanline(rw, line, 3, 0), -1);
+    uint32_t length = 0;
+    ASSERT_EQ(TIFFGetField(rw, TIFFTAG_IMAGELENGTH, &length), 1);
+    EXPECT_EQ(length, 2u);
+    EXPECT_EQ(TIFFNumberOfStrips(rw), 1u);
+    EXPECT_EQ(TIFFFlush(rw), 1);
+    TIFFClose(rw);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_IMAGELENGTH, &length), 1);
+    EXPECT_EQ(length, 2u);
+    TIFFClose(r);
 }

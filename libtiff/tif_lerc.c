@@ -1508,6 +1508,44 @@ static int LERCDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
     return 1;
 }
 
+/**
+ * @brief Skip decoded rows of the current strip.
+ * @ingroup libtiff_private_lerc
+ *
+ * LERCPreDecode() decodes the whole strip, so skipping rows only advances
+ * uncompressed_offset by nrows scanlines. Rejects, with a diagnostic, a
+ * skip when not decoding or past the decoded strip. Scanline access is for
+ * strips only. Installed only on read-only handles (see TIFFInitLERC()).
+ * No allocation, I/O or ownership transfer.
+ *
+ * @param[in,out] tif Non-NULL live LERC handle after a successful
+ * predecode; serialise access.
+ * @param[in] nrows Rows to skip.
+ * @return One after the skip, zero when not decoding or when it would pass
+ * the end of the strip.
+ */
+static int LERCSeek(TIFF *tif, uint32_t nrows)
+{
+    static const char module[] = "LERCSeek";
+    LERCState *sp = LERCDecoderState(tif);
+    const uint64_t nbytes = (uint64_t)nrows * TIFFScanlineSize64(tif);
+
+    assert(sp != NULL);
+    if (sp->state != LSTATE_INIT_DECODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LERC codec state is not initialized for decoding");
+        return 0;
+    }
+    if ((uint64_t)sp->uncompressed_offset + nbytes > sp->uncompressed_size)
+    {
+        TIFFErrorExtR(tif, module, "Seek past end of strip");
+        return 0;
+    }
+    sp->uncompressed_offset += (unsigned int)nbytes;
+    return 1;
+}
+
 #ifndef LERC_READ_ONLY
 
 /**
@@ -2660,6 +2698,14 @@ int TIFFInitLERC(TIFF *tif, int scheme)
     tif->tif_decoderow = LERCDecode;
     tif->tif_decodestrip = LERCDecode;
     tif->tif_decodetile = LERCDecode;
+    /* Only for read-only handles, as the JPEG 2000 codec does: the seek
+     * only decodes, and TIFFWriteScanline() refuses skipped rows of
+     * compressed data itself. Writable handles read scanlines in order, as
+     * with the other compressed codecs. */
+    if (tif->tif_mode == O_RDONLY)
+    {
+        tif->tif_seek = LERCSeek;
+    }
 #ifndef LERC_READ_ONLY
     tif->tif_setupencode = LERCSetupEncode;
     tif->tif_preencode = LERCPreEncode;
