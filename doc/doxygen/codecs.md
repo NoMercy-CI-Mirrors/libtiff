@@ -55,8 +55,16 @@ photometrics with signed or unsigned 8- or 16-bit samples, including separate
 sample planes, and YCbCr as described below. Components must match the TIFF
 sample precision and signedness and, except for YCbCr chroma, be full
 resolution. A final strip uses its actual row count and edge tiles use the full
-tile size. The encoder writes lossless codestreams and requires every row in
-the strile before flushing. The encoder writes raw J2K. The decoder also
+tile size. The encoder writes lossless codestreams with the reversible 5/3
+wavelet, unless TIFFTAG_JPEG2000_PSNR (a target PSNR in dB) or
+TIFFTAG_JPEG2000_RATIO (a target compression ratio) is non-zero; then it uses
+the irreversible 9/7 wavelet with that target. The PSNR must be from 0.01 to
+1000 and the ratio greater than 1 and at most 1e9. Only one of them may be set
+when a strile begins, and a strile is encoded with the targets it began with:
+a change made while writing by scanline applies from the next strile. The ratio is relative to the uncompressed strile, but
+the codestream headers take about 150 to 200 bytes, so a small strile may not
+reach it. The encoder requires every row in the strile before
+flushing. The encoder writes raw J2K. The decoder also
 accepts JP2 files, which some writers stored in strips and tiles. OpenJPEG does
 not convert colour, so a JP2 colour specification must match the TIFF
 photometric: sRGB for contiguous RGB, sYCC for YCbCr, and greyscale for

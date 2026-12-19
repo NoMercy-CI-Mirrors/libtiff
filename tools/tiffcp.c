@@ -81,6 +81,8 @@ static uint32_t tilelength;
 static uint16_t config;
 static uint16_t compression;
 static double max_z_error = 0.0;
+static double jpeg2000_psnr = 0.0;  /* JPEG 2000 target PSNR, 0 for none */
+static double jpeg2000_ratio = 0.0; /* JPEG 2000 target ratio, 0 for none */
 static uint16_t predictor;
 static int preset;
 static uint16_t fillorder;
@@ -597,6 +599,53 @@ static void processLERCOptions(char *cp)
     }
 }
 
+static void processJPEG2000Options(char *cp)
+{
+    /* Each option replaces both targets, so that the last one given
+     * decides and a plain "jpeg2000" is lossless. */
+    double psnr = 0;
+    double ratio = 0;
+    cp = strchr(cp, ':');
+    if (cp)
+    {
+        do
+        {
+            cp++;
+            /* The limits are the library's, so that a bad value is
+             * reported before any output file is created. */
+            if (*cp == 'p')
+            {
+                if (!TIFFToolsParseSuboptDouble(++cp, 0, 1000, &psnr) ||
+                    (psnr > 0 && psnr < 0.01))
+                {
+                    usage(EXIT_FAILURE);
+                }
+            }
+            else if (*cp == 'r')
+            {
+                if (!TIFFToolsParseSuboptDouble(++cp, 0, 1e9, &ratio) ||
+                    (ratio > 0 && ratio <= 1))
+                {
+                    usage(EXIT_FAILURE);
+                }
+            }
+            else
+            {
+                usage(EXIT_FAILURE);
+            }
+        } while ((cp = strchr(cp, ':')));
+    }
+    if (psnr > 0 && ratio > 0)
+    {
+        fprintf(stderr,
+                "tiffcp: JPEG 2000 PSNR and ratio targets cannot both be "
+                "set\n");
+        usage(EXIT_FAILURE);
+    }
+    jpeg2000_psnr = psnr;
+    jpeg2000_ratio = ratio;
+}
+
 static void processG3Options(char *cp)
 {
     cp = strchr(cp, ':');
@@ -640,8 +689,9 @@ static int processCompressOptions(char *opt)
         defcompression = COMPRESSION_PACKBITS;
     }
     /* Before "jpeg", which matches any option with that prefix. */
-    else if (streq(opt, "jpeg2000"))
+    else if (strneq(opt, "jpeg2000", 8) && (opt[8] == '\0' || opt[8] == ':'))
     {
+        processJPEG2000Options(opt);
         defcompression = COMPRESSION_JP2000;
     }
     else if (strneq(opt, "jpeg", 4))
@@ -821,7 +871,13 @@ static const char usage_info[] =
     "quality\n"
 #endif
 #ifdef JPEG2000_SUPPORT
-    " -c jpeg2000     compress output with lossless JPEG 2000 encoding\n"
+    " -c jpeg2000[:opts]\n"
+    "                 compress output with JPEG 2000 encoding\n"
+    "    p#           target PSNR in dB, 0.01 to 1000 (lossy), or 0 for none\n"
+    "    r#           target compression ratio, over 1 to 1e9 (lossy), or 0\n"
+    "                 for none\n"
+    "    At most one of p and r may be non-zero; with neither, the output is\n"
+    "    lossless.\n"
 #endif
 #ifdef JBIG_SUPPORT
     " -c jbig         compress output with ISO JBIG encoding\n"
@@ -1931,6 +1987,18 @@ static int tiffcp(TIFF *in, TIFF *out)
                     default:
                         break;
                 }
+            }
+            break;
+        case COMPRESSION_JP2000:
+            if (jpeg2000_psnr > 0 &&
+                TIFFSetField(out, TIFFTAG_JPEG2000_PSNR, jpeg2000_psnr) != 1)
+            {
+                return FALSE;
+            }
+            if (jpeg2000_ratio > 0 &&
+                TIFFSetField(out, TIFFTAG_JPEG2000_RATIO, jpeg2000_ratio) != 1)
+            {
+                return FALSE;
             }
             break;
         case COMPRESSION_WEBP:
