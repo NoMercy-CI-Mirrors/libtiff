@@ -166,6 +166,11 @@ New/improved functionalities:
   can read the rows of a strip in any order from a file opened for reading
   only (:issue:`1221`)
 
+* tif_lerc: check the LERC blob header against the strip or tile before
+  allocating the decoder staging, when there is no additional compression, so
+  that a mismatched blob is reported as such rather than as an allocation
+  failure (:issue:`1221`)
+
 API/ABI breaks:
 
 * None

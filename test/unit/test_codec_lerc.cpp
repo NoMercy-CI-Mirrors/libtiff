@@ -3290,3 +3290,32 @@ TEST_F(Lerc, SkippedScanlineAfterSetModeLeavesImageUnchanged)
     EXPECT_EQ(length, 2u);
     TIFFClose(r);
 }
+
+/*
+ * #1221: the decoder allocated its staging for the whole strile before
+ * reading the blob header, so a strile whose blob does not match it was
+ * reported as an allocation failure when the staging was over the memory
+ * limit.  Without additional compression, the header is checked first.
+ */
+TEST_F(Lerc, MismatchedBlobIsRejectedBeforeStagingAllocation)
+{
+    MemoryTiff enc;
+    const std::vector<uint8_t> blob =
+        encodeLercStrip(enc, makePixels<uint8_t>(3), 3, 1);
+    ASSERT_FALSE(blob.empty());
+
+    /* A 4096x4096 8-bit strip, 16 MiB, whose blob is 3x1. */
+    MemoryTiff mem;
+    buildLercFile(mem, blob, 4096, 4096, 4096);
+    ErrorCapture capture;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(capture.options(), 1 << 20);
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    uint8_t out[16];
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out, sizeof(out)),
+              static_cast<tmsize_t>(-1));
+    ASSERT_EQ(capture.errors().size(), 1u);
+    EXPECT_TRUE(isDiag(capture.errors()[0], "LERCPreDecode",
+                       {"Unexpected nCols: 3", "Expected: 4096"}));
+    TIFFClose(r);
+}

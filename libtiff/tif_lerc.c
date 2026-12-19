@@ -545,35 +545,24 @@ static uint64_t LERCNextBlobBufferSize(uint64_t current, uint64_t max_size)
 }
 
 /**
- * @brief Size and reserve full-strile sample and validity-mask storage.
+ * @brief Compute the current strile's geometry and decoded size.
  * @ingroup libtiff_private_lerc
  *
- * Computes tile/truncated-strip dimensions and row-interleaved sample
- * bytes, resets staging offset and reserves margin for secondary
- * compression. Rejects an uncompressed size above UINT_MAX before narrowing
- * it. Mask-size products are checked and an overflow is diagnosed. Requires
- * the intermediate uint64_t products/sums and dependency size casts to be
- * representable; these checks are not comprehensive overflow validation.
- * Replaces owned uncompressed storage when growing and optionally grows
- * masks for alpha/NaN/per-band validity. Failure can release prior sample
- * storage and leave capacities/state changed, with the old mask allocation
- * retained after failed realloc. Diagnostics report detected
- * extent/allocation errors; no payload I/O or ownership transfer.
+ * Sets segment_width, segment_height (a short last strip included) and
+ * uncompressed_size, and resets the staging offset. Rejects a decoded size
+ * above UINT_MAX before narrowing it. No allocation, payload I/O or
+ * ownership transfer.
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
  * @param[in,out] sp Borrowed live LERC state owned by tif.
  * @param[in] module Borrowed diagnostic context string, used synchronously.
- * @return One after applicable reservations, zero on detected
- * allocation/extent failure.
+ * @return One on success, zero on a too large strile.
  */
-static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
+static int LERCSetupSegment(TIFF *tif, LERCState *sp, const char *module)
 {
     TIFFDirectory *td = &tif->tif_dir;
     uint64_t new_size_64;
-    uint64_t new_alloc_64;
-    unsigned int new_size;
-    unsigned int new_alloc;
 
     sp->uncompressed_offset = 0;
 
@@ -607,8 +596,38 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
         return 0;
     }
 
-    new_size = (unsigned int)new_size_64;
-    sp->uncompressed_size = new_size;
+    sp->uncompressed_size = (unsigned int)new_size_64;
+    return 1;
+}
+
+/**
+ * @brief Reserve full-strile sample and validity-mask storage.
+ * @ingroup libtiff_private_lerc
+ *
+ * Requires LERCSetupSegment() for the current strile. Reserves its
+ * row-interleaved sample bytes with margin for secondary compression.
+ * Mask-size products are checked and an overflow is diagnosed. Requires
+ * the intermediate uint64_t products/sums and dependency size casts to be
+ * representable; these checks are not comprehensive overflow validation.
+ * Replaces owned uncompressed storage when growing and optionally grows
+ * masks for alpha/NaN/per-band validity. Failure can release prior sample
+ * storage and leave capacities/state changed, with the old mask allocation
+ * retained after failed realloc. Diagnostics report detected
+ * extent/allocation errors; no payload I/O or ownership transfer.
+ *
+ * @param[in,out] tif Non-NULL live LERC handle with valid current
+ * geometry/state; serialise access.
+ * @param[in,out] sp Borrowed live LERC state owned by tif.
+ * @param[in] module Borrowed diagnostic context string, used synchronously.
+ * @return One after applicable reservations, zero on detected
+ * allocation/extent failure.
+ */
+static int LERCAllocateBuffers(TIFF *tif, LERCState *sp, const char *module)
+{
+    TIFFDirectory *td = &tif->tif_dir;
+    const uint64_t new_size_64 = sp->uncompressed_size;
+    uint64_t new_alloc_64;
+    unsigned int new_alloc;
 
     /* add some margin as we are going to use it also to store deflate/zstd
      * compressed data. */
@@ -690,6 +709,26 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
 
     return 1;
 }
+
+#ifndef LERC_READ_ONLY
+/**
+ * @brief Compute the strile geometry and reserve its storage.
+ * @ingroup libtiff_private_lerc
+ *
+ * LERCSetupSegment() followed by LERCAllocateBuffers().
+ *
+ * @param[in,out] tif Non-NULL live LERC handle with valid current
+ * geometry/state; serialise access.
+ * @param[in,out] sp Borrowed live LERC state owned by tif.
+ * @param[in] module Borrowed diagnostic context string, used synchronously.
+ * @return One on success, zero on a too large strile or allocation failure.
+ */
+static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
+{
+    return LERCSetupSegment(tif, sp, module) &&
+           LERCAllocateBuffers(tif, sp, module);
+}
+#endif /* LERC_READ_ONLY */
 
 /**
  * @brief Grow the validity-mask buffer.
@@ -970,7 +1009,9 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     }
     lerc_data_type = GetLercDataType(tif);
 
-    if (!SetupBuffers(tif, sp, module))
+    /* The staging is allocated once the blob header has been checked:
+     * a strile whose blob does not match is rejected without it. */
+    if (!LERCSetupSegment(tif, sp, module))
     {
         return 0;
     }
@@ -985,7 +1026,11 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
 
     if (sp->additional_compression != LERC_ADD_COMPRESSION_NONE)
     {
-        if (!LERCGrowCompressedBuffer(tif, sp, sp->uncompressed_alloc, module))
+        /* Usually large enough for the decompressed blob. */
+        if (!LERCGrowCompressedBuffer(tif, sp,
+                                      256 + (uint64_t)sp->uncompressed_size +
+                                          sp->uncompressed_size / 3,
+                                      module))
         {
             return 0;
         }
@@ -1257,6 +1302,11 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     {
         TIFFErrorExtR(tif, module, "Unexpected blobSize: %u. Expected: %u",
                       infoArray[7], lerc_data_size);
+        return 0;
+    }
+
+    if (!LERCAllocateBuffers(tif, sp, module))
+    {
         return 0;
     }
 
