@@ -419,3 +419,97 @@ TEST(TiffcmpCli, InvalidNumbersShowUsageAndFail)
             << args[0] << " " << args[1];
     }
 }
+
+/* ------------------------- tiffcmp scanline layout ------------------------ */
+
+namespace
+{
+
+/* Write one YCbCr page with the given YCbCrSubsampling as contiguous 8-bit
+ * samples, every one of them equal to fill. */
+void writeYcbcrPage(const std::string &path, uint16_t hsub, uint16_t vsub,
+                    uint8_t fill = 0x40)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    ASSERT_NE(tif, nullptr) << path;
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kWidth), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kLength), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, hsub, vsub), 1);
+    ASSERT_EQ(
+        TIFFSetField(tif, TIFFTAG_YCBCRPOSITIONING, YCBCRPOSITION_CENTERED), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kLength), 1);
+    std::vector<uint8_t> row(static_cast<size_t>(TIFFScanlineSize(tif)), fill);
+    for (uint32_t y = 0; y < kLength; y++)
+    {
+        ASSERT_EQ(TIFFWriteScanline(tif, row.data(), y, 0), 1);
+    }
+    TIFFClose(tif);
+}
+
+} // namespace
+
+/* Contiguous files with the same layout compare as before. */
+TEST(TiffcmpScanlineLayout, SameSubsamplingComparesNormally)
+{
+    ScratchFiles scratch;
+    const std::string a = scratch.add("tool_tiffcmp_ycbcr_same_a.tif");
+    const std::string b = scratch.add("tool_tiffcmp_ycbcr_same_b.tif");
+    writeYcbcrPage(a, 2, 2);
+    writeYcbcrPage(b, 2, 2);
+    const ToolResult result = runTool("tiffcmp", {a, b});
+    EXPECT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_FALSE(result.signalled);
+    EXPECT_TRUE(result.output.empty()) << result.output;
+    EXPECT_TRUE(result.errors.empty()) << result.errors;
+}
+
+/* Contiguous files whose subsampling differs can have different scanline
+ * sizes.  Comparing a scanline of one against a buffer sized for the other
+ * would read past that buffer, so tiffcmp refuses the comparison with an
+ * error, with or without -l. */
+TEST(TiffcmpScanlineLayout, DifferentSubsamplingIsRefused)
+{
+    ScratchFiles scratch;
+    const std::string a = scratch.add("tool_tiffcmp_ycbcr_diff_a.tif");
+    const std::string b = scratch.add("tool_tiffcmp_ycbcr_diff_b.tif");
+    writeYcbcrPage(a, 1, 1);
+    writeYcbcrPage(b, 2, 2);
+    EXPECT_TRUE(
+        failsWith(runTool("tiffcmp", {a, b}), 2,
+                  "Inconsistent scanline size for files with the same planar "
+                  "configuration"));
+    EXPECT_TRUE(
+        failsWith(runTool("tiffcmp", {"-l", a, b}), 2,
+                  "Inconsistent scanline size for files with the same planar "
+                  "configuration"));
+}
+
+/* Files with the same subsampling but different samples. Their packed
+ * scanlines hold fewer bytes than the samples, so the samples are not compared.
+ * Each such scanline is reported as different, with exit status 1 as for any
+ * other difference, and nothing is read past it. */
+TEST(TiffcmpScanlineLayout, SameSubsamplingDifferentDataIsReported)
+{
+    ScratchFiles scratch;
+    const std::string a = scratch.add("tool_tiffcmp_ycbcr_data_a.tif");
+    const std::string b = scratch.add("tool_tiffcmp_ycbcr_data_b.tif");
+    writeYcbcrPage(a, 2, 2, 0x40);
+    writeYcbcrPage(b, 2, 2, 0x41);
+    const ToolResult plain = runTool("tiffcmp", {a, b});
+    EXPECT_EQ(plain.exitCode, 1) << plain.errors;
+    EXPECT_FALSE(plain.signalled);
+    EXPECT_TRUE(plain.errors.empty()) << plain.errors;
+    EXPECT_NE(plain.output.find("Scanline 0: differs"), std::string::npos)
+        << plain.output;
+    const ToolResult all = runTool("tiffcmp", {"-l", a, b});
+    EXPECT_EQ(all.exitCode, 1) << all.errors;
+    EXPECT_FALSE(all.signalled);
+    EXPECT_TRUE(all.errors.empty()) << all.errors;
+    EXPECT_NE(all.output.find("Scanline 1: differs"), std::string::npos)
+        << all.output;
+}

@@ -7283,7 +7283,10 @@ static int computeInputPixelOffsets(struct crop_mask *crop,
                 y1 = _TIFFClampDoubleToUInt32(crop->corners[i].Y1);
                 y2 = _TIFFClampDoubleToUInt32(crop->corners[i].Y2);
             }
-            /* a) Region needs to be within image sizes 0.. width-1; 0..length-1
+            /* Every corner is assigned below, also when it is 0: the
+             * region list is reused for each page, and a value left from a
+             * larger earlier page lies outside this one (#1238).
+             * a) Region needs to be within image sizes 0.. width-1; 0..length-1
              * b) Corners are expected to be submitted as top-left to
              * bottom-right. Therefore, check that and reorder input. (be aware
              * x,y are already casted to (uint32_t) and avoid (0 - 1) )
@@ -7309,6 +7312,10 @@ static int computeInputPixelOffsets(struct crop_mask *crop,
             {
                 crop->regionlist[i].x1 = (x1 - 1);
             }
+            else
+            {
+                crop->regionlist[i].x1 = 0;
+            }
 
             if (x2 > image->width - 1)
             {
@@ -7317,6 +7324,10 @@ static int computeInputPixelOffsets(struct crop_mask *crop,
             else if (x2 > 0)
             {
                 crop->regionlist[i].x2 = (x2 - 1);
+            }
+            else
+            {
+                crop->regionlist[i].x2 = 0;
             }
 
             zwidth = crop->regionlist[i].x2 - crop->regionlist[i].x1 + 1;
@@ -7329,6 +7340,10 @@ static int computeInputPixelOffsets(struct crop_mask *crop,
             {
                 crop->regionlist[i].y1 = (y1 - 1);
             }
+            else
+            {
+                crop->regionlist[i].y1 = 0;
+            }
 
             if (y2 > image->length - 1)
             {
@@ -7337,6 +7352,10 @@ static int computeInputPixelOffsets(struct crop_mask *crop,
             else if (y2 > 0)
             {
                 crop->regionlist[i].y2 = (y2 - 1);
+            }
+            else
+            {
+                crop->regionlist[i].y2 = 0;
             }
 
             zlength = crop->regionlist[i].y2 - crop->regionlist[i].y1 + 1;
