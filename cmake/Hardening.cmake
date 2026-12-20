@@ -158,7 +158,13 @@ if(hardening
   if(CMAKE_CXX_COMPILER_LOADED)
     add_compile_definitions(
       "$<$<COMPILE_LANGUAGE:CXX>:_GLIBCXX_ASSERTIONS>")
-    if(NOT CMAKE_CXX_FLAGS MATCHES "_LIBCPP_HARDENING_MODE")
+    if(CMAKE_GENERATOR STREQUAL "Xcode")
+      # Xcode defines _LIBCPP_HARDENING_MODE itself, from this build
+      # setting (debug in its Debug configuration), so a second definition
+      # would be redefined.
+      set(CMAKE_XCODE_ATTRIBUTE_CLANG_CXX_STANDARD_LIBRARY_HARDENING
+          "extensive")
+    elseif(NOT CMAKE_CXX_FLAGS MATCHES "_LIBCPP_HARDENING_MODE")
       add_compile_definitions(
         "$<$<COMPILE_LANGUAGE:CXX>:_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE>")
     endif()
