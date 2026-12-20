@@ -25,6 +25,7 @@
  * itself, has its own test in test_codec_jbig.cpp.
  */
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -201,6 +202,87 @@ std::vector<uint32_t> rgbaRaster(MemoryTiff &mem, const char *mode)
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
     return raster;
+}
+
+/*
+ * The RGBA raster of a width x height image under the given read mode,
+ * top-left oriented.  With `stopOnError` false the getters carry on past a
+ * failed strile read; the diagnostics it raises are then returned in
+ * `errors` instead of being checked.
+ */
+std::vector<uint32_t> rgbaRasterOf(MemoryTiff &mem, const char *mode,
+                                   uint32_t width, uint32_t height,
+                                   bool stopOnError = true,
+                                   std::vector<std::string> *errors = nullptr)
+{
+    ErrorCapture cap;
+    TIFF *tif = mem.open(mode, cap.options());
+    EXPECT_NE(tif, nullptr);
+    if (tif == nullptr)
+    {
+        return {};
+    }
+    std::vector<uint32_t> raster((size_t)width * height, 0xDEADBEEFu);
+    EXPECT_EQ(TIFFReadRGBAImageOriented(tif, width, height, raster.data(),
+                                        ORIENTATION_TOPLEFT,
+                                        stopOnError ? 1 : 0),
+              1);
+    TIFFClose(tif);
+    if (stopOnError)
+    {
+        EXPECT_TRUE(cap.errors().empty());
+        EXPECT_TRUE(cap.warnings().empty());
+    }
+    else if (errors != nullptr)
+    {
+        *errors = cap.errors();
+    }
+    return raster;
+}
+
+/*
+ * Whether row y of a top-left oriented RGBA raster of the bilevel diagonal
+ * (MinIsWhite) is exactly the diagonal: black at x == y, white elsewhere.
+ */
+bool isDiagonalRow(const std::vector<uint32_t> &raster, uint32_t width,
+                   uint32_t y)
+{
+    for (uint32_t x = 0; x < width; x++)
+    {
+        const uint32_t rgb = raster[(size_t)y * width + x] & 0xFFFFFFu;
+        if (rgb != (x == y ? 0u : 0xFFFFFFu))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Each RGBA strip of the image, read with TIFFReadRGBAStrip(). */
+std::vector<uint32_t> rgbaStrips(MemoryTiff &mem, const char *mode,
+                                 uint32_t width, uint32_t height,
+                                 uint32_t rowsPerStrip)
+{
+    ErrorCapture cap;
+    TIFF *tif = mem.open(mode, cap.options());
+    EXPECT_NE(tif, nullptr);
+    if (tif == nullptr)
+    {
+        return {};
+    }
+    const size_t stripPixels = (size_t)width * rowsPerStrip;
+    const size_t strips = (height + rowsPerStrip - 1) / rowsPerStrip;
+    std::vector<uint32_t> out(stripPixels * strips, 0xDEADBEEFu);
+    for (size_t strip = 0; strip < strips; strip++)
+    {
+        EXPECT_EQ(TIFFReadRGBAStrip(tif, (uint32_t)(strip * rowsPerStrip),
+                                    out.data() + strip * stripPixels),
+                  1);
+    }
+    TIFFClose(tif);
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_TRUE(cap.warnings().empty());
+    return out;
 }
 
 class FillOrderMode : public ::testing::TestWithParam<ModeCodec>
@@ -434,6 +516,73 @@ TEST_P(FillOrderMode, RgbaRasterIgnoresTheModeOrder)
 }
 
 /*
+ * The RGBA strip getter asks for whole subsampling blocks, two rows by
+ * default, so for an odd number of rows it asks for more than the strip
+ * holds.  The bit reversal for an 'rL' handle covers only the bytes the
+ * read delivered (#1201).  Run under AddressSanitizer, this caught a heap
+ * overflow past the strip buffer.
+ */
+TEST_P(FillOrderMode, RgbaOddStripRowCountsIgnoreTheModeOrder)
+{
+    struct Shape
+    {
+        uint32_t height;
+        uint32_t rowsPerStrip;
+    };
+    for (const Shape shape : {Shape{1, 1}, Shape{3, 3}, Shape{5, 2}})
+    {
+        /* The JBIG encoder writes the whole image as one strip. */
+        if (GetParam().scheme == COMPRESSION_JBIG &&
+            shape.rowsPerStrip < shape.height)
+        {
+            continue;
+        }
+        SCOPED_TRACE("height " + std::to_string(shape.height) +
+                     ", rows per strip " + std::to_string(shape.rowsPerStrip));
+        MemoryTiff mem;
+        {
+            ErrorCapture cap;
+            TIFF *tif = mem.open("w", cap.options());
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(
+                setBilevelFields(tif, GetParam().scheme, FILLORDER_MSB2LSB));
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, shape.height), 1);
+            ASSERT_EQ(
+                TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, shape.rowsPerStrip), 1);
+            const std::vector<uint8_t> image =
+                diagonal(0, 0, kWidth, shape.height);
+            const size_t rowbytes = ((size_t)kWidth + 7) / 8;
+            uint32_t strip = 0;
+            for (uint32_t row = 0; row < shape.height;
+                 row += shape.rowsPerStrip, strip++)
+            {
+                const uint32_t rows =
+                    std::min(shape.rowsPerStrip, shape.height - row);
+                std::vector<uint8_t> in(
+                    image.begin() + (std::ptrdiff_t)(row * rowbytes),
+                    image.begin() + (std::ptrdiff_t)((row + rows) * rowbytes));
+                ASSERT_EQ(TIFFWriteEncodedStrip(tif, strip, in.data(),
+                                                (tmsize_t)in.size()),
+                          (tmsize_t)in.size());
+            }
+            TIFFClose(tif);
+            EXPECT_TRUE(cap.errors().empty());
+            EXPECT_TRUE(cap.warnings().empty());
+        }
+        const std::vector<uint32_t> expected =
+            rgbaRasterOf(mem, "r", kWidth, shape.height);
+        ASSERT_EQ(expected.size(), (size_t)kWidth * shape.height);
+        /* (0, 0) is on the diagonal: black under MinIsWhite; (1, 0) white. */
+        EXPECT_EQ(expected[0] & 0xFFFFFFu, 0u);
+        EXPECT_EQ(expected[1] & 0xFFFFFFu, 0xFFFFFFu);
+        EXPECT_EQ(rgbaRasterOf(mem, "rL", kWidth, shape.height), expected);
+        EXPECT_EQ(
+            rgbaStrips(mem, "rL", kWidth, shape.height, shape.rowsPerStrip),
+            rgbaStrips(mem, "r", kWidth, shape.height, shape.rowsPerStrip));
+    }
+}
+
+/*
  * An RGBA read must not disturb the handle: a scanline read returns the
  * same bytes before and after an RGBA get on the same 'rL' handle, for
  * either FillOrder tag (the strile cache keeps the handle's order).
@@ -604,6 +753,256 @@ TEST(FillOrderModeNone, UncompressedByteSamplesFollowTheModeOrder)
     }
     EXPECT_EQ(readStrip(mem, "r"), gray);
     EXPECT_EQ(readStrip(mem, "rL"), reversed(gray));
+}
+
+/*
+ * Uncompressed 8-bit RGB and RGBA, which an 'rL' handle reverses
+ * byte-blind, read through every RGBA getter with an odd number of rows:
+ * contiguous and separate planes, in strips and in tiles.  The rasters of
+ * both modes hold exactly the written samples (#1201).  The alpha values
+ * change under bit reversal (0x80 and 0x01, 0x7F and 0xFE), so a separate
+ * alpha plane that is not converted, or converted twice, shows.
+ */
+TEST(FillOrderModeNone, RgbaByteSamplesWithOddRowCountsIgnoreTheModeOrder)
+{
+    constexpr uint32_t kW = 17;
+    constexpr uint32_t kH = 5;
+    constexpr uint32_t kTile = 16;
+    auto sample = [](uint32_t x, uint32_t y, uint32_t s)
+    {
+        static const uint8_t kAlpha[4] = {0x80, 0x01, 0x7F, 0xFE};
+        return s == 3
+                   ? kAlpha[(x + y) % 4]
+                   : (uint8_t)(((x * 13u + y * 37u + s * 53u) ^ 0xA5u) & 0xFFu);
+    };
+    for (const uint16_t channels : {(uint16_t)3, (uint16_t)4})
+    {
+        for (const uint16_t planar :
+             {(uint16_t)PLANARCONFIG_CONTIG, (uint16_t)PLANARCONFIG_SEPARATE})
+        {
+            for (const bool tiled : {false, true})
+            {
+                SCOPED_TRACE(std::string(channels == 4 ? "RGBA " : "RGB ") +
+                             (planar == PLANARCONFIG_CONTIG ? "contiguous"
+                                                            : "separate") +
+                             (tiled ? " tiles" : " strips"));
+                MemoryTiff mem;
+                {
+                    ErrorCapture cap;
+                    TIFF *tif = mem.open("w", cap.options());
+                    ASSERT_NE(tif, nullptr);
+                    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kW), 1);
+                    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kH), 1);
+                    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+                    ASSERT_EQ(
+                        TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, channels),
+                        1);
+                    ASSERT_EQ(
+                        TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB),
+                        1);
+                    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, planar),
+                              1);
+                    if (channels == 4)
+                    {
+                        /* Associated alpha passes through the getters as is. */
+                        const uint16_t extra[1] = {EXTRASAMPLE_ASSOCALPHA};
+                        ASSERT_EQ(
+                            TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, extra),
+                            1);
+                    }
+                    const uint16_t planes =
+                        planar == PLANARCONFIG_SEPARATE ? channels : 1;
+                    const uint32_t spp =
+                        planar == PLANARCONFIG_SEPARATE ? 1 : channels;
+                    if (tiled)
+                    {
+                        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILEWIDTH, kTile),
+                                  1);
+                        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILELENGTH, kTile),
+                                  1);
+                        std::vector<uint8_t> tile((size_t)kTile * kTile * spp);
+                        for (uint16_t p = 0; p < planes; p++)
+                        {
+                            for (uint32_t tx = 0; tx < kW; tx += kTile)
+                            {
+                                for (uint32_t y = 0; y < kTile; y++)
+                                {
+                                    for (uint32_t x = 0; x < kTile; x++)
+                                    {
+                                        for (uint32_t s = 0; s < spp; s++)
+                                        {
+                                            tile[((size_t)y * kTile + x) * spp +
+                                                 s] = sample(tx + x, y, p + s);
+                                        }
+                                    }
+                                }
+                                ASSERT_GE(TIFFWriteTile(tif, tile.data(), tx, 0,
+                                                        0, p),
+                                          1);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        /* Strips of 3 rows, then 2: the getter asks for 4. */
+                        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 3),
+                                  1);
+                        std::vector<uint8_t> row((size_t)kW * spp);
+                        for (uint16_t p = 0; p < planes; p++)
+                        {
+                            for (uint32_t y = 0; y < kH; y++)
+                            {
+                                for (uint32_t x = 0; x < kW; x++)
+                                {
+                                    for (uint32_t s = 0; s < spp; s++)
+                                    {
+                                        row[(size_t)x * spp + s] =
+                                            sample(x, y, p + s);
+                                    }
+                                }
+                                ASSERT_EQ(
+                                    TIFFWriteScanline(tif, row.data(), y, p),
+                                    1);
+                            }
+                        }
+                    }
+                    TIFFClose(tif);
+                    EXPECT_TRUE(cap.errors().empty());
+                    EXPECT_TRUE(cap.warnings().empty());
+                }
+                for (const char *mode : {"r", "rL"})
+                {
+                    SCOPED_TRACE(std::string("mode ") + mode);
+                    const std::vector<uint32_t> raster =
+                        rgbaRasterOf(mem, mode, kW, kH);
+                    ASSERT_EQ(raster.size(), (size_t)kW * kH);
+                    for (uint32_t y = 0; y < kH; y++)
+                    {
+                        for (uint32_t x = 0; x < kW; x++)
+                        {
+                            const uint32_t px = raster[(size_t)y * kW + x];
+                            ASSERT_EQ(TIFFGetR(px), sample(x, y, 0));
+                            ASSERT_EQ(TIFFGetG(px), sample(x, y, 1));
+                            ASSERT_EQ(TIFFGetB(px), sample(x, y, 2));
+                            ASSERT_EQ(TIFFGetA(px),
+                                      channels == 4 ? sample(x, y, 3) : 0xFFu)
+                                << "x " << x << ", y " << y;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/*
+ * When a strip read fails and the getter carries on (stop on error off),
+ * the reader has not put the data in the open mode's order, so an 'rL'
+ * handle must not reverse it.  Strip 1 is truncated: PackBits and LZW
+ * decode its first rows and then fail, and those rows, like every row of
+ * the intact strips, come out as written in both modes.  (Deflate is not
+ * used: it clears the whole strip on failure, which reverses to itself.)
+ */
+TEST(FillOrderModeRgba, FailedStripReadIsNotReversed)
+{
+    constexpr uint32_t kRows = 8;
+    for (const uint16_t scheme :
+         {(uint16_t)COMPRESSION_PACKBITS, (uint16_t)COMPRESSION_LZW})
+    {
+        if (!TIFFIsCODECConfigured(scheme))
+        {
+            continue;
+        }
+        SCOPED_TRACE("compression " + std::to_string(scheme));
+        /* Encode the strips, then write them raw with strip 1 truncated. */
+        std::vector<std::vector<uint8_t>> strips;
+        {
+            MemoryTiff enc;
+            ErrorCapture cap;
+            TIFF *tif = enc.open("w", cap.options());
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(
+                setBilevelFields(tif, scheme, FILLORDER_MSB2LSB));
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kRows), 1);
+            const std::vector<uint8_t> image = diagonal(0, 0, kWidth, kHeight);
+            const size_t stripBytes = ((size_t)kWidth + 7) / 8 * kRows;
+            for (uint32_t strip = 0; strip < kHeight / kRows; strip++)
+            {
+                std::vector<uint8_t> in(
+                    image.begin() + (std::ptrdiff_t)(strip * stripBytes),
+                    image.begin() + (std::ptrdiff_t)((strip + 1) * stripBytes));
+                ASSERT_EQ(TIFFWriteEncodedStrip(tif, strip, in.data(),
+                                                (tmsize_t)in.size()),
+                          (tmsize_t)in.size());
+            }
+            TIFFClose(tif);
+            tif = enc.open("r", cap.options());
+            ASSERT_NE(tif, nullptr);
+            for (uint32_t strip = 0; strip < kHeight / kRows; strip++)
+            {
+                std::vector<uint8_t> raw(
+                    (size_t)TIFFGetStrileByteCount(tif, strip));
+                ASSERT_EQ(TIFFReadRawStrip(tif, strip, raw.data(),
+                                           (tmsize_t)raw.size()),
+                          (tmsize_t)raw.size());
+                strips.push_back(raw);
+            }
+            TIFFClose(tif);
+            EXPECT_TRUE(cap.errors().empty());
+        }
+        MemoryTiff mem;
+        {
+            ErrorCapture cap;
+            TIFF *tif = mem.open("w", cap.options());
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(
+                setBilevelFields(tif, scheme, FILLORDER_MSB2LSB));
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kRows), 1);
+            for (uint32_t strip = 0; strip < strips.size(); strip++)
+            {
+                const tmsize_t size = strip == 1
+                                          ? (tmsize_t)strips[strip].size() / 2
+                                          : (tmsize_t)strips[strip].size();
+                ASSERT_EQ(
+                    TIFFWriteRawStrip(tif, strip, strips[strip].data(), size),
+                    size);
+            }
+            TIFFClose(tif);
+            EXPECT_TRUE(cap.errors().empty());
+        }
+        size_t decodedRows[2] = {0, 0};
+        int m = 0;
+        for (const char *mode : {"r", "rL"})
+        {
+            SCOPED_TRACE(std::string("mode ") + mode);
+            std::vector<std::string> errors;
+            const std::vector<uint32_t> raster =
+                rgbaRasterOf(mem, mode, kWidth, kHeight, false, &errors);
+            ASSERT_EQ(raster.size(), (size_t)kWidth * kHeight);
+            /* The truncated strip was read, and its read failed. */
+            EXPECT_FALSE(errors.empty());
+            /* Every row of the intact strips is converted. */
+            for (uint32_t y = 0; y < kHeight; y++)
+            {
+                if (y / kRows != 1)
+                {
+                    EXPECT_TRUE(isDiagonalRow(raster, kWidth, y))
+                        << "row " << y;
+                }
+            }
+            /* The rows the failed read delivered are converted too. */
+            size_t rows = 0;
+            while (rows < kRows &&
+                   isDiagonalRow(raster, kWidth, kRows + (uint32_t)rows))
+            {
+                rows++;
+            }
+            EXPECT_GT(rows, 0u);
+            EXPECT_LT(rows, kRows);
+            decodedRows[m++] = rows;
+        }
+        EXPECT_EQ(decodedRows[0], decodedRows[1]);
+    }
 }
 
 /* TIFFReadFromUserBuffer() converts to the mode order like the strip path. */

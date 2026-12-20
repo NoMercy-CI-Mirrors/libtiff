@@ -55,13 +55,21 @@ static int gtStripSeparate(TIFFRGBAImage *, uint32_t *, uint32_t, uint32_t);
  * handle, and the strile cache a later read may reuse, keep the caller's
  * order.
  *
+ * Callers pass the byte count the strile read returned, not the count they
+ * asked for: the reader delivers no more than the strile holds, and the
+ * request can be larger, so reversing the requested count would run past
+ * the buffer (#1201).  A failed read (-1) delivered nothing, and nothing is
+ * reversed.
+ *
  * @param[in] tif Non-NULL open TIFF handle with a current directory.
- * @param[in,out] buf Non-NULL delivered strile bytes, converted in place.
- * @param[in] size Non-negative byte count to convert.
+ * @param[in,out] buf Delivered strile bytes, converted in place.  Not
+ * accessed when @p size is not positive.
+ * @param[in] size Byte count delivered by the strile read, or -1 if it
+ * failed.
  */
 static void gtBitRev(TIFF *tif, unsigned char *buf, tmsize_t size)
 {
-    if (!isFillOrder(tif, FILLORDER_MSB2LSB) &&
+    if (size > 0 && !isFillOrder(tif, FILLORDER_MSB2LSB) &&
         (tif->tif_dir.td_compression == COMPRESSION_NONE ||
          tif->tif_dir.td_bitspersample < 8))
     {
@@ -1304,7 +1312,7 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                 ret = 0;
                 break;
             }
-            gtBitRev(tif, buf, bufsize);
+            gtBitRev(tif, buf, nread);
             /* Compute the tile-internal start offset in 64-bit so that it
              * cannot wrap on 32-bit builds, and reject a start offset that
              * lies outside the tile buffer. This only validates where the
@@ -1533,10 +1541,11 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         /* wcpy: only write imagewidth if raster is bigger. */
         while (tocol < wcpy)
         {
+            tmsize_t nread;
             if (buf == NULL)
             {
                 void *vbuf = NULL;
-                const tmsize_t nread = _TIFFReadTileAndAllocBuffer(
+                nread = _TIFFReadTileAndAllocBuffer(
                     tif, &vbuf, bufsize, col, (row + (uint32_t)img->row_offset),
                     0, 0);
                 buf = (unsigned char *)vbuf;
@@ -1558,47 +1567,49 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                     pa = (alpha ? (p2 + tilesize) : NULL);
                 }
             }
-            else if (TIFFReadTile(tif, p0, col,
-                                  (row + (uint32_t)img->row_offset), 0,
-                                  0) == (tmsize_t)(-1) &&
-                     img->stoponerr)
+            else
             {
-                ret = 0;
-                break;
+                nread = TIFFReadTile(tif, p0, col,
+                                     (row + (uint32_t)img->row_offset), 0, 0);
+                if (nread == (tmsize_t)(-1) && img->stoponerr)
+                {
+                    ret = 0;
+                    break;
+                }
             }
-            gtBitRev(tif, p0, tilesize);
-            if (colorchannels > 1 &&
-                TIFFReadTile(tif, p1, col, (row + (uint32_t)img->row_offset), 0,
-                             (uint16_t)1) == (tmsize_t)(-1) &&
-                img->stoponerr)
-            {
-                ret = 0;
-                break;
-            }
-            if (colorchannels > 1 &&
-                TIFFReadTile(tif, p2, col, (row + (uint32_t)img->row_offset), 0,
-                             (uint16_t)2) == (tmsize_t)(-1) &&
-                img->stoponerr)
-            {
-                ret = 0;
-                break;
-            }
+            gtBitRev(tif, p0, nread);
             if (colorchannels > 1)
             {
-                gtBitRev(tif, p1, tilesize);
-                gtBitRev(tif, p2, tilesize);
-            }
-            if (alpha &&
-                TIFFReadTile(tif, pa, col, (row + (uint32_t)img->row_offset), 0,
-                             colorchannels) == (tmsize_t)(-1) &&
-                img->stoponerr)
-            {
-                ret = 0;
-                break;
+                nread = TIFFReadTile(tif, p1, col,
+                                     (row + (uint32_t)img->row_offset), 0,
+                                     (uint16_t)1);
+                if (nread == (tmsize_t)(-1) && img->stoponerr)
+                {
+                    ret = 0;
+                    break;
+                }
+                gtBitRev(tif, p1, nread);
+                nread = TIFFReadTile(tif, p2, col,
+                                     (row + (uint32_t)img->row_offset), 0,
+                                     (uint16_t)2);
+                if (nread == (tmsize_t)(-1) && img->stoponerr)
+                {
+                    ret = 0;
+                    break;
+                }
+                gtBitRev(tif, p2, nread);
             }
             if (alpha)
             {
-                gtBitRev(tif, pa, tilesize);
+                nread = TIFFReadTile(tif, pa, col,
+                                     (row + (uint32_t)img->row_offset), 0,
+                                     colorchannels);
+                if (nread == (tmsize_t)(-1) && img->stoponerr)
+                {
+                    ret = 0;
+                    break;
+                }
+                gtBitRev(tif, pa, nread);
             }
 
             /* For SEPARATE the pos-offset is per sample and should not be
@@ -1875,7 +1886,7 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             ret = 0;
             break;
         }
-        gtBitRev(tif, buf, size_to_read);
+        gtBitRev(tif, buf, nread);
         /* pos = read offset into strip-buffer where to start reading.
          * Compute it in 64-bit so that it cannot wrap on 32-bit builds, and
          * reject a start offset that lies outside the strip buffer. This
@@ -2072,10 +2083,11 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
                           TIFFFileName(tif));
             return 0;
         }
+        tmsize_t nread;
         if (buf == NULL)
         {
             void *vbuf = NULL;
-            const tmsize_t nread = _TIFFReadEncodedStripAndAllocBuffer(
+            nread = _TIFFReadEncodedStripAndAllocBuffer(
                 tif, TIFFComputeStrip(tif, offset_row, 0), &vbuf, bufsize,
                 temp * scanline);
             buf = (unsigned char *)vbuf;
@@ -2097,47 +2109,47 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
                 pa = (alpha ? (p2 + stripsize) : NULL);
             }
         }
-        else if (TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, offset_row, 0),
-                                      p0, temp * scanline) == (tmsize_t)(-1) &&
-                 img->stoponerr)
+        else
         {
-            ret = 0;
-            break;
+            nread = TIFFReadEncodedStrip(
+                tif, TIFFComputeStrip(tif, offset_row, 0), p0, temp * scanline);
+            if (nread == (tmsize_t)(-1) && img->stoponerr)
+            {
+                ret = 0;
+                break;
+            }
         }
-        gtBitRev(tif, p0, temp * scanline);
-        if (colorchannels > 1 &&
-            TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, offset_row, 1), p1,
-                                 temp * scanline) == (tmsize_t)(-1) &&
-            img->stoponerr)
-        {
-            ret = 0;
-            break;
-        }
-        if (colorchannels > 1 &&
-            TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, offset_row, 2), p2,
-                                 temp * scanline) == (tmsize_t)(-1) &&
-            img->stoponerr)
-        {
-            ret = 0;
-            break;
-        }
+        gtBitRev(tif, p0, nread);
         if (colorchannels > 1)
         {
-            gtBitRev(tif, p1, temp * scanline);
-            gtBitRev(tif, p2, temp * scanline);
-        }
-        if (alpha &&
-            TIFFReadEncodedStrip(
-                tif, TIFFComputeStrip(tif, offset_row, colorchannels), pa,
-                temp * scanline) == (tmsize_t)(-1) &&
-            img->stoponerr)
-        {
-            ret = 0;
-            break;
+            nread = TIFFReadEncodedStrip(
+                tif, TIFFComputeStrip(tif, offset_row, 1), p1, temp * scanline);
+            if (nread == (tmsize_t)(-1) && img->stoponerr)
+            {
+                ret = 0;
+                break;
+            }
+            gtBitRev(tif, p1, nread);
+            nread = TIFFReadEncodedStrip(
+                tif, TIFFComputeStrip(tif, offset_row, 2), p2, temp * scanline);
+            if (nread == (tmsize_t)(-1) && img->stoponerr)
+            {
+                ret = 0;
+                break;
+            }
+            gtBitRev(tif, p2, nread);
         }
         if (alpha)
         {
-            gtBitRev(tif, pa, temp * scanline);
+            nread = TIFFReadEncodedStrip(
+                tif, TIFFComputeStrip(tif, offset_row, colorchannels), pa,
+                temp * scanline);
+            if (nread == (tmsize_t)(-1) && img->stoponerr)
+            {
+                ret = 0;
+                break;
+            }
+            gtBitRev(tif, pa, nread);
         }
 
         /* For SEPARATE the pos-offset is per sample and should not be
