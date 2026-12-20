@@ -19,9 +19,12 @@
  */
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio> // jpeglib.h uses FILE and size_t
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <ostream>
 #include <string>
 #include <utility>
@@ -34,6 +37,14 @@
 #include "tiff_test_support.h"
 #include "tiffio.h"
 #include <memory>
+
+#ifdef TIFFTEST_HAVE_LIBJPEG
+/* Only for the limit on libjpeg's allocations; see libjpegMaxAllocChunk(). */
+extern "C"
+{
+#include "jpeglib.h"
+}
+#endif
 
 using tifftest::ErrorCapture;
 using tifftest::isDiag;
@@ -1302,6 +1313,384 @@ TEST_F(Jpeg, TallerStreamWithWholeImageRowsPerStripIsRejected)
     expectTallerStreamRejected(true, UINT32_MAX);
 }
 
+/*
+ * A progressive JPEG stream of the given size, with one component for each
+ * of the given sampling factors (horizontal in the high four bits, vertical
+ * in the low four): its headers, with the first (DC) scan of all-zero
+ * coefficients.  libjpeg buffers the coefficients of a multi-scan stream
+ * for the whole image before it outputs a row, so its memory grows with the
+ * stream's height, not the strip's.
+ */
+static std::vector<uint8_t>
+progressiveStream(uint16_t width, uint16_t height,
+                  const std::vector<uint8_t> &sampling = {0x11})
+{
+    /* SOI, then the quantisation table 0: all ones */
+    const uint8_t start[] = {0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x43, 0x00};
+    const uint8_t components = static_cast<uint8_t>(sampling.size());
+    const uint8_t frame[] = {
+        0xFF,
+        0xC2, /* SOF2: progressive */
+        0x00,
+        static_cast<uint8_t>(8 + 3 * components),
+        8,
+        static_cast<uint8_t>(height >> 8),
+        static_cast<uint8_t>(height & 0xFF),
+        static_cast<uint8_t>(width >> 8),
+        static_cast<uint8_t>(width & 0xFF),
+        components,
+    };
+    /* DC Huffman table 0: one code of one bit, for category 0 */
+    const uint8_t dht[] = {0xFF, 0xC4, 0x00, 0x14, 0x00, 1, 0, 0, 0, 0, 0,
+                           0,    0,    0,    0,    0,    0, 0, 0, 0, 0, 0};
+    const uint8_t sos[] = {
+        0xFF, 0xDA, 0x00, static_cast<uint8_t>(6 + 2 * components), components};
+    /* the first DC scan: Ss = Se = 0, Ah = Al = 0 */
+    const uint8_t scan[] = {0, 0, 0x00};
+    constexpr size_t kTable = 64; /* quantisation values */
+    constexpr size_t kData = 64;  /* zero DC differences */
+    /* Created at its final size: GCC reports false array bounds errors in
+     * libstdc++ for a vector grown by insert() at -O3. */
+    std::vector<uint8_t> s(sizeof(start) + kTable + sizeof(frame) +
+                               3 * sampling.size() + sizeof(dht) + sizeof(sos) +
+                               2 * sampling.size() + sizeof(scan) + kData + 2,
+                           0);
+    auto out = std::copy(std::begin(start), std::end(start), s.begin());
+    out = std::fill_n(out, kTable, static_cast<uint8_t>(1));
+    out = std::copy(std::begin(frame), std::end(frame), out);
+    uint8_t id = 1;
+    for (const uint8_t factors : sampling)
+    {
+        *out++ = id++; /* its identifier */
+        *out++ = factors;
+        *out++ = 0; /* quantisation table */
+    }
+    out = std::copy(std::begin(dht), std::end(dht), out);
+    out = std::copy(std::begin(sos), std::end(sos), out);
+    for (id = 1; id <= components; ++id)
+    {
+        *out++ = id;
+        *out++ = 0x00; /* Huffman tables */
+    }
+    out = std::copy(std::begin(scan), std::end(scan), out);
+    out += kData;
+    *out++ = 0xFF;
+    *out = 0xD9;
+    return s;
+}
+
+namespace
+{
+
+/* The open-options memory limits; zero is unlimited. */
+struct MemLimits
+{
+    tmsize_t single;
+    tmsize_t cumulated;
+};
+
+} // namespace
+
+/* Reads strip 0 of the file under the given limits.  Returns the decoded
+ * bytes, or an empty vector if the strip was refused; the errors are left in
+ * the given string. */
+static std::vector<uint8_t>
+readStrip0Limited(MemoryTiff &mem, const MemLimits &limits, std::string &errors)
+{
+    ErrorCapture capture;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(capture.options(), limits.single);
+    TIFFOpenOptionsSetMaxCumulatedMemAlloc(capture.options(), limits.cumulated);
+    errors.clear();
+    std::vector<uint8_t> out;
+    TIFF *tif = mem.open("r", capture.options());
+    EXPECT_NE(tif, nullptr);
+    if (tif != nullptr)
+    {
+        out =
+            std::vector<uint8_t>(static_cast<size_t>(TIFFStripSize(tif)), 0xCC);
+        if (TIFFReadEncodedStrip(tif, 0, out.data(),
+                                 static_cast<tmsize_t>(out.size())) !=
+            static_cast<tmsize_t>(out.size()))
+        {
+            out.clear();
+        }
+        TIFFClose(tif);
+    }
+    for (const std::string &e : capture.errors())
+    {
+        errors += e + "\n";
+    }
+    return out;
+}
+
+TEST_F(Jpeg, MultiScanStreamTallerThanTheImageIsRejected)
+{
+    /* Regression test for #1189: a 16-row image with a RowsPerStrip of
+     * 4096 carried a multi-scan stream 2048 rows tall.  The tolerance for a
+     * last strip as tall as RowsPerStrip accepted it, and libjpeg buffered
+     * the coefficients of all 2048 rows (OSS-Fuzz: gigabytes, for a wider
+     * stream).  For a multi-scan stream, the image length bounds it too. */
+    const std::vector<uint8_t> strip = progressiveStream(64, 2048);
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, 64, 16, 1, PHOTOMETRIC_MINISBLACK,
+                  static_cast<uint32_t>(strip.size()), nullptr, {}, 8, 4096);
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> out(static_cast<size_t>(64) * 16, 0xCC);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_TRUE(capture.errorsContain(
+        "JPEG strip/tile size exceeds expected dimensions"));
+    TIFFClose(tif);
+}
+
+TEST_F(Jpeg, MultiScanStreamPaddedToAnMcuRowIsTolerated)
+{
+    /* A 12-row image whose multi-scan stream is 16 rows tall: the image
+     * length rounded up to a whole MCU row, which is still tolerated. */
+    const std::vector<uint8_t> strip = progressiveStream(64, 16);
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, 64, 12, 1, PHOTOMETRIC_MINISBLACK,
+                  static_cast<uint32_t>(strip.size()), nullptr, {}, 8, 32);
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> out(static_cast<size_t>(64) * 12, 0xCC);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_TRUE(capture.errors().empty());
+    bool warned = false;
+    for (const std::string &w : capture.warnings())
+    {
+        warned =
+            warned || w.find("JPEG strip size exceeds expected dimensions") !=
+                          std::string::npos;
+    }
+    EXPECT_TRUE(warned);
+    TIFFClose(tif);
+}
+
+constexpr tmsize_t kKiB = 1024;
+constexpr tmsize_t kMiB = 1024 * kKiB;
+
+TEST_F(Jpeg, MultiScanMemoryBeyondOpenOptionLimitsIsRefused)
+{
+    /* libjpeg's allocations are not counted against the limits of the open
+     * options, and libjpeg-turbo sets no limit of its own (#1189).  A
+     * 1024x1024 multi-scan stream needs one array of 2 MiB for its
+     * coefficients, and working memory. */
+    const std::vector<uint8_t> strip = progressiveStream(1024, 1024);
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, 1024, 1024, 1, PHOTOMETRIC_MINISBLACK,
+                  static_cast<uint32_t>(strip.size()));
+    std::string errors;
+    const std::vector<uint8_t> expected =
+        readStrip0Limited(mem, {0, 0}, errors);
+    ASSERT_FALSE(expected.empty()) << errors;
+
+    EXPECT_TRUE(readStrip0Limited(mem, {kMiB, 0}, errors).empty());
+    EXPECT_NE(errors.find("single allocation limit"), std::string::npos)
+        << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {0, 2 * kMiB}, errors).empty());
+    EXPECT_NE(errors.find("cumulated byte limit"), std::string::npos) << errors;
+
+    /* libjpeg allocates a little more than the array itself. */
+    EXPECT_TRUE(readStrip0Limited(mem, {2 * kMiB, 0}, errors).empty());
+
+    /* The single limit applies to the array, not to the total. */
+    EXPECT_TRUE(readStrip0Limited(mem, {2 * kMiB + 512 * kKiB, 0}, errors) ==
+                expected)
+        << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {0, 4 * kMiB}, errors) == expected)
+        << errors;
+}
+
+TEST_F(Jpeg, SmallMultiScanStripIsDecodedUnderASmallSingleLimit)
+{
+    /* The coefficients of a 32x32 stream take 2 KiB.  The allowance for
+     * libjpeg's other, small allocations in the estimate of its total memory
+     * must not count towards the limit on a single allocation. */
+    const std::vector<uint8_t> strip = progressiveStream(32, 32);
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, 32, 32, 1, PHOTOMETRIC_MINISBLACK,
+                  static_cast<uint32_t>(strip.size()));
+    std::string errors;
+    const std::vector<uint8_t> expected =
+        readStrip0Limited(mem, {0, 0}, errors);
+    ASSERT_FALSE(expected.empty()) << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {128 * kKiB, 0}, errors) == expected)
+        << errors;
+}
+
+TEST_F(Jpeg, SubsampledMultiScanMemoryIsNotUnderestimated)
+{
+    /* A 1024x1024 stream with 2x2 luma: 128x128 luma blocks (2 MiB) and two
+     * components of 64x64 blocks (512 KiB each), so 3 MiB of coefficients,
+     * and 1 MiB is allowed for working memory.  Dividing the luma blocks by
+     * its sampling factors would estimate 2.5 MiB in total. */
+    const std::vector<uint8_t> strip =
+        progressiveStream(1024, 1024, {0x22, 0x11, 0x11});
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, 1024, 1024, 3, PHOTOMETRIC_YCBCR,
+                  static_cast<uint32_t>(strip.size()), nullptr, {2, 2});
+    std::string errors;
+    const std::vector<uint8_t> expected =
+        readStrip0Limited(mem, {0, 0}, errors);
+    ASSERT_FALSE(expected.empty()) << errors;
+
+    EXPECT_TRUE(
+        readStrip0Limited(mem, {0, 3 * kMiB + 512 * kKiB}, errors).empty());
+    EXPECT_NE(errors.find("cumulated byte limit"), std::string::npos) << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {0, 5 * kMiB}, errors) == expected)
+        << errors;
+
+    /* The largest array, that of the luma blocks, is 2 MiB. */
+    EXPECT_TRUE(readStrip0Limited(mem, {kMiB + 512 * kKiB, 0}, errors).empty());
+    EXPECT_NE(errors.find("allocate about 2097216 bytes at once"),
+              std::string::npos)
+        << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {2 * kMiB + 512 * kKiB, 0}, errors) ==
+                expected)
+        << errors;
+}
+
+TEST_F(Jpeg, MultiScanMemoryCountsBlocksPaddedToTheSamplingFactors)
+{
+    /* 1032x1032 with 2x2 luma: 129x129 luma blocks, which libjpeg pads to
+     * 130x130, a multiple of the sampling factors. */
+    const std::vector<uint8_t> strip =
+        progressiveStream(1032, 1032, {0x22, 0x11, 0x11});
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, 1032, 1032, 3, PHOTOMETRIC_YCBCR,
+                  static_cast<uint32_t>(strip.size()), nullptr, {2, 2});
+    std::string errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {kMiB, 0}, errors).empty());
+    EXPECT_NE(errors.find("allocate about 2163264 bytes at once"),
+              std::string::npos)
+        << errors;
+}
+
+TEST_F(Jpeg, WideMultiScanMemoryCountsOutputRows)
+{
+    /* For a 65500x16 image, the coefficients take 6 MiB, and the rows that
+     * libjpeg decodes them to another 1.5 MiB, which is more than the
+     * allowance of 1 MiB for its other memory: 7880032 bytes in all, as
+     * measured with libjpeg-turbo 3.2.1. */
+    const std::vector<uint8_t> strip =
+        progressiveStream(65500, 16, {0x11, 0x11, 0x11});
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, 65500, 16, 3, PHOTOMETRIC_RGB,
+                  static_cast<uint32_t>(strip.size()));
+    std::string errors;
+    const std::vector<uint8_t> expected =
+        readStrip0Limited(mem, {0, 0}, errors);
+    ASSERT_FALSE(expected.empty()) << errors;
+    EXPECT_TRUE(
+        readStrip0Limited(mem, {0, 7 * kMiB + 256 * kKiB}, errors).empty());
+    EXPECT_NE(errors.find("cumulated byte limit"), std::string::npos) << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {0, 16 * kMiB}, errors) == expected)
+        << errors;
+}
+
+TEST_F(Jpeg, RawMultiScanMemoryCountsNoUpsampledRows)
+{
+    /* Subsampled YCbCr is read as downsampled data, so libjpeg neither
+     * up-samples it nor keeps the rows around it for that.  A 65500x16 image
+     * takes 4735840 bytes, as measured with libjpeg-turbo 3.2.1; counting
+     * those rows would refuse it under a limit of 6 MiB. */
+    const std::vector<uint8_t> strip =
+        progressiveStream(65500, 16, {0x22, 0x11, 0x11});
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, 65500, 16, 3, PHOTOMETRIC_YCBCR,
+                  static_cast<uint32_t>(strip.size()), nullptr, {2, 2});
+    std::string errors;
+    const std::vector<uint8_t> expected =
+        readStrip0Limited(mem, {0, 0}, errors);
+    ASSERT_FALSE(expected.empty()) << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {0, 6 * kMiB}, errors) == expected)
+        << errors;
+    EXPECT_TRUE(
+        readStrip0Limited(mem, {0, 4 * kMiB + 512 * kKiB}, errors).empty());
+    EXPECT_NE(errors.find("cumulated byte limit"), std::string::npos) << errors;
+}
+
+#ifdef TIFFTEST_HAVE_LIBJPEG
+/* The most that the libjpeg in use allocates at once.  It is set when libjpeg
+ * is built: 1 GB by default. */
+static uint64_t libjpegMaxAllocChunk()
+{
+    jpeg_decompress_struct cinfo{};
+    jpeg_error_mgr err{};
+    cinfo.err = jpeg_std_error(&err);
+    jpeg_CreateDecompress(&cinfo, JPEG_LIB_VERSION, sizeof(cinfo));
+    const long limit = cinfo.mem->max_alloc_chunk;
+    jpeg_destroy_decompress(&cinfo);
+    return limit > 0 ? static_cast<uint64_t>(limit) : UINT64_MAX;
+}
+
+TEST_F(Jpeg, SingleLimitCountsLibjpegAllocationChunks)
+{
+    /* The coefficients of this image take 2 GiB, but libjpeg allocates an
+     * array of more than max_alloc_chunk bytes in several chunks.  How many
+     * rows fit in a chunk depends on how libjpeg was built, so the size given
+     * is max_alloc_chunk itself.  Refused before anything of that size is
+     * allocated. */
+    constexpr uint16_t kSize = 32768;
+    constexpr uint64_t kWholeArray = 2147483648U;
+    constexpr tmsize_t kLimit = 16 * kMiB;
+    const uint64_t chunk = libjpegMaxAllocChunk();
+    if (chunk <= static_cast<uint64_t>(kLimit))
+    {
+        /* No allocation would be over the limit, so libjpeg would go on to
+         * allocate the whole array. */
+        GTEST_SKIP() << "libjpeg allocates at most " << chunk
+                     << " bytes at once";
+    }
+    const std::vector<uint8_t> stream = progressiveStream(kSize, kSize);
+    /* Padded so that the strip's compression ratio is plausible. */
+    std::vector<uint8_t> strip(static_cast<size_t>(4 * kMiB), 0);
+    std::copy(stream.begin(), stream.end(), strip.begin());
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, kSize, kSize, 1, PHOTOMETRIC_MINISBLACK,
+                  static_cast<uint32_t>(strip.size()));
+    ErrorCapture capture;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(capture.options(), kLimit);
+    /* Checked after the single limit: refuses the image even if that check is
+     * wrong. */
+    TIFFOpenOptionsSetMaxCumulatedMemAlloc(capture.options(), 4 * kLimit);
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> row(kSize, 0xCC);
+    EXPECT_EQ(TIFFReadScanline(tif, row.data(), 0, 0), -1);
+    TIFFClose(tif);
+
+    const std::string prefix = "allocate about ";
+    uint64_t size = 0;
+    for (const std::string &e : capture.errors())
+    {
+        const size_t pos = e.find(prefix);
+        if (pos != std::string::npos &&
+            e.find("single allocation limit") != std::string::npos)
+        {
+            size = std::strtoull(e.c_str() + pos + prefix.size(), nullptr, 10);
+        }
+    }
+    if (chunk < kWholeArray)
+    {
+        EXPECT_EQ(size, chunk);
+    }
+    else
+    {
+        /* One chunk, with libjpeg's overhead */
+        EXPECT_GE(size, kWholeArray);
+        EXPECT_LE(size, kWholeArray + kKiB);
+    }
+}
+#endif /* TIFFTEST_HAVE_LIBJPEG */
+
 TEST_F(Jpeg, ComponentCountMismatchIsRejected)
 {
     /* A greyscale (one-component) JPEG stream inside a directory which
@@ -2293,6 +2682,195 @@ TEST_F(Jpeg, Jpeg16FourteenBitStream)
               static_cast<tmsize_t>(-1));
     EXPECT_TRUE(capture.errorsContain("precision"));
 #endif
+}
+
+/*
+ * A 16-bit lossless RGB stream whose components are in separate scans, so
+ * that libjpeg buffers the samples of the whole image.  Every difference is
+ * zero, which makes every sample the initial prediction, 32768.
+ */
+static std::vector<uint8_t> multiScanLosslessStream(uint16_t width,
+                                                    uint16_t height)
+{
+    const uint8_t start[] = {
+        0xFF,
+        0xD8,
+        0xFF,
+        0xC3, /* SOF3: lossless */
+        0x00,
+        0x11,
+        16,
+        static_cast<uint8_t>(height >> 8),
+        static_cast<uint8_t>(height & 0xFF),
+        static_cast<uint8_t>(width >> 8),
+        static_cast<uint8_t>(width & 0xFF),
+        3,
+        /* identifier, sampling factors and quantisation table */
+        1,
+        0x11,
+        0,
+        2,
+        0x11,
+        0,
+        3,
+        0x11,
+        0,
+        /* Huffman table 0: one code of one bit, for category 0 */
+        0xFF,
+        0xC4,
+        0x00,
+        0x14,
+        0x00,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    };
+    constexpr size_t kSos = 10;
+    /* one bit for each sample */
+    const size_t scanData = (static_cast<size_t>(width) * height + 7) / 8;
+    std::vector<uint8_t> s(sizeof(start) + 3 * (kSos + scanData) + 2, 0);
+    auto out = std::copy(std::begin(start), std::end(start), s.begin());
+    for (uint8_t id = 1; id <= 3; ++id)
+    {
+        /* one component, predictor 1, no point transform */
+        const uint8_t sos[kSos] = {0xFF, 0xDA, 0x00, 0x08, 1,
+                                   id,   0x00, 1,    0,    0};
+        out = std::copy(std::begin(sos), std::end(sos), out);
+        out += static_cast<std::ptrdiff_t>(scanData);
+    }
+    *out++ = 0xFF;
+    *out = 0xD9;
+    return s;
+}
+
+TEST_F(Jpeg, Jpeg16MultiScanMemoryIsEstimatedInSamples)
+{
+    /* In lossless mode, libjpeg buffers samples, not blocks of coefficients:
+     * 128 KiB for each component of a 256x256 image. */
+    constexpr uint16_t kDim = 256;
+    const std::vector<uint8_t> strip = multiScanLosslessStream(kDim, kDim);
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, kDim, kDim, 3, PHOTOMETRIC_RGB,
+                  static_cast<uint32_t>(strip.size()), nullptr, {}, 16);
+    std::string errors;
+    const std::vector<uint8_t> expected =
+        readStrip0Limited(mem, {0, 0}, errors);
+    ASSERT_EQ(expected.size(), static_cast<size_t>(kDim) * kDim * 3 * 2)
+        << errors;
+    uint16_t sample = 0;
+    std::memcpy(&sample, expected.data(), sizeof(sample));
+    EXPECT_EQ(sample, 32768);
+
+    EXPECT_TRUE(readStrip0Limited(mem, {512 * kKiB, 2 * kMiB}, errors) ==
+                expected)
+        << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {100 * kKiB, 0}, errors).empty());
+    EXPECT_NE(errors.find("allocate about 131136 bytes at once"),
+              std::string::npos)
+        << errors;
+}
+
+TEST_F(Jpeg, Jpeg16MultiScanMemoryCountsAlignedRows)
+{
+    /* libjpeg-turbo aligns each row of samples, to 64 bytes in a build with
+     * SIMD: 33 samples take 128 bytes, not 66, so each component of a 33x1024
+     * image takes 128 KiB. */
+    const std::vector<uint8_t> strip = multiScanLosslessStream(33, 1024);
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, 33, 1024, 3, PHOTOMETRIC_RGB,
+                  static_cast<uint32_t>(strip.size()), nullptr, {}, 16);
+    std::string errors;
+    const std::vector<uint8_t> expected =
+        readStrip0Limited(mem, {0, 0}, errors);
+    ASSERT_FALSE(expected.empty()) << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {100 * kKiB, 0}, errors).empty());
+    EXPECT_NE(errors.find("allocate about 131136 bytes at once"),
+              std::string::npos)
+        << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {512 * kKiB, 2 * kMiB}, errors) ==
+                expected)
+        << errors;
+}
+
+TEST_F(Jpeg, Jpeg16MultiScanMemoryCountsRowPointers)
+{
+    /* libjpeg also allocates a pointer for each row.  For a 1x32768 image,
+     * the aligned rows take 2 MiB for each component, and the pointers
+     * another 128 KiB, or 256 KiB with 64-bit pointers.  With 1 MiB for
+     * working memory, that is more than 7.25 MiB; without the pointers, it
+     * would be less. */
+    const std::vector<uint8_t> strip = multiScanLosslessStream(1, 32768);
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, 1, 32768, 3, PHOTOMETRIC_RGB,
+                  static_cast<uint32_t>(strip.size()), nullptr, {}, 16);
+    std::string errors;
+    const std::vector<uint8_t> expected =
+        readStrip0Limited(mem, {0, 0}, errors);
+    ASSERT_FALSE(expected.empty()) << errors;
+    EXPECT_TRUE(
+        readStrip0Limited(mem, {0, 7 * kMiB + 256 * kKiB}, errors).empty());
+    EXPECT_NE(errors.find("cumulated byte limit"), std::string::npos) << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {0, 8 * kMiB}, errors) == expected)
+        << errors;
+}
+
+TEST_F(Jpeg, Jpeg16WideMultiScanMemoryCountsPredictorRows)
+{
+    /* For each component, libjpeg-turbo also allocates two rows of 4-byte
+     * differences.  For a 65500x16 image, they take 1.5 MiB, and all of its
+     * memory 8998569 bytes, as measured with version 3.2.1. */
+    const std::vector<uint8_t> strip = multiScanLosslessStream(65500, 16);
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, 65500, 16, 3, PHOTOMETRIC_RGB,
+                  static_cast<uint32_t>(strip.size()), nullptr, {}, 16);
+    std::string errors;
+    const std::vector<uint8_t> expected =
+        readStrip0Limited(mem, {0, 0}, errors);
+    ASSERT_FALSE(expected.empty()) << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {0, 8 * kMiB}, errors).empty());
+    EXPECT_NE(errors.find("cumulated byte limit"), std::string::npos) << errors;
+    EXPECT_TRUE(readStrip0Limited(mem, {0, 16 * kMiB}, errors) == expected)
+        << errors;
+}
+
+TEST_F(Jpeg, Jpeg16MultiScanStreamTallerThanTheImageIsRejected)
+{
+    /* An MCU of a lossless stream is one row high, not eight, so the image
+     * length is not rounded up: a stream one row taller than the image is
+     * not a last strip padded to a whole MCU row. */
+    constexpr uint16_t kWidth = 16;
+    constexpr uint16_t kLength = 12;
+    std::string errors;
+    for (const uint16_t height : {kLength, static_cast<uint16_t>(kLength + 1),
+                                  static_cast<uint16_t>(16)})
+    {
+        SCOPED_TRACE(height);
+        const std::vector<uint8_t> strip =
+            multiScanLosslessStream(kWidth, height);
+        MemoryTiff mem;
+        buildJpegFile(mem, strip, kWidth, kLength, 3, PHOTOMETRIC_RGB,
+                      static_cast<uint32_t>(strip.size()), nullptr, {}, 16, 32);
+        const bool decoded = !readStrip0Limited(mem, {0, 0}, errors).empty();
+        EXPECT_EQ(decoded, height == kLength) << errors;
+        EXPECT_EQ(errors.find("JPEG strip/tile size exceeds expected "
+                              "dimensions") != std::string::npos,
+                  height != kLength)
+            << errors;
+    }
 }
 
 TEST_F(Jpeg, Jpeg16TwelveBitStreamIsRejected)
