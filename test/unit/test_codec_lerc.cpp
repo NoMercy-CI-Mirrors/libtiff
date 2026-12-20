@@ -16,10 +16,13 @@
  * library's writer could not produce.
  */
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -269,6 +272,12 @@ TEST_F(Lerc, AllSupportedSampleTypesRoundTripLosslessly)
     }
 }
 
+/*
+ * #1222: an unsupported sample type is rejected when encoding or
+ * decoding is set up, with an error that names SampleFormat and
+ * BitsPerSample.  It used to be reported by GetLercDataType() at each
+ * PreEncode or PreDecode, naming an internal field instead of the values.
+ */
 TEST_F(Lerc, UnsupportedSampleTypesAreRejectedOnWrite)
 {
     struct Case
@@ -276,11 +285,15 @@ TEST_F(Lerc, UnsupportedSampleTypesAreRejectedOnWrite)
         const char *name;
         uint16_t bitsPerSample;
         uint16_t sampleFormat;
+        const char *expected;
     };
     const Case cases[] = {
-        {"1-bit bilevel", 1, SAMPLEFORMAT_UINT},
-        {"64-bit integer", 64, SAMPLEFORMAT_INT},
-        {"16-bit float", 16, SAMPLEFORMAT_IEEEFP},
+        {"1-bit bilevel", 1, SAMPLEFORMAT_UINT,
+         "SampleFormat=UINT with BitsPerSample=1"},
+        {"64-bit integer", 64, SAMPLEFORMAT_INT,
+         "SampleFormat=INT with BitsPerSample=64"},
+        {"16-bit float", 16, SAMPLEFORMAT_IEEEFP,
+         "SampleFormat=IEEEFP with BitsPerSample=16"},
     };
 
     for (const Case &c : cases)
@@ -290,17 +303,54 @@ TEST_F(Lerc, UnsupportedSampleTypesAreRejectedOnWrite)
         ErrorCapture capture;
         TIFF *w = mem.open("w", capture.options());
         ASSERT_NE(w, nullptr);
-        setFields(w, 8, 8, 8, c.bitsPerSample, c.sampleFormat);
+        /* Two strips: each failing write reports one error, from setup. */
+        setFields(w, 8, 8, 4, c.bitsPerSample, c.sampleFormat);
         const tmsize_t stripBytes = TIFFStripSize(w);
         ASSERT_GT(stripBytes, 0);
         std::vector<uint8_t> data(static_cast<size_t>(stripBytes), 0x5A);
-        EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, data.data(), stripBytes),
-                  static_cast<tmsize_t>(-1));
-        ASSERT_FALSE(capture.errors().empty());
-        EXPECT_TRUE(isDiag(capture.errors()[0], "GetLercDataType",
-                           {"Unsupported combination"}));
+        for (uint32_t s = 0; s < 2; s++)
+        {
+            EXPECT_EQ(TIFFWriteEncodedStrip(w, s, data.data(), stripBytes),
+                      static_cast<tmsize_t>(-1));
+            ASSERT_EQ(capture.errors().size(), s + 1u);
+            EXPECT_TRUE(isDiag(capture.errors()[s], "LERCSetupEncode",
+                               {"LERC does not support", c.expected}));
+        }
         TIFFClose(w);
     }
+}
+
+TEST_F(Lerc, UnsupportedSampleTypeIsRejectedOnRead)
+{
+    const uint8_t garbage[16] = {0};
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t data = raw.addData(garbage, sizeof(garbage));
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {4}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {16}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_LERC}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {sizeof(garbage)}),
+        raw.entryShort(TIFFTAG_SAMPLEFORMAT, {SAMPLEFORMAT_IEEEFP}),
+    });
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    uint16_t out[4];
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out, sizeof(out)),
+              static_cast<tmsize_t>(-1));
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(isDiag(capture.errors()[0], "LERCSetupDecode",
+                       {"LERC does not support",
+                        "SampleFormat=IEEEFP with BitsPerSample=16"}));
+    TIFFClose(r);
 }
 
 TEST_F(Lerc, FloatMaxZErrorBoundsTheErrorAndQuantizes)
@@ -464,6 +514,326 @@ TEST_F(Lerc, PseudoTagDefaultsSetGetAndValidation)
     /* The handle is still usable for writing after the rejections. */
     std::vector<uint8_t> pixels = makePixels<uint8_t>(64);
     ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(), 64), 64);
+    TIFFClose(w);
+}
+
+/*
+ * #1218: a NaN LercMaximumError used to be accepted and made the encoder
+ * write every sample as the first value; a negative one made every write
+ * fail with only "lerc_encode() failed".  Infinity behaves like NaN.  All
+ * three are rejected, and the previous value stays in effect.
+ */
+TEST_F(Lerc, InvalidMaxZErrorIsRejected)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, 4, 1, 1, 32, SAMPLEFORMAT_IEEEFP);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_MAXZERROR, 0.25), 1);
+
+    const double invalid[] = {std::numeric_limits<double>::quiet_NaN(), -1.0,
+                              std::numeric_limits<double>::infinity(),
+                              -std::numeric_limits<double>::infinity()};
+    for (const double v : invalid)
+    {
+        SCOPED_TRACE(v);
+        const size_t before = capture.errors().size();
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_MAXZERROR, v), 0);
+        ASSERT_EQ(capture.errors().size(), before + 1);
+        EXPECT_TRUE(isDiag(capture.errors().back(), "LERCVSetField",
+                           {"Invalid value for LercMaximumError"}));
+        double got = -1.0;
+        ASSERT_EQ(TIFFGetField(w, TIFFTAG_LERC_MAXZERROR, &got), 1);
+        EXPECT_DOUBLE_EQ(got, 0.25);
+    }
+
+    for (const double v : {0.0, 1e300})
+    {
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_MAXZERROR, v), 1);
+        double got = -1.0;
+        ASSERT_EQ(TIFFGetField(w, TIFFTAG_LERC_MAXZERROR, &got), 1);
+        EXPECT_DOUBLE_EQ(got, v);
+    }
+    TIFFClose(w);
+}
+
+/*
+ * #1218: LercParameters set through the API used to be stored without
+ * the checks of the LercVersion and LercAdditionalCompression
+ * pseudo-tags, and the write then failed with only "lerc_encode()
+ * failed".  The setter cannot tell a value read from a file from one
+ * set by the caller, so it warns and keeps the value, and the write
+ * fails when encoding is set up, naming the value.
+ */
+TEST_F(Lerc, UnsupportedLercParametersFailAtEncodeSetup)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, 4, 1, 1, 8, SAMPLEFORMAT_UINT);
+
+    int params[2] = {99, 7};
+    EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+    ASSERT_EQ(capture.warnings().size(), 2u);
+    EXPECT_TRUE(isDiag(capture.warnings()[0], "LERCVSetField",
+                       {"LercParameters", "version", "99"}));
+    EXPECT_TRUE(isDiag(capture.warnings()[1], "LERCVSetField",
+                       {"LercParameters", "additional compression", "7"}));
+
+    uint8_t pixels[4] = {1, 2, 3, 4};
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, pixels, 4),
+              static_cast<tmsize_t>(-1));
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(isDiag(capture.errors()[0], "LERCSetupEncode",
+                       {"LercParameters", "version 99"}));
+    TIFFClose(w);
+}
+
+TEST_F(Lerc, UnsupportedLercParametersInFileAreReadable)
+{
+    constexpr uint32_t kWidth = 4;
+    MemoryTiff enc;
+    const std::vector<uint8_t> pixels = makePixels<uint8_t>(kWidth);
+    const std::vector<uint8_t> strip = encodeLercStrip(enc, pixels, kWidth, 1);
+    ASSERT_FALSE(strip.empty());
+
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t data = raw.addData(strip.data(), strip.size());
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {kWidth}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_LERC}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS,
+                      {static_cast<uint32_t>(strip.size())}),
+        raw.entryLong(TIFFTAG_LERC_PARAMETERS, {99, 0}),
+    });
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    EXPECT_TRUE(std::any_of(
+        capture.warnings().begin(), capture.warnings().end(),
+        [](const std::string &e)
+        {
+            return static_cast<bool>(isDiag(
+                e, "LERCVSetField", {"LercParameters", "version", "99"}));
+        }));
+    uint32_t count = 0;
+    uint32_t *stored = nullptr;
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_LERC_PARAMETERS, &count, &stored), 1);
+    ASSERT_EQ(count, 2u);
+    EXPECT_EQ(stored[0], 99u);
+    EXPECT_EQ(stored[1], 0u);
+
+    std::vector<uint8_t> out(kWidth);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), kWidth),
+              static_cast<tmsize_t>(kWidth));
+    EXPECT_EQ(out, pixels);
+    EXPECT_TRUE(capture.errors().empty());
+    TIFFClose(r);
+}
+
+/*
+ * LercParameters versions 2, 3, 5 and 6 (Lerc2 v2.2 to v2.6) could be
+ * written before LercParameters was validated, and still can, where the
+ * liblerc in use writes them.  Versions 2 and 3 store one sample per
+ * pixel, so they are refused at setup for a contiguous image of several:
+ * lerc_encode() used to fail on such striles.
+ */
+TEST_F(Lerc, LercParametersKeepEarlierWritableVersions)
+{
+    for (const int version : {2, 3, 5, 6})
+    {
+        SCOPED_TRACE(version);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        const std::vector<uint8_t> pixels = makePixels<uint8_t>(4);
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setFields(w, 4, 1, 1, 8, SAMPLEFORMAT_UINT);
+        int params[2] = {version, LERC_ADD_COMPRESSION_NONE};
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+        std::vector<uint8_t> src = pixels;
+        const tmsize_t written = TIFFWriteEncodedStrip(w, 0, src.data(), 4);
+        TIFFClose(w);
+        if (written < 0)
+        {
+            /* Only a liblerc too old to write the version may refuse it. */
+            ASSERT_FALSE(capture.errors().empty());
+            EXPECT_TRUE(isDiag(capture.errors()[0], "LERCSetupEncode",
+                               {"not supported by this liblerc"}));
+            continue;
+        }
+        ASSERT_EQ(written, 4);
+        EXPECT_TRUE(capture.warnings().empty());
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(4);
+        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 4), 4);
+        TIFFClose(r);
+        EXPECT_EQ(out, pixels);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+
+    for (const int version : {2, 3})
+    {
+        SCOPED_TRACE(version);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setFields(w, 4, 4, 4, 8, SAMPLEFORMAT_UINT, 3);
+        int params[2] = {version, LERC_ADD_COMPRESSION_NONE};
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+        std::vector<uint8_t> px = makePixels<uint8_t>(48);
+        EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, px.data(), 48),
+                  static_cast<tmsize_t>(-1));
+        ASSERT_FALSE(capture.errors().empty());
+        EXPECT_TRUE(isDiag(capture.errors()[0], "LERCSetupEncode",
+                           {"version " + std::to_string(version)}));
+        TIFFClose(w);
+    }
+}
+
+/*
+ * Versions 2 and 3 store one value per pixel, which a contiguous image of
+ * two samples can still have: grey and binary alpha stored with the alpha
+ * as the mask, or floating-point data with NaN in some samples of a pixel,
+ * stored as one band per sample (liblerc 3.0 or later).  Such striles are
+ * written; one that needs two values per pixel fails, naming the version.
+ */
+TEST_F(Lerc, OldVersionsWriteOneValuePerPixelBlobs)
+{
+    for (const int version : {2, 3})
+    {
+        SCOPED_TRACE(version);
+        int params[2] = {version, LERC_ADD_COMPRESSION_NONE};
+        {
+            /* Grey and binary alpha, 0 under alpha 0. */
+            const std::vector<uint8_t> pixels = {0, 0, 2, 255, 0, 0, 4, 255};
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *w = mem.open("w", capture.options());
+            ASSERT_NE(w, nullptr);
+            setFields(w, 4, 1, 1, 8, SAMPLEFORMAT_UINT, 2);
+            uint16_t extra[] = {EXTRASAMPLE_UNASSALPHA};
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+            std::vector<uint8_t> src = pixels;
+            const tmsize_t written = TIFFWriteEncodedStrip(w, 0, src.data(), 8);
+            TIFFClose(w);
+            if (written < 0 && !capture.errors().empty() &&
+                isDiag(capture.errors()[0], "LERCSetupEncode",
+                       {"not supported by this liblerc"}))
+            {
+                continue;
+            }
+            ASSERT_EQ(written, 8);
+            TIFF *r = mem.open("r", capture.options());
+            ASSERT_NE(r, nullptr);
+            std::vector<uint8_t> out(8);
+            EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 8), 8);
+            TIFFClose(r);
+            EXPECT_EQ(out, pixels);
+            EXPECT_TRUE(capture.errors().empty());
+        }
+        {
+            /* Float64 with NaN in one sample of one pixel. */
+            const std::vector<double> pixels = {
+                std::numeric_limits<double>::quiet_NaN(), 1, 2, 3, 4, 5, 6, 7};
+            MemoryTiff mem;
+            ErrorCapture capture;
+            std::vector<double> out;
+            TIFF *w = mem.open("w", capture.options());
+            ASSERT_NE(w, nullptr);
+            setFields(w, 4, 1, 1, 64, SAMPLEFORMAT_IEEEFP, 2);
+            uint16_t extra[] = {EXTRASAMPLE_UNSPECIFIED};
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+            std::vector<double> src = pixels;
+            const tmsize_t written =
+                TIFFWriteEncodedStrip(w, 0, src.data(), 64);
+            TIFFClose(w);
+            /* Without liblerc 3.0 there is no band per sample, so the
+             * floating-point image is refused when encoding is set up. */
+            const bool needsLiblerc3 =
+                written < 0 && !capture.errors().empty() &&
+                isDiag(capture.errors()[0], "LERCSetupEncode",
+                       {"version " + std::to_string(version),
+                        "one value per pixel"});
+            if (!needsLiblerc3)
+            {
+                ASSERT_EQ(written, 64);
+                TIFF *r = mem.open("r", capture.options());
+                ASSERT_NE(r, nullptr);
+                out.assign(8, 0.0);
+                EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 64), 64);
+                TIFFClose(r);
+                EXPECT_TRUE(std::isnan(out[0]));
+                for (size_t i = 1; i < 8; i++)
+                {
+                    EXPECT_EQ(std::bit_cast<uint64_t>(out[i]),
+                              std::bit_cast<uint64_t>(pixels[i]))
+                        << i;
+                }
+                EXPECT_TRUE(capture.errors().empty());
+            }
+        }
+        {
+            /* Float64 without NaN: two values per pixel. */
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *w = mem.open("w", capture.options());
+            ASSERT_NE(w, nullptr);
+            setFields(w, 4, 1, 1, 64, SAMPLEFORMAT_IEEEFP, 2);
+            uint16_t extra[] = {EXTRASAMPLE_UNSPECIFIED};
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 1);
+            std::vector<double> src = {0, 1, 2, 3, 4, 5, 6, 7};
+            EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, src.data(), 64),
+                      static_cast<tmsize_t>(-1));
+            TIFFClose(w);
+            /* Refused for this strile, or, without liblerc 3.0, when
+             * encoding is set up. */
+            ASSERT_FALSE(capture.errors().empty());
+            const std::string &e = capture.errors()[0];
+            EXPECT_TRUE(isDiag(e, "LERCPostEncode",
+                               {"version " + std::to_string(version),
+                                "one value per pixel"}) ||
+                        isDiag(e, "LERCSetupEncode",
+                               {"version " + std::to_string(version),
+                                "one value per pixel"}))
+                << e;
+        }
+    }
+}
+
+/*
+ * LercParameters are checked once per directory, when encoding is set up.
+ * That is enough because they cannot change once writing has started.
+ */
+TEST_F(Lerc, LercParametersCannotChangeWhileWriting)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, 4, 2, 1, 8, SAMPLEFORMAT_UINT);
+    std::vector<uint8_t> px = makePixels<uint8_t>(8);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, px.data(), 4), 4);
+    int params[2] = {99, LERC_ADD_COMPRESSION_NONE};
+    EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_PARAMETERS, 2, params), 0);
+    EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_VERSION, 99), 0);
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 1, px.data() + 4, 4), 4);
     TIFFClose(w);
 }
 
@@ -856,6 +1226,169 @@ TEST_F(Lerc, BlobDimensionMismatchIsRejected)
     TIFFClose(tif);
 }
 
+namespace
+{
+
+/*
+ * LERC blobs of a 3x2 image with three samples per pixel, encoded as
+ * nDim 1, nBands 3 and no mask, so the bands follow one another.
+ * libtiff's encoder writes this layout only with one mask per band; a
+ * blob without masks comes from another writer.  Generated with liblerc
+ * 4.0 as Lerc2 v4 (readable by liblerc 2.4 and later):
+ *   lerc_encodeForVersion(bands, 4, dataType, 1, 3, 2, 3, 0, NULL, 0.0, ...)
+ * with dataType 6 (float) or 7 (double) and
+ * bands[b * 6 + p] = p * 10 + b + 0.5.
+ */
+const uint8_t kFloatBandsNoMaskBlob[] = {
+    0x4C, 0x65, 0x72, 0x63, 0x32, 0x20, 0x04, 0x00, 0x00, 0x00, 0x6F, 0x7E,
+    0x71, 0xF5, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00,
+    0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x67, 0x00,
+    0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0x3F, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x40, 0x49, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x3F, 0x00, 0x00, 0x4A, 0x42, 0x01, 0x00, 0x00, 0x00, 0x3F, 0x00,
+    0x00, 0x28, 0x41, 0x00, 0x00, 0xA4, 0x41, 0x00, 0x00, 0xF4, 0x41, 0x00,
+    0x00, 0x22, 0x42, 0x00, 0x00, 0x4A, 0x42, 0x4C, 0x65, 0x72, 0x63, 0x32,
+    0x20, 0x04, 0x00, 0x00, 0x00, 0xD8, 0x5B, 0x28, 0x82, 0x02, 0x00, 0x00,
+    0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00,
+    0x00, 0x08, 0x00, 0x00, 0x00, 0x67, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0xF8, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x49,
+    0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x3F, 0x00, 0x00, 0x4E,
+    0x42, 0x01, 0x00, 0x00, 0xC0, 0x3F, 0x00, 0x00, 0x38, 0x41, 0x00, 0x00,
+    0xAC, 0x41, 0x00, 0x00, 0xFC, 0x41, 0x00, 0x00, 0x26, 0x42, 0x00, 0x00,
+    0x4E, 0x42, 0x4C, 0x65, 0x72, 0x63, 0x32, 0x20, 0x04, 0x00, 0x00, 0x00,
+    0xDE, 0xCC, 0x4B, 0xE7, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0x67, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x40,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x4A, 0x40, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x20, 0x40, 0x00, 0x00, 0x52, 0x42, 0x01, 0x00, 0x00, 0x20,
+    0x40, 0x00, 0x00, 0x48, 0x41, 0x00, 0x00, 0xB4, 0x41, 0x00, 0x00, 0x02,
+    0x42, 0x00, 0x00, 0x2A, 0x42, 0x00, 0x00, 0x52, 0x42,
+};
+
+const uint8_t kDoubleBandsNoMaskBlob[] = {
+    0x4C, 0x65, 0x72, 0x63, 0x32, 0x20, 0x04, 0x00, 0x00, 0x00, 0x87, 0xF7,
+    0x90, 0x52, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00,
+    0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x87, 0x00,
+    0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0x3F, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x40, 0x49, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0xE0, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40,
+    0x49, 0x40, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0x3F, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x25, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x80, 0x34, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x3E, 0x40, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x40, 0x44, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x40, 0x49, 0x40, 0x4C, 0x65, 0x72, 0x63, 0x32, 0x20, 0x04, 0x00, 0x00,
+    0x00, 0xA5, 0x28, 0xE7, 0x04, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00,
+    0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00,
+    0x00, 0x87, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8,
+    0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x49, 0x40, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x3F, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0xC0, 0x49, 0x40, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0xF8, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x27, 0x40, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x80, 0x35, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80,
+    0x3F, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x44, 0x40, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0xC0, 0x49, 0x40, 0x4C, 0x65, 0x72, 0x63, 0x32, 0x20,
+    0x04, 0x00, 0x00, 0x00, 0xB6, 0x01, 0x2F, 0xEB, 0x02, 0x00, 0x00, 0x00,
+    0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00,
+    0x08, 0x00, 0x00, 0x00, 0x87, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x04, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x4A, 0x40,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x40,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x4A, 0x40, 0x01, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x04, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x29,
+    0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x36, 0x40, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x40, 0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x45,
+    0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x4A, 0x40,
+};
+
+/*
+ * Read back a one-strip, three-sample contiguous IEEE FP image whose strip
+ * is `blob`, and check the samples come back in pixel order.
+ */
+template <typename T>
+void expectBandsBlobInterleaved(const uint8_t *blob, size_t blobSize)
+{
+    constexpr uint32_t kWidth = 3;
+    constexpr uint32_t kLength = 2;
+    constexpr uint16_t kSamples = 3;
+    constexpr uint16_t kBits = static_cast<uint16_t>(sizeof(T) * 8);
+
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t data = raw.addData(blob, blobSize);
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {kWidth}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {kLength}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {kBits, kBits, kBits}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_LERC}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_RGB}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {kSamples}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {kLength}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS,
+                      {static_cast<uint32_t>(blobSize)}),
+        raw.entryShort(TIFFTAG_PLANARCONFIG, {PLANARCONFIG_CONTIG}),
+        raw.entryShort(
+            TIFFTAG_SAMPLEFORMAT,
+            {SAMPLEFORMAT_IEEEFP, SAMPLEFORMAT_IEEEFP, SAMPLEFORMAT_IEEEFP}),
+    });
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<T> out(static_cast<size_t>(kWidth) * kLength * kSamples,
+                       static_cast<T>(-1));
+    const tmsize_t nbytes =
+        static_cast<tmsize_t>(out.size()) * static_cast<tmsize_t>(sizeof(T));
+    const tmsize_t got = TIFFReadEncodedStrip(r, 0, out.data(), nbytes);
+    TIFFClose(r);
+    /* Built with liblerc older than 3.0, libtiff accepts only the
+     * pixel-interleaved layout and rejects the blob's dimensions. */
+    const std::vector<std::string> &errors = capture.errors();
+    if (got < 0 && std::any_of(
+                       errors.begin(), errors.end(),
+                       [](const std::string &e)
+                       {
+                           return static_cast<bool>(
+                               isDiag(e, "LERCPreDecode",
+                                      {"Unexpected nDim: 1", "Expected: 3"}));
+                       }))
+    {
+        GTEST_SKIP() << "libtiff built with liblerc older than 3.0";
+    }
+    ASSERT_EQ(got, nbytes);
+    for (size_t p = 0; p < static_cast<size_t>(kWidth) * kLength; p++)
+    {
+        for (size_t b = 0; b < kSamples; b++)
+        {
+            EXPECT_EQ(out[p * kSamples + b],
+                      static_cast<T>(p * 10 + b) + static_cast<T>(0.5))
+                << "pixel " << p << " sample " << b;
+        }
+    }
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+} // namespace
+
+TEST_F(Lerc, FloatBandsBlobWithoutMasksIsInterleaved)
+{
+    expectBandsBlobInterleaved<float>(kFloatBandsNoMaskBlob,
+                                      sizeof(kFloatBandsNoMaskBlob));
+}
+
+TEST_F(Lerc, DoubleBandsBlobWithoutMasksIsInterleaved)
+{
+    expectBandsBlobInterleaved<double>(kDoubleBandsNoMaskBlob,
+                                       sizeof(kDoubleBandsNoMaskBlob));
+}
+
 TEST_F(Lerc, ZeroByteCountStripFailsCleanly)
 {
     /* Two strips so that the single-strip byte-count estimation
@@ -972,6 +1505,994 @@ TEST_F(Lerc, IoFaultsSurfaceAsErrors)
         EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 64), -1);
         EXPECT_TRUE(capture.errorsContain("Read error"));
         mem.resetFaults();
+        TIFFClose(r);
+    }
+}
+
+/*
+ * Validity masks.  The codec carries an unassociated alpha band of 8-bit
+ * data that holds only 0 and 255, and the NaN samples of floating-point
+ * data, as LERC
+ * validity masks rather than as sample values.  These paths index the
+ * codec's mask staging buffer per pixel, or per pixel and band, so they are
+ * also where its size matters.
+ */
+namespace
+{
+
+/*
+ * Image layout for the mask tests.  A strip layout when tileWidth is 0;
+ * for RGB with alpha, photometric is RGB and the last sample is an
+ * unassociated alpha extra sample.
+ */
+struct MaskLayout
+{
+    uint32_t width;
+    uint32_t length;
+    uint16_t samplesPerPixel;
+    uint16_t bitsPerSample;
+    uint16_t sampleFormat;
+    uint16_t planarConfig;
+    bool rgbAlpha;
+    uint32_t rowsPerStrip;
+    uint32_t tileWidth;
+    uint32_t tileLength;
+};
+
+void setMaskFields(TIFF *tif, const MaskLayout &l)
+{
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, l.width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, l.length), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, l.bitsPerSample), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, l.sampleFormat), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, l.samplesPerPixel), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, l.planarConfig), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_LERC), 1);
+    if (l.rgbAlpha)
+    {
+        uint16_t extra[] = {EXTRASAMPLE_UNASSALPHA};
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+    }
+    else
+    {
+        ASSERT_EQ(
+            TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK), 1);
+        if (l.samplesPerPixel > 1)
+        {
+            /* Declare the samples past the first, as the reader expects. */
+            std::vector<uint16_t> extra(l.samplesPerPixel - 1u,
+                                        EXTRASAMPLE_UNSPECIFIED);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_EXTRASAMPLES,
+                                   static_cast<uint16_t>(extra.size()),
+                                   extra.data()),
+                      1);
+        }
+    }
+    if (l.tileWidth != 0)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILEWIDTH, l.tileWidth), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILELENGTH, l.tileLength), 1);
+    }
+    else
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, l.rowsPerStrip), 1);
+    }
+}
+
+/*
+ * Write a contiguous image held as one row-major array of T, one strip or
+ * tile at a time, and read it back the same way into a buffer of the same
+ * shape.  Returns false if any call fails.  A failed write records no
+ * test failure itself, so that a caller can skip instead.
+ */
+template <typename T>
+bool maskRoundTrip(MemoryTiff &mem, ErrorCapture &capture, const MaskLayout &l,
+                   const std::vector<T> &image, std::vector<T> &out)
+{
+    const size_t spp = l.samplesPerPixel;
+    const size_t rowSamples = static_cast<size_t>(l.width) * spp;
+    const bool tiled = l.tileWidth != 0;
+    const uint32_t segW = tiled ? l.tileWidth : l.width;
+    const uint32_t segL = tiled ? l.tileLength : l.rowsPerStrip;
+    const size_t segSamples = static_cast<size_t>(segW) * segL * spp;
+    const tmsize_t segBytes =
+        static_cast<tmsize_t>(segSamples) * static_cast<tmsize_t>(sizeof(T));
+
+    TIFF *w = mem.open("w", capture.options());
+    EXPECT_NE(w, nullptr);
+    if (w == nullptr)
+    {
+        return false;
+    }
+    setMaskFields(w, l);
+    bool ok = true;
+    for (uint32_t y0 = 0; ok && y0 < l.length; y0 += segL)
+    {
+        for (uint32_t x0 = 0; ok && x0 < l.width; x0 += segW)
+        {
+            /* Copy the segment out, padding past the image edge. */
+            std::vector<T> seg(segSamples, T{});
+            for (uint32_t y = 0; y < segL && y0 + y < l.length; y++)
+            {
+                for (uint32_t x = 0; x < segW && x0 + x < l.width; x++)
+                {
+                    for (size_t s = 0; s < spp; s++)
+                    {
+                        seg[(static_cast<size_t>(y) * segW + x) * spp + s] =
+                            image[(y0 + y) * rowSamples + (x0 + x) * spp + s];
+                    }
+                }
+            }
+            /* A short last strip is written at its own size. */
+            const uint32_t rows = std::min(segL, l.length - y0);
+            const tmsize_t bytes =
+                tiled ? segBytes
+                      : static_cast<tmsize_t>(static_cast<size_t>(rows) *
+                                              rowSamples * sizeof(T));
+            const tmsize_t written =
+                tiled
+                    ? TIFFWriteEncodedTile(w, TIFFComputeTile(w, x0, y0, 0, 0),
+                                           seg.data(), bytes)
+                    : TIFFWriteEncodedStrip(w, TIFFComputeStrip(w, y0, 0),
+                                            seg.data(), bytes);
+            ok = written == bytes;
+        }
+    }
+    TIFFClose(w);
+    if (!ok)
+    {
+        return false;
+    }
+
+    TIFF *r = mem.open("r", capture.options());
+    EXPECT_NE(r, nullptr);
+    if (r == nullptr)
+    {
+        return false;
+    }
+    out.assign(image.size(), T{});
+    for (uint32_t y0 = 0; ok && y0 < l.length; y0 += segL)
+    {
+        for (uint32_t x0 = 0; ok && x0 < l.width; x0 += segW)
+        {
+            std::vector<T> seg(segSamples, T{});
+            const tmsize_t got =
+                tiled ? TIFFReadEncodedTile(r, TIFFComputeTile(r, x0, y0, 0, 0),
+                                            seg.data(), segBytes)
+                      : TIFFReadEncodedStrip(r, TIFFComputeStrip(r, y0, 0),
+                                             seg.data(), segBytes);
+            /* A strip reads back at its own, possibly truncated, size. */
+            const tmsize_t expected =
+                tiled ? segBytes
+                      : static_cast<tmsize_t>(
+                            static_cast<size_t>(std::min(segL, l.length - y0)) *
+                            rowSamples * sizeof(T));
+            EXPECT_EQ(got, expected) << "segment at " << x0 << "," << y0;
+            if (got != expected)
+            {
+                ok = false;
+                break;
+            }
+            for (uint32_t y = 0; y < segL && y0 + y < l.length; y++)
+            {
+                for (uint32_t x = 0; x < segW && x0 + x < l.width; x++)
+                {
+                    for (size_t s = 0; s < spp; s++)
+                    {
+                        out[(y0 + y) * rowSamples + (x0 + x) * spp + s] =
+                            seg[(static_cast<size_t>(y) * segW + x) * spp + s];
+                    }
+                }
+            }
+        }
+    }
+    TIFFClose(r);
+    return ok;
+}
+
+// RGBA bytes whose alpha follows `alphaAt(pixel)`.
+template <typename Alpha>
+std::vector<uint8_t> makeRgba(size_t pixels, Alpha alphaAt)
+{
+    std::vector<uint8_t> image = makePixels<uint8_t>(pixels * 4);
+    for (size_t i = 0; i < pixels; i++)
+    {
+        image[i * 4 + 3] = alphaAt(i);
+    }
+    return image;
+}
+
+/*
+ * Floating-point samples where `isNan(pixel, sample)` selects NaN; other
+ * samples are finite and distinct.
+ */
+template <typename T, typename Pred>
+std::vector<T> makeFloatsWithNan(size_t pixels, size_t spp, Pred isNan)
+{
+    std::vector<T> image = makePixels<T>(pixels * spp);
+    for (size_t i = 0; i < pixels; i++)
+    {
+        for (size_t s = 0; s < spp; s++)
+        {
+            if (isNan(i, s))
+            {
+                image[i * spp + s] = std::numeric_limits<T>::quiet_NaN();
+            }
+        }
+    }
+    return image;
+}
+
+// NaN must come back exactly where it was written, everything else exactly.
+template <typename T>
+void expectSameWithNan(const std::vector<T> &in, const std::vector<T> &out)
+{
+    ASSERT_EQ(in.size(), out.size());
+    for (size_t k = 0; k < in.size(); k++)
+    {
+        if (std::isnan(in[k]))
+        {
+            EXPECT_TRUE(std::isnan(out[k])) << "sample " << k;
+        }
+        else
+        {
+            EXPECT_EQ(in[k], out[k]) << "sample " << k;
+        }
+    }
+}
+
+/*
+ * Per-band masks need liblerc 3.0 or later; an older liblerc makes the
+ * write fail with this diagnostic.
+ */
+bool perBandMasksUnsupported(ErrorCapture &capture)
+{
+    const std::vector<std::string> &errors = capture.errors();
+    return std::any_of(
+        errors.begin(), errors.end(),
+        [](const std::string &e)
+        {
+            return static_cast<bool>(
+                isDiag(e, "LERCPostEncode", {"requires liblerc >= 3.0"}));
+        });
+}
+
+} // namespace
+
+TEST_F(Lerc, BinaryAlphaRoundTripsForOpaquePixels)
+{
+    /* Alpha of only 0 and 255 is sent as a mask: the alpha comes back
+     * exactly, and so do the colour samples of the opaque pixels.  The
+     * colour of a transparent pixel is not stored. */
+    const MaskLayout l{7,    5, 4, 8, SAMPLEFORMAT_UINT, PLANARCONFIG_CONTIG,
+                       true, 5, 0, 0};
+    const size_t pixels = static_cast<size_t>(l.width) * l.length;
+    const std::vector<uint8_t> image = makeRgba(
+        pixels, [](size_t i) -> uint8_t { return (i % 3 == 0) ? 0 : 255; });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<uint8_t> out;
+    ASSERT_TRUE(maskRoundTrip(mem, capture, l, image, out));
+    for (size_t i = 0; i < pixels; i++)
+    {
+        EXPECT_EQ(out[i * 4 + 3], image[i * 4 + 3]) << "alpha of pixel " << i;
+        if (image[i * 4 + 3] == 255)
+        {
+            EXPECT_EQ(std::memcmp(&out[i * 4], &image[i * 4], 3), 0)
+                << "colour of pixel " << i;
+        }
+    }
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+TEST_F(Lerc, PartialAlphaRoundTripsLosslessly)
+{
+    /* One intermediate alpha value keeps alpha as an ordinary band. */
+    const MaskLayout l{7,    5, 4, 8, SAMPLEFORMAT_UINT, PLANARCONFIG_CONTIG,
+                       true, 5, 0, 0};
+    const size_t pixels = static_cast<size_t>(l.width) * l.length;
+    const std::vector<uint8_t> image =
+        makeRgba(pixels, [](size_t i) -> uint8_t
+                 { return i == 17 ? 128 : ((i % 3 == 0) ? 0 : 255); });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<uint8_t> out;
+    ASSERT_TRUE(maskRoundTrip(mem, capture, l, image, out));
+    EXPECT_EQ(out, image);
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+TEST_F(Lerc, BinaryAlphaAcrossStripsWithShortLastStrip)
+{
+    /* Three strips of 4, 4 and 1 rows reuse the same mask staging; the
+     * last strip is decoded at its truncated height. */
+    const MaskLayout l{6,    9, 4, 8, SAMPLEFORMAT_UINT, PLANARCONFIG_CONTIG,
+                       true, 4, 0, 0};
+    const size_t pixels = static_cast<size_t>(l.width) * l.length;
+    const std::vector<uint8_t> image = makeRgba(
+        pixels, [](size_t i) -> uint8_t { return (i % 5 == 1) ? 0 : 255; });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<uint8_t> out;
+    ASSERT_TRUE(maskRoundTrip(mem, capture, l, image, out));
+    for (size_t i = 0; i < pixels; i++)
+    {
+        EXPECT_EQ(out[i * 4 + 3], image[i * 4 + 3]) << "alpha of pixel " << i;
+        if (image[i * 4 + 3] == 255)
+        {
+            EXPECT_EQ(std::memcmp(&out[i * 4], &image[i * 4], 3), 0)
+                << "colour of pixel " << i;
+        }
+    }
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+TEST_F(Lerc, SingleBandFloatNanRoundTrips)
+{
+    const MaskLayout l32{
+        9, 4, 1, 32, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG, false, 4, 0, 0};
+    const MaskLayout l64{
+        9, 4, 1, 64, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG, false, 4, 0, 0};
+    const size_t pixels = 36;
+    auto nanAt = [](size_t i, size_t) { return i % 5 == 0; };
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        const std::vector<float> image =
+            makeFloatsWithNan<float>(pixels, 1, nanAt);
+        std::vector<float> out;
+        ASSERT_TRUE(maskRoundTrip(mem, capture, l32, image, out));
+        expectSameWithNan(image, out);
+        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_TRUE(capture.warnings().empty());
+    }
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        const std::vector<double> image =
+            makeFloatsWithNan<double>(pixels, 1, nanAt);
+        std::vector<double> out;
+        ASSERT_TRUE(maskRoundTrip(mem, capture, l64, image, out));
+        expectSameWithNan(image, out);
+        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_TRUE(capture.warnings().empty());
+    }
+}
+
+TEST_F(Lerc, SeparatePlanarFloatNanRoundTrips)
+{
+    /* Each plane is its own single-band segment with its own mask. */
+    constexpr uint32_t kWidth = 5;
+    constexpr uint32_t kLength = 4;
+    constexpr uint16_t kSamples = 2;
+    constexpr size_t kPlanePixels = static_cast<size_t>(kWidth) * kLength;
+    const MaskLayout l{kWidth,
+                       kLength,
+                       kSamples,
+                       64,
+                       SAMPLEFORMAT_IEEEFP,
+                       PLANARCONFIG_SEPARATE,
+                       false,
+                       kLength,
+                       0,
+                       0};
+
+    /* Plane-major: plane 1 has NaN where plane 0 does not. */
+    std::vector<double> planes = makeFloatsWithNan<double>(
+        kPlanePixels * kSamples, 1, [](size_t k, size_t)
+        { return (k < kPlanePixels) ? (k % 3 == 0) : (k % 3 == 1); });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setMaskFields(w, l);
+    const tmsize_t planeBytes = static_cast<tmsize_t>(kPlanePixels) * 8;
+    for (uint16_t s = 0; s < kSamples; s++)
+    {
+        std::vector<double> src(
+            planes.begin() + static_cast<std::ptrdiff_t>(s * kPlanePixels),
+            planes.begin() +
+                static_cast<std::ptrdiff_t>((s + 1) * kPlanePixels));
+        ASSERT_EQ(TIFFWriteEncodedStrip(w, s, src.data(), planeBytes),
+                  planeBytes)
+            << s;
+    }
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<double> out(planes.size());
+    for (uint16_t s = 0; s < kSamples; s++)
+    {
+        ASSERT_EQ(
+            TIFFReadEncodedStrip(r, s, &out[s * kPlanePixels], planeBytes),
+            planeBytes)
+            << s;
+    }
+    TIFFClose(r);
+    expectSameWithNan(planes, out);
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+TEST_F(Lerc, ContigFloatNanInEveryBandRoundTrips)
+{
+    /* NaN in all samples of a pixel: one mask covers every band. */
+    const MaskLayout l{
+        6, 5, 3, 32, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG, false, 5, 0, 0};
+    const size_t pixels = static_cast<size_t>(l.width) * l.length;
+    const std::vector<float> image = makeFloatsWithNan<float>(
+        pixels, 3, [](size_t i, size_t) { return i % 4 == 2; });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<float> out;
+    ASSERT_TRUE(maskRoundTrip(mem, capture, l, image, out));
+    expectSameWithNan(image, out);
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+TEST_F(Lerc, ContigFloatNanInSomeBandsRoundTrips)
+{
+    /* NaN in only some samples of a pixel needs one mask per band, laid
+     * out band after band in the mask staging. */
+    const MaskLayout l32{
+        6, 5, 3, 32, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG, false, 5, 0, 0};
+    const MaskLayout l64{
+        6, 5, 3, 64, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG, false, 5, 0, 0};
+    const size_t pixels = 30;
+    auto nanAt = [](size_t i, size_t s) { return (i + s) % 4 == 0; };
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        const std::vector<float> image =
+            makeFloatsWithNan<float>(pixels, 3, nanAt);
+        std::vector<float> out;
+        const bool ok = maskRoundTrip(mem, capture, l32, image, out);
+        if (!ok && perBandMasksUnsupported(capture))
+        {
+            /* Skips the double half too: it needs the same liblerc. */
+            GTEST_SKIP() << "liblerc older than 3.0";
+        }
+        ASSERT_TRUE(ok);
+        expectSameWithNan(image, out);
+        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_TRUE(capture.warnings().empty());
+    }
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        const std::vector<double> image =
+            makeFloatsWithNan<double>(pixels, 3, nanAt);
+        std::vector<double> out;
+        ASSERT_TRUE(maskRoundTrip(mem, capture, l64, image, out));
+        expectSameWithNan(image, out);
+        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_TRUE(capture.warnings().empty());
+    }
+}
+
+TEST_F(Lerc, ContigFloatNanInTilesWithPartialEdgeTiles)
+{
+    /* A 20x18 image in 16x16 tiles: the right and bottom tiles extend past
+     * the image.  Every tile has pixels with NaN in one of its two samples,
+     * so every tile uses per-band masks, sized for the full tile. */
+    const MaskLayout l{
+        20,    18, 2,  32, SAMPLEFORMAT_IEEEFP, PLANARCONFIG_CONTIG,
+        false, 0,  16, 16};
+    const size_t pixels = static_cast<size_t>(l.width) * l.length;
+    const std::vector<float> image = makeFloatsWithNan<float>(
+        pixels, 2, [](size_t i, size_t s) { return (i + s) % 3 == 0; });
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<float> out;
+    const bool ok = maskRoundTrip(mem, capture, l, image, out);
+    if (!ok && perBandMasksUnsupported(capture))
+    {
+        GTEST_SKIP() << "liblerc older than 3.0";
+    }
+    ASSERT_TRUE(ok);
+    expectSameWithNan(image, out);
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+/*
+ * #1222: with one sample that is unassociated alpha, the encoder took
+ * the alpha-mask path, removed the only sample and failed in
+ * lerc_encode().  The image is valid, and is written as ordinary data.
+ */
+TEST_F(Lerc, AlphaOnlyImageRoundTrips)
+{
+    constexpr uint32_t kWidth = 4;
+    constexpr uint32_t kLength = 2;
+    std::vector<uint8_t> pixels(static_cast<size_t>(kWidth) * kLength);
+    for (size_t i = 0; i < pixels.size(); i++)
+    {
+        pixels[i] = (i % 2 == 0) ? 0 : 255;
+    }
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, kLength, 8, SAMPLEFORMAT_UINT);
+    uint16_t extra[] = {EXTRASAMPLE_UNASSALPHA};
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+    std::vector<uint8_t> src = pixels;
+    const tmsize_t nbytes = static_cast<tmsize_t>(src.size());
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, src.data(), nbytes), nbytes);
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(pixels.size());
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), nbytes), nbytes);
+    TIFFClose(r);
+    EXPECT_EQ(out, pixels);
+    EXPECT_TRUE(capture.errors().empty());
+}
+
+namespace
+{
+
+// Write one 4x2 8-bit YCbCr strip with the given subsampling.
+tmsize_t writeYCbCrStrip(MemoryTiff &mem, ErrorCapture &capture, uint16_t hSub,
+                         uint16_t vSub, std::vector<uint8_t> &pixels)
+{
+    TIFF *w = mem.open("w", capture.options());
+    EXPECT_NE(w, nullptr);
+    if (w == nullptr)
+    {
+        return -1;
+    }
+    setFields(w, 4, 2, 2, 8, SAMPLEFORMAT_UINT, 3);
+    EXPECT_EQ(TIFFSetField(w, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+    EXPECT_EQ(TIFFSetField(w, TIFFTAG_YCBCRSUBSAMPLING, hSub, vSub), 1);
+    const tmsize_t nbytes = TIFFStripSize(w);
+    pixels = makePixels<uint8_t>(static_cast<size_t>(nbytes));
+    std::vector<uint8_t> src = pixels;
+    const tmsize_t written = TIFFWriteEncodedStrip(w, 0, src.data(), nbytes);
+    TIFFClose(w);
+    return written;
+}
+
+} // namespace
+
+/*
+ * #1222: LERC sizes a strile as width * height * SamplesPerPixel, but a
+ * subsampled YCbCr strile is packed in blocks, so the write failed late
+ * with "Unexpected number of bytes in the buffer", and a file with such
+ * a strile would be misread.  Subsampled YCbCr is rejected at setup;
+ * without subsampling it is ordinary three-sample data.
+ */
+TEST_F(Lerc, SubsampledYCbCrIsRejectedAtSetup)
+{
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        std::vector<uint8_t> pixels;
+        EXPECT_EQ(writeYCbCrStrip(mem, capture, 2, 2, pixels),
+                  static_cast<tmsize_t>(-1));
+        ASSERT_FALSE(capture.errors().empty());
+        EXPECT_TRUE(isDiag(capture.errors()[0], "LERCSetupEncode",
+                           {"subsampled YCbCr"}));
+    }
+    {
+        MemoryTiff mem;
+        ErrorCapture capture;
+        std::vector<uint8_t> pixels;
+        const tmsize_t nbytes = writeYCbCrStrip(mem, capture, 1, 1, pixels);
+        ASSERT_EQ(nbytes, static_cast<tmsize_t>(pixels.size()));
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(pixels.size());
+        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), nbytes), nbytes);
+        TIFFClose(r);
+        EXPECT_EQ(out, pixels);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+}
+
+TEST_F(Lerc, SubsampledYCbCrIsRejectedOnRead)
+{
+    const uint8_t garbage[16] = {0};
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t data = raw.addData(garbage, sizeof(garbage));
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {4}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {2}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8, 8, 8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_LERC}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_YCBCR}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {3}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {2}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {sizeof(garbage)}),
+        raw.entryShort(TIFFTAG_YCBCRSUBSAMPLING, {2, 2}),
+    });
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(static_cast<size_t>(TIFFStripSize(r)));
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(
+        isDiag(capture.errors()[0], "LERCSetupDecode", {"subsampled YCbCr"}));
+    TIFFClose(r);
+}
+
+namespace
+{
+
+/*
+ * Write `in` strip by strip as a LERC image with `spp` samples per pixel
+ * (extra samples unspecified), read it back strip by strip into `out`,
+ * and return whether every strip was written and read in full.  For
+ * separate planes, `in` holds the planes one after another.
+ */
+template <typename T>
+bool stripsRoundTrip(MemoryTiff &mem, ErrorCapture &capture, uint32_t width,
+                     uint32_t length, uint16_t spp, uint32_t rowsPerStrip,
+                     uint16_t sampleFormat, const std::vector<T> &in,
+                     std::vector<T> &out, int additionalCompression = -1,
+                     uint16_t planarConfig = PLANARCONFIG_CONTIG)
+{
+    TIFF *w = mem.open("w", capture.options());
+    if (w == nullptr)
+    {
+        return false;
+    }
+    setFields(w, width, length, rowsPerStrip,
+              static_cast<uint16_t>(sizeof(T) * 8), sampleFormat, spp,
+              planarConfig);
+    if (spp != 3)
+    {
+        std::vector<uint16_t> extra(spp - 1u, EXTRASAMPLE_UNSPECIFIED);
+        if (spp > 1)
+        {
+            TIFFSetField(w, TIFFTAG_EXTRASAMPLES,
+                         static_cast<uint16_t>(extra.size()), extra.data());
+        }
+    }
+    if (additionalCompression >= 0 &&
+        TIFFSetField(w, TIFFTAG_LERC_ADD_COMPRESSION, additionalCompression) !=
+            1)
+    {
+        TIFFClose(w);
+        return false;
+    }
+    std::vector<T> src = in;
+    const uint32_t nstrips = TIFFNumberOfStrips(w);
+    const uint32_t perPlane =
+        planarConfig == PLANARCONFIG_SEPARATE ? nstrips / spp : nstrips;
+    bool ok = true;
+    size_t offset = 0;
+    for (uint32_t s = 0; s < nstrips && ok; s++)
+    {
+        const uint32_t k = s % perPlane;
+        const uint32_t rows = std::min(rowsPerStrip, length - k * rowsPerStrip);
+        const tmsize_t n = TIFFVStripSize(w, rows);
+        ok =
+            TIFFWriteEncodedStrip(
+                w, s, reinterpret_cast<uint8_t *>(src.data()) + offset, n) == n;
+        offset += static_cast<size_t>(n);
+    }
+    TIFFClose(w);
+    if (!ok)
+    {
+        return false;
+    }
+
+    TIFF *r = mem.open("r", capture.options());
+    if (r == nullptr)
+    {
+        return false;
+    }
+    out.assign(in.size(), T{});
+    offset = 0;
+    for (uint32_t s = 0; s < nstrips && ok; s++)
+    {
+        const uint32_t k = s % perPlane;
+        const uint32_t rows = std::min(rowsPerStrip, length - k * rowsPerStrip);
+        const tmsize_t n = TIFFVStripSize(r, rows);
+        ok =
+            TIFFReadEncodedStrip(
+                r, s, reinterpret_cast<uint8_t *>(out.data()) + offset, n) == n;
+        offset += static_cast<size_t>(n);
+    }
+    TIFFClose(r);
+    return ok;
+}
+
+} // namespace
+
+/*
+ * #1217: a LERC blob carries a header of about 70 bytes per band, and
+ * minimum and maximum values per depth, so for a small strile with many
+ * samples it is larger than the uncompressed data plus the encoder's
+ * fixed margin, and lerc_encode() failed.  With one mask per band
+ * (contiguous float with NaN in some samples of a pixel), writes failed
+ * up to 4x4 pixels with 5 samples.
+ */
+TEST_F(Lerc, SmallFloatStrileWithPerBandMasksIsWritable)
+{
+    constexpr uint32_t kDim = 4;
+    constexpr uint16_t kSpp = 5;
+    std::vector<float> in(static_cast<size_t>(kDim) * kDim * kSpp);
+    for (size_t i = 0; i < in.size(); i++)
+    {
+        in[i] = static_cast<float>(i) * 1.5f;
+    }
+    in[0] = std::numeric_limits<float>::quiet_NaN();
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<float> out;
+    const bool ok = stripsRoundTrip(mem, capture, kDim, kDim, kSpp, kDim,
+                                    SAMPLEFORMAT_IEEEFP, in, out);
+    if (!ok && perBandMasksUnsupported(capture))
+    {
+        GTEST_SKIP() << "liblerc older than 3.0";
+    }
+    ASSERT_TRUE(ok);
+    EXPECT_TRUE(std::isnan(out[0]));
+    for (size_t i = 1; i < in.size(); i++)
+    {
+        EXPECT_EQ(out[i], in[i]) << i;
+    }
+    EXPECT_TRUE(capture.errors().empty());
+}
+
+/*
+ * #1217: without masks, a strile one or two pixels wide failed from 256
+ * samples per pixel of 8-bit data.  Whether it failed also depended on
+ * what had been written before, since the codec's buffers only grow, so
+ * each strip is written on its own (RowsPerStrip 1).
+ */
+TEST_F(Lerc, NarrowStrileWithManySamplesIsWritable)
+{
+    constexpr uint32_t kWidth = 2;
+    constexpr uint32_t kLength = 9;
+    constexpr uint16_t kSpp = 256;
+    /* Incompressible data, so the blob holds each value in full. */
+    std::vector<uint8_t> in(static_cast<size_t>(kWidth) * kLength * kSpp);
+    uint32_t state = 7;
+    for (uint8_t &v : in)
+    {
+        state = state * 1103515245u + 12345u;
+        v = static_cast<uint8_t>(state >> 24);
+    }
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    std::vector<uint8_t> out;
+    ASSERT_TRUE(stripsRoundTrip(mem, capture, kWidth, kLength, kSpp, 1,
+                                SAMPLEFORMAT_UINT, in, out));
+    EXPECT_EQ(out, in);
+    EXPECT_TRUE(capture.errors().empty());
+}
+
+/*
+ * A strile that fails to encode (here, because its staging buffer is
+ * over the memory limit) leaves the codec able to encode the next one.
+ */
+TEST_F(Lerc, EncodeFailureDoesNotBreakNextStrile)
+{
+    constexpr uint32_t kWidth = 256;
+    constexpr uint32_t kLength = 65;
+    constexpr uint32_t kRows = 64;
+    const std::vector<uint8_t> in =
+        makePixels<uint8_t>(static_cast<size_t>(kWidth) * kLength);
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(capture.options(), 20000);
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, kRows, 8, SAMPLEFORMAT_UINT);
+    std::vector<uint8_t> src = in;
+    const tmsize_t big = static_cast<tmsize_t>(kWidth) * kRows;
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, src.data(), big),
+              static_cast<tmsize_t>(-1));
+    EXPECT_FALSE(capture.errors().empty());
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 1, src.data() + big, kWidth),
+              static_cast<tmsize_t>(kWidth));
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(kWidth);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 1, out.data(), kWidth),
+              static_cast<tmsize_t>(kWidth));
+    TIFFClose(r);
+    EXPECT_EQ(0, std::memcmp(out.data(), in.data() + big, kWidth));
+}
+
+namespace
+{
+
+// Incompressible bytes, so a LERC blob holds each value in full.
+std::vector<uint8_t> makeNoise(size_t count, uint32_t seed)
+{
+    std::vector<uint8_t> v(count);
+    for (uint8_t &b : v)
+    {
+        seed = seed * 1103515245u + 12345u;
+        b = static_cast<uint8_t>(seed >> 24);
+    }
+    return v;
+}
+
+// The additional compressions this build supports, with their names.
+std::vector<std::pair<int, const char *>> additionalCompressions()
+{
+    std::vector<std::pair<int, const char *>> v{
+        {LERC_ADD_COMPRESSION_DEFLATE, "Deflate"}};
+    if (TIFFIsCODECConfigured(COMPRESSION_ZSTD))
+    {
+        v.emplace_back(LERC_ADD_COMPRESSION_ZSTD, "ZSTD");
+    }
+    return v;
+}
+
+/*
+ * Write a 2x9 strip-per-row image of 256 8-bit samples, whose LERC blobs
+ * are larger than the strips, with an additional compression.
+ */
+bool writeNarrowWithAdditionalCompression(MemoryTiff &mem,
+                                          ErrorCapture &capture,
+                                          int additionalCompression,
+                                          const std::vector<uint8_t> &in)
+{
+    TIFF *w = mem.open("w", capture.options());
+    if (w == nullptr)
+    {
+        return false;
+    }
+    setFields(w, 2, 9, 1, 8, SAMPLEFORMAT_UINT, 256);
+    std::vector<uint16_t> extra(255, EXTRASAMPLE_UNSPECIFIED);
+    TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 255, extra.data());
+    bool ok = TIFFSetField(w, TIFFTAG_LERC_ADD_COMPRESSION,
+                           additionalCompression) == 1;
+    std::vector<uint8_t> src = in;
+    for (uint32_t s = 0; s < 9 && ok; s++)
+    {
+        ok = TIFFWriteEncodedStrip(w, s, src.data() + size_t{512} * s, 512) ==
+             512;
+    }
+    TIFFClose(w);
+    return ok;
+}
+
+} // namespace
+
+/*
+ * #1217: the Deflate or ZSTD output was written into a buffer of
+ * 256 + size + size / 3 bytes, too small for a LERC blob larger than the
+ * strile, and the write failed with "Output buffer for libdeflate too
+ * small" or a ZSTD error.
+ */
+TEST_F(Lerc, AdditionalCompressionOfLargeBlobIsWritable)
+{
+    const std::vector<uint8_t> in = makeNoise(size_t{2} * 9 * 256, 7);
+    for (const auto &[comp, name] : additionalCompressions())
+    {
+        SCOPED_TRACE(name);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        EXPECT_TRUE(
+            writeNarrowWithAdditionalCompression(mem, capture, comp, in));
+        EXPECT_TRUE(capture.errors().empty());
+    }
+}
+
+/*
+ * With separate planes, the buffers are sized for one plane.  Eight
+ * one-pixel planes, with an additional compression, round-trip.
+ */
+TEST_F(Lerc, SeparatePlanesWithAdditionalCompressionRoundTrip)
+{
+    const std::vector<uint8_t> in = makeNoise(8, 3);
+    for (const auto &[comp, name] : additionalCompressions())
+    {
+        SCOPED_TRACE(name);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        std::vector<uint8_t> out;
+        ASSERT_TRUE(stripsRoundTrip(mem, capture, 1, 1, 8, 1, SAMPLEFORMAT_UINT,
+                                    in, out, comp, PLANARCONFIG_SEPARATE));
+        EXPECT_EQ(out, in);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+}
+
+/*
+ * #1217: the decoder decompressed a Deflate or ZSTD strile into a buffer
+ * of 256 + size + size / 3 bytes, too small for a LERC blob larger than
+ * the strile, so such strips could not be read back.
+ */
+TEST_F(Lerc, AdditionalCompressionOfLargeBlobRoundTrips)
+{
+    const std::vector<uint8_t> in = makeNoise(size_t{2} * 9 * 256, 7);
+    for (const auto &[comp, name] : additionalCompressions())
+    {
+        SCOPED_TRACE(name);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        ASSERT_TRUE(
+            writeNarrowWithAdditionalCompression(mem, capture, comp, in));
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(512);
+        for (uint32_t s = 0; s < 9; s++)
+        {
+            ASSERT_EQ(TIFFReadEncodedStrip(r, s, out.data(), 512), 512) << s;
+            EXPECT_EQ(std::memcmp(out.data(), in.data() + size_t{512} * s, 512),
+                      0)
+                << s;
+        }
+        TIFFClose(r);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+}
+
+/*
+ * Growing the Deflate decompression buffer for a large blob counts
+ * against the memory limit: the read fails with an error, rather than
+ * decoding a truncated blob.  (ZSTD records the blob size, and its buffer
+ * is allocated at that size directly.)
+ */
+TEST_F(Lerc, DecompressionGrowthRespectsMemoryLimit)
+{
+    const std::vector<uint8_t> in = makeNoise(size_t{2} * 9 * 256, 7);
+    MemoryTiff mem;
+    {
+        ErrorCapture capture;
+        ASSERT_TRUE(writeNarrowWithAdditionalCompression(
+            mem, capture, LERC_ADD_COMPRESSION_DEFLATE, in));
+    }
+    {
+        /* The blob of a strip is larger than the staging buffer of
+         * 256 + 512 + 512 / 3 bytes, so the buffer doubles, to 1876
+         * bytes; reading the directory needs about 1550 bytes. */
+        ErrorCapture capture;
+        TIFFOpenOptionsSetMaxSingleMemAlloc(capture.options(), 1700);
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(512);
+        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 512),
+                  static_cast<tmsize_t>(-1));
+        EXPECT_TRUE(
+            std::any_of(capture.errors().begin(), capture.errors().end(),
+                        [](const std::string &e)
+                        { return e.find("1876") != std::string::npos; }));
+        TIFFClose(r);
+    }
+    {
+        ErrorCapture capture;
+        TIFFOpenOptionsSetMaxSingleMemAlloc(capture.options(), 1900);
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(512);
+        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 512), 512);
+        EXPECT_EQ(std::memcmp(out.data(), in.data(), 512), 0);
         TIFFClose(r);
     }
 }

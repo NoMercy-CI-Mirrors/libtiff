@@ -792,6 +792,47 @@ Bug fixes:
   never used, but builds with ``-fsanitize=unsigned-integer-overflow``
   aborted there.  (:issue:`1239`)
 
+* tif_lerc: read multi-band floating-point LERC blobs without masks in pixel
+  order. Written by other LERC encoders with one band per sample, they were
+  read back in band order, without an error (:issue:`1211`)
+
+* tif_lerc: reject a NaN, negative or infinite LercMaximumError. A NaN or
+  infinite value made the encoder write every sample as the first value, and a
+  negative one made every write fail (:issue:`1218`)
+
+* tif_lerc: warn about a LercParameters version or additional compression that
+  the codec does not support, and refuse to write with it when encoding is set
+  up, naming the value, instead of failing each strile with "lerc_encode()
+  failed". Versions 2 to 6 stay writable where the liblerc in use writes them.
+  Versions 2 and 3 store one value per pixel, so a strip or tile that needs
+  several fails with an error naming the version (:issue:`1218`)
+
+* tif_lerc: write an image whose only sample is unassociated alpha as ordinary
+  data. The encoder used to take the alpha-mask path, leaving no sample to
+  encode, and the write failed (:issue:`1222`)
+
+* tif_lerc: reject a sample type that LERC cannot store when encoding or
+  decoding is set up, with an error that names SampleFormat and BitsPerSample
+  (:issue:`1222`)
+
+* tif_lerc: reject subsampled YCbCr when encoding or decoding is set up. LERC
+  stores one value per sample and pixel, so such a strile failed to write with
+  "Unexpected number of bytes in the buffer" (:issue:`1222`)
+
+* tif_lerc: size the encoder output buffer from the blob layout. Small strips
+  and tiles with many samples per pixel, for example 4x4 float with 5 samples
+  and NaN in some of them, or 1 or 2 pixels wide with 256 8-bit samples, could
+  not be written, and whether a short last strip could be written depended on
+  the strips written before it (:issue:`1217`)
+
+* tif_lerc: size the Deflate or ZSTD output buffer from the LERC blob, so that
+  a blob larger than its strip or tile can be written with an additional
+  compression (:issue:`1217`)
+
+* tif_lerc: grow the Deflate or ZSTD decompression buffer up to the largest
+  valid LERC blob of the strip or tile, so that a blob larger than its strip
+  or tile can be read (:issue:`1217`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
