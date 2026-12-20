@@ -95,7 +95,13 @@ static void report_unwritten_output(uint16_t compression)
  * The second decode uses a second handle on the same input, both advancing
  * through the striles in order. Re-reading a strile on the same handle makes
  * OJPEG restart its libjpeg session and skip from the beginning of the
- * stream, which turns a multi-strip file into quadratic work. */
+ * stream, which turns a multi-strip file into quadratic work.
+ *
+ * The second handle reads every strile that the first does, also those whose
+ * read fails, so that both have the same history: a codec may carry state
+ * from one strile to the next (JPEG without readable JPEGTables keeps the
+ * tables of earlier streams), and a strile then decodes differently on a
+ * handle that skipped the failed reads (#1105). */
 static void read_strile_twice(tmsize_t (*read_fn)(TIFF *, uint32_t, void *,
                                                   tmsize_t),
                               TIFF *tif, TIFF *tif2, uint32_t strile,
@@ -107,8 +113,9 @@ static void read_strile_twice(tmsize_t (*read_fn)(TIFF *, uint32_t, void *,
     memset(buf1, 0x55, (size_t)size);
     tmsize_t ret1 = read_fn(tif, strile, buf1, size);
     /* The CCITT decoders deliberately return success for badly terminated
-     * data, leaving the remaining rows unwritten. */
-    if (ret1 <= 0 || tif2 == nullptr || compression == COMPRESSION_CCITTRLE ||
+     * data, leaving the remaining rows unwritten.  The compression is the
+     * same for every strile, so the second handle is not used at all. */
+    if (tif2 == nullptr || compression == COMPRESSION_CCITTRLE ||
         compression == COMPRESSION_CCITTRLEW ||
         compression == COMPRESSION_CCITTFAX3 ||
         compression == COMPRESSION_CCITTFAX4)
@@ -117,7 +124,7 @@ static void read_strile_twice(tmsize_t (*read_fn)(TIFF *, uint32_t, void *,
     }
     memset(buf2, 0xAA, (size_t)size);
     tmsize_t ret2 = read_fn(tif2, strile, buf2, size);
-    if (ret2 != ret1)
+    if (ret1 <= 0 || ret2 != ret1)
     {
         return;
     }
