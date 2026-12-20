@@ -2397,4 +2397,534 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<RefusedGrowthCase> &i)
     { return i.param.label; });
 
+/* ===================================================================
+ * Packed subsampled YCbCr (#1233)
+ *
+ * Contiguous YCbCr with chroma subsampling is stored as rows of data units
+ * that each cover the vertical factor of image rows, and a scanline is a
+ * byte share of one.  Scanline writes that cannot fill a strip with whole
+ * rows of data units, of whole bytes per scanline, are refused, rather
+ * than written as strips that libtiff cannot read back.
+ * =================================================================== */
+
+TIFF *openYCbCr(MemoryTiff &mt, ErrorCapture &cap, uint16_t compression,
+                uint32_t width, uint32_t length, uint16_t sub,
+                uint32_t rowsPerStrip)
+{
+    TIFF *tif = mt.open("w", cap.options());
+    if (tif == nullptr)
+    {
+        return nullptr;
+    }
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
+    /* Zero leaves ImageLength unset, for an image that grows. */
+    if (length != 0)
+    {
+        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length);
+    }
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rowsPerStrip);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, compression);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, sub, sub);
+    return tif;
+}
+
+std::vector<uint16_t> ycbcrCodecs()
+{
+    std::vector<uint16_t> codecs;
+    for (const uint16_t c : {static_cast<uint16_t>(COMPRESSION_NONE),
+                             static_cast<uint16_t>(COMPRESSION_LZW),
+                             static_cast<uint16_t>(COMPRESSION_ADOBE_DEFLATE)})
+    {
+        if (TIFFIsCODECConfigured(c))
+        {
+            codecs.push_back(c);
+        }
+    }
+    return codecs;
+}
+
+/* 16x8 with 2x2 subsampling and RowsPerStrip 8: whole rows of data units,
+ * which are written and read back. */
+TEST(ScanlineIOYCbCr, WholeRowsOfDataUnitsRoundTrip)
+{
+    for (const uint16_t compression : ycbcrCodecs())
+    {
+        SCOPED_TRACE(::testing::Message() << "compression " << compression);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        TIFF *tif = openYCbCr(mt, cap, compression, 16, 8, 2, 8);
+        ASSERT_NE(tif, nullptr);
+        const tmsize_t scanline = TIFFScanlineSize(tif);
+        ASSERT_EQ(scanline, 24);
+        std::vector<uint8_t> line(static_cast<size_t>(scanline));
+        for (uint32_t row = 0; row < 8; row++)
+        {
+            std::fill(line.begin(), line.end(), static_cast<uint8_t>(row));
+            ASSERT_EQ(TIFFWriteScanline(tif, line.data(), row, 0), 1);
+        }
+        EXPECT_EQ(TIFFWriteDirectory(tif), 1);
+        TIFFClose(tif);
+        EXPECT_TRUE(cap.errors().empty());
+
+        tif = mt.open("r", cap.options());
+        ASSERT_NE(tif, nullptr);
+        std::vector<uint8_t> strip(static_cast<size_t>(TIFFStripSize(tif)));
+        EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, strip.data(),
+                                       static_cast<tmsize_t>(strip.size())),
+                  static_cast<tmsize_t>(strip.size()));
+        EXPECT_EQ(strip[0], 0);
+        EXPECT_EQ(strip[strip.size() - 1], 7);
+        TIFFClose(tif);
+    }
+}
+
+/* 16x9 with 2x2 subsampling and RowsPerStrip 8: the final strip has one row,
+ * half a row of data units.  The image can still grow while it is written,
+ * so this is refused when the strip is flushed. */
+TEST(ScanlineIOYCbCr, FinalStripWithAPartialRowOfDataUnitsIsRefused)
+{
+    for (const uint16_t compression : ycbcrCodecs())
+    {
+        SCOPED_TRACE(::testing::Message() << "compression " << compression);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        TIFF *tif = openYCbCr(mt, cap, compression, 16, 9, 2, 8);
+        ASSERT_NE(tif, nullptr);
+        std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(tif)),
+                                  0x55);
+        for (uint32_t row = 0; row < 9; row++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(tif, line.data(), row, 0), 1);
+        }
+        EXPECT_EQ(TIFFWriteDirectory(tif), 0);
+        EXPECT_TRUE(cap.errorsContain(
+            "Strip 1 of YCbCr data subsampled 2x2 has 1 rows written by "
+            "scanline, which is not a multiple of 2"));
+        TIFFClose(tif);
+    }
+}
+
+/* TIFFRewriteDirectory() refuses such a strip before it unlinks the directory
+ * in the file, which is therefore kept. */
+TEST(ScanlineIOYCbCr, RefusedRewriteKeepsTheDirectoryInTheFile)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    TIFF *tif = openYCbCr(mt, cap, COMPRESSION_NONE, 16, 4, 2, 4);
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(tif)), 1);
+    for (uint32_t row = 0; row < 4; row++)
+    {
+        ASSERT_EQ(TIFFWriteScanline(tif, line.data(), row, 0), 1);
+    }
+    TIFFClose(tif);
+
+    tif = mt.open("r+", cap.options());
+    ASSERT_NE(tif, nullptr);
+    for (uint32_t row = 0; row < 3; row++)
+    {
+        ASSERT_EQ(TIFFWriteScanline(tif, line.data(), row, 0), 1);
+    }
+    EXPECT_EQ(TIFFRewriteDirectory(tif), 0);
+    EXPECT_TRUE(cap.errorsContain("3 rows written by scanline"));
+    TIFFClose(tif);
+
+    tif = mt.open("r", cap.options());
+    ASSERT_NE(tif, nullptr) << "the directory was lost";
+    EXPECT_EQ(TIFFNumberOfDirectories(tif), 1U);
+    TIFFClose(tif);
+}
+
+/* RowsPerStrip 3 with 2x2 subsampling: a full strip cannot hold whole rows
+ * of data units, which is refused before any of it is written. */
+TEST(ScanlineIOYCbCr, RowsPerStripNotAMultipleOfTheFactorIsRefused)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    TIFF *tif = openYCbCr(mt, cap, COMPRESSION_NONE, 16, 9, 2, 3);
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(tif)), 0x55);
+    EXPECT_EQ(TIFFWriteScanline(tif, line.data(), 0, 0), -1);
+    EXPECT_TRUE(cap.errorsContain("RowsPerStrip 3 is not a multiple of 2"));
+    TIFFClose(tif);
+}
+
+/* 12x8 with 4x4 subsampling: a row of data units is 3 x 18 = 54 bytes, not a
+ * whole number of bytes for each of its 4 rows: TIFFScanlineSize() rounds
+ * 13.5 down to 13. */
+TEST(ScanlineIOYCbCr, InexactScanlineShareIsRefused)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    TIFF *tif = openYCbCr(mt, cap, COMPRESSION_NONE, 12, 8, 4, 8);
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> line(64, 0x55);
+    EXPECT_EQ(TIFFWriteScanline(tif, line.data(), 0, 0), -1);
+    EXPECT_TRUE(cap.errorsContain("a row of data units is 54 bytes"));
+    TIFFClose(tif);
+}
+
+/* TIFFFlushData() in the middle of an uncompressed strip leaves it to be
+ * continued, so it is not checked there: three of eight rows, flushed, then
+ * the rest. */
+TEST(ScanlineIOYCbCr, MidStripFlushCanBeContinued)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    TIFF *tif = openYCbCr(mt, cap, COMPRESSION_NONE, 16, 8, 2, 8);
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(tif)));
+    for (uint32_t row = 0; row < 8; row++)
+    {
+        std::fill(line.begin(), line.end(), static_cast<uint8_t>(row));
+        ASSERT_EQ(TIFFWriteScanline(tif, line.data(), row, 0), 1);
+        if (row == 2)
+        {
+            EXPECT_EQ(TIFFFlushData(tif), 1);
+        }
+    }
+    EXPECT_EQ(TIFFWriteDirectory(tif), 1);
+    TIFFClose(tif);
+    EXPECT_TRUE(cap.errors().empty());
+
+    tif = mt.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> strip(static_cast<size_t>(TIFFStripSize(tif)));
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, strip.data(),
+                                   static_cast<tmsize_t>(strip.size())),
+              static_cast<tmsize_t>(strip.size()));
+    EXPECT_EQ(strip[strip.size() - 1], 7);
+    TIFFClose(tif);
+}
+
+/* After an earlier row is written again, the strip still holds all the
+ * rows written: the next row to write is not the count of rows held. */
+TEST(ScanlineIOYCbCr, RewrittenRowKeepsTheRowsHeld)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    TIFF *tif = openYCbCr(mt, cap, COMPRESSION_NONE, 16, 4, 2, 4);
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(tif)));
+    for (uint32_t row = 0; row < 4; row++)
+    {
+        std::fill(line.begin(), line.end(), static_cast<uint8_t>(row));
+        ASSERT_EQ(TIFFWriteScanline(tif, line.data(), row, 0), 1);
+    }
+    std::fill(line.begin(), line.end(), static_cast<uint8_t>(0x55));
+    ASSERT_EQ(TIFFWriteScanline(tif, line.data(), 0, 0), 1);
+    EXPECT_EQ(TIFFWriteDirectory(tif), 1);
+    TIFFClose(tif);
+    EXPECT_TRUE(cap.errors().empty());
+
+    tif = mt.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> strip(static_cast<size_t>(TIFFStripSize(tif)));
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, strip.data(),
+                                   static_cast<tmsize_t>(strip.size())),
+              static_cast<tmsize_t>(strip.size()));
+    EXPECT_EQ(strip[0], 0x55);
+    EXPECT_EQ(strip[strip.size() - 1], 3);
+    TIFFClose(tif);
+}
+
+/* What is done between writing a partial final strip by scanline and writing
+ * the directory. */
+enum class AfterPartial : std::uint8_t
+{
+    FlushData,
+    FlushDataThenEncodedStrip,
+    EncodedStrip,
+    RawStrip,
+    Scanlines
+};
+
+/* The final strip of 16x9 is still refused when it is no longer the one being
+ * encoded as the directory is written: it was flushed, or another strip was
+ * written after it. */
+TEST(ScanlineIOYCbCr, PartialFinalStripIsRefusedAfterOtherCalls)
+{
+    for (const uint16_t compression : ycbcrCodecs())
+    {
+        for (const AfterPartial after :
+             {AfterPartial::FlushData, AfterPartial::FlushDataThenEncodedStrip,
+              AfterPartial::EncodedStrip, AfterPartial::RawStrip,
+              AfterPartial::Scanlines})
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << "compression " << compression << " after "
+                         << static_cast<int>(after));
+            MemoryTiff mt;
+            ErrorCapture cap;
+            TIFF *tif = openYCbCr(mt, cap, compression, 16, 9, 2, 8);
+            ASSERT_NE(tif, nullptr);
+            std::vector<uint8_t> line(
+                static_cast<size_t>(TIFFScanlineSize(tif)), 0x55);
+            std::vector<uint8_t> strip(static_cast<size_t>(TIFFStripSize(tif)),
+                                       0x55);
+            const tmsize_t stripsize = static_cast<tmsize_t>(strip.size());
+            for (uint32_t row = 0; row < 9; row++)
+            {
+                ASSERT_EQ(TIFFWriteScanline(tif, line.data(), row, 0), 1);
+            }
+            if (after == AfterPartial::FlushData ||
+                after == AfterPartial::FlushDataThenEncodedStrip)
+            {
+                EXPECT_EQ(TIFFFlushData(tif), 1);
+            }
+            if (after == AfterPartial::EncodedStrip ||
+                after == AfterPartial::FlushDataThenEncodedStrip)
+            {
+                EXPECT_EQ(
+                    TIFFWriteEncodedStrip(tif, 0, strip.data(), stripsize),
+                    stripsize);
+            }
+            if (after == AfterPartial::RawStrip)
+            {
+                EXPECT_EQ(TIFFWriteRawStrip(tif, 0, strip.data(), stripsize),
+                          stripsize);
+            }
+            if (after == AfterPartial::Scanlines)
+            {
+                /* Leaving the strip by scanline is refused at once. */
+                EXPECT_EQ(TIFFWriteScanline(tif, line.data(), 0, 0), -1);
+            }
+            EXPECT_EQ(TIFFWriteDirectory(tif), 0);
+            EXPECT_TRUE(
+                cap.errorsContain("Strip 1 of YCbCr data subsampled "
+                                  "2x2 has 1 rows written by scanline"));
+            TIFFClose(tif);
+        }
+    }
+}
+
+/* On an update handle, reading another strip after the partial one was
+ * written does not hide it. */
+TEST(ScanlineIOYCbCr, PartialFinalStripIsRefusedAfterARead)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    TIFF *tif = openYCbCr(mt, cap, COMPRESSION_NONE, 16, 16, 2, 8);
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(tif)), 1);
+    std::vector<uint8_t> strip(static_cast<size_t>(TIFFStripSize(tif)));
+    const tmsize_t stripsize = static_cast<tmsize_t>(strip.size());
+    for (uint32_t row = 0; row < 16; row++)
+    {
+        ASSERT_EQ(TIFFWriteScanline(tif, line.data(), row, 0), 1);
+    }
+    TIFFClose(tif);
+    EXPECT_TRUE(cap.errors().empty());
+
+    tif = mt.open("r+", cap.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFWriteScanline(tif, line.data(), 8, 0), 1);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif, 0, strip.data(), stripsize), stripsize);
+    EXPECT_EQ(TIFFRewriteDirectory(tif), 0);
+    EXPECT_TRUE(cap.errorsContain("Strip 1 of YCbCr data subsampled 2x2 has 1 "
+                                  "rows written by scanline"));
+    TIFFClose(tif);
+}
+
+/* A partial strip that is written again whole, by strip, is no longer
+ * refused. */
+TEST(ScanlineIOYCbCr, PartialStripCanBeReplacedByStrip)
+{
+    for (const uint16_t compression : ycbcrCodecs())
+    {
+        for (const bool flush : {false, true})
+        {
+            SCOPED_TRACE(::testing::Message() << "compression " << compression
+                                              << " flush " << flush);
+            MemoryTiff mt;
+            ErrorCapture cap;
+            TIFF *tif = openYCbCr(mt, cap, compression, 16, 9, 2, 8);
+            ASSERT_NE(tif, nullptr);
+            std::vector<uint8_t> line(
+                static_cast<size_t>(TIFFScanlineSize(tif)), 0x55);
+            for (uint32_t row = 0; row < 9; row++)
+            {
+                ASSERT_EQ(TIFFWriteScanline(tif, line.data(), row, 0), 1);
+            }
+            if (flush)
+            {
+                EXPECT_EQ(TIFFFlushData(tif), 1);
+            }
+            /* One row of data units. */
+            std::vector<uint8_t> units(
+                static_cast<size_t>(TIFFVStripSize(tif, 1)), 0x77);
+            const tmsize_t size = static_cast<tmsize_t>(units.size());
+            EXPECT_EQ(TIFFWriteEncodedStrip(tif, 1, units.data(), size), size);
+            EXPECT_EQ(TIFFWriteDirectory(tif), 1);
+            TIFFClose(tif);
+            EXPECT_TRUE(cap.errors().empty());
+
+            tif = mt.open("r", cap.options());
+            ASSERT_NE(tif, nullptr);
+            std::fill(units.begin(), units.end(), static_cast<uint8_t>(0));
+            EXPECT_EQ(TIFFReadEncodedStrip(tif, 1, units.data(), size), size);
+            EXPECT_EQ(units, std::vector<uint8_t>(units.size(), 0x77));
+            TIFFClose(tif);
+        }
+    }
+}
+
+/* An image that grows as it is written, with RowsPerStrip 3 and 2x2
+ * subsampling: only the next strip shows that a strip of 3 rows is a full one
+ * and not the final one, so it is refused when that is started, and
+ * the image does not grow. */
+TEST(ScanlineIOYCbCr, GrowingImageCannotLeaveAPartialStrip)
+{
+    for (const uint16_t compression : ycbcrCodecs())
+    {
+        for (const bool flush : {false, true})
+        {
+            SCOPED_TRACE(::testing::Message() << "compression " << compression
+                                              << " flush " << flush);
+            MemoryTiff mt;
+            ErrorCapture cap;
+            TIFF *tif = openYCbCr(mt, cap, compression, 16, 0, 2, 3);
+            ASSERT_NE(tif, nullptr);
+            std::vector<uint8_t> line(
+                static_cast<size_t>(TIFFScanlineSize(tif)), 0x55);
+            for (uint32_t row = 0; row < 3; row++)
+            {
+                ASSERT_EQ(TIFFWriteScanline(tif, line.data(), row, 0), 1);
+            }
+            if (flush)
+            {
+                EXPECT_EQ(TIFFFlushData(tif), 1);
+            }
+            EXPECT_EQ(TIFFWriteScanline(tif, line.data(), 3, 0), -1);
+            EXPECT_TRUE(
+                cap.errorsContain("Strip 0 of YCbCr data subsampled "
+                                  "2x2 has 3 rows written by scanline"));
+            uint32_t length = 0;
+            EXPECT_EQ(TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &length), 1);
+            EXPECT_EQ(length, 3U);
+            EXPECT_EQ(TIFFNumberOfStrips(tif), 1U);
+            TIFFClose(tif);
+        }
+    }
+}
+
+/* What such an image can hold is accepted: a single strip of 2 rows, and a
+ * final strip of 2 rows after full strips that were written by strip. */
+TEST(ScanlineIOYCbCr, WholeFinalStripIsAcceptedWithAnyRowsPerStrip)
+{
+    for (const uint16_t compression : ycbcrCodecs())
+    {
+        for (const uint32_t first : {0U, 6U})
+        {
+            SCOPED_TRACE(::testing::Message() << "compression " << compression
+                                              << " first row " << first);
+            MemoryTiff mt;
+            ErrorCapture cap;
+            TIFF *tif =
+                openYCbCr(mt, cap, compression, 16, first == 0 ? 0 : 8, 2, 3);
+            ASSERT_NE(tif, nullptr);
+            for (uint32_t s = 0; s < first / 3; s++)
+            {
+                std::vector<uint8_t> strip(
+                    static_cast<size_t>(TIFFStripSize(tif)), 0x33);
+                const tmsize_t size = static_cast<tmsize_t>(strip.size());
+                ASSERT_EQ(TIFFWriteEncodedStrip(tif, s, strip.data(), size),
+                          size);
+            }
+            std::vector<uint8_t> line(
+                static_cast<size_t>(TIFFScanlineSize(tif)), 0x55);
+            for (uint32_t row = first; row < first + 2; row++)
+            {
+                ASSERT_EQ(TIFFWriteScanline(tif, line.data(), row, 0), 1);
+            }
+            EXPECT_EQ(TIFFWriteDirectory(tif), 1);
+            TIFFClose(tif);
+            EXPECT_TRUE(cap.errors().empty());
+
+            tif = mt.open("r", cap.options());
+            ASSERT_NE(tif, nullptr);
+            std::vector<uint8_t> units(
+                static_cast<size_t>(TIFFVStripSize(tif, 2)));
+            const tmsize_t size = static_cast<tmsize_t>(units.size());
+            EXPECT_EQ(TIFFReadEncodedStrip(tif, first / 3, units.data(), size),
+                      size);
+            EXPECT_EQ(units, std::vector<uint8_t>(units.size(), 0x55));
+            TIFFClose(tif);
+        }
+    }
+}
+
+/*
+ * On an update handle, a scanline write to a strip that a read has just
+ * made current starts the strip again: the rows are not appended to the
+ * data that was read, which also left the raw buffer's cursor past it, so
+ * that the old rows were written back instead of the new ones (#1174).
+ * Memory-mapped and not.
+ */
+TEST(ScanlineIOUpdate, WriteAfterReadingTheStripReplacesIt)
+{
+    constexpr uint32_t kW = 1024;
+    for (const char *mode : {"r+", "r+m"})
+    {
+        SCOPED_TRACE(mode);
+        MemoryTiff mt;
+        std::vector<uint8_t> row(kW);
+        {
+            TIFF *tif = mt.open("w");
+            ASSERT_NE(tif, nullptr);
+            TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kW);
+            TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 8);
+            TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+            TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+            TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+            TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 4);
+            for (uint32_t y = 0; y < 8; y++)
+            {
+                std::fill(row.begin(), row.end(),
+                          static_cast<uint8_t>(0x10 * (y + 1)));
+                ASSERT_EQ(TIFFWriteScanline(tif, row.data(), y, 0), 1);
+            }
+            TIFFClose(tif);
+        }
+        {
+            ErrorCapture cap;
+            TIFF *tif = mt.open(mode, cap.options());
+            ASSERT_NE(tif, nullptr);
+            for (uint32_t y = 4; y < 8; y++)
+            {
+                std::fill(row.begin(), row.end(),
+                          static_cast<uint8_t>(0xB0 + y));
+                ASSERT_EQ(TIFFWriteScanline(tif, row.data(), y, 0), 1);
+            }
+            std::vector<uint8_t> strip(static_cast<size_t>(kW) * 4);
+            ASSERT_EQ(TIFFReadEncodedStrip(tif, 0, strip.data(), -1),
+                      static_cast<tmsize_t>(strip.size()));
+            EXPECT_EQ(strip[0], 0x10);
+            for (uint32_t y = 0; y < 4; y++)
+            {
+                std::fill(row.begin(), row.end(),
+                          static_cast<uint8_t>(0xA0 + y));
+                ASSERT_EQ(TIFFWriteScanline(tif, row.data(), y, 0), 1);
+            }
+            TIFFClose(tif);
+            EXPECT_TRUE(cap.errors().empty());
+        }
+        TIFF *tif = mt.open("r");
+        ASSERT_NE(tif, nullptr);
+        for (uint32_t y = 0; y < 8; y++)
+        {
+            ASSERT_EQ(TIFFReadScanline(tif, row.data(), y, 0), 1);
+            const uint8_t want =
+                static_cast<uint8_t>(y < 4 ? 0xA0 + y : 0xB0 + y);
+            EXPECT_EQ(row[0], want) << "row " << y;
+            EXPECT_EQ(row[kW - 1], want) << "row " << y;
+        }
+        TIFFClose(tif);
+    }
+}
+
 } // namespace

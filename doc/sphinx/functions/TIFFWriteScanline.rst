@@ -55,8 +55,10 @@ information.
 on it.  Uncompressed data, PackBits and CCITT Group 3 data can then still be
 continued with the next row.  For other compression schemes the strip can only be
 written again from its first row, which replaces it; writing a later row of it
-fails.  The same applies after :c:func:`TIFFWriteRawStrip`,
-:c:func:`TIFFWriteEncodedStrip` or, in update mode, a read of the strip.
+fails.  The same applies after :c:func:`TIFFWriteRawStrip` or
+:c:func:`TIFFWriteEncodedStrip`.  In update mode, after a read of the strip,
+it can only be written again from its first row whatever the compression
+scheme, uncompressed data included.
 
 Rows of a strip are normally written in order.  While none of an
 uncompressed strip has been written to the file, so that the write buffer
@@ -159,13 +161,32 @@ All error messages are directed to the :c:func:`TIFFErrorExtR` routine.
   There was not enough space for the arrays that hold strip offsets and
   byte counts.
 
+``%s: Cannot write YCbCr data subsampled %ux%u by scanline: ...``:
+
+  For contiguous subsampled YCbCr, other than JPEG and JPEG 2000, a row of
+  data units is not a whole number of bytes for each of its rows, or
+  ``RowsPerStrip`` is not a multiple of the vertical subsampling factor, so
+  scanlines could not fill a strip.  Write the image by strip.
+
+``Strip %u of YCbCr data subsampled %ux%u has %u rows written by scanline, which is not a multiple of %u``:
+
+  The strip of such an image that was last written by scanline does not end
+  on a whole row of data units.  Reported by :c:func:`TIFFFlush`,
+  :c:func:`TIFFWriteDirectory`, :c:func:`TIFFRewriteDirectory` or
+  :c:func:`TIFFClose` when the directory is written, and by
+  :c:func:`TIFFWriteScanline` when a row of another strip is written: in an
+  image that grows as it is written, only that shows that the strip is not
+  the final one.  Write the strip by strip.
+
 Bugs
 ----
 
 Writing subsampled YCbCR data does not work correctly because, for
 ``PlanarConfiguration`` = 2 the size of a scanline is not calculated on
 a per-sample basis, and for ``PlanarConfiguration`` = 1 the library
-does not pack the block-interleaved samples.
+does not pack the block-interleaved samples: a scanline is a share of a
+row of data units, and scanline writes that cannot fill a strip with whole
+rows of them are refused (see above).
 
 See also
 --------
