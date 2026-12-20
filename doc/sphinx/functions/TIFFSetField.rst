@@ -208,6 +208,18 @@ Consult the TIFF specification for information on the meaning of each tag.
       - 1
       - :c:expr:`int`
       - † JPEG pseudo-tag
+    * - :c:macro:`TIFFTAG_LERC_ADD_COMPRESSION`
+      - 1
+      - :c:expr:`int`
+      - † LERC pseudo-tag ¶
+    * - :c:macro:`TIFFTAG_LERC_MAXZERROR`
+      - 1
+      - :c:expr:`double`
+      - LERC pseudo-tag ¶
+    * - :c:macro:`TIFFTAG_LERC_VERSION`
+      - 1
+      - :c:expr:`int`
+      - † LERC pseudo-tag ¶
     * - :c:macro:`TIFFTAG_MAKE`
       - 1
       - :c:expr:`char*`
@@ -395,6 +407,20 @@ Consult the TIFF specification for information on the meaning of each tag.
   "The ICC Profile Format Specification",
   Annex B.3 "Embedding ICC Profiles in TIFF Files"
   (available at http://www.color.org) for an explanation.
+
+¶:
+  :c:macro:`TIFFTAG_LERC_MAXZERROR` is the largest absolute error allowed per
+  sample.  With 0, the default, every sample is stored exactly as a number,
+  though the sign of a zero may be lost, and NaN samples read back as a quiet
+  NaN, without their sign or payload.  The binary unassociated alpha of an
+  8-bit contiguous image is stored as the LERC validity mask only when the
+  other samples of every fully transparent pixel are 0, so that nothing is
+  lost.  NaN, negative and infinite values are rejected.
+  :c:macro:`TIFFTAG_LERC_VERSION` selects the Lerc2 codec version written:
+  ``LERC_VERSION_2_4`` (4).  :c:macro:`TIFFTAG_LERC_ADD_COMPRESSION` selects
+  the compression applied to the LERC blob: ``LERC_ADD_COMPRESSION_NONE``
+  (the default), ``LERC_ADD_COMPRESSION_DEFLATE`` or
+  ``LERC_ADD_COMPRESSION_ZSTD``.
 
 Return values
 -------------
