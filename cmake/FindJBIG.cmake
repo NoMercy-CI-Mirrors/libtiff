@@ -33,9 +33,10 @@ This module defines the following variables:
   Debug and Release variants are found separately.
 #]=======================================================================]
 
-# Standard names to search for
-set(JBIG_NAMES jbig)
-set(JBIG_NAMES_DEBUG jbigd)
+# Standard names to search for.  vcpkg's jbigkit port names its library
+# target libjbig, so outside Windows the file is liblibjbig.a.
+set(JBIG_NAMES jbig libjbig)
+set(JBIG_NAMES_DEBUG jbigd libjbigd)
 
 find_path(JBIG_INCLUDE_DIR
           NAMES jbig.h
