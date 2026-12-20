@@ -400,12 +400,12 @@ clang-cpp-compat:
   script:
     - sh build/gitlab-ci cmake Ninja Debug cxxcompat
 
-macos26:
+macos27:
   stage: build
   dependencies: []
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
-  tags: [macos26]
+  tags: [macos27]
   script:
     - sh build/gitlab-ci cmake "Ninja Multi-Config" Debug,Release
 
