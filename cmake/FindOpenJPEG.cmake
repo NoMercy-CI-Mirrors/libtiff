@@ -27,7 +27,11 @@ if(NOT WIN32 AND NOT OpenJPEG_DIR)
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
         pkg_check_modules(PC_OpenJPEG QUIET IMPORTED_TARGET libopenjp2)
-        if(PC_OpenJPEG_FOUND AND
+        # pkg-config reports the module even if its library cannot be
+        # found where CMake searches, as when cross-compiling against a
+        # host's libopenjp2.pc; the imported target would then link a bare
+        # -lopenjp2.
+        if(PC_OpenJPEG_FOUND AND pkgcfg_lib_PC_OpenJPEG_openjp2 AND
            NOT PC_OpenJPEG_VERSION VERSION_LESS OpenJPEG_FIND_VERSION)
             set(_OpenJPEG_link PkgConfig::PC_OpenJPEG)
             set(_OpenJPEG_version "${PC_OpenJPEG_VERSION}")
