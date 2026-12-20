@@ -423,6 +423,9 @@ static int LZWPreDecode(TIFF *tif, uint16_t s)
             tif->tif_decoderow = LZWDecodeCompat;
             tif->tif_decodestrip = LZWDecodeCompat;
             tif->tif_decodetile = LZWDecodeCompat;
+            /* Recorded before the setup below, so that the state matches
+             * the methods just installed even if the setup fails. */
+            sp->dec_decode = LZWDecodeCompat;
             /*
              * If doing horizontal differencing, must
              * re-setup the predictor logic since we
@@ -433,7 +436,6 @@ static int LZWPreDecode(TIFF *tif, uint16_t s)
                 tif->tif_flags &= ~TIFF_CODERSETUP;
                 return (0);
             }
-            sp->dec_decode = LZWDecodeCompat;
         }
         sp->lzw_maxcode = MAXCODE(BITS_MIN);
 #else  /* !LZW_COMPAT */

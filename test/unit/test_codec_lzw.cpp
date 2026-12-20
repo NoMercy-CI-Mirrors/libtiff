@@ -766,32 +766,51 @@ TEST_F(Lzw, ReadThenWriteFailsCleanlyWhenEncodeTableExceedsMemLimit)
     TIFFClose(w);
 
     /*
-     * Allow the open handle, raw buffer, and decode table (CSIZE *
-     * sizeof(code_t): 81,904 B on LP64/LLP64, 61,428 B on ILP32) plus the
-     * 8 KiB write buffer, while keeping the cumulated budget below adding
-     * enc_hashtab (HSIZE * sizeof(hash_t): 144,016 B on LP64, 72,008 B on
-     * LLP64/ILP32) while dec_codetab remains live. Switching from decode to
-     * encode on the same r+ handle calls LZWPreEncode() -> tif_setupencode()
-     * while TIFF_CODERSETUP is already set; LZWPreEncode() must fail cleanly
-     * instead of clearing a NULL enc_hashtab.
+     * Switching from decode to encode on the same r+ handle calls
+     * LZWPreEncode() -> tif_setupencode() while TIFF_CODERSETUP is already
+     * set; LZWPreEncode() must fail cleanly instead of clearing a NULL
+     * enc_hashtab when the hash table cannot be allocated.  The cumulated
+     * allocation limit is raised in steps of 1 KiB from where the strip can
+     * be read (the decode table is then live) until the write gets as far
+     * as the hash table (HSIZE * sizeof(hash_t): 144,016 bytes on LP64,
+     * 72,008 on LLP64 and ILP32, well over the step): below that, it fails
+     * earlier, for its output buffer.  Every write must fail cleanly.  The
+     * limit is found rather than fixed, so that it does not depend on the
+     * sizes of the platform or of the other allocations of the handle.
      */
-    ErrorCapture capture;
-    TIFFOpenOptionsSetMaxCumulatedMemAlloc(capture.options(), 120000);
-    TIFF *u = mem.open("r+", capture.options());
-    ASSERT_NE(u, nullptr);
-    std::vector<uint8_t> out(pixels.size());
-    ASSERT_EQ(TIFFReadEncodedStrip(u, 0, out.data(),
-                                   static_cast<tmsize_t>(out.size())),
-              static_cast<tmsize_t>(out.size()));
-    EXPECT_EQ(out, pixels);
+    bool tested = false;
+    for (tmsize_t limit = 16 * 1024; !tested && limit <= 1024 * 1024;
+         limit += 1024)
+    {
+        ErrorCapture capture;
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(capture.options(), limit);
+        TIFF *u = mem.open("r+", capture.options());
+        if (u == nullptr)
+        {
+            continue;
+        }
+        std::vector<uint8_t> out(pixels.size());
+        if (TIFFReadEncodedStrip(u, 0, out.data(),
+                                 static_cast<tmsize_t>(out.size())) !=
+            static_cast<tmsize_t>(out.size()))
+        {
+            TIFFClose(u);
+            continue;
+        }
+        SCOPED_TRACE(::testing::Message() << "limit " << limit);
+        EXPECT_EQ(out, pixels);
 
-    std::vector<uint8_t> updated(pixels.size(), 0x24);
-    EXPECT_EQ(TIFFWriteEncodedStrip(u, 0, updated.data(),
-                                    static_cast<tmsize_t>(updated.size())),
-              static_cast<tmsize_t>(-1));
-    EXPECT_TRUE(capture.errorsContain("No space for LZW hash table"));
-    TIFFClose(u);
-    EXPECT_FALSE(capture.errorsContain("tif_cur_cumulated_mem_alloc"));
+        std::vector<uint8_t> updated(pixels.size(), 0x24);
+        const tmsize_t written = TIFFWriteEncodedStrip(
+            u, 0, updated.data(), static_cast<tmsize_t>(updated.size()));
+        TIFFClose(u);
+        EXPECT_FALSE(capture.errorsContain("tif_cur_cumulated_mem_alloc"));
+        /* The hash table is allocated by the time the write succeeds. */
+        ASSERT_EQ(written, static_cast<tmsize_t>(-1))
+            << "the write succeeded before failing for the hash table";
+        tested = capture.errorsContain("No space for LZW hash table");
+    }
+    EXPECT_TRUE(tested) << "the write never failed for the hash table";
 }
 
 TEST_F(Lzw, RepeatedFailedPredictorSetupEncodeDoesNotLeak)
