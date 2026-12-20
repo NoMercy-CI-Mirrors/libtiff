@@ -1718,6 +1718,11 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 break;
             }
 
+            if (tag == TIFFTAG_STRIPROWCOUNTS)
+            {
+                td->td_striprowcountscheck.result = STRIPROWCOUNTS_UNCHECKED;
+            }
+
             /*
              * Find the existing entry for this custom value.
              */
@@ -2360,6 +2365,10 @@ int TIFFUnsetField(TIFF *tif, uint32_t tag)
     }
     else
     {
+        if (tag == TIFFTAG_STRIPROWCOUNTS)
+        {
+            td->td_striprowcountscheck.result = STRIPROWCOUNTS_UNCHECKED;
+        }
         for (int i = 0; i < td->td_customValueCount; i++)
         {
             TIFFTagValue *tv = td->td_customValues + i;

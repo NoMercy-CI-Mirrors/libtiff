@@ -40,6 +40,7 @@ static int TIFFStartTile(TIFF *tif, uint32_t tile);
 static int TIFFCheckRead(TIFF *, int);
 static int TIFFCheckDecode(TIFF *, int);
 static int TIFFCheckDecodeGeometry(TIFF *, const char *);
+static int TIFFCheckStripRowCounts(TIFF *, const char *);
 static int TIFFCheckOutputBuffer(TIFF *, const void *, const char *);
 static tmsize_t TIFFReadRawStrip1(TIFF *tif, uint32_t strip, void *buf,
                                   tmsize_t size, const char *module);
@@ -2430,8 +2431,97 @@ static int TIFFCheckDecodeGeometry(TIFF *tif, const char *module)
 }
 
 /**
- * @brief Check that the handle can decode, as TIFFCheckRead() and
- * TIFFCheckDecodeGeometry().
+ * @brief Compare TIFF-FX StripRowCounts with the strips RowsPerStrip gives.
+ * @ingroup libtiff_private_image_transfers
+ *
+ * Reads every entry of the tag: use TIFFCheckStripRowCounts(), which keeps
+ * the result. No allocation, I/O or ownership transfer.
+ *
+ * @param[in] tif Non-NULL live handle; serialise access externally.
+ * @return STRIPROWCOUNTS_MATCH when StripRowCounts is absent or gives the
+ * strip layout, STRIPROWCOUNTS_MISMATCH otherwise.
+ */
+static int TIFFCompareStripRowCounts(TIFF *tif)
+{
+    const TIFFDirectory *td = &tif->tif_dir;
+    uint16_t count = 0;
+    uint32_t *rows = NULL;
+
+    if (TIFFGetField(tif, TIFFTAG_STRIPROWCOUNTS, &count, &rows) != 1 ||
+        count == 0 || rows == NULL)
+    {
+        return STRIPROWCOUNTS_MATCH;
+    }
+    const uint32_t rowsperstrip = td->td_rowsperstrip < td->td_imagelength
+                                      ? td->td_rowsperstrip
+                                      : td->td_imagelength;
+    if (count != td->td_stripsperimage || rowsperstrip == 0)
+    {
+        return STRIPROWCOUNTS_MISMATCH;
+    }
+    uint32_t left = td->td_imagelength;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const uint32_t expected = left < rowsperstrip ? left : rowsperstrip;
+        if (rows[i] != expected)
+        {
+            return STRIPROWCOUNTS_MISMATCH;
+        }
+        left -= expected;
+    }
+    return STRIPROWCOUNTS_MATCH;
+}
+
+/**
+ * @brief Refuse strips whose TIFF-FX StripRowCounts differ from RowsPerStrip.
+ * @ingroup libtiff_private_image_transfers
+ *
+ * TIFF-FX allows StripRowCounts, a row count for each strip, in place of
+ * RowsPerStrip.  libtiff lays strips out from RowsPerStrip only, so strips of
+ * other heights were decoded against the wrong strip layout, and the read
+ * reported success with rows it had not decoded (#1235).  Decoding is
+ * refused unless StripRowCounts, when present, gives the RowsPerStrip
+ * layout.  The result is kept in td_striprowcountscheck, as this is called
+ * for each row and strip read.  No allocation, I/O or ownership transfer.
+ *
+ * @param[in,out] tif Non-NULL live handle; serialise access externally.
+ * @param[in] module Borrowed diagnostic context string.
+ * @return One when StripRowCounts is absent or matches the strip layout,
+ * zero, with an error, otherwise.
+ */
+static int TIFFCheckStripRowCounts(TIFF *tif, const char *module)
+{
+    const TIFFDirectory *td = &tif->tif_dir;
+    TIFFStripRowCountsCheck *check = &tif->tif_dir.td_striprowcountscheck;
+
+    if (check->result == STRIPROWCOUNTS_UNCHECKED ||
+        check->imagelength != td->td_imagelength ||
+        check->rowsperstrip != td->td_rowsperstrip ||
+        check->stripsperimage != td->td_stripsperimage)
+    {
+        check->result = TIFFCompareStripRowCounts(tif);
+        check->imagelength = td->td_imagelength;
+        check->rowsperstrip = td->td_rowsperstrip;
+        check->stripsperimage = td->td_stripsperimage;
+    }
+    if (check->result != STRIPROWCOUNTS_MATCH)
+    {
+        TIFFErrorExtR(tif, module,
+                      "%s: StripRowCounts does not match the strips of %" PRIu32
+                      " rows that RowsPerStrip gives; strips of variable "
+                      "height are not supported",
+                      tif->tif_name,
+                      td->td_rowsperstrip < td->td_imagelength
+                          ? td->td_rowsperstrip
+                          : td->td_imagelength);
+        return 0;
+    }
+    return 1;
+}
+
+/**
+ * @brief Check that the handle can decode, as TIFFCheckRead(),
+ * TIFFCheckDecodeGeometry() and, for strips, TIFFCheckStripRowCounts().
  * @ingroup libtiff_private_image_transfers
  *
  * @param[in,out] tif Non-NULL live handle; serialise access externally.
@@ -2441,7 +2531,8 @@ static int TIFFCheckDecodeGeometry(TIFF *tif, const char *module)
 static int TIFFCheckDecode(TIFF *tif, int tiles)
 {
     static const char module[] = "TIFFCheckDecode";
-    return TIFFCheckRead(tif, tiles) && TIFFCheckDecodeGeometry(tif, module);
+    return TIFFCheckRead(tif, tiles) && TIFFCheckDecodeGeometry(tif, module) &&
+           (tiles || TIFFCheckStripRowCounts(tif, module));
 }
 
 /**

@@ -6478,3 +6478,220 @@ TEST(StripWriteAfterFailedDirectory, LengthChangedAfterARefusedWriteIsSafe)
     EXPECT_EQ(t->tif_dir.td_nstrips, 4U);
     EXPECT_NE(TIFFGetStrileByteCount(t, 3), 0U);
 }
+
+/* ===================================================================
+ * TIFF-FX strip layouts
+ * =================================================================== */
+
+/* A 4x3 8-bit grey image whose strips hold the given rows, uncompressed,
+ * with RowsPerStrip if it is not zero and StripRowCounts if `stripRows`
+ * is not empty. */
+static void buildFxStrips(MemoryTiff &mt, uint32_t rowsPerStrip,
+                          const std::vector<uint32_t> &stripRows,
+                          const std::vector<std::vector<uint8_t>> &strips)
+{
+    tifftest::RawTiff raw(tifftest::RawTiff::ByteOrder::little,
+                          tifftest::RawTiff::Variant::classic);
+    std::vector<uint8_t> offsets;
+    std::vector<uint8_t> counts;
+    for (const auto &strip : strips)
+    {
+        const uint32_t off = static_cast<uint32_t>(
+            strip.empty() ? 0 : raw.addData(strip.data(), strip.size()));
+        const uint32_t cnt = static_cast<uint32_t>(strip.size());
+        for (int i = 0; i < 4; i++)
+        {
+            offsets.push_back(static_cast<uint8_t>(off >> (8 * i)));
+            counts.push_back(static_cast<uint8_t>(cnt >> (8 * i)));
+        }
+    }
+    std::vector<tifftest::RawTiff::Entry> entries = {
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {4}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {3}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        tifftest::RawTiff::entryRaw(TIFFTAG_STRIPOFFSETS, 4 /* LONG */,
+                                    strips.size(), std::move(offsets)),
+        tifftest::RawTiff::entryRaw(TIFFTAG_STRIPBYTECOUNTS, 4 /* LONG */,
+                                    strips.size(), std::move(counts)),
+    };
+    if (rowsPerStrip != 0)
+    {
+        entries.push_back(raw.entryLong(TIFFTAG_ROWSPERSTRIP, {rowsPerStrip}));
+    }
+    if (!stripRows.empty())
+    {
+        std::vector<uint8_t> v;
+        for (const uint32_t r : stripRows)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                v.push_back(static_cast<uint8_t>(r >> (8 * i)));
+            }
+        }
+        entries.push_back(
+            tifftest::RawTiff::entryRaw(TIFFTAG_STRIPROWCOUNTS, 4 /* LONG */,
+                                        stripRows.size(), std::move(v)));
+    }
+    raw.addIfd(std::move(entries));
+    mt.data() = raw.bytes();
+}
+
+/*
+ * TIFF-FX StripRowCounts can give strips of different heights, which
+ * libtiff cannot lay out: the strips were decoded as if RowsPerStrip (here
+ * absent, so the whole image) applied, and the read reported success with
+ * rows it had not decoded (#1235).  Decoding is refused.
+ */
+TEST(StripIOTiffFx, VariableStripRowCountsAreRefused)
+{
+    MemoryTiff mt;
+    buildFxStrips(
+        mt, 0, {1, 2},
+        {std::vector<uint8_t>(4, 0x11), std::vector<uint8_t>(8, 0x22)});
+    ErrorCapture cap;
+    TIFF *tif = mt.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> buf(12, 0xEE);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, buf.data(), -1), -1);
+    EXPECT_TRUE(
+        cap.errorsContain("strips of variable height are not supported"));
+    EXPECT_EQ(TIFFReadScanline(tif, buf.data(), 0, 0), -1);
+    TIFFClose(tif);
+}
+
+/* StripRowCounts that give the RowsPerStrip layout are read as before. */
+TEST(StripIOTiffFx, StripRowCountsMatchingRowsPerStripAreRead)
+{
+    MemoryTiff mt;
+    buildFxStrips(
+        mt, 2, {2, 1},
+        {std::vector<uint8_t>(8, 0x11), std::vector<uint8_t>(4, 0x22)});
+    ErrorCapture cap;
+    TIFF *tif = mt.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> buf(8, 0xEE);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 1, buf.data(), -1), 4);
+    EXPECT_EQ(buf[0], 0x22);
+    TIFFClose(tif);
+    EXPECT_TRUE(cap.errors().empty());
+}
+
+/* The check of StripRowCounts reads every entry, so its result is kept, and
+ * reading a row or strip does not repeat it, whether or not they match. */
+TEST(StripIOTiffFx, StripRowCountsAreCheckedOnce)
+{
+    for (const bool matching : {true, false})
+    {
+        SCOPED_TRACE(matching);
+        MemoryTiff mt;
+        buildFxStrips(
+            mt, 2,
+            matching ? std::vector<uint32_t>{2, 1}
+                     : std::vector<uint32_t>{1, 2},
+            {std::vector<uint8_t>(8, 0x11), std::vector<uint8_t>(4, 0x22)});
+        ErrorCapture cap;
+        TIFF *tif = mt.open("r", cap.options());
+        ASSERT_NE(tif, nullptr);
+        const TIFFStripRowCountsCheck &check =
+            tif->tif_dir.td_striprowcountscheck;
+        EXPECT_EQ(check.result, STRIPROWCOUNTS_UNCHECKED);
+        std::vector<uint8_t> buf(8, 0xEE);
+        const int expected = matching ? 1 : -1;
+        const int result =
+            matching ? STRIPROWCOUNTS_MATCH : STRIPROWCOUNTS_MISMATCH;
+        for (uint32_t row = 0; row < 3; row++)
+        {
+            EXPECT_EQ(TIFFReadScanline(tif, buf.data(), row, 0), expected);
+            EXPECT_EQ(check.result, result);
+        }
+        /* Every refused read reports why. */
+        EXPECT_EQ(cap.errors().size(), matching ? 0U : 3U);
+
+        /* The kept result is used: replacing it changes the outcome. */
+        tif->tif_dir.td_striprowcountscheck.result =
+            matching ? STRIPROWCOUNTS_MISMATCH : STRIPROWCOUNTS_MATCH;
+        EXPECT_EQ(TIFFReadScanline(tif, buf.data(), 2, 0), -expected);
+        TIFFClose(tif);
+    }
+}
+
+/* The kept result does not outlive the tags that it was made from. */
+TEST(StripIOTiffFx, ChangedStripRowCountsAreCheckedAgain)
+{
+    MemoryTiff mt;
+    buildFxStrips(
+        mt, 2, {2, 1},
+        {std::vector<uint8_t>(8, 0x11), std::vector<uint8_t>(4, 0x22)});
+    ErrorCapture cap;
+    TIFF *tif = mt.open("r+", cap.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> buf(12, 0xEE);
+    const uint32_t mismatch[2] = {1, 2};
+    const uint32_t match[2] = {2, 1};
+
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, buf.data(), -1), 8);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_STRIPROWCOUNTS, 2, mismatch), 1);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, buf.data(), -1), -1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_STRIPROWCOUNTS, 2, match), 1);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, buf.data(), -1), 8);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_STRIPROWCOUNTS, 2, mismatch), 1);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, buf.data(), -1), -1);
+    ASSERT_EQ(TIFFUnsetField(tif, TIFFTAG_STRIPROWCOUNTS), 1);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, buf.data(), -1), 8);
+
+    /* A tag set where there was none is checked too. */
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_STRIPROWCOUNTS, 2, mismatch), 1);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, buf.data(), -1), -1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_STRIPROWCOUNTS, 2, match), 1);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, buf.data(), -1), 8);
+
+    /* The layout that the counts are compared with can change instead. */
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1U), 1);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, buf.data(), -1), -1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 2U), 1);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, buf.data(), -1), 8);
+    TIFFClose(tif);
+}
+
+/*
+ * A TIFF-FX layer given by its ImageBaseColor alone has an empty strip.
+ * Its zero byte count was taken for a bogus value and replaced by an
+ * estimate, so that the read returned unrelated file bytes as pixels
+ * (#1236).  The count is kept, and the strip cannot be decoded.
+ */
+TEST(StripIOTiffFx, EmptyImageBaseColorLayerKeepsItsByteCount)
+{
+    tifftest::RawTiff raw(tifftest::RawTiff::ByteOrder::little,
+                          tifftest::RawTiff::Variant::classic);
+    const uint8_t sentinel[6] = {1, 2, 3, 4, 5, 6};
+    const uint32_t data = static_cast<uint32_t>(raw.addData(sentinel, 6));
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {2}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8, 8, 8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_ITULAB}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {3}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {data}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {0}),
+        raw.entryShort(TIFFTAG_IMAGEBASECOLOR, {255, 128, 96}),
+    });
+    MemoryTiff mt;
+    mt.data() = raw.bytes();
+    ErrorCapture cap;
+    TIFF *tif = mt.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    for (const std::string &w : cap.warnings())
+    {
+        EXPECT_EQ(w.find("Bogus"), std::string::npos) << w;
+    }
+    EXPECT_EQ(TIFFGetStrileByteCount(tif, 0), 0u);
+    std::vector<uint8_t> buf(6, 0xEE);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, buf.data(), -1), -1);
+    EXPECT_NE(buf, std::vector<uint8_t>(sentinel, sentinel + 6))
+        << "the bytes after the empty strip were read as its pixels";
+    TIFFClose(tif);
+}
