@@ -1572,3 +1572,61 @@ TEST(TiffcropCli, InvalidRegionAndPageSizeFail)
         runTool("tiffcrop", {"-P", "8.5x11in", "in.tif", "out.tif"}), 1,
         "Invalid paper size"));
 }
+
+/* A -z region in inches is converted to pixels again for each page.  A
+ * corner that rounds to 0 on a later page was not assigned, and kept the
+ * previous page's value, outside the smaller page: the extraction read past
+ * the page buffer (#1238).  The second page here is 300 by 10 pixels, with
+ * a vertical resolution of 1/4 dpi, so the region's rows round to 0. */
+TEST(TiffcropRegions, InchRegionIsRecomputedForEachPage)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string source = scratch.add("tool_tiffcrop_region_pages.tif");
+    const std::string out = scratch.add("tool_tiffcrop_region_pages_out.tif");
+    {
+        TIFF *tif = TIFFOpen(source.c_str(), "w");
+        ASSERT_NE(tif, nullptr);
+        struct Page
+        {
+            uint32_t length;
+            float yres;
+            uint8_t fill;
+        };
+        for (const Page page : {Page{300, 100.0f, 0x11}, Page{10, 0.25f, 0x22}})
+        {
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 300), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, page.length), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+            ASSERT_EQ(
+                TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, page.length), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_XRESOLUTION, 100.0f), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_YRESOLUTION, page.yres), 1);
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_RESOLUTIONUNIT, RESUNIT_INCH),
+                      1);
+            const std::vector<uint8_t> row(300, page.fill);
+            for (uint32_t y = 0; y < page.length; y++)
+            {
+                ASSERT_EQ(TIFFWriteScanline(
+                              tif, const_cast<uint8_t *>(row.data()), y, 0),
+                          1);
+            }
+            ASSERT_EQ(TIFFWriteDirectory(tif), 1);
+        }
+        TIFFClose(tif);
+    }
+
+    runTiffcropOk({"-U", "in", "-z", "1,1,2,2", source, out});
+    ASSERT_EQ(directoryCount(out), 2);
+    std::string error;
+    std::optional<DecodedImage> second = decodeRGBA(out, 1, &error);
+    ASSERT_TRUE(second.has_value()) << error;
+    EXPECT_GE(second->height, 1u);
+    EXPECT_LE(second->height, 10u);
+    for (const uint32_t pixel : second->pixels)
+    {
+        ASSERT_EQ(TIFFGetR(pixel), 0x22u);
+    }
+}
