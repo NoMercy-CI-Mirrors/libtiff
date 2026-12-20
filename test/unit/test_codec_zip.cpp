@@ -870,3 +870,102 @@ TEST_F(Zip, LibdeflateStreamWithExtraDataFillsTheWholeStrip)
             << (strip[i] == 0xaa ? " (uninitialized)" : "");
     }
 }
+
+TEST_F(Zip, RepeatedFailedPredictorSetupEncodeDoesNotLeak)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, 8, 1, 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_BITSPERSAMPLE, uint16_t{4}), 1);
+    ASSERT_EQ(
+        TIFFSetField(w, TIFFTAG_PREDICTOR, uint16_t{PREDICTOR_HORIZONTAL}), 1);
+
+    std::vector<uint8_t> strip(4, 0x12);
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, strip.data(),
+                                    static_cast<tmsize_t>(strip.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, strip.data(),
+                                    static_cast<tmsize_t>(strip.size())),
+              static_cast<tmsize_t>(-1));
+    TIFFClose(w);
+    EXPECT_FALSE(capture.errors().empty());
+}
+
+TEST_F(Zip, ReadThenWritePropagatesPredictorSetupFailure)
+{
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 2;
+    const std::vector<uint8_t> pixels =
+        patternPixels(static_cast<size_t>(kWidth) * kLength);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, kLength);
+    ASSERT_EQ(
+        TIFFSetField(w, TIFFTAG_PREDICTOR, uint16_t{PREDICTOR_HORIZONTAL}), 1);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint8_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *u = mem.open("r+", capture.options());
+    ASSERT_NE(u, nullptr);
+    std::vector<uint8_t> out(pixels.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(u, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_EQ(out, pixels);
+
+    ASSERT_EQ(TIFFSetField(u, TIFFTAG_BITSPERSAMPLE, uint16_t{4}), 1);
+    std::vector<uint8_t> badStrip(8, 0x33);
+    EXPECT_EQ(TIFFWriteEncodedStrip(u, 0, badStrip.data(),
+                                    static_cast<tmsize_t>(badStrip.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(TIFFWriteEncodedStrip(u, 0, badStrip.data(),
+                                    static_cast<tmsize_t>(badStrip.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_FALSE(capture.errors().empty());
+    TIFFClose(u);
+}
+
+TEST_F(Zip, WriteThenReadPropagatesPredictorSetupFailure)
+{
+    constexpr uint32_t kWidth = 32;
+    constexpr uint32_t kLength = 4;
+    const std::vector<uint8_t> zeros(static_cast<size_t>(kWidth) * kLength, 0);
+    std::vector<uint8_t> varied = patternPixels(zeros.size());
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, kLength);
+    ASSERT_EQ(
+        TIFFSetField(w, TIFFTAG_PREDICTOR, uint16_t{PREDICTOR_HORIZONTAL}), 1);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint8_t *>(zeros.data()),
+                                    static_cast<tmsize_t>(zeros.size())),
+              static_cast<tmsize_t>(zeros.size()));
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *u = mem.open("r+", capture.options());
+    ASSERT_NE(u, nullptr);
+    ASSERT_EQ(TIFFWriteEncodedStrip(u, 0, varied.data(),
+                                    static_cast<tmsize_t>(varied.size())),
+              static_cast<tmsize_t>(varied.size()));
+    ASSERT_EQ(TIFFFlush(u), 1);
+
+    ASSERT_EQ(TIFFSetField(u, TIFFTAG_BITSPERSAMPLE, uint16_t{4}), 1);
+    std::vector<uint8_t> out(varied.size() / 2, 0);
+    EXPECT_EQ(TIFFReadEncodedStrip(u, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(TIFFReadEncodedStrip(u, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_FALSE(capture.errors().empty());
+    TIFFClose(u);
+}

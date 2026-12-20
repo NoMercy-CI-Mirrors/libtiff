@@ -1133,3 +1133,48 @@ TEST_F(Webp, PartiallyWrittenStripReadsBackZeroFilled)
             << "the unwritten part of the strip is not zero at byte " << i;
     }
 }
+
+TEST_F(Webp, WriteAfterFailedReadOnUpdateHandle)
+{
+    /* A read that fails before the WebP decoder exists leaves the codec in
+     * decode mode with no decoder; switching the update handle to writing
+     * must not free the decoder's never-initialised buffer (#1196). */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 4;
+    std::vector<uint8_t> garbage(64);
+    for (size_t i = 0; i < garbage.size(); i++)
+    {
+        garbage[i] = static_cast<uint8_t>(0xA5 ^ (i * 31));
+    }
+    const std::vector<uint8_t> pixels = patternPixels(kWidth, kLength, 3);
+
+    MemoryTiff mem;
+    buildWebpFile(mem, garbage, kWidth, kLength, 3);
+    {
+        ErrorCapture capture;
+        TIFF *tif = mem.open("r+", capture.options());
+        ASSERT_NE(tif, nullptr);
+        std::vector<uint8_t> out(pixels.size());
+        EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(),
+                                       static_cast<tmsize_t>(out.size())),
+                  static_cast<tmsize_t>(-1));
+        EXPECT_FALSE(capture.errors().empty());
+        const size_t readErrors = capture.errors().size();
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_WEBP_LOSSLESS, 1), 1);
+        EXPECT_EQ(TIFFWriteEncodedStrip(tif, 0,
+                                        const_cast<uint8_t *>(pixels.data()),
+                                        static_cast<tmsize_t>(pixels.size())),
+                  static_cast<tmsize_t>(pixels.size()));
+        TIFFClose(tif);
+        EXPECT_EQ(capture.errors().size(), readErrors);
+    }
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(pixels.size());
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_EQ(out, pixels);
+    TIFFClose(r);
+}
