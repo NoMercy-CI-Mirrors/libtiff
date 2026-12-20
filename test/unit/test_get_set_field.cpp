@@ -34,6 +34,7 @@
 
 #include <gtest/gtest.h>
 
+#include "raw_tiff.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
 
@@ -42,6 +43,7 @@ namespace
 
 using tifftest::ErrorCapture;
 using tifftest::MemoryTiff;
+using tifftest::RawTiff;
 
 /* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
 using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
@@ -2102,6 +2104,113 @@ TEST(GetSetFieldLimits, SampleValueAllocationFailureLeavesTagUnset)
     ASSERT_NE(stored, nullptr);
     EXPECT_EQ(stored[0], 3.0);
     EXPECT_EQ(stored[1], 4.0);
+}
+
+/*
+ * When the ExtraSamples, Matteing or SubIFD array cannot be allocated, the
+ * set fails and the tag reads as unset, instead of the getter returning a
+ * non-zero count with a NULL array (#1206, #1207).  A NULL SubIFD array
+ * with a non-zero count is refused.
+ */
+TEST(GetSetFieldLimits, ArrayAllocationFailureLeavesTagUnset)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(cap.options(), 2000);
+    TiffPtr tif(mem.open("w", cap.options()), &TIFFClose);
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+
+    /* One uint16_t per extra sample: 1500 need 3000 bytes. */
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, uint16_t{1501}), 1);
+    const uint16_t one[1] = {EXTRASAMPLE_UNASSALPHA};
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_EXTRASAMPLES, uint16_t{1}, one), 1);
+    std::vector<uint16_t> extras(1500, EXTRASAMPLE_UNSPECIFIED);
+    EXPECT_EQ(
+        TIFFSetField(t, TIFFTAG_EXTRASAMPLES, uint16_t{1500}, extras.data()),
+        0);
+    uint16_t count = kPoison16;
+    uint16_t *info = nullptr;
+    EXPECT_EQ(TIFFGetField(t, TIFFTAG_EXTRASAMPLES, &count, &info), 0);
+    EXPECT_EQ(count, kPoison16);
+    EXPECT_FALSE(cap.errorsContain("Bad value"));
+
+    /* One uint64_t per SubIFD: 1000 need 8000 bytes. */
+    const uint64_t offset[1] = {0};
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SUBIFD, uint16_t{1}, offset), 1);
+    std::vector<uint64_t> offsets(1000, 0);
+    EXPECT_EQ(TIFFSetField(t, TIFFTAG_SUBIFD, uint16_t{1000}, offsets.data()),
+              0);
+    count = kPoison16;
+    uint64_t *subifds = nullptr;
+    EXPECT_EQ(TIFFGetField(t, TIFFTAG_SUBIFD, &count, &subifds), 0);
+    EXPECT_EQ(count, kPoison16);
+
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SUBIFD, uint16_t{1}, offset), 1);
+    EXPECT_EQ(TIFFSetField(t, TIFFTAG_SUBIFD, uint16_t{2},
+                           static_cast<uint64_t *>(nullptr)),
+              0);
+    EXPECT_TRUE(cap.errorsContain("NULL value for \"SubIFD\" tag"));
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_SUBIFD, &count, &subifds), 1);
+    EXPECT_EQ(count, 1u);
+    ASSERT_NE(subifds, nullptr);
+}
+
+/*
+ * Reading a file whose ExtraSamples or SubIFD array does not fit a
+ * cumulative allocation limit never leaves the tag set with a non-zero
+ * count and a NULL array (#1206, #1207): tiffinfo copied from the NULL
+ * SubIFD array.  Every limit in a range is tried, so that one of them fails
+ * just the copy of the array into the directory.
+ */
+TEST(GetSetFieldLimits, ReadArrayAllocationFailureLeavesTagUnset)
+{
+    constexpr uint16_t kCount = 4000;
+    for (const ttag_t tag : {TIFFTAG_EXTRASAMPLES, TIFFTAG_SUBIFD})
+    {
+        SCOPED_TRACE(::testing::Message() << "tag " << tag);
+        RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+        const uint8_t pixel[1] = {0};
+        const uint32_t data = static_cast<uint32_t>(raw.addData(pixel, 1));
+        const bool extra = tag == TIFFTAG_EXTRASAMPLES;
+        const uint16_t spp = extra ? kCount + 1 : 1;
+        std::vector<uint8_t> values(
+            static_cast<size_t>(kCount) * (extra ? 2 : 4), 0);
+        std::vector<RawTiff::Entry> entries = {
+            raw.entryLong(TIFFTAG_IMAGEWIDTH, {1}),
+            raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+            raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+            raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+            raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+            raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {spp}),
+            raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+            raw.entryLong(TIFFTAG_STRIPOFFSETS, {data}),
+            raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {1}),
+            RawTiff::entryRaw(static_cast<uint16_t>(tag),
+                              extra ? 3 /* SHORT */ : 4 /* LONG */, kCount,
+                              std::move(values)),
+        };
+        raw.addIfd(std::move(entries));
+        MemoryTiff mem;
+        mem.data() = raw.bytes();
+
+        for (tmsize_t limit = 16 * 1024; limit <= 128 * 1024; limit += 512)
+        {
+            ErrorCapture cap;
+            TIFFOpenOptionsSetMaxCumulatedMemAlloc(cap.options(), limit);
+            TiffPtr tif(mem.open("r", cap.options()), &TIFFClose);
+            if (tif == nullptr)
+            {
+                continue;
+            }
+            uint16_t count = 0;
+            void *array = nullptr;
+            if (TIFFGetField(tif.get(), tag, &count, &array) == 1 && count > 0)
+            {
+                EXPECT_NE(array, nullptr) << "limit " << limit;
+            }
+        }
+    }
 }
 
 /*
