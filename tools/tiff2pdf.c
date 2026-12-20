@@ -4050,6 +4050,20 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
                 buffer[xint - 2] = table_end[0];
                 buffer[xint - 1] = table_end[1];
             }
+            else
+            {
+                /* Without JPEGTables, the tile holds its own tables
+                 * (JPEGTABLESMODE 0), and is a whole JPEG stream. */
+                bufferoffset = TIFFReadRawTile(input, tile, (tdata_t)buffer,
+                                               t2p->tiff_datasize);
+                if (bufferoffset < 0)
+                {
+                    TIFFError(TIFF2PDF_MODULE, "TIFFReadRawTile() failed");
+                    _TIFFfree(buffer);
+                    t2p->t2p_error = T2P_ERR_ERROR;
+                    return (0);
+                }
+            }
             add_t2pWriteFile_check(output, buffer, bufferoffset, mod, tsdummy);
             _TIFFfree(buffer);
             return (bufferoffset);
@@ -6680,8 +6694,8 @@ static tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t tile, T2P *t2p,
 #endif
     const char mod[] = "t2p_write_pdf_xobject_stream_filter()";
 
-#ifndef CCITT_SUPPORT
-    (void)tile; /* only needed for the CCITT Group 4 parameters */
+#if !defined(CCITT_SUPPORT) && !defined(JPEG_SUPPORT)
+    (void)tile; /* only needed for the CCITT Group 4 and JPEG parameters */
 #endif
     if (t2p->pdf_compression == T2P_COMPRESS_NONE)
     {
@@ -6770,7 +6784,19 @@ static tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t tile, T2P *t2p,
         case T2P_COMPRESS_JPEG:
             add_t2pWriteFile_check(output, "/DCTDecode ", 11, mod, written);
 
-            if (t2p->tiff_photometric != PHOTOMETRIC_YCBCR)
+            /* The JPEG data of RGB tiles passed through codes the RGB
+             * samples, not YCbCr (#1241).  That of RGB strips does too, but
+             * they carry an APP14 marker that says so, which overrides the
+             * dictionary. */
+            if (tile != 0 && t2p->pdf_transcode == T2P_TRANSCODE_RAW &&
+                t2p->tiff_photometric == PHOTOMETRIC_RGB)
+            {
+                add_t2pWriteFile_check(output, "/DecodeParms ", 13, mod,
+                                       written);
+                add_t2pWriteFile_check(output, "<< /ColorTransform 0 >>\n", 24,
+                                       mod, written);
+            }
+            else if (t2p->tiff_photometric != PHOTOMETRIC_YCBCR)
             {
                 add_t2pWriteFile_check(output, "/DecodeParms ", 13, mod,
                                        written);

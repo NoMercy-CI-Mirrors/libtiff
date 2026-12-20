@@ -1031,15 +1031,18 @@ constexpr float kReferenceBlackWhite[6] = {64.0F,  196.0F, 128.0F,
  * of @p image, the ReferenceBlackWhite kReferenceBlackWhite if
  * @p referenceBlackWhite is set, and the YCbCrCoefficients @p coefficients
  * if not null.  A stripped image has @p rowsPerStrip rows per strip, or
- * one strip if that is 0 or at least the image length.  Each strip or tile
- * holds packed blocks of hs * vs luma and two chroma samples, filled as
- * @p pattern describes.  The luma of the noise stays within 16-235 and its
- * chroma away from the extremes, so that little of the RGB is clipped. */
+ * one strip if that is 0 or at least the image length.  JPEG compression
+ * uses the JPEGTABLESMODE @p jpegTablesMode if it is not negative.  Each
+ * strip or tile holds packed blocks of hs * vs luma and two chroma samples,
+ * filled as @p pattern describes.  The luma of the noise stays within
+ * 16-235 and its chroma away from the extremes, so that little of the RGB
+ * is clipped. */
 testing::AssertionResult
 writePackedYcbcr(const std::string &path, const PackedYcbcr &image,
                  YcbcrPattern pattern = YcbcrPattern::Noise,
                  bool referenceBlackWhite = false,
-                 const float *coefficients = nullptr, uint32_t rowsPerStrip = 0)
+                 const float *coefficients = nullptr, uint32_t rowsPerStrip = 0,
+                 int jpegTablesMode = -1)
 {
     TIFF *tif = TIFFOpen(path.c_str(), "w");
     if (tif == nullptr)
@@ -1061,6 +1064,10 @@ writePackedYcbcr(const std::string &path, const PackedYcbcr &image,
     if (coefficients != nullptr)
     {
         TIFFSetField(tif, TIFFTAG_YCBCRCOEFFICIENTS, coefficients);
+    }
+    if (jpegTablesMode >= 0)
+    {
+        TIFFSetField(tif, TIFFTAG_JPEGTABLESMODE, jpegTablesMode);
     }
     const uint32_t rps = rowsPerStrip != 0 && rowsPerStrip < image.length
                              ? rowsPerStrip
@@ -2169,6 +2176,54 @@ std::vector<std::pair<uint32_t, uint32_t>> imageSizes(const std::string &pdf)
     return sizes;
 }
 
+/* The /ColorTransform that the image XObject dictionaries of @p pdf give
+ * their DCTDecode filter, in the order of imageStreams(), or -1 where a
+ * dictionary gives none. */
+std::vector<long> imageColorTransforms(const std::string &pdf)
+{
+    std::vector<long> transforms;
+    for (size_t at = pdf.find("/Subtype /Image"); at != std::string::npos;
+         at = pdf.find("/Subtype /Image", at + 1))
+    {
+        const size_t end = pdf.find("stream", at);
+        if (end == std::string::npos)
+        {
+            break;
+        }
+        const size_t key = pdf.find("/ColorTransform ", at);
+        transforms.push_back(
+            key < end ? std::strtol(pdf.c_str() + key + 16, nullptr, 10) : -1);
+    }
+    return transforms;
+}
+
+/* The transform flag of the Adobe APP14 marker segment before the scan of
+ * the JPEG stream @p d of @p len bytes (0 none, 1 YCbCr, 2 YCCK), or -1 if
+ * it has none. */
+int jpegAdobeTransform(const unsigned char *d, size_t len)
+{
+    static const std::string kAdobe = "Adobe";
+    for (size_t i = 2; i + 4 <= len;)
+    {
+        if (d[i] != 0xff || d[i + 1] == 0xda)
+        {
+            return -1;
+        }
+        const size_t seglen = (static_cast<size_t>(d[i + 2]) << 8) | d[i + 3];
+        /* the marker, the length word, "Adobe", three version and flag
+         * words, and the transform */
+        if (d[i + 1] == 0xee && seglen >= 14 && i + 2 + seglen <= len &&
+            kAdobe.compare(0, kAdobe.size(),
+                           reinterpret_cast<const char *>(d + i + 4),
+                           kAdobe.size()) == 0)
+        {
+            return d[i + 15];
+        }
+        i += 2 + seglen;
+    }
+    return -1;
+}
+
 /* A placement line of a page content stream, as pagePlacements() finds it,
  * taken apart: the part up to the matrix that maps the unit square onto the
  * box of the tile on the page, and whether the image is clipped to that
@@ -2281,7 +2336,10 @@ double shownDifference(const DecodedImage &expected, uint32_t x0, uint32_t y0,
  * padded tile, clipped to its top-left part.  The part shown, read both as
  * Poppler and as Quartz read an image (ReaderModel), must match within a
  * mean channel difference of @p maxMean per tile.  The streams are decoded
- * as jpegTilesMatch() does.  The message gives the means of every tile. */
+ * as jpegTilesMatch() does, from YCbCr or not as a DCTDecode filter does:
+ * as an Adobe APP14 marker in the stream says, or else as the /ColorTransform
+ * of the dictionary says, which is YCbCr by default for three components.
+ * The message gives the means of every tile. */
 testing::AssertionResult
 passthroughTilesMatch(tifftest::ScratchFiles &scratch,
                       const std::string &prefix, const std::string &pdf,
@@ -2290,12 +2348,13 @@ passthroughTilesMatch(tifftest::ScratchFiles &scratch,
 {
     const std::vector<std::string> streams = imageStreams(pdf);
     const std::vector<std::pair<uint32_t, uint32_t>> sizes = imageSizes(pdf);
+    const std::vector<long> transforms = imageColorTransforms(pdf);
     const std::vector<std::string> placements = pagePlacements(pdf);
     const uint32_t across = (expected.width + tileWidth - 1) / tileWidth;
     const uint32_t down = (expected.height + tileLength - 1) / tileLength;
     const size_t count = static_cast<size_t>(across) * down;
     if (streams.size() != count || sizes.size() != count ||
-        placements.size() != count)
+        transforms.size() != count || placements.size() != count)
     {
         return testing::AssertionFailure()
                << streams.size() << " image streams, " << sizes.size()
@@ -2320,6 +2379,10 @@ passthroughTilesMatch(tifftest::ScratchFiles &scratch,
                    << "image stream " << t
                    << " is not a baseline three-component JPEG stream";
         }
+        const int adobe = jpegAdobeTransform(jpeg, streams[t].size());
+        const bool ycbcr = adobe >= 0 ? adobe != 0 : transforms[t] != 0;
+        frame.photometric =
+            static_cast<uint16_t>(ycbcr ? PHOTOMETRIC_YCBCR : PHOTOMETRIC_RGB);
         const std::string wrapped =
             scratch.add(prefix + "-" + std::to_string(t) + ".tiff");
         std::string error;
@@ -2346,6 +2409,7 @@ passthroughTilesMatch(tifftest::ScratchFiles &scratch,
         const uint32_t height = sizes[t].second;
         report << "\n  " << t << ": declared " << width << "x" << height
                << ", frame " << frame.width << "x" << frame.height
+               << (ycbcr ? " from YCbCr" : " not transformed")
                << (placement->clipped ? ", clipped" : "");
         if (width != frame.width || height != frame.height)
         {
@@ -2412,10 +2476,12 @@ void checkPassthroughTiles(
 {
     uint32_t tileWidth = 0;
     uint32_t tileLength = 0;
+    uint16_t photometric = 0;
     TIFF *tif = TIFFOpen(source.c_str(), "r");
     ASSERT_NE(tif, nullptr) << source;
     TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tileWidth);
     TIFFGetField(tif, TIFFTAG_TILELENGTH, &tileLength);
+    TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &photometric);
     TIFFClose(tif);
     ASSERT_NE(tileWidth, 0u);
     ASSERT_NE(tileLength, 0u);
@@ -2427,8 +2493,11 @@ void checkPassthroughTiles(
     const ToolResult result = runTool("tiff2pdf", args);
     ASSERT_EQ(result.exitCode, 0) << result.errors;
     const std::string pdf = slurpFile(pdfFile);
-    /* passed through: the YCbCr of the tiles needs no colour transform */
-    EXPECT_FALSE(tifftest::contains(pdf, "/ColorTransform"));
+    if (photometric == PHOTOMETRIC_YCBCR)
+    {
+        /* passed through: the YCbCr of the tiles needs no colour transform */
+        EXPECT_FALSE(tifftest::contains(pdf, "/ColorTransform"));
+    }
 
     std::string error;
     const std::optional<DecodedImage> expected =
@@ -2883,6 +2952,171 @@ TEST(Tiff2PdfJpegPassthroughEdgeLimit, FrameWithinTheLimitIsClipped)
     EXPECT_EQ(expected->pixels, after->pixels);
     checkPassthroughTiles(scratch, in, out, 0.5, expected, {"-j", "-m", "2"});
 }
+
+class Tiff2PdfJpegPassthroughOwnTables
+    : public testing::TestWithParam<PackedYcbcr>
+{
+};
+
+/* With JPEGTABLESMODE 0, each tile holds its own tables and the image has
+ * no JPEGTables, which TIFF Technical Note #2 allows.  Each tile is then a
+ * whole JPEG stream, and is passed through unchanged, its edge tiles
+ * clipped as those of other images.  tiff2pdf read a tile only with
+ * JPEGTables, and wrote every image as an empty stream (#1242). */
+TEST_P(Tiff2PdfJpegPassthroughOwnTables, TilesArePassedThroughWhole)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    const PackedYcbcr &image = GetParam();
+    tifftest::ScratchFiles scratch;
+    const std::string prefix =
+        std::string("tool_tiff2pdf_jpeg_own_tables_") + image.name;
+    const std::string in = scratch.add(prefix + ".tiff");
+    const std::string out = scratch.add(prefix + ".pdf");
+    /* neither JPEGTABLESMODE_QUANT nor JPEGTABLESMODE_HUFF */
+    ASSERT_TRUE(writePackedYcbcr(in, image, YcbcrPattern::Smooth, false,
+                                 nullptr, 0, 0));
+    ASSERT_TRUE(jpegTables(in).empty());
+    checkPassthroughTiles(scratch, in, out, 0.5);
+    const std::vector<std::string> streams = imageStreams(slurpFile(out));
+    for (size_t t = 0; t < streams.size(); t++)
+    {
+        /* the raw tile, then the end of line before endstream */
+        const std::string raw = readRawStrile(in, static_cast<uint32_t>(t));
+        ASSERT_FALSE(raw.empty()) << "tile " << t;
+        EXPECT_TRUE(streams[t].compare(0, raw.size(), raw) == 0 &&
+                    streams[t].size() <= raw.size() + 2)
+            << "tile " << t << ": a stream of " << streams[t].size()
+            << " bytes is not the raw tile of " << raw.size() << " bytes";
+    }
+}
+
+constexpr PackedYcbcr kOwnTablesImages[] = {
+    /* full tiles only */
+    {"Full32x32", 32, 32, 16, 2, 2, COMPRESSION_JPEG},
+    /* a full tile and a right-edge tile */
+    {"Right24x16", 24, 16, 16, 2, 2, COMPRESSION_JPEG},
+    /* right-edge, bottom-edge and corner tiles */
+    {"Corner41x27", 41, 27, 16, 2, 2, COMPRESSION_JPEG},
+};
+
+INSTANTIATE_TEST_SUITE_P(Images, Tiff2PdfJpegPassthroughOwnTables,
+                         testing::ValuesIn(kOwnTablesImages),
+                         [](const testing::TestParamInfo<PackedYcbcr> &info)
+                         { return std::string(info.param.name); });
+
+/* A tiled image of JPEG data coded as RGB (PhotometricInterpretation RGB),
+ * with the JPEGTABLESMODE @p tablesMode. */
+struct RgbJpegTiles
+{
+    const char *name;
+    uint32_t width;
+    uint32_t length;
+    uint32_t tile; /* square tile size */
+    int tablesMode;
+};
+
+void PrintTo(const RgbJpegTiles &image, std::ostream *os) { *os << image.name; }
+
+/* Write @p image to @p path.  Each channel varies across the image in its
+ * own way, the padding of the edge tiles too, so that the samples shown
+ * transformed from YCbCr, or in another order, differ from them. */
+testing::AssertionResult writeRgbJpegTiles(const std::string &path,
+                                           const RgbJpegTiles &image)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return testing::AssertionFailure() << "cannot create " << path;
+    }
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, image.width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, image.length);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JPEG);
+    TIFFSetField(tif, TIFFTAG_JPEGTABLESMODE, image.tablesMode);
+    TIFFSetField(tif, TIFFTAG_TILEWIDTH, image.tile);
+    TIFFSetField(tif, TIFFTAG_TILELENGTH, image.tile);
+    const tmsize_t size = TIFFTileSize(tif);
+    const uint32_t count = TIFFNumberOfTiles(tif);
+    const uint32_t across = (image.width + image.tile - 1) / image.tile;
+    const auto clamp = [](int value)
+    { return static_cast<unsigned char>(std::clamp(value, 0, 255)); };
+    std::vector<unsigned char> data(static_cast<size_t>(size));
+    bool written = size > 0;
+    for (uint32_t t = 0; written && t < count; t++)
+    {
+        const int ox = static_cast<int>((t % across) * image.tile);
+        const int oy = static_cast<int>((t / across) * image.tile);
+        for (size_t p = 0; p * 3 + 2 < data.size(); p++)
+        {
+            const int x = ox + static_cast<int>(p % image.tile);
+            const int y = oy + static_cast<int>(p / image.tile);
+            data[p * 3] = clamp(200 + x - y);
+            data[p * 3 + 1] = clamp(30 + y + x / 2);
+            data[p * 3 + 2] = clamp(70 + 2 * y - x / 2);
+        }
+        written = TIFFWriteEncodedTile(tif, t, data.data(), size) >= 0;
+    }
+    TIFFClose(tif);
+    if (!written)
+    {
+        return testing::AssertionFailure() << "cannot write " << path;
+    }
+    return testing::AssertionSuccess();
+}
+
+class Tiff2PdfJpegPassthroughRgb : public testing::TestWithParam<RgbJpegTiles>
+{
+};
+
+/* The JPEG data of an image with PhotometricInterpretation RGB codes the R,
+ * G and B samples themselves, which the DCTDecode filter of a PDF reader
+ * must show as they are.  Its tiles are passed through, as other JPEG tiles
+ * are, but their image dictionaries gave /ColorTransform 1, so that every
+ * tile was shown transformed from YCbCr, in the wrong colours: with
+ * JPEGTables (#1241), and once tiles that carry their own tables were
+ * passed through, those too.  (Strips carry an Adobe APP14 marker, which
+ * says how to show them: Tiff2PdfJpegPassthrough.RgbMultiStrip.) */
+TEST_P(Tiff2PdfJpegPassthroughRgb, TilesShowTheirColours)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    const RgbJpegTiles &image = GetParam();
+    tifftest::ScratchFiles scratch;
+    const std::string prefix =
+        std::string("tool_tiff2pdf_jpeg_rgb_") + image.name;
+    const std::string in = scratch.add(prefix + ".tiff");
+    ASSERT_TRUE(writeRgbJpegTiles(in, image));
+    ASSERT_EQ(jpegTables(in).empty(), image.tablesMode == 0);
+    {
+        SCOPED_TRACE("-j");
+        checkPassthroughTiles(scratch, in, scratch.add(prefix + "-j.pdf"), 0.5);
+    }
+    {
+        SCOPED_TRACE("without -j");
+        checkPassthroughTiles(scratch, in, scratch.add(prefix + ".pdf"), 0.5,
+                              std::nullopt, {});
+    }
+}
+
+constexpr RgbJpegTiles kRgbJpegTiles[] = {
+    /* full tiles only, with JPEGTables */
+    {"Full32x32", 32, 32, 16, JPEGTABLESMODE_QUANT | JPEGTABLESMODE_HUFF},
+    /* a full tile and a right-edge tile, the tables in each tile, and as
+     * JPEGTables of the quantisation tables or of both */
+    {"Right24x16OwnTables", 24, 16, 16, 0},
+    {"Right24x16Quant", 24, 16, 16, JPEGTABLESMODE_QUANT},
+    {"Right24x16", 24, 16, 16, JPEGTABLESMODE_QUANT | JPEGTABLESMODE_HUFF},
+    /* right-edge, bottom-edge and corner tiles */
+    {"Corner41x27OwnTables", 41, 27, 16, 0},
+    {"Corner41x27", 41, 27, 16, JPEGTABLESMODE_QUANT | JPEGTABLESMODE_HUFF},
+};
+
+INSTANTIATE_TEST_SUITE_P(Images, Tiff2PdfJpegPassthroughRgb,
+                         testing::ValuesIn(kRgbJpegTiles),
+                         [](const testing::TestParamInfo<RgbJpegTiles> &info)
+                         { return std::string(info.param.name); });
 
 class Tiff2PdfJpegPassthroughOrientation
     : public testing::TestWithParam<uint16_t>

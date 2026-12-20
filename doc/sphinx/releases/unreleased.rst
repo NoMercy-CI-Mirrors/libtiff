@@ -1000,6 +1000,16 @@ Bug fixes:
   tile, and clipped to the part inside the image on the page
   (:issue:`1197`)
 
+* tiff2pdf: pass through the JPEG data of tiles that hold their own tables,
+  which libtiff writes with JPEGTABLESMODE 0, in an image without a
+  JPEGTables tag.  Every image of such a file was written as an empty
+  stream, and tiff2pdf reported no error (:issue:`1242`)
+
+* tiff2pdf: show the JPEG tiles of an image with PhotometricInterpretation
+  RGB, which are passed through to the PDF, in their colours.  Their JPEG
+  data codes the RGB samples themselves, but their images told viewers to
+  convert them from YCbCr (``/ColorTransform 1``) (:issue:`1241`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 
