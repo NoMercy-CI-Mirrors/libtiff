@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <fcntl.h>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -875,6 +876,38 @@ TEST_F(Jpeg2000, ReadWriteHandleReadsScanlinesInOrder)
         ASSERT_EQ(TIFFReadScanline(tif.get(), line.data(), row, 0), 1) << row;
         EXPECT_EQ(line[0], 100 + row * 16) << row;
     }
+}
+
+/*
+ * The codec's seek only decodes, and is installed on read-only handles.
+ * A handle switched to writing with TIFFSetMode() keeps it, and
+ * TIFFWriteScanline() used to grow the image and start a strip for a
+ * skipped row before the row was refused, leaving the file taller.  It
+ * now refuses the row first, as for any compressed data.
+ */
+TEST_F(Jpeg2000, SkippedScanlineAfterSetModeLeavesImageUnchanged)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeGrayStrip(mem, 0));
+    {
+        ErrorCapture diag;
+        TiffPtr tif(mem.open("r", diag.options()), TIFFClose);
+        ASSERT_NE(tif, nullptr);
+        TIFFSetMode(tif.get(), O_RDWR);
+        std::array<uint8_t, 16> line{};
+        EXPECT_EQ(TIFFWriteScanline(tif.get(), line.data(), 6, 0), -1);
+        EXPECT_TRUE(diag.errorsContain("does not support random access"));
+        uint32_t length = 0;
+        ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &length), 1);
+        EXPECT_EQ(length, 4u);
+        EXPECT_EQ(TIFFNumberOfStrips(tif.get()), 1u);
+        EXPECT_EQ(TIFFFlush(tif.get()), 1);
+    }
+    TiffPtr tif(mem.open("r"), TIFFClose);
+    ASSERT_NE(tif, nullptr);
+    uint32_t length = 0;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &length), 1);
+    EXPECT_EQ(length, 4u);
 }
 
 TEST_F(Jpeg2000, FullSizeBufferForShortFinalStrip)

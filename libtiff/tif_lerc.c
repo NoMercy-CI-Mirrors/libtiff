@@ -87,6 +87,11 @@ typedef struct
     int zipquality;
     /** @brief Encode/decode mode flags. */
     int state;
+    /**
+     * @brief Nonzero once a newer blob version has been reported; reset
+     * by LERCSetupDecode(), so once per directory.
+     */
+    int version_warned;
 
     /** @brief Current strile width in pixels. */
     uint32_t segment_width;
@@ -199,6 +204,7 @@ static int LERCSetupDecode(TIFF *tif)
     }
 
     sp->state |= LSTATE_INIT_DECODE;
+    sp->version_warned = 0;
     return 1;
 }
 
@@ -539,35 +545,24 @@ static uint64_t LERCNextBlobBufferSize(uint64_t current, uint64_t max_size)
 }
 
 /**
- * @brief Size and reserve full-strile sample and validity-mask storage.
+ * @brief Compute the current strile's geometry and decoded size.
  * @ingroup libtiff_private_lerc
  *
- * Computes tile/truncated-strip dimensions and row-interleaved sample
- * bytes, resets staging offset and reserves margin for secondary
- * compression. Rejects an uncompressed size above UINT_MAX before narrowing
- * it. Mask-size products are checked and an overflow is diagnosed. Requires
- * the intermediate uint64_t products/sums and dependency size casts to be
- * representable; these checks are not comprehensive overflow validation.
- * Replaces owned uncompressed storage when growing and optionally grows
- * masks for alpha/NaN/per-band validity. Failure can release prior sample
- * storage and leave capacities/state changed, with the old mask allocation
- * retained after failed realloc. Diagnostics report detected
- * extent/allocation errors; no payload I/O or ownership transfer.
+ * Sets segment_width, segment_height (a short last strip included) and
+ * uncompressed_size, and resets the staging offset. Rejects a decoded size
+ * above UINT_MAX before narrowing it. No allocation, payload I/O or
+ * ownership transfer.
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
  * @param[in,out] sp Borrowed live LERC state owned by tif.
  * @param[in] module Borrowed diagnostic context string, used synchronously.
- * @return One after applicable reservations, zero on detected
- * allocation/extent failure.
+ * @return One on success, zero on a too large strile.
  */
-static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
+static int LERCSetupSegment(TIFF *tif, LERCState *sp, const char *module)
 {
     TIFFDirectory *td = &tif->tif_dir;
     uint64_t new_size_64;
-    uint64_t new_alloc_64;
-    unsigned int new_size;
-    unsigned int new_alloc;
 
     sp->uncompressed_offset = 0;
 
@@ -601,8 +596,38 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
         return 0;
     }
 
-    new_size = (unsigned int)new_size_64;
-    sp->uncompressed_size = new_size;
+    sp->uncompressed_size = (unsigned int)new_size_64;
+    return 1;
+}
+
+/**
+ * @brief Reserve full-strile sample and validity-mask storage.
+ * @ingroup libtiff_private_lerc
+ *
+ * Requires LERCSetupSegment() for the current strile. Reserves its
+ * row-interleaved sample bytes with margin for secondary compression.
+ * Mask-size products are checked and an overflow is diagnosed. Requires
+ * the intermediate uint64_t products/sums and dependency size casts to be
+ * representable; these checks are not comprehensive overflow validation.
+ * Replaces owned uncompressed storage when growing and optionally grows
+ * masks for alpha/NaN/per-band validity. Failure can release prior sample
+ * storage and leave capacities/state changed, with the old mask allocation
+ * retained after failed realloc. Diagnostics report detected
+ * extent/allocation errors; no payload I/O or ownership transfer.
+ *
+ * @param[in,out] tif Non-NULL live LERC handle with valid current
+ * geometry/state; serialise access.
+ * @param[in,out] sp Borrowed live LERC state owned by tif.
+ * @param[in] module Borrowed diagnostic context string, used synchronously.
+ * @return One after applicable reservations, zero on detected
+ * allocation/extent failure.
+ */
+static int LERCAllocateBuffers(TIFF *tif, LERCState *sp, const char *module)
+{
+    TIFFDirectory *td = &tif->tif_dir;
+    const uint64_t new_size_64 = sp->uncompressed_size;
+    uint64_t new_alloc_64;
+    unsigned int new_alloc;
 
     /* add some margin as we are going to use it also to store deflate/zstd
      * compressed data. */
@@ -685,6 +710,244 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
     return 1;
 }
 
+#ifndef LERC_READ_ONLY
+/**
+ * @brief Compute the strile geometry and reserve its storage.
+ * @ingroup libtiff_private_lerc
+ *
+ * LERCSetupSegment() followed by LERCAllocateBuffers().
+ *
+ * @param[in,out] tif Non-NULL live LERC handle with valid current
+ * geometry/state; serialise access.
+ * @param[in,out] sp Borrowed live LERC state owned by tif.
+ * @param[in] module Borrowed diagnostic context string, used synchronously.
+ * @return One on success, zero on a too large strile or allocation failure.
+ */
+static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
+{
+    return LERCSetupSegment(tif, sp, module) &&
+           LERCAllocateBuffers(tif, sp, module);
+}
+#endif /* LERC_READ_ONLY */
+
+/**
+ * @brief Grow the validity-mask buffer.
+ * @ingroup libtiff_private_lerc
+ *
+ * Reallocates mask_buffer to at least size bytes when it is smaller,
+ * keeping its contents. On failure, diagnoses and sets the capacity to
+ * zero, keeping the old block. No payload I/O or ownership transfer.
+ *
+ * @param[in,out] tif Non-NULL live LERC handle; serialise access.
+ * @param[in,out] sp Borrowed live LERC state owned by tif.
+ * @param[in] size Required capacity in bytes.
+ * @param[in] module Borrowed diagnostic context string, used synchronously.
+ * @return One when the buffer holds at least size bytes, zero otherwise.
+ */
+static int LERCReserveMasks(TIFF *tif, LERCState *sp, uint64_t size,
+                            const char *module)
+{
+    if (size <= sp->mask_size)
+    {
+        return 1;
+    }
+    if (size > UINT_MAX)
+    {
+        TIFFErrorExtR(tif, module, "Too large strip/tile for LERC");
+        return 0;
+    }
+    void *mask_buffer = _TIFFreallocExt(tif, sp->mask_buffer, (tmsize_t)size);
+    if (mask_buffer == NULL)
+    {
+        TIFFErrorExtR(tif, module, "Cannot allocate buffer");
+        sp->mask_size = 0;
+        return 0;
+    }
+    sp->mask_buffer = (uint8_t *)mask_buffer;
+    sp->mask_size = (unsigned int)size;
+    return 1;
+}
+
+/**
+ * @brief Interleave band-sequential samples into pixel order.
+ * @ingroup libtiff_private_lerc
+ *
+ * Copies sample j of pixel i from src[(j * npix + i) * sample_size] to
+ * dst[(i * nbands + j) * sample_size]. No allocation, I/O, diagnostics or
+ * ownership transfer.
+ *
+ * @param[out] dst Borrowed npix * nbands * sample_size bytes, not
+ * overlapping src.
+ * @param[in] src Borrowed band-sequential samples of the same size.
+ * @param[in] npix Pixels per band.
+ * @param[in] nbands Bands, the samples per pixel of dst.
+ * @param[in] sample_size Bytes per sample: 1, 2, 4 or 8.
+ */
+static void LERCInterleaveBands(uint8_t *dst, const uint8_t *src, unsigned npix,
+                                unsigned nbands, unsigned sample_size)
+{
+    for (unsigned j = 0; j < nbands; j++)
+    {
+        const uint8_t *band = src + (size_t)j * npix * sample_size;
+        uint8_t *out = dst + (size_t)j * sample_size;
+        for (unsigned i = 0; i < npix; i++)
+        {
+            memcpy(out + (size_t)i * nbands * sample_size,
+                   band + (size_t)i * sample_size, sample_size);
+        }
+    }
+}
+
+/**
+ * @brief Set the samples that validity masks mark invalid.
+ * @ingroup libtiff_private_lerc
+ *
+ * Sample j of pixel i is invalid when masks[i] is zero (one mask) or
+ * masks[j * npix + i] is zero (one mask per sample). Invalid floating
+ * samples become the quiet NaN 0x7fc00000 (or its double value), and
+ * invalid integer samples 0, whatever liblerc left in them. No
+ * allocation, I/O, diagnostics or ownership transfer.
+ *
+ * @param[in] tif Non-NULL live LERC handle; only its SampleFormat and
+ * BitsPerSample are read.
+ * @param[in,out] buf Borrowed pixel-interleaved samples, npix * nsamples
+ * of them, aligned for the sample type.
+ * @param[in] masks Borrowed masks: npix bytes, or npix * nsamples when
+ * nmasks is greater than one.
+ * @param[in] nmasks 1, or nsamples.
+ * @param[in] npix Pixels.
+ * @param[in] nsamples Samples per pixel in buf.
+ */
+static void LERCApplyMasks(TIFF *tif, uint8_t *buf, const uint8_t *masks,
+                           unsigned nmasks, unsigned npix, unsigned nsamples)
+{
+    const TIFFDirectory *td = &tif->tif_dir;
+#if WORDS_BIGENDIAN
+    const unsigned char nan_bytes[] = {0x7f, 0xc0, 0, 0};
+#else
+    const unsigned char nan_bytes[] = {0, 0, 0xc0, 0x7f};
+#endif
+    float nan_float32;
+    memcpy(&nan_float32, nan_bytes, 4);
+    const double nan_float64 = (double)nan_float32;
+
+    const int is_float = td->td_sampleformat == SAMPLEFORMAT_IEEEFP;
+    const size_t sample_size = (size_t)(td->td_bitspersample / 8);
+
+    for (unsigned i = 0; i < npix; i++)
+    {
+        for (unsigned j = 0; j < nsamples; j++)
+        {
+            const uint8_t valid =
+                nmasks > 1 ? masks[(size_t)j * npix + i] : masks[i];
+            if (valid != 0)
+            {
+                continue;
+            }
+            const size_t k = (size_t)i * nsamples + j;
+            if (!is_float)
+            {
+                memset(buf + k * sample_size, 0, sample_size);
+            }
+            else if (td->td_bitspersample == 32)
+            {
+                TIFF_ALIGNED_CAST(float *, buf)[k] = nan_float32;
+            }
+            else
+            {
+                TIFF_ALIGNED_CAST(double *, buf)[k] = nan_float64;
+            }
+        }
+    }
+}
+
+#if LERC_AT_LEAST_VERSION(4, 0, 0)
+/**
+ * @brief Set floating samples holding their band's noData value to NaN.
+ * @ingroup libtiff_private_lerc
+ *
+ * Sample j of each pixel belongs to band j when the blob held one band
+ * per sample, and to band 0 otherwise. A floating sample whose bits equal
+ * those of its band's noData value, converted to the sample type, becomes
+ * the quiet NaN 0x7fc00000 (or its double value), as for a sample a mask
+ * marks invalid. Integer samples keep the noData value, the writer's own
+ * marker. No allocation, I/O, diagnostics or ownership transfer.
+ *
+ * @param[in] tif Non-NULL live LERC handle; only its SampleFormat and
+ * BitsPerSample are read.
+ * @param[in,out] buf Borrowed pixel-interleaved samples, npix * nsamples
+ * of them, aligned for the sample type.
+ * @param[in] npix Pixels.
+ * @param[in] nsamples Samples per pixel in buf.
+ * @param[in] nbands Bands of the blob: 1, or nsamples.
+ * @param[in] used Borrowed nbands flags: nonzero when the band has a
+ * noData value.
+ * @param[in] values Borrowed nbands noData values.
+ */
+static void LERCApplyNoData(TIFF *tif, uint8_t *buf, unsigned npix,
+                            unsigned nsamples, unsigned nbands,
+                            const uint8_t *used, const double *values)
+{
+    const TIFFDirectory *td = &tif->tif_dir;
+#if WORDS_BIGENDIAN
+    const unsigned char nan_bytes[] = {0x7f, 0xc0, 0, 0};
+#else
+    const unsigned char nan_bytes[] = {0, 0, 0xc0, 0x7f};
+#endif
+    float nan_float32;
+    memcpy(&nan_float32, nan_bytes, 4);
+    const double nan_float64 = (double)nan_float32;
+
+    if (td->td_sampleformat != SAMPLEFORMAT_IEEEFP)
+    {
+        return;
+    }
+    for (unsigned j = 0; j < nsamples; j++)
+    {
+        const unsigned band = nbands > 1 ? j : 0;
+        if (!used[band])
+        {
+            continue;
+        }
+        /* Compare bit patterns: the value was stored exactly. */
+        if (td->td_bitspersample == 32)
+        {
+            const float nodata = (float)values[band];
+            uint32_t nodata_bits;
+            memcpy(&nodata_bits, &nodata, sizeof(nodata_bits));
+            for (unsigned i = 0; i < npix; i++)
+            {
+                float *v =
+                    &TIFF_ALIGNED_CAST(float *, buf)[(size_t)i * nsamples + j];
+                uint32_t bits;
+                memcpy(&bits, v, sizeof(bits));
+                if (bits == nodata_bits)
+                {
+                    *v = nan_float32;
+                }
+            }
+        }
+        else
+        {
+            const double nodata = values[band];
+            uint64_t nodata_bits;
+            memcpy(&nodata_bits, &nodata, sizeof(nodata_bits));
+            for (unsigned i = 0; i < npix; i++)
+            {
+                double *v =
+                    &TIFF_ALIGNED_CAST(double *, buf)[(size_t)i * nsamples + j];
+                uint64_t bits;
+                memcpy(&bits, v, sizeof(bits));
+                if (bits == nodata_bits)
+                {
+                    *v = nan_float64;
+                }
+            }
+        }
+    }
+}
+#endif
+
 /*
  * Setup state for decoding a strip.
  */
@@ -695,19 +958,21 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
  * Selects data type, reserves buffers and optionally decompresses
  * Deflate/ZSTD into reusable compressed storage, which grows (ZSTD: to the
  * size recorded in the frame; Deflate: by doubling) up to LERCMaxBlobSize()
- * for one band per sample. Inspects blob type,
- * dimensions, bands, size and masks, warning on unexpected version. Decodes
- * samples, expands binary alpha masks or restores invalid floating samples
- * as NaNs; supported multi-band mask layouts depend on LERC version.
- * Pixel-count and multiband byte-count products are checked and an overflow
- * is diagnosed. Requires valid representable geometry/counts and raw extents
- * within dependency unsigned sizes. Buffers/dependency state can change on
- * failure and staged data must not be used after failure. Allocations remain
- * codec-owned until replacement/cleanup. Does not copy caller output,
- * consume it, or transfer ownership; dependency/validation errors diagnose.
- * Failure to allocate the multiband staging buffer returns zero without a
- * codec diagnostic (only _TIFFmallocExt()'s memory-limit error, if a
- * configured limit was exceeded).
+ * for one band per sample. Inspects blob type, dimensions, bands, size and
+ * masks, warning once per directory about a blob version newer than
+ * LercParameters records. Accepts the samples pixel-interleaved (nDim
+ * values per pixel) or, with liblerc 3.0 or later, as one band per sample
+ * of any data type, which is interleaved; and 0, 1 or one mask per band.
+ * Decodes samples, expands binary alpha masks or restores invalid floating
+ * samples as NaNs. Pixel-count and multiband byte-count products are
+ * checked and an overflow is diagnosed. Requires valid representable
+ * geometry/counts and raw extents within dependency unsigned sizes.
+ * Buffers/dependency state can change on failure and staged data must not be
+ * used after failure. Allocations remain codec-owned until replacement/cleanup.
+ * Does not copy caller output, consume it, or transfer ownership;
+ * dependency/validation errors diagnose. Failure to allocate the multiband
+ * staging buffer returns zero without a codec diagnostic (only
+ * _TIFFmallocExt()'s memory-limit error, if a configured limit was exceeded).
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
@@ -722,10 +987,8 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     TIFFDirectory *td = &tif->tif_dir;
     LERCState *sp = LERCDecoderState(tif);
     int lerc_data_type;
-    unsigned int infoArray[9];
-    unsigned nomask_bands = td->td_samplesperpixel;
-    int ndims;
-    int use_mask = 0;
+    /* liblerc fills as many entries as it knows: 9 for 3.x, 11 for 4.x. */
+    unsigned int infoArray[11] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     uint8_t *lerc_data = tif->tif_rawcp;
     unsigned int lerc_data_size = (unsigned int)tif->tif_rawcc;
 
@@ -746,7 +1009,9 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     }
     lerc_data_type = GetLercDataType(tif);
 
-    if (!SetupBuffers(tif, sp, module))
+    /* The staging is allocated once the blob header has been checked:
+     * a strile whose blob does not match is rejected without it. */
+    if (!LERCSetupSegment(tif, sp, module))
     {
         return 0;
     }
@@ -761,7 +1026,11 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
 
     if (sp->additional_compression != LERC_ADD_COMPRESSION_NONE)
     {
-        if (!LERCGrowCompressedBuffer(tif, sp, sp->uncompressed_alloc, module))
+        /* Usually large enough for the decompressed blob. */
+        if (!LERCGrowCompressedBuffer(tif, sp,
+                                      256 + (uint64_t)sp->uncompressed_size +
+                                          sp->uncompressed_size / 3,
+                                      module))
         {
             return 0;
         }
@@ -930,38 +1199,28 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     }
 
     lerc_ret =
-        lerc_getBlobInfo(lerc_data, lerc_data_size, infoArray, NULL, 9, 0);
+        lerc_getBlobInfo(lerc_data, lerc_data_size, infoArray, NULL, 11, 0);
     if (lerc_ret != 0)
     {
         TIFFErrorExtR(tif, module, "lerc_getBlobInfo() failed");
         return 0;
     }
 
-    /* If the configuration is compatible of a LERC mask, and that the */
-    /* LERC info has dim == samplesperpixel - 1, then there is a LERC */
-    /* mask. */
-    if (LERCAlphaMaskCandidate(tif) &&
-        infoArray[2] == td->td_samplesperpixel - 1U)
-    {
-        use_mask = 1;
-        nomask_bands--;
-    }
-    else if (td->td_sampleformat == SAMPLEFORMAT_IEEEFP)
-    {
-        use_mask = 1;
-    }
-
-    ndims =
-        (int)(td->td_planarconfig == PLANARCONFIG_CONTIG ? nomask_bands : 1);
-
     /* Info returned in infoArray is { version, dataType, nDim/nDepth, nCols,
         nRows, nBands, nValidPixels, blobSize,
-        and starting with liblerc 3.0 nRequestedMasks } */
-    if (infoArray[0] != (unsigned)sp->lerc_version)
+        and starting with liblerc 3.0 nMasks,
+        and starting with liblerc 4.0 nDepth, nUsesNoDataValue } */
+    /* liblerc decodes every version it knows, and fails on the others,
+     * so a version other than the one LercParameters records is only
+     * worth noting, once per directory, when it is newer. */
+    if (sp->lerc_version >= 0 && infoArray[0] > (unsigned)sp->lerc_version &&
+        !sp->version_warned)
     {
         TIFFWarningExtR(tif, module,
-                        "Unexpected version number: %u. Expected: %d",
+                        "LERC blob version %u is newer than the LercParameters "
+                        "version %d",
                         infoArray[0], sp->lerc_version);
+        sp->version_warned = 1;
     }
     if (infoArray[1] != (unsigned)lerc_data_type)
     {
@@ -970,26 +1229,55 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
         return 0;
     }
 
+    /* Values per pixel in the strile: all samples when contiguous, one
+     * plane otherwise. */
+    const unsigned nsamples = td->td_planarconfig == PLANARCONFIG_CONTIG
+                                  ? (unsigned)td->td_samplesperpixel
+                                  : 1U;
     const unsigned nFoundDims = infoArray[2];
-#if LERC_AT_LEAST_VERSION(3, 0, 0)
-    if (td->td_sampleformat == SAMPLEFORMAT_IEEEFP &&
-        td->td_planarconfig == PLANARCONFIG_CONTIG &&
-        td->td_samplesperpixel > 1)
+    const unsigned nFoundBands = infoArray[5];
+
+    /* The binary alpha written by libtiff's encoder: the alpha sample is
+     * left out of the blob, and stored as its mask. */
+    const int alpha_mask = LERCAlphaMaskCandidate(tif) &&
+                           nFoundDims == td->td_samplesperpixel - 1U &&
+                           nFoundBands == 1;
+
+    /* Otherwise the blob holds the samples either pixel-interleaved (nDim
+     * values per pixel, one band) or, with liblerc 3.0 or later, one band
+     * per sample (nDim 1, nBands values per pixel). */
+    unsigned expected_bands = 1;
+    if (!alpha_mask)
     {
-        if (nFoundDims != 1 && nFoundDims != (unsigned)ndims)
+#if LERC_AT_LEAST_VERSION(3, 0, 0)
+        const int band_sequential = nsamples > 1 && nFoundDims == 1;
+        if (band_sequential)
         {
-            TIFFErrorExtR(tif, module, "Unexpected nDim: %u. Expected: 1 or %d",
-                          nFoundDims, ndims);
+            expected_bands = nsamples;
+        }
+        else if (nFoundDims != nsamples)
+        {
+            if (nsamples > 1)
+            {
+                TIFFErrorExtR(tif, module,
+                              "Unexpected nDim: %u. Expected: 1 or %u",
+                              nFoundDims, nsamples);
+            }
+            else
+            {
+                TIFFErrorExtR(tif, module, "Unexpected nDim: %u. Expected: 1",
+                              nFoundDims);
+            }
             return 0;
         }
-    }
-    else
+#else
+        if (nFoundDims != nsamples)
+        {
+            TIFFErrorExtR(tif, module, "Unexpected nDim: %u. Expected: %u",
+                          nFoundDims, nsamples);
+            return 0;
+        }
 #endif
-        if (nFoundDims != (unsigned)ndims)
-    {
-        TIFFErrorExtR(tif, module, "Unexpected nDim: %u. Expected: %d",
-                      nFoundDims, ndims);
-        return 0;
     }
 
     if (infoArray[3] != sp->segment_width)
@@ -1004,38 +1292,12 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
                       infoArray[4], sp->segment_height);
         return 0;
     }
-
-    const unsigned nFoundBands = infoArray[5];
-    if (td->td_sampleformat == SAMPLEFORMAT_IEEEFP &&
-        td->td_planarconfig == PLANARCONFIG_CONTIG &&
-        td->td_samplesperpixel > 1 && nFoundDims == 1)
+    if (nFoundBands != expected_bands)
     {
-#if !LERC_AT_LEAST_VERSION(3, 0, 0)
-        if (nFoundBands == td->td_samplesperpixel)
-        {
-            TIFFErrorExtR(
-                tif, module,
-                "Unexpected nBands: %d. This file may have been generated with "
-                "a liblerc version >= 3.0, with one mask per band, and is not "
-                "supported by this older version of liblerc",
-                nFoundBands);
-            return 0;
-        }
-#endif
-        if (nFoundBands != td->td_samplesperpixel)
-        {
-            TIFFErrorExtR(tif, module, "Unexpected nBands: %u. Expected: %d",
-                          nFoundBands, td->td_samplesperpixel);
-            return 0;
-        }
-    }
-    else if (nFoundBands != 1)
-    {
-        TIFFErrorExtR(tif, module, "Unexpected nBands: %u. Expected: %d",
-                      nFoundBands, 1);
+        TIFFErrorExtR(tif, module, "Unexpected nBands: %u. Expected: %u",
+                      nFoundBands, expected_bands);
         return 0;
     }
-
     if (infoArray[7] != lerc_data_size)
     {
         TIFFErrorExtR(tif, module, "Unexpected blobSize: %u. Expected: %u",
@@ -1043,37 +1305,37 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
         return 0;
     }
 
-    int nRequestedMasks = use_mask ? 1 : 0;
-#if LERC_AT_LEAST_VERSION(3, 0, 0)
-    const int nFoundMasks = (int)infoArray[8];
-    if (td->td_sampleformat == SAMPLEFORMAT_IEEEFP &&
-        td->td_planarconfig == PLANARCONFIG_CONTIG &&
-        td->td_samplesperpixel > 1 && nFoundDims == 1)
+    if (!LERCAllocateBuffers(tif, sp, module))
     {
-        if (nFoundMasks != 0 && nFoundMasks != td->td_samplesperpixel)
-        {
-            TIFFErrorExtR(tif, module,
-                          "Unexpected nFoundMasks: %d. Expected: 0 or %d",
-                          nFoundMasks, td->td_samplesperpixel);
-            return 0;
-        }
-        nRequestedMasks = nFoundMasks;
+        return 0;
+    }
+
+    /* Masks to request: the alpha mask, or the blob's validity masks. */
+    unsigned nRequestedMasks = 0;
+#if LERC_AT_LEAST_VERSION(3, 0, 0)
+    const unsigned nFoundMasks = infoArray[8];
+    if (nFoundMasks != 0 && nFoundMasks != 1 && nFoundMasks != nFoundBands)
+    {
+        TIFFErrorExtR(tif, module,
+                      "Unexpected nFoundMasks: %u. Expected: 0, 1 or %u",
+                      nFoundMasks, nFoundBands);
+        return 0;
+    }
+    if (alpha_mask)
+    {
+        /* liblerc reports all pixels valid when the blob has no mask. */
+        nRequestedMasks = 1;
     }
     else
     {
-        if (nFoundMasks != 0 && nFoundMasks != 1)
-        {
-            TIFFErrorExtR(tif, module,
-                          "Unexpected nFoundMasks: %d. Expected: 0 or 1",
-                          nFoundMasks);
-            return 0;
-        }
+        /* liblerc refuses to decode a blob with masks without them. */
+        nRequestedMasks = nFoundMasks;
     }
-    if (td->td_sampleformat == SAMPLEFORMAT_IEEEFP && nFoundMasks == 0)
-    {
-        nRequestedMasks = 0;
-        use_mask = 0;
-    }
+#else
+    /* liblerc before 3.0 does not report whether the blob has a mask, but
+     * fills the mask buffer (all valid without one) whenever it is given
+     * one: always ask for it. */
+    nRequestedMasks = 1;
 #endif
 
     const unsigned nb_pixels =
@@ -1082,17 +1344,20 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     {
         return 0;
     }
+    if (nRequestedMasks > 0 &&
+        !LERCReserveMasks(tif, sp, (uint64_t)nb_pixels * nRequestedMasks,
+                          module))
+    {
+        return 0;
+    }
 
-#if LERC_AT_LEAST_VERSION(3, 0, 0)
-    /*
-     * One band per sample (nDim 1, nBands SamplesPerPixel): liblerc returns
-     * the bands one after another, with or without per-band masks, so
-     * decode into the multiband staging and interleave the samples below.
-     */
+    /* A blob of one band per sample is decoded band after band into the
+     * multiband staging, and interleaved below. */
+    uint8_t *decode_buffer = sp->uncompressed_buffer;
     if (nFoundBands > 1)
     {
         unsigned int num_bytes_needed =
-            _TIFFMultiply32(tif, nb_pixels, td->td_samplesperpixel, module);
+            _TIFFMultiply32(tif, nb_pixels, nsamples, module);
         if (num_bytes_needed == 0)
         {
             return 0;
@@ -1116,40 +1381,85 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
             }
             sp->uncompressed_buffer_multiband_alloc = num_bytes_needed;
         }
-        lerc_ret = lerc_decode(
-            lerc_data, lerc_data_size, nRequestedMasks,
+        decode_buffer = sp->uncompressed_buffer_multiband;
+    }
+
+#if !LERC_AT_LEAST_VERSION(4, 0, 0)
+    /* Only liblerc 4.0 and later report noData values, and decode them
+     * with lerc_decode_4D(): libtiff built against an older liblerc can
+     * still run with a newer one, which fills this entry. */
+    if (infoArray[10] != 0)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LERC blob uses noData values, which need libtiff "
+                      "built with liblerc 4.0 or later");
+        return 0;
+    }
+#endif
+
+#if LERC_AT_LEAST_VERSION(4, 0, 0)
+    /* A blob with a noData value, used for pixels valid in some of their
+     * samples only, needs lerc_decode_4D(), which reports the value of
+     * each band. */
+    uint8_t *nodata_used = NULL;
+    double *nodata_values = NULL;
+    if (infoArray[10] != 0)
+    {
+        nodata_used = (uint8_t *)_TIFFmallocExt(tif, (tmsize_t)nFoundBands);
+        nodata_values = (double *)_TIFFCheckMalloc(
+            tif, (tmsize_t)nFoundBands, (tmsize_t)sizeof(double), module);
+        if (nodata_used == NULL || nodata_values == NULL)
+        {
+            TIFFErrorExtR(tif, module, "Cannot allocate buffer");
+            _TIFFfreeExt(tif, nodata_used);
+            _TIFFfreeExt(tif, nodata_values);
+            return 0;
+        }
+        lerc_ret = lerc_decode_4D(
+            lerc_data, lerc_data_size, (int)nRequestedMasks,
             nRequestedMasks > 0 ? sp->mask_buffer : NULL, (int)nFoundDims,
             (int)sp->segment_width, (int)sp->segment_height, (int)nFoundBands,
-            (unsigned int)lerc_data_type, sp->uncompressed_buffer_multiband);
+            (unsigned int)lerc_data_type, decode_buffer, nodata_used,
+            nodata_values);
     }
     else
 #endif
     {
-        lerc_ret = lerc_decode(
-            lerc_data, lerc_data_size,
+        lerc_ret = lerc_decode(lerc_data, lerc_data_size,
 #if LERC_AT_LEAST_VERSION(3, 0, 0)
-            nRequestedMasks,
+                               (int)nRequestedMasks,
 #endif
-            use_mask ? sp->mask_buffer : NULL, (int)nFoundDims,
-            (int)sp->segment_width, (int)sp->segment_height, (int)nFoundBands,
-            (unsigned int)lerc_data_type, sp->uncompressed_buffer);
+                               nRequestedMasks > 0 ? sp->mask_buffer : NULL,
+                               (int)nFoundDims, (int)sp->segment_width,
+                               (int)sp->segment_height, (int)nFoundBands,
+                               (unsigned int)lerc_data_type, decode_buffer);
     }
     if (lerc_ret != 0)
     {
         TIFFErrorExtR(tif, module, "lerc_decode() failed");
+#if LERC_AT_LEAST_VERSION(4, 0, 0)
+        _TIFFfreeExt(tif, nodata_used);
+        _TIFFfreeExt(tif, nodata_values);
+#endif
         return 0;
     }
 
-    /* Interleave alpha mask with other samples. */
-    if (use_mask && GetLercDataType(tif) == 1)
+    if (nFoundBands > 1)
     {
-        unsigned src_stride = (unsigned int)((td->td_samplesperpixel - 1) *
-                                             (td->td_bitspersample / 8));
-        unsigned dst_stride =
-            (unsigned int)(td->td_samplesperpixel * (td->td_bitspersample / 8));
+        LERCInterleaveBands(sp->uncompressed_buffer,
+                            sp->uncompressed_buffer_multiband, nb_pixels,
+                            nsamples, (unsigned)(td->td_bitspersample / 8));
+    }
+
+    if (alpha_mask)
+    {
+        /* Interleave alpha mask with other samples. */
+        const unsigned color_samples = td->td_samplesperpixel - 1U;
+        const unsigned src_stride = color_samples;
+        const unsigned dst_stride = td->td_samplesperpixel;
         unsigned i = nb_pixels;
         /* Operate from end to begin to be able to move in place */
-        while (i > 0 && i > nomask_bands)
+        while (i > 0 && i > color_samples)
         {
             i--;
             sp->uncompressed_buffer[(size_t)i * dst_stride +
@@ -1171,158 +1481,19 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
                     src_stride);
         }
     }
-    else if (use_mask && td->td_sampleformat == SAMPLEFORMAT_IEEEFP)
+    else if (nRequestedMasks > 0)
     {
-        unsigned i;
-#if WORDS_BIGENDIAN
-        const unsigned char nan_bytes[] = {0x7f, 0xc0, 0, 0};
-#else
-        const unsigned char nan_bytes[] = {0, 0, 0xc0, 0x7f};
-#endif
-        float nan_float32;
-        memcpy(&nan_float32, nan_bytes, 4);
-
-        if (td->td_planarconfig == PLANARCONFIG_SEPARATE ||
-            td->td_samplesperpixel == 1)
-        {
-            if (td->td_bitspersample == 32)
-            {
-                for (i = 0; i < nb_pixels; i++)
-                {
-                    if (sp->mask_buffer[i] == 0)
-                    {
-                        TIFF_ALIGNED_CAST(float *, sp->uncompressed_buffer)
-                        [i] = nan_float32;
-                    }
-                }
-            }
-            else
-            {
-                const double nan_float64 = (double)nan_float32;
-                for (i = 0; i < nb_pixels; i++)
-                {
-                    if (sp->mask_buffer[i] == 0)
-                    {
-                        TIFF_ALIGNED_CAST(double *, sp->uncompressed_buffer)
-                        [i] = nan_float64;
-                    }
-                }
-            }
-        }
-        else if (nRequestedMasks == 1)
-        {
-            assert(nFoundDims == td->td_samplesperpixel);
-            assert(nFoundBands == 1);
-
-            unsigned k = 0;
-            if (td->td_bitspersample == 32)
-            {
-                for (i = 0; i < nb_pixels; i++)
-                {
-                    for (int j = 0; j < td->td_samplesperpixel; j++)
-                    {
-                        if (sp->mask_buffer[i] == 0)
-                        {
-                            TIFF_ALIGNED_CAST(float *, sp->uncompressed_buffer)
-                            [k] = nan_float32;
-                        }
-                        ++k;
-                    }
-                }
-            }
-            else
-            {
-                const double nan_float64 = (double)nan_float32;
-                for (i = 0; i < nb_pixels; i++)
-                {
-                    for (int j = 0; j < td->td_samplesperpixel; j++)
-                    {
-                        if (sp->mask_buffer[i] == 0)
-                        {
-                            TIFF_ALIGNED_CAST(double *, sp->uncompressed_buffer)
-                            [k] = nan_float64;
-                        }
-                        ++k;
-                    }
-                }
-            }
-        }
-#if LERC_AT_LEAST_VERSION(3, 0, 0)
-        else
-        {
-            assert(nRequestedMasks == td->td_samplesperpixel);
-            assert(nFoundDims == 1);
-            assert(nFoundBands == td->td_samplesperpixel);
-
-            unsigned k = 0;
-            if (td->td_bitspersample == 32)
-            {
-                for (i = 0; i < nb_pixels; i++)
-                {
-                    for (int j = 0; j < td->td_samplesperpixel; j++)
-                    {
-                        if (sp->mask_buffer[i + (unsigned int)j * nb_pixels] ==
-                            0)
-                        {
-                            TIFF_ALIGNED_CAST(float *, sp->uncompressed_buffer)
-                            [k] = nan_float32;
-                        }
-                        else
-                        {
-                            TIFF_ALIGNED_CAST(float *, sp->uncompressed_buffer)
-                            [k] = TIFF_ALIGNED_CAST(
-                                float *, sp->uncompressed_buffer_multiband)
-                                [i + (unsigned int)j * nb_pixels];
-                        }
-                        ++k;
-                    }
-                }
-            }
-            else
-            {
-                const double nan_float64 = (double)nan_float32;
-                for (i = 0; i < nb_pixels; i++)
-                {
-                    for (int j = 0; j < td->td_samplesperpixel; j++)
-                    {
-                        if (sp->mask_buffer[i + (unsigned int)j * nb_pixels] ==
-                            0)
-                        {
-                            TIFF_ALIGNED_CAST(double *, sp->uncompressed_buffer)
-                            [k] = nan_float64;
-                        }
-                        else
-                        {
-                            TIFF_ALIGNED_CAST(double *, sp->uncompressed_buffer)
-                            [k] = TIFF_ALIGNED_CAST(
-                                double *, sp->uncompressed_buffer_multiband)
-                                [i + (unsigned int)j * nb_pixels];
-                        }
-                        ++k;
-                    }
-                }
-            }
-        }
-#endif
+        LERCApplyMasks(tif, sp->uncompressed_buffer, sp->mask_buffer,
+                       nRequestedMasks, nb_pixels, nsamples);
     }
-#if LERC_AT_LEAST_VERSION(3, 0, 0)
-    else if (nFoundBands > 1)
+
+#if LERC_AT_LEAST_VERSION(4, 0, 0)
+    if (nodata_used != NULL)
     {
-        /* Bands without masks: interleave them into pixel order. */
-        const size_t sample_size = (size_t)(td->td_bitspersample / 8);
-        size_t k = 0;
-        unsigned i;
-        for (i = 0; i < nb_pixels; i++)
-        {
-            for (int j = 0; j < td->td_samplesperpixel; j++)
-            {
-                memcpy(sp->uncompressed_buffer + k * sample_size,
-                       sp->uncompressed_buffer_multiband +
-                           ((size_t)i + (size_t)j * nb_pixels) * sample_size,
-                       sample_size);
-                ++k;
-            }
-        }
+        LERCApplyNoData(tif, sp->uncompressed_buffer, nb_pixels, nsamples,
+                        nFoundBands, nodata_used, nodata_values);
+        _TIFFfreeExt(tif, nodata_used);
+        _TIFFfreeExt(tif, nodata_values);
     }
 #endif
 
@@ -1384,6 +1555,44 @@ static int LERCDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
     memcpy(op, sp->uncompressed_buffer + sp->uncompressed_offset, (size_t)occ);
     sp->uncompressed_offset += (unsigned int)occ;
 
+    return 1;
+}
+
+/**
+ * @brief Skip decoded rows of the current strip.
+ * @ingroup libtiff_private_lerc
+ *
+ * LERCPreDecode() decodes the whole strip, so skipping rows only advances
+ * uncompressed_offset by nrows scanlines. Rejects, with a diagnostic, a
+ * skip when not decoding or past the decoded strip. Scanline access is for
+ * strips only. Installed only on read-only handles (see TIFFInitLERC()).
+ * No allocation, I/O or ownership transfer.
+ *
+ * @param[in,out] tif Non-NULL live LERC handle after a successful
+ * predecode; serialise access.
+ * @param[in] nrows Rows to skip.
+ * @return One after the skip, zero when not decoding or when it would pass
+ * the end of the strip.
+ */
+static int LERCSeek(TIFF *tif, uint32_t nrows)
+{
+    static const char module[] = "LERCSeek";
+    LERCState *sp = LERCDecoderState(tif);
+    const uint64_t nbytes = (uint64_t)nrows * TIFFScanlineSize64(tif);
+
+    assert(sp != NULL);
+    if (sp->state != LSTATE_INIT_DECODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LERC codec state is not initialized for decoding");
+        return 0;
+    }
+    if ((uint64_t)sp->uncompressed_offset + nbytes > sp->uncompressed_size)
+    {
+        TIFFErrorExtR(tif, module, "Seek past end of strip");
+        return 0;
+    }
+    sp->uncompressed_offset += (unsigned int)nbytes;
     return 1;
 }
 
@@ -2539,6 +2748,14 @@ int TIFFInitLERC(TIFF *tif, int scheme)
     tif->tif_decoderow = LERCDecode;
     tif->tif_decodestrip = LERCDecode;
     tif->tif_decodetile = LERCDecode;
+    /* Only for read-only handles, as the JPEG 2000 codec does: the seek
+     * only decodes, and TIFFWriteScanline() refuses skipped rows of
+     * compressed data itself. Writable handles read scanlines in order, as
+     * with the other compressed codecs. */
+    if (tif->tif_mode == O_RDONLY)
+    {
+        tif->tif_seek = LERCSeek;
+    }
 #ifndef LERC_READ_ONLY
     tif->tif_setupencode = LERCSetupEncode;
     tif->tif_preencode = LERCPreEncode;

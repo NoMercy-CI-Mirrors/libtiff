@@ -162,6 +162,15 @@ New/improved functionalities:
   file name as the module, and a few passed a wrong or stale function name.
   Applications that match diagnostic text may need updating (:issue:`71`)
 
+* tif_lerc: support skipping rows within a strip, so that TIFFReadScanline()
+  can read the rows of a strip in any order from a file opened for reading
+  only (:issue:`1221`)
+
+* tif_lerc: check the LERC blob header against the strip or tile before
+  allocating the decoder staging, when there is no additional compression, so
+  that a mismatched blob is reported as such rather than as an allocation
+  failure (:issue:`1221`)
+
 API/ABI breaks:
 
 * None
@@ -832,6 +841,28 @@ Bug fixes:
 * tif_lerc: grow the Deflate or ZSTD decompression buffer up to the largest
   valid LERC blob of the strip or tile, so that a blob larger than its strip
   or tile can be read (:issue:`1217`)
+
+* tif_lerc: warn about a LERC blob version at most once per directory, and
+  only when it is newer than the LercParameters version, instead of on every
+  strip or tile whose version differs (:issue:`1219`)
+
+* tif_lerc: read LERC blobs that hold one band per sample for every data type,
+  not only floating point, and with a validity mask shared by the bands, as
+  other LERC encoders may write them (:issue:`1219`)
+
+* tif_lerc: read integer LERC blobs that carry a validity mask; invalid
+  samples read as 0 (:issue:`1219`)
+
+* tif_lerc: with liblerc 4.0 or later, read LERC blobs that use a noData value
+  for pixels valid in some samples only. Floating-point noData samples read as
+  NaN; integer ones keep the noData value, unlike samples a validity mask marks
+  invalid, which read as 0 (:issue:`1219`)
+
+* TIFFWriteScanline(): refuse a skipped row for compressed data before
+  changing the image, whatever seek method the codec has. The JPEG 2000 codec
+  installs a seek on read-only handles, and on such a handle switched to
+  writing with TIFFSetMode() a skipped row grew ImageLength and the strip
+  arrays before it was refused
 
 Other changes:
 
