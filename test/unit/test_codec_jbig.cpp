@@ -474,9 +474,13 @@ struct ImageDesc
     uint32_t rowsPerStrip;
 };
 
-/* A little-endian file whose strips hold the given compressed data. */
+/*
+ * A little-endian file whose strips hold the given compressed data, with
+ * any extra directory entries.
+ */
 void buildFile(MemoryTiff &mem, const ImageDesc &d,
-               const std::vector<std::vector<uint8_t>> &strips)
+               const std::vector<std::vector<uint8_t>> &strips,
+               const std::vector<RawTiff::Entry> &extra = {})
 {
     RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
     std::vector<uint8_t> offsets;
@@ -507,6 +511,10 @@ void buildFile(MemoryTiff &mem, const ImageDesc &d,
     if (d.fillOrder != 0)
     {
         entries.push_back(raw.entryShort(TIFFTAG_FILLORDER, {d.fillOrder}));
+    }
+    for (const RawTiff::Entry &e : extra)
+    {
+        entries.push_back(e);
     }
     raw.addIfd(std::move(entries));
     mem.data() = raw.bytes();
@@ -935,4 +943,59 @@ TEST_F(TiffFx, T43ImageMustFitTheStrip)
     buildFile(mem, {COMPRESSION_T43, kW, kH, 1, 4, PHOTOMETRIC_ITULAB, 0, kH},
               {t43Strip(c, 40)});
     EXPECT_TRUE(isDiag(decodeError(mem), "T.43", {"does not fit"}));
+}
+
+/*
+ * T.43 codes each component at full resolution, while a subsampled YCbCr
+ * directory has shorter scanlines than the decoded rows.  Subsampling is
+ * rejected, also when the tag is absent and the 2x2 default applies, both
+ * through the strip reader and the RGBA reader; under AddressSanitizer the
+ * reads overflowed the strip buffer (#1209).
+ */
+TEST_F(TiffFx, T43SubsampledYCbCrIsRejected)
+{
+    const T43Case c{"Lab8", 48, {8, 8, 8}, 3, 8, PHOTOMETRIC_YCBCR, true};
+    const std::vector<uint8_t> strip = t43Strip(c);
+    struct Subsampling
+    {
+        uint16_t h;
+        uint16_t v;
+        bool tagged;
+    };
+    for (const Subsampling sub :
+         {Subsampling{2, 2, false}, Subsampling{2, 2, true},
+          Subsampling{2, 1, true}, Subsampling{1, 2, true},
+          Subsampling{4, 4, true}, Subsampling{4, 1, true}})
+    {
+        SCOPED_TRACE(std::to_string(sub.h) + "x" + std::to_string(sub.v) +
+                     (sub.tagged ? "" : " by default"));
+        MemoryTiff mem;
+        std::vector<RawTiff::Entry> extra;
+        if (sub.tagged)
+        {
+            extra.push_back(shorts(TIFFTAG_YCBCRSUBSAMPLING, {sub.h, sub.v}));
+        }
+        buildFile(mem,
+                  {COMPRESSION_T43, kW, kH, 3, 8, PHOTOMETRIC_YCBCR, 0, kH},
+                  {strip}, extra);
+        EXPECT_TRUE(isDiag(decodeError(mem), "T.43", {"subsampling"}));
+
+        ErrorCapture cap;
+        TIFF *tif = mem.open("r", cap.options());
+        ASSERT_NE(tif, nullptr);
+        std::vector<uint32_t> raster((size_t)kW * kH);
+        EXPECT_EQ(TIFFReadRGBAImage(tif, kW, kH, raster.data(), 1), 0);
+        TIFFClose(tif);
+        EXPECT_FALSE(cap.errors().empty());
+    }
+}
+
+/* Without subsampling, YCbCr samples are decoded like any other. */
+TEST_F(TiffFx, T43UnsubsampledYCbCrDecodes)
+{
+    const T43Case c{"Lab8", 48, {8, 8, 8}, 3, 8, PHOTOMETRIC_YCBCR, true};
+    MemoryTiff mem;
+    buildFile(mem, {COMPRESSION_T43, kW, kH, 3, 8, PHOTOMETRIC_YCBCR, 0, kH},
+              {t43Strip(c)}, {shorts(TIFFTAG_YCBCRSUBSAMPLING, {1, 1})});
+    EXPECT_EQ(decodeAll(mem), packedPattern(kW, kH, 3, 8));
 }

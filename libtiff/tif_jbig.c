@@ -565,8 +565,11 @@ typedef struct
  * ECIH entry (number 255) ends the header and is followed by the BIE.
  * Other entries (gamut, illuminant, colour table) are skipped.  The image
  * type and bit counts must describe the directory's SamplesPerPixel and
- * BitsPerSample, with at most 12 bits per component as in RFC 3949.  Every read
- * is bounded by size.  Diagnoses failure; no allocation.
+ * BitsPerSample, with at most 12 bits per component as in RFC 3949.  T.43
+ * codes every component at full resolution, so a YCbCr directory must not
+ * be subsampled: with subsampling, the directory's scanlines are shorter
+ * than the decoded rows (#1209).  Every read is bounded by size.  Diagnoses
+ * failure; no allocation.
  *
  * @param[in] tif Non-NULL live handle, for its directory and diagnostics.
  * @param[in] data Borrowed BCIE bytes in normal bit order.
@@ -724,6 +727,15 @@ static int JBIGParseT43Header(TIFF *tif, const uint8_t *data, tmsize_t size,
             td->td_bitspersample, td->td_planarconfig);
         return 0;
     }
+    if (td->td_photometric == PHOTOMETRIC_YCBCR &&
+        (td->td_ycbcrsubsampling[0] != 1 || td->td_ycbcrsubsampling[1] != 1))
+    {
+        TIFFErrorExtR(tif, module,
+                      "YCbCr subsampling %" PRIu16 "x%" PRIu16
+                      " is not supported: T.43 components are not subsampled",
+                      td->td_ycbcrsubsampling[0], td->td_ycbcrsubsampling[1]);
+        return 0;
+    }
     return 1;
 }
 
@@ -738,7 +750,8 @@ static int JBIGParseT43Header(TIFF *tif, const uint8_t *data, tmsize_t size,
  * jbig-kit never allocates more than the strip needs, and rebuilds
  * pixel-interleaved samples: the planes hold each
  * component's bits from most to least significant, components in order,
- * and grey and continuous-tone components are Gray-decoded.  The image must
+ * and grey and continuous-tone components are Gray-decoded.  Each decoded
+ * row must fit a scanline of the output.  The image must
  * be ImageWidth wide and no taller than the strip; a shorter image warns
  * and zero-pads, as for JBIG.  Failures diagnose and clear the requested
  * output.  Reverses raw bytes in place; allocates only decoder state, freed
@@ -777,6 +790,17 @@ static int JBIGDecodeT43(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
     if (scanline <= 0 ||
         !JBIGParseT43Header(tif, tif->tif_rawcp, tif->tif_rawcc, &layout))
     {
+        return 0;
+    }
+    /* The rows are written a scanline apart: each must fit in one. */
+    if ((uint64_t)tif->tif_dir.td_imagewidth * layout.samples * layout.bits >
+        (uint64_t)scanline * 8)
+    {
+        TIFFErrorExtR(tif, module,
+                      "Rows of %" PRIu32 " pixels with %u components of %u "
+                      "bits do not fit a %" TIFF_SSIZE_FORMAT "-byte scanline",
+                      tif->tif_dir.td_imagewidth, (unsigned)layout.samples,
+                      (unsigned)layout.bits, scanline);
         return 0;
     }
     planes = (unsigned int)layout.samples * layout.bits;
