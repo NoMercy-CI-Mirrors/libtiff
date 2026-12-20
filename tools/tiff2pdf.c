@@ -353,6 +353,7 @@ static int t2p_read_jpeg_tile_frame(TIFF *, ttile_t, unsigned char **,
                                     tmsize_t *, uint32_t *, uint32_t *,
                                     tmsize_t);
 static void t2p_read_jpeg_padded_tiles(T2P *, TIFF *);
+static int t2p_jpeg_strips_share_tables(TIFF *, tstrip_t *, tmsize_t);
 #endif
 static int t2p_tile_collapse_left(tdata_t, tsize_t, uint32_t, uint32_t,
                                   uint32_t);
@@ -2316,6 +2317,50 @@ static void t2p_read_tiff_data(T2P *t2p, TIFF *input)
                         TIFFFileName(input));
                     passthrough_ok = 0;
                 }
+                /* Only the tables of JPEGTables and of the first strip are
+                 * written, before the frame: tables cannot change within
+                 * the scan that the strips are joined into. */
+                if (passthrough_ok)
+                {
+                    tstrip_t strip = 0;
+                    switch (t2p_jpeg_strips_share_tables(input, &strip,
+                                                         t2p->tiff_maxdatasize))
+                    {
+                        case 1:
+                            break;
+                        case 0:
+                            TIFFWarning(TIFF2PDF_MODULE,
+                                        "Can't pass through JPEG data of %s: "
+                                        "strip %" PRIu32
+                                        " has tables other than those of "
+                                        "the first strip, re-encoding it",
+                                        TIFFFileName(input), strip);
+                            passthrough_ok = 0;
+                            break;
+                        case 2:
+                            TIFFWarning(TIFF2PDF_MODULE,
+                                        "Can't pass through JPEG data of %s: "
+                                        "strip %" PRIu32
+                                        " has a frame or scan header other "
+                                        "than that of the first strip, "
+                                        "re-encoding it",
+                                        TIFFFileName(input), strip);
+                            passthrough_ok = 0;
+                            break;
+                        case -1:
+                            TIFFWarning(TIFF2PDF_MODULE,
+                                        "Can't pass through JPEG data of %s: "
+                                        "the tables of strip %" PRIu32
+                                        " cannot be read, re-encoding it",
+                                        TIFFFileName(input), strip);
+                            passthrough_ok = 0;
+                            break;
+                        default:
+                            /* over the -m limit, reported */
+                            t2p->t2p_error = T2P_ERR_ERROR;
+                            return;
+                    }
+                }
             }
             if (passthrough_ok)
             {
@@ -2532,7 +2577,8 @@ static int t2p_jpeg_is_sof(unsigned char marker)
 /*
  * Walk the marker segments of the JPEG data before its start of scan,
  * skipping each by its length word, to the first segment whose marker is
- * @p marker, or that is a frame header (SOFn) if @p marker is 0.
+ * @p marker, or that is a frame header (SOFn) if @p marker is 0.  If
+ * @p marker is 0xda (SOS), the walk ends at the scan header, and finds it.
  *
  * Returns T2P_JPEG_FOUND, with the offset of the marker code (the byte
  * after 0xff) in *at, if the whole segment is in the data;
@@ -2566,8 +2612,9 @@ static enum t2p_jpeg_found t2p_jpeg_find_segment(const unsigned char *data,
             break;
         }
         code = data[i];
-        /* SOS, EOI, or a stuffed zero byte, which is not a marker */
-        if (code == 0xda || code == 0xd9 || code == 0x00)
+        /* SOS, unless it is looked for, EOI, or a stuffed zero byte, which
+         * is not a marker */
+        if ((code == 0xda && marker != 0xda) || code == 0xd9 || code == 0x00)
         {
             return T2P_JPEG_ABSENT;
         }
@@ -2767,6 +2814,251 @@ static void t2p_read_jpeg_padded_tiles(T2P *t2p, TIFF *input)
             bottom && length == tiles->tiles_tilelength;
     }
     _TIFFfree(buffer);
+}
+
+/* The bytes at the start of a JPEG strip read first to find the marker
+ * segments before its scan; more are read only if they run past them. */
+#define T2P_JPEG_STRIP_HEADER_MIN ((tmsize_t)4096)
+
+/*
+ * Read the start of the JPEG data of strip @p strip into *buffer, of
+ * *buffersize bytes, which grows as needed: at least all its marker
+ * segments before the start of scan, and the scan header, *length bytes.
+ * The start of the strip is read first, and more of it only while its
+ * marker segments run past what was read, doubling each time, up to the
+ * whole strip.  Returns 1 if the segments are read, 0 if the strip cannot
+ * be read, ends first, or has no scan header, and -1, with an error, if
+ * reading more would allocate more than @p limit bytes (unless it is 0, for
+ * no limit).
+ */
+static int t2p_read_jpeg_strip_header(TIFF *input, tstrip_t strip,
+                                      unsigned char **buffer,
+                                      tmsize_t *buffersize, tmsize_t *length,
+                                      tmsize_t limit)
+{
+    const uint64_t bytecount = TIFFGetStrileByteCount(input, strip);
+    uint64_t want = (uint64_t)T2P_JPEG_STRIP_HEADER_MIN;
+
+    for (;;)
+    {
+        uint64_t needed = 0;
+        tsize_t at = 0;
+        tmsize_t rawsize = 0;
+        if (want > bytecount)
+        {
+            want = bytecount;
+        }
+        if (want == 0 || want > (uint64_t)TIFF_TMSIZE_T_MAX)
+        {
+            return (0);
+        }
+        /* The strip is then larger than the limit too, which tiff2pdf would
+         * refuse when it passed the image through. */
+        if (limit > 0 && want > (uint64_t)limit)
+        {
+            TIFFError(TIFF2PDF_MODULE,
+                      "Allocation of %" PRIu64 " bytes is forbidden. Limit is "
+                      "%" PRIu64 ". Use -m option to change limit",
+                      want, (uint64_t)limit);
+            return (-1);
+        }
+        if ((tmsize_t)want > *buffersize)
+        {
+            unsigned char *grown =
+                (unsigned char *)_TIFFrealloc(*buffer, (tmsize_t)want);
+            if (grown == NULL)
+            {
+                return (0);
+            }
+            *buffer = grown;
+            *buffersize = (tmsize_t)want;
+        }
+        rawsize = TIFFReadRawStrip(input, strip, *buffer, (tmsize_t)want);
+        if (rawsize <= 0)
+        {
+            return (0);
+        }
+        /* The walk goes on to the scan header, the end of the image, data
+         * that is not a marker segment, or the end of what was read. */
+        switch (t2p_jpeg_find_segment(*buffer, rawsize, 0xda, &at, &needed))
+        {
+            case T2P_JPEG_FOUND:
+                *length = rawsize;
+                return (1);
+            case T2P_JPEG_ABSENT:
+                return (0);
+            case T2P_JPEG_TRUNCATED:
+            default:
+                break;
+        }
+        if ((uint64_t)rawsize < want || (uint64_t)rawsize >= bytecount)
+        {
+            return (0);
+        }
+        /* rawsize is at most TIFF_TMSIZE_T_MAX, so this cannot wrap */
+        want = needed > 2 * (uint64_t)rawsize ? needed : 2 * (uint64_t)rawsize;
+    }
+}
+
+/*
+ * Whether the JPEG data @p data, of @p len bytes, has either no segments
+ * with the marker @p marker (DHT or DQT) before its start of scan, or the
+ * same as the JPEG data @p first, of @p firstlen bytes: as many, in the
+ * same order, and the same byte for byte.  Both must hold all their marker
+ * segments before the start of scan.
+ */
+static int t2p_jpeg_same_tables(const unsigned char *data, tsize_t len,
+                                const unsigned char *first, tsize_t firstlen,
+                                unsigned char marker)
+{
+    tsize_t i = 0;
+    tsize_t f = 0;
+    int defines = 0;
+
+    for (;;)
+    {
+        tsize_t at = 0;
+        tsize_t firstat = 0;
+        tsize_t datalen = 0;
+        uint64_t needed = 0;
+        const enum t2p_jpeg_found found =
+            t2p_jpeg_find_segment(&data[i], len - i, marker, &at, &needed);
+        const enum t2p_jpeg_found firstfound = t2p_jpeg_find_segment(
+            &first[f], firstlen - f, marker, &firstat, &needed);
+        if (found != T2P_JPEG_FOUND)
+        {
+            /* no tables, or as many as the first strip */
+            return (found == T2P_JPEG_ABSENT &&
+                    (!defines || firstfound == T2P_JPEG_ABSENT));
+        }
+        if (firstfound != T2P_JPEG_FOUND)
+        {
+            return (0);
+        }
+        defines = 1;
+        at += i;
+        firstat += f;
+        /* the marker code, then the segment, which t2p_jpeg_find_segment()
+         * found whole in both */
+        datalen = (data[at + 1] << 8) | data[at + 2];
+        if (datalen != ((first[firstat + 1] << 8) | first[firstat + 2]) ||
+            memcmp(&data[at], &first[firstat], (size_t)datalen + 1) != 0)
+        {
+            return (0);
+        }
+        i = at + datalen + 1;
+        f = firstat + datalen + 1;
+    }
+}
+
+/*
+ * Whether the JPEG data @p data, of @p len bytes, has the same frame header
+ * (SOFn) and scan header (SOS) as the JPEG data @p first, of @p firstlen
+ * bytes, byte for byte, except for the height in the frame header: each
+ * strip gives its own, and the stream that the strips are joined into the
+ * height of the image.  Both must hold their scan header.  The headers
+ * select the tables of each component, which the strips must share as they
+ * share the tables themselves.
+ */
+static int t2p_jpeg_same_headers(const unsigned char *data, tsize_t len,
+                                 const unsigned char *first, tsize_t firstlen)
+{
+    static const unsigned char markers[2] = {0, 0xda};
+
+    for (size_t m = 0; m < sizeof(markers); m++)
+    {
+        tsize_t at = 0;
+        tsize_t firstat = 0;
+        tsize_t datalen = 0;
+        uint64_t needed = 0;
+        if (t2p_jpeg_find_segment(data, len, markers[m], &at, &needed) !=
+                T2P_JPEG_FOUND ||
+            t2p_jpeg_find_segment(first, firstlen, markers[m], &firstat,
+                                  &needed) != T2P_JPEG_FOUND)
+        {
+            return (0);
+        }
+        /* the marker code, then the segment, which t2p_jpeg_find_segment()
+         * found whole in both */
+        datalen = (data[at + 1] << 8) | data[at + 2];
+        if (datalen != ((first[firstat + 1] << 8) | first[firstat + 2]))
+        {
+            return (0);
+        }
+        if (markers[m] == 0)
+        {
+            /* the marker code, length and precision, then the height (2),
+             * then the rest: a frame header has at least 6 bytes after its
+             * length word */
+            if (datalen < 8 || memcmp(&data[at], &first[firstat], 4) != 0 ||
+                memcmp(&data[at + 6], &first[firstat + 6],
+                       (size_t)datalen - 5) != 0)
+            {
+                return (0);
+            }
+        }
+        else if (memcmp(&data[at], &first[firstat], (size_t)datalen + 1) != 0)
+        {
+            return (0);
+        }
+    }
+    return (1);
+}
+
+/*
+ * The JPEG data of the strips of an image is passed through as one stream,
+ * with the tables and the frame and scan headers of the first strip only.
+ * Check that every later strip defines no other tables (DHT or DQT
+ * segments) before its start of scan (t2p_jpeg_same_tables()), and has the
+ * same frame and scan headers (t2p_jpeg_same_headers()).  Returns 1 if so,
+ * and otherwise the first strip that does not, with 0 for other tables or 2
+ * for other headers, or that cannot be read, with -1, or that cannot be
+ * read within @p limit bytes (t2p_read_jpeg_strip_header()), with -2, in
+ * *strip.
+ */
+static int t2p_jpeg_strips_share_tables(TIFF *input, tstrip_t *strip,
+                                        tmsize_t limit)
+{
+    const tstrip_t count = TIFFNumberOfStrips(input);
+    unsigned char *first = NULL;
+    tmsize_t firstsize = 0;
+    tmsize_t firstlen = 0;
+    unsigned char *buffer = NULL;
+    tmsize_t buffersize = 0;
+    int result = t2p_read_jpeg_strip_header(input, 0, &first, &firstsize,
+                                            &firstlen, limit);
+
+    *strip = 0;
+    if (result != 1)
+    {
+        _TIFFfree(first);
+        return (result < 0 ? -2 : -1);
+    }
+    for (*strip = 1; *strip < count; (*strip)++)
+    {
+        tmsize_t length = 0;
+        const int got = t2p_read_jpeg_strip_header(input, *strip, &buffer,
+                                                   &buffersize, &length, limit);
+        if (got != 1)
+        {
+            result = got < 0 ? -2 : -1;
+            break;
+        }
+        if (!t2p_jpeg_same_tables(buffer, length, first, firstlen, 0xc4) ||
+            !t2p_jpeg_same_tables(buffer, length, first, firstlen, 0xdb))
+        {
+            result = 0;
+            break;
+        }
+        if (!t2p_jpeg_same_headers(buffer, length, first, firstlen))
+        {
+            result = 2;
+            break;
+        }
+    }
+    _TIFFfree(buffer);
+    _TIFFfree(first);
+    return (result);
 }
 #endif
 

@@ -49,7 +49,10 @@ information, and they are configured, then that is written to the PDF file
 without transcoding, unless the options of no compression and no passthrough 
 are set.  The JPEG data of a partial tile at the right or bottom edge holds
 the whole tile, padded past the image, and is clipped to the image on the
-page.
+page.  The JPEG data of the strips of an image is joined into one JPEG
+stream, which holds the tables of the first strip only: an image whose
+later strips have other tables of their own is decoded instead, with a
+warning, as if passthrough were not possible.
 
 Old-style JPEG (OJPEG) compressed information is always decoded, and written
 uncompressed unless :option:`-j` or :option:`-z` is given.

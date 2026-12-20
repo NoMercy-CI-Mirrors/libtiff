@@ -1018,6 +1018,15 @@ Bug fixes:
   data codes the RGB samples themselves, but their images told viewers to
   convert them from YCbCr (``/ColorTransform 1``) (:issue:`1241`)
 
+* tiff2pdf: decode and re-encode JPEG-compressed images whose strips hold
+  their own tables, which libtiff writes with JPEGTABLESMODE 0, or 1 (the
+  default of GDAL), rather than pass them through.  The strips were joined
+  into one JPEG stream with the tables of the first strip only, so the
+  later strips were decoded with the wrong Huffman tables, and tiff2pdf
+  reported no error.  Strips that repeat the tables of the first strip, and
+  select the same ones in their frame and scan headers, are still passed
+  through, and a warning names the strip that differs (:issue:`1243`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 
