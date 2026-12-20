@@ -1,0 +1,111 @@
+#!/bin/sh
+# Create or update the vcpkg used by the libtiff iOS CI builds, and build
+# the libraries in vcpkg.json for iOS devices (arm64-ios) and the iOS
+# Simulator (arm64-ios-simulator), using the triplets in vcpkg-triplets.
+#
+# Usage: build/ios/vcpkg-update ROOT
+#
+# ROOT (an absolute path) is a vcpkg checkout this script owns: it is
+# created if it does not exist, and updated to the latest vcpkg on each
+# run.  vcpkg is bootstrapped again only when its tool version changes,
+# and a library is rebuilt only when its port, triplet or toolchain
+# changes; the binary cache in ROOT/archives makes a rebuild after a
+# purge quick.  The libraries for each triplet are installed in
+# ROOT/installed-<triplet>.  If anything fails, ROOT is deleted and
+# created again from scratch, once.
+#
+# When it creates ROOT, the script writes the marker file
+# ROOT/.libtiff-vcpkg-update before anything else, and it uses or
+# deletes only a ROOT that has the marker.  An existing ROOT without the
+# marker is refused, so that a mistaken ROOT, such as a home directory,
+# is never deleted.
+#
+# The caller must hold a lock, so that two jobs do not update ROOT at
+# once (build/gitlab-ci uses lockf).
+
+set -e
+
+here=$(cd "$(dirname "$0")" && pwd)
+marker=.libtiff-vcpkg-update
+
+# Succeed if ROOT $1 was created by this script.  The bootstrap stamp
+# (.libtiff-tool-metadata) is also written only by this script, by
+# versions from before the marker; add the marker to such a ROOT.
+owned()
+{
+    if [ -f "$1/$marker" ]; then
+        return 0
+    fi
+    if [ -f "$1/.libtiff-tool-metadata" ]; then
+        : > "$1/$marker"
+        return 0
+    fi
+    return 1
+}
+
+update()
+{
+    root=$1
+    if [ ! -e "$root" ]; then
+        # Mark ROOT as this script's before anything else, so that it can
+        # be deleted if a later step fails, and fetch into it rather than
+        # cloning (git clone needs an empty directory).
+        mkdir -p "$root"
+        : > "$root/$marker"
+        git -C "$root" init --quiet
+        git -C "$root" remote add origin https://github.com/microsoft/vcpkg.git
+    fi
+    # Without its own .git, git -C would use any repository enclosing ROOT.
+    if [ ! -d "$root/.git" ]; then
+        echo "$root is not a git checkout" >&2
+        exit 1
+    fi
+    git -C "$root" fetch --quiet origin master
+    git -C "$root" reset --quiet --hard FETCH_HEAD
+    git -C "$root" log -1 --format="vcpkg %h %cd %s"
+    if [ ! -x "$root/vcpkg" ] ||
+       ! cmp -s "$root/scripts/vcpkg-tool-metadata.txt" "$root/.libtiff-tool-metadata"; then
+        "$root/bootstrap-vcpkg.sh" -disableMetrics
+        cp "$root/scripts/vcpkg-tool-metadata.txt" "$root/.libtiff-tool-metadata"
+    fi
+    mkdir -p "$root/archives"
+    VCPKG_DEFAULT_BINARY_CACHE="$root/archives"
+    export VCPKG_DEFAULT_BINARY_CACHE
+    for triplet in arm64-ios arm64-ios-simulator; do
+        "$root/vcpkg" install --x-manifest-root="$here" \
+            --x-install-root="$root/installed-$triplet" \
+            --overlay-triplets="$here/vcpkg-triplets" \
+            --triplet "$triplet" --clean-after-build
+    done
+}
+
+if [ "$1" = "--update" ]; then
+    # Run in a separate process so that set -e applies: it is ignored in
+    # a function called as the condition of the if below.
+    update "$2"
+    exit 0
+fi
+
+root=$1
+case "$root" in
+    /?*) ;;
+    *)
+        echo "Usage: $0 ROOT (an absolute path)" >&2
+        exit 1
+        ;;
+esac
+
+if [ -e "$root" ] && ! owned "$root"; then
+    echo "$root exists, but was not created by $0 (it has no $marker file); not using or deleting it" >&2
+    exit 1
+fi
+
+if ! sh "$0" --update "$root"; then
+    if ! owned "$root"; then
+        echo "Updating vcpkg in $root failed" >&2
+        exit 1
+    fi
+    echo "Updating vcpkg in $root failed; deleting it and starting again" >&2
+    rm -rf "$root"
+    sh "$0" --update "$root"
+fi

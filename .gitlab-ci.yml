@@ -409,18 +409,35 @@ macos27:
   script:
     - sh build/gitlab-ci cmake "Ninja Multi-Config" Debug,Release
 
-# Cross-compiled build for iOS with the Xcode generator, as most iOS users
-# build it.  Nothing is run: this checks the configuration, build and
-# install, and builds a downstream project against the installed package
-# (#282).  It needs a runner with Xcode and the iOS platform installed.
-ios-xcode:
+# Cross-compiled builds for iOS, with every codec and GoogleTest from
+# vcpkg (#282).  The runner needs Xcode with the iOS platform and an iOS
+# Simulator runtime.  The jobs keep vcpkg and the libraries up to date in
+# ~/vcpkg-libtiff themselves (see build/ios/vcpkg-update), and take turns
+# to use it.
+#
+# ios-device builds for iOS devices with the Xcode generator, as most iOS
+# users build it, installs, and builds a downstream project against the
+# installed package.  Nothing can be run on the build host.
+# ios-simulator builds for the iOS Simulator and runs the test suite in
+# a simulator device that is kept, and left booted, between jobs: the
+# first boot of a new device takes minutes.
+
+.ios:
   stage: build
   dependencies: []
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
   tags: [xcode27]
+
+ios-device:
+  extends: .ios
   script:
-    - sh build/gitlab-ci cmake-ios Xcode Debug,Release
+    - sh build/gitlab-ci cmake-ios Xcode Debug,Release device
+
+ios-simulator:
+  extends: .ios
+  script:
+    - sh build/gitlab-ci cmake-ios "Ninja Multi-Config" Debug,Release simulator
 
 # Windows jobs
 #
