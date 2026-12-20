@@ -107,6 +107,7 @@ tiff_unit_test(hash_set)
 tiff_unit_test(aux)
 tiff_unit_test(dirread_internals)
 tiff_unit_test(getimage_internals)
+tiff_unit_test(thunder_internals)
 tiff_unit_test(dirread)
 tiff_unit_test(field_roundtrip)
 

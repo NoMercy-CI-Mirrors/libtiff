@@ -197,7 +197,26 @@ TEST_F(Thunder, OverlongRunFailsAsTooMuchData)
     EXPECT_EQ(out[1], 0);
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "ThunderDecode",
-                       {"Too much", "data at scanline"}));
+                       {"Too much", "data at scanline 0", "(64 != 4)"}));
+    TIFFClose(tif);
+}
+
+TEST_F(Thunder, FailedRowIsReportedByItsOwnNumber)
+{
+    /* Three 2-pixel rows in one strip; the data covers rows 0 and 1
+     * only (a run of 2 each), so row 2 fails, and the diagnostic names
+     * row 2, not the first row of the strip (#1237). */
+    MemoryTiff mem;
+    buildThunderFile(mem, {0x02, 0x02}, 2, 3, 3);
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    uint8_t out[3];
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out, 3), -1);
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(isDiag(capture.errors()[0], "ThunderDecode",
+                       {"Not enough", "data at scanline 2", "(0 != 2)"}))
+        << capture.errors()[0];
     TIFFClose(tif);
 }
 
