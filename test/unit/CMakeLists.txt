@@ -240,9 +240,19 @@ if(tiff-tools)
                         UNITY_BUILD OFF)
   # Every tool is built in the same directory.  The tiffcp suite also
   # drives tiffsplit and thumbnail, and the tiffcrop and tiff2pdf suites
-  # also drive tiffcp.
-  target_compile_definitions(unit_tools PRIVATE
-                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcp>")
+  # also drive tiffcp.  Where the tools are application bundles (by
+  # default for iOS and the other Apple embedded platforms), each is in
+  # its own <tool>.app directory, so pass the directory holding the
+  # bundles instead.
+  get_target_property(tiff_tools_bundle tiffcp MACOSX_BUNDLE)
+  if(tiff_tools_bundle)
+    target_compile_definitions(unit_tools PRIVATE
+                               TIFFTEST_TOOLS_DIR="$<TARGET_BUNDLE_DIR:tiffcp>/.."
+                               TIFFTEST_TOOLS_BUNDLE)
+  else()
+    target_compile_definitions(unit_tools PRIVATE
+                               TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcp>")
+  endif()
   # 16-bit lossless JPEG: libjpeg-turbo >= 3.0
   if(HAVE_JPEGTURBO_LOSSLESS_16)
     target_compile_definitions(unit_tools PRIVATE TIFFTEST_HAVE_JPEG16)
