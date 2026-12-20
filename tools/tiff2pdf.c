@@ -163,6 +163,10 @@ typedef struct
 typedef struct
 {
     T2P_BOX tile_box;
+    /* Nonzero for a right-edge or bottom-edge tile whose JPEG data, passed
+       through, codes the whole padded tile width or length. */
+    int tile_padwidth;
+    int tile_padlength;
 } T2P_TILE;
 
 /* This struct defines information about the tiles on a PDF page. */
@@ -343,6 +347,12 @@ static int t2p_process_jpeg_strip(unsigned char *, tsize_t *, unsigned char *,
                                   uint32_t);
 static int t2p_jpeg_subsampling_ok(uint16_t, uint16_t);
 static int t2p_ycbcr_raw_reencodable(T2P *, TIFF *);
+static int t2p_jpeg_frame_size(const unsigned char *, tsize_t, uint32_t *,
+                               uint32_t *, uint64_t *);
+static int t2p_read_jpeg_tile_frame(TIFF *, ttile_t, unsigned char **,
+                                    tmsize_t *, uint32_t *, uint32_t *,
+                                    tmsize_t);
+static void t2p_read_jpeg_padded_tiles(T2P *, TIFF *);
 #endif
 static int t2p_tile_collapse_left(tdata_t, tsize_t, uint32_t, uint32_t,
                                   uint32_t);
@@ -1538,6 +1548,10 @@ static void t2p_read_tiff_init(T2P *t2p, TIFF *input)
                 t2p->t2p_error = T2P_ERR_ERROR;
                 return;
             }
+            _TIFFmemset(t2p->tiff_tiles[i].tiles_tiles, 0,
+                        TIFFSafeMultiply(tmsize_t,
+                                         t2p->tiff_tiles[i].tiles_tilecount,
+                                         sizeof(T2P_TILE)));
         }
     }
 }
@@ -2319,6 +2333,12 @@ static void t2p_read_tiff_data(T2P *t2p, TIFF *input)
     }
 
 #ifdef JPEG_SUPPORT
+    t2p_read_jpeg_padded_tiles(t2p, input);
+    if (t2p->t2p_error != T2P_ERR_OK)
+    {
+        return;
+    }
+
     /* With -j, JPEG data passed through keeps its YCbCr.  Other YCbCr is
      * re-encoded from its samples when they are exactly what DCTDecode
      * shows, partial right-edge tiles cropped by whole subsampling blocks.
@@ -2483,6 +2503,9 @@ static void t2p_set_tiff_datasize(T2P *t2p, uint64_t k)
 }
 
 #ifdef JPEG_SUPPORT
+/* The bytes at the start of a JPEG tile read first to find its frame (SOF);
+ * more are read only if its marker segments run past them. */
+#define T2P_JPEG_HEADER_MAX ((tmsize_t)65536)
 static const unsigned char jpeg_soi_marker[] = {0xff, 0xd8};
 static const unsigned char jpeg_eoi_marker[] = {0xff, 0xd9};
 static const unsigned char jpeg_app14_marker[] = {
@@ -2491,6 +2514,98 @@ static const unsigned char jpeg_app14_marker[] = {
 #endif
 
 #ifdef JPEG_SUPPORT
+/* What t2p_jpeg_find_segment() found. */
+enum t2p_jpeg_found
+{
+    T2P_JPEG_ABSENT,   /* no such segment before the scan, or bad data */
+    T2P_JPEG_FOUND,    /* the whole segment */
+    T2P_JPEG_TRUNCATED /* the data ends before the walk does */
+};
+
+/* A start-of-frame marker: SOF0-SOF15, but not DHT, JPG or DAC. */
+static int t2p_jpeg_is_sof(unsigned char marker)
+{
+    return marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 &&
+           marker != 0xc8 && marker != 0xcc;
+}
+
+/*
+ * Walk the marker segments of the JPEG data before its start of scan,
+ * skipping each by its length word, to the first segment whose marker is
+ * @p marker, or that is a frame header (SOFn) if @p marker is 0.
+ *
+ * Returns T2P_JPEG_FOUND, with the offset of the marker code (the byte
+ * after 0xff) in *at, if the whole segment is in the data;
+ * T2P_JPEG_ABSENT at the start of scan, at the end of image, or at bytes
+ * that are not a marker segment; and T2P_JPEG_TRUNCATED if the data ends
+ * first, with the length of data that would let the walk go on in *needed.
+ */
+static enum t2p_jpeg_found t2p_jpeg_find_segment(const unsigned char *data,
+                                                 tsize_t len,
+                                                 unsigned char marker,
+                                                 tsize_t *at, uint64_t *needed)
+{
+    tsize_t i = 0;
+
+    while (i < len)
+    {
+        tsize_t datalen;
+        unsigned char code;
+        if (data[i] != 0xff)
+        {
+            return T2P_JPEG_ABSENT;
+        }
+        i++;
+        /* fill bytes */
+        while (i < len && data[i] == 0xff)
+        {
+            i++;
+        }
+        if (i >= len)
+        {
+            break;
+        }
+        code = data[i];
+        /* SOS, EOI, or a stuffed zero byte, which is not a marker */
+        if (code == 0xda || code == 0xd9 || code == 0x00)
+        {
+            return T2P_JPEG_ABSENT;
+        }
+        /* SOI, TEM and RST0-RST7 have no length word */
+        if (code == 0xd8 || code == 0x01 || (code >= 0xd0 && code <= 0xd7))
+        {
+            i++;
+            continue;
+        }
+        if ((len - i) <= 2)
+        {
+            /* the marker code and the length word */
+            *needed = (uint64_t)i + 3;
+            return T2P_JPEG_TRUNCATED;
+        }
+        datalen = (data[i + 1] << 8) | data[i + 2];
+        if (datalen < 2)
+        {
+            return T2P_JPEG_ABSENT;
+        }
+        if (datalen >= (len - i))
+        {
+            /* the segment, and the marker after it */
+            *needed = (uint64_t)i + (uint64_t)datalen + 3;
+            return T2P_JPEG_TRUNCATED;
+        }
+        if (marker == 0 ? t2p_jpeg_is_sof(code) : code == marker)
+        {
+            *at = i;
+            return T2P_JPEG_FOUND;
+        }
+        i += datalen + 1;
+    }
+    /* at least one more byte */
+    *needed = (uint64_t)len + 1;
+    return T2P_JPEG_TRUNCATED;
+}
+
 /**
         This function returns nonzero if the JPEG data contains the given
    marker before the start-of-scan marker.
@@ -2498,52 +2613,160 @@ static const unsigned char jpeg_app14_marker[] = {
 static int t2p_jpeg_data_has_marker(const unsigned char *data, tsize_t len,
                                     unsigned char marker)
 {
+    tsize_t at = 0;
+    uint64_t needed = 0;
+
+    return t2p_jpeg_find_segment(data, len, marker, &at, &needed) ==
+           T2P_JPEG_FOUND;
+}
+
+/*
+ * The size of the frame of the JPEG data, from its SOF marker segment
+ * before the start of scan.  Returns 1 if it is found, 0 if there is none,
+ * and -1 if the data ends first, with the length of data that would show
+ * more of it in *needed.
+ */
+static int t2p_jpeg_frame_size(const unsigned char *data, tsize_t len,
+                               uint32_t *width, uint32_t *length,
+                               uint64_t *needed)
+{
     tsize_t i = 0;
 
-    while (i < len)
+    switch (t2p_jpeg_find_segment(data, len, 0, &i, needed))
     {
-        tsize_t datalen;
-        if (data[i] != 0xff)
-        {
+        case T2P_JPEG_FOUND:
+            break;
+        case T2P_JPEG_TRUNCATED:
+            return (-1);
+        case T2P_JPEG_ABSENT:
+        default:
             return (0);
-        }
-        i++;
-        while (i < len && data[i] == 0xff)
-        {
-            i++;
-        }
-        if (i >= len)
-        {
-            return (0);
-        }
-        if (data[i] == marker)
-        {
-            return (1);
-        }
-        if (data[i] == 0xda) /* SOS - start of scan */
-        {
-            return (0);
-        }
-        /* SOI is the only pre-SOS marker without a length word */
-        if (data[i] == 0xd8)
-        {
-            datalen = 0;
-        }
-        else
-        {
-            if ((len - i) <= 2)
-            {
-                return (0);
-            }
-            datalen = (data[i + 1] << 8) | data[i + 2];
-            if (datalen < 2 || datalen >= (len - i))
-            {
-                return (0);
-            }
-        }
-        i += datalen + 1;
     }
-    return (0);
+    /* the length word, the precision, the height and the width */
+    if (((data[i + 1] << 8) | data[i + 2]) < 7)
+    {
+        return (0);
+    }
+    *length = ((uint32_t)data[i + 4] << 8) | data[i + 5];
+    *width = ((uint32_t)data[i + 6] << 8) | data[i + 7];
+    return (1);
+}
+
+/*
+ * The size of the frame of the JPEG data of tile @p tile, read into
+ * *buffer, of *buffersize bytes, which grows as needed.  The start of the
+ * tile is read first, and more of it only while its marker segments run
+ * past what was read, doubling each time, up to the whole tile.  Returns 1
+ * if the frame is found, 0 if not, and -1, with an error, if reading more
+ * would allocate more than @p limit bytes (unless it is 0, for no limit).
+ */
+static int t2p_read_jpeg_tile_frame(TIFF *input, ttile_t tile,
+                                    unsigned char **buffer,
+                                    tmsize_t *buffersize, uint32_t *width,
+                                    uint32_t *length, tmsize_t limit)
+{
+    const uint64_t bytecount = TIFFGetStrileByteCount(input, tile);
+    uint64_t want = (uint64_t)T2P_JPEG_HEADER_MAX;
+
+    for (;;)
+    {
+        uint64_t needed = 0;
+        tmsize_t rawsize = 0;
+        int found = 0;
+        if (want > bytecount)
+        {
+            want = bytecount;
+        }
+        if (want == 0 || want > (uint64_t)TIFF_TMSIZE_T_MAX)
+        {
+            return (0);
+        }
+        /* The tile is then larger than the limit too, which tiff2pdf would
+         * refuse when it wrote the tile. */
+        if (limit > 0 && want > (uint64_t)limit)
+        {
+            TIFFError(TIFF2PDF_MODULE,
+                      "Allocation of %" PRIu64 " bytes is forbidden. Limit is "
+                      "%" PRIu64 ". Use -m option to change limit",
+                      want, (uint64_t)limit);
+            return (-1);
+        }
+        if ((tmsize_t)want > *buffersize)
+        {
+            unsigned char *grown =
+                (unsigned char *)_TIFFrealloc(*buffer, (tmsize_t)want);
+            if (grown == NULL)
+            {
+                return (0);
+            }
+            *buffer = grown;
+            *buffersize = (tmsize_t)want;
+        }
+        rawsize = TIFFReadRawTile(input, tile, *buffer, (tmsize_t)want);
+        if (rawsize <= 0)
+        {
+            return (0);
+        }
+        found = t2p_jpeg_frame_size(*buffer, rawsize, width, length, &needed);
+        if (found >= 0 || (uint64_t)rawsize < want ||
+            (uint64_t)rawsize >= bytecount)
+        {
+            return (found > 0);
+        }
+        /* rawsize is at most TIFF_TMSIZE_T_MAX, so this cannot wrap */
+        want = needed > 2 * (uint64_t)rawsize ? needed : 2 * (uint64_t)rawsize;
+    }
+}
+
+/*
+ * The JPEG data of a tile is passed through whole.  TIFF Technical Note #2
+ * codes an edge tile at the full tile size, padded past the image, so the
+ * image of a right-edge or bottom-edge tile whose frame is that padded size
+ * is declared at that size, and clipped to the part inside the image
+ * (#1197).  Mark those tiles.  A tile whose frame cannot be read, or has
+ * another size, is declared at the size of that part, as before.
+ */
+static void t2p_read_jpeg_padded_tiles(T2P *t2p, TIFF *input)
+{
+    T2P_TILES *tiles = &(t2p->tiff_tiles[t2p->pdf_page]);
+    unsigned char *buffer = NULL;
+    tmsize_t buffersize = 0;
+    ttile_t i = 0;
+
+    /* t2p_read_tiff_init() cleared the marks */
+    if (t2p->pdf_transcode != T2P_TRANSCODE_RAW ||
+        t2p->pdf_compression != T2P_COMPRESS_JPEG)
+    {
+        return;
+    }
+    for (i = 0; i < tiles->tiles_tilecount; i++)
+    {
+        const int right = t2p_tile_is_right_edge(*tiles, i);
+        const int bottom = t2p_tile_is_bottom_edge(*tiles, i);
+        uint32_t width = 0;
+        uint32_t length = 0;
+        int found = 0;
+        if (!right && !bottom)
+        {
+            continue;
+        }
+        found = t2p_read_jpeg_tile_frame(input, i, &buffer, &buffersize, &width,
+                                         &length, t2p->tiff_maxdatasize);
+        if (found < 0)
+        {
+            t2p->t2p_error = T2P_ERR_ERROR;
+            break;
+        }
+        if (found == 0)
+        {
+            continue;
+        }
+        tiles->tiles_tiles[i].tile_padwidth =
+            right && width == tiles->tiles_tilewidth;
+        tiles->tiles_tiles[i].tile_padlength =
+            bottom && length == tiles->tiles_tilelength;
+    }
+    _TIFFfree(buffer);
 }
 #endif
 
@@ -3826,6 +4049,20 @@ static tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
                 /* saved end of JpegTables */
                 buffer[xint - 2] = table_end[0];
                 buffer[xint - 1] = table_end[1];
+            }
+            else
+            {
+                /* Without JPEGTables, the tile holds its own tables
+                 * (JPEGTABLESMODE 0), and is a whole JPEG stream. */
+                bufferoffset = TIFFReadRawTile(input, tile, (tdata_t)buffer,
+                                               t2p->tiff_datasize);
+                if (bufferoffset < 0)
+                {
+                    TIFFError(TIFF2PDF_MODULE, "TIFFReadRawTile() failed");
+                    _TIFFfree(buffer);
+                    t2p->t2p_error = T2P_ERR_ERROR;
+                    return (0);
+                }
             }
             add_t2pWriteFile_check(output, buffer, bufferoffset, mod, tsdummy);
             _TIFFfree(buffer);
@@ -5876,17 +6113,48 @@ static tsize_t t2p_write_pdf_page_content_stream(T2P *t2p, TIFF *output)
 
     if (t2p->tiff_tiles[t2p->pdf_page].tiles_tilecount > 0)
     {
-        for (i = 0; i < t2p->tiff_tiles[t2p->pdf_page].tiles_tilecount; i++)
+        const T2P_TILES *tiles = &(t2p->tiff_tiles[t2p->pdf_page]);
+        for (i = 0; i < tiles->tiles_tilecount; i++)
         {
-            box = t2p->tiff_tiles[t2p->pdf_page].tiles_tiles[i].tile_box;
-            buflen = snprintf(
-                buffer, sizeof(buffer),
-                "q %s %.4f %.4f %.4f %.4f %.4f %.4f cm /Im%" PRIu16 "_%" PRIu32
-                " Do Q\n",
-                t2p->tiff_transferfunctioncount ? "/GS1 gs " : "",
-                (double)box.mat[0], (double)box.mat[1], (double)box.mat[3],
-                (double)box.mat[4], (double)box.mat[6], (double)box.mat[7],
-                (uint16_t)(t2p->pdf_page + 1u), i + 1u);
+            const T2P_TILE *tile = &(tiles->tiles_tiles[i]);
+            const int padwidth =
+                tile->tile_padwidth && tiles->tiles_edgetilewidth != 0;
+            const int padlength =
+                tile->tile_padlength && tiles->tiles_edgetilelength != 0;
+            box = tile->tile_box;
+            if (padwidth || padlength)
+            {
+                /* The image is the whole padded tile: scale it so that the
+                 * part inside the image fills the unit square, which the
+                 * box maps onto the page, and clip it to that square. */
+                const double sx = padwidth
+                                      ? (double)tiles->tiles_tilewidth /
+                                            (double)tiles->tiles_edgetilewidth
+                                      : 1.0;
+                const double sy = padlength
+                                      ? (double)tiles->tiles_tilelength /
+                                            (double)tiles->tiles_edgetilelength
+                                      : 1.0;
+                buflen = snprintf(
+                    buffer, sizeof(buffer),
+                    "q %s %.4f %.4f %.4f %.4f %.4f %.4f cm 0 0 1 1 re W n "
+                    "%.6f 0 0 %.6f 0 %.6f cm /Im%" PRIu16 "_%" PRIu32 " Do Q\n",
+                    t2p->tiff_transferfunctioncount ? "/GS1 gs " : "",
+                    (double)box.mat[0], (double)box.mat[1], (double)box.mat[3],
+                    (double)box.mat[4], (double)box.mat[6], (double)box.mat[7],
+                    sx, sy, 1.0 - sy, (uint16_t)(t2p->pdf_page + 1u), i + 1u);
+            }
+            else
+            {
+                buflen = snprintf(
+                    buffer, sizeof(buffer),
+                    "q %s %.4f %.4f %.4f %.4f %.4f %.4f cm /Im%" PRIu16
+                    "_%" PRIu32 " Do Q\n",
+                    t2p->tiff_transferfunctioncount ? "/GS1 gs " : "",
+                    (double)box.mat[0], (double)box.mat[1], (double)box.mat[3],
+                    (double)box.mat[4], (double)box.mat[6], (double)box.mat[7],
+                    (uint16_t)(t2p->pdf_page + 1u), i + 1u);
+            }
             check_snprintf_ret(t2p, buflen, buffer);
             written += t2p_write_pdf_stream(buffer, buflen, output);
         }
@@ -5943,8 +6211,11 @@ static tsize_t t2p_write_pdf_xobject_stream_dict(ttile_t tile, T2P *t2p,
     }
     else
     {
+        /* a padded tile passed through is declared whole, and clipped by
+         * the page content stream */
         if (t2p_tile_is_right_edge(t2p->tiff_tiles[t2p->pdf_page], tile - 1) !=
-            0)
+                0 &&
+            !t2p->tiff_tiles[t2p->pdf_page].tiles_tiles[tile - 1].tile_padwidth)
         {
             buflen =
                 snprintf(buffer, sizeof(buffer), "%" PRIu32,
@@ -5966,7 +6237,10 @@ static tsize_t t2p_write_pdf_xobject_stream_dict(ttile_t tile, T2P *t2p,
     else
     {
         if (t2p_tile_is_bottom_edge(t2p->tiff_tiles[t2p->pdf_page], tile - 1) !=
-            0)
+                0 &&
+            !t2p->tiff_tiles[t2p->pdf_page]
+                 .tiles_tiles[tile - 1]
+                 .tile_padlength)
         {
             buflen =
                 snprintf(buffer, sizeof(buffer), "%" PRIu32,
@@ -6420,8 +6694,8 @@ static tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t tile, T2P *t2p,
 #endif
     const char mod[] = "t2p_write_pdf_xobject_stream_filter()";
 
-#ifndef CCITT_SUPPORT
-    (void)tile; /* only needed for the CCITT Group 4 parameters */
+#if !defined(CCITT_SUPPORT) && !defined(JPEG_SUPPORT)
+    (void)tile; /* only needed for the CCITT Group 4 and JPEG parameters */
 #endif
     if (t2p->pdf_compression == T2P_COMPRESS_NONE)
     {
@@ -6510,7 +6784,24 @@ static tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t tile, T2P *t2p,
         case T2P_COMPRESS_JPEG:
             add_t2pWriteFile_check(output, "/DCTDecode ", 11, mod, written);
 
-            if (t2p->tiff_photometric != PHOTOMETRIC_YCBCR)
+            /* The JPEG data of RGB tiles passed through codes the RGB
+             * samples, not YCbCr (#1241).  That of RGB strips does too, but
+             * they carry an APP14 marker that says so, which overrides the
+             * dictionary.  The JPEG data of images in the CMYK colour space,
+             * passed through or encoded with -j, codes their four samples,
+             * not YCCK, and libtiff writes no APP14 marker for it; YCCK data
+             * from other writers carries one, which overrides the
+             * dictionary (#1252). */
+            if ((tile != 0 && t2p->pdf_transcode == T2P_TRANSCODE_RAW &&
+                 t2p->tiff_photometric == PHOTOMETRIC_RGB) ||
+                (t2p->pdf_colorspace & T2P_CS_CMYK) != 0)
+            {
+                add_t2pWriteFile_check(output, "/DecodeParms ", 13, mod,
+                                       written);
+                add_t2pWriteFile_check(output, "<< /ColorTransform 0 >>\n", 24,
+                                       mod, written);
+            }
+            else if (t2p->tiff_photometric != PHOTOMETRIC_YCBCR)
             {
                 add_t2pWriteFile_check(output, "/DecodeParms ", 13, mod,
                                        written);
