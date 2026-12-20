@@ -1005,6 +1005,14 @@ Bug fixes:
   JPEGTables tag.  Every image of such a file was written as an empty
   stream, and tiff2pdf reported no error (:issue:`1242`)
 
+* tiff2pdf: show the JPEG data of CMYK images, passed through to the PDF or
+  encoded with ``-j``, in their colours.  libtiff codes the CMYK samples
+  themselves, with no Adobe APP14 marker, but their images told viewers to
+  convert them from YCCK (``/ColorTransform 1``), and Poppler showed them
+  in the wrong colours.  The same was so of RGB images with four samples,
+  which tiff2pdf takes as inverse CMYK, encoded with ``-j``
+  (:issue:`1252`)
+
 * tiff2pdf: show the JPEG tiles of an image with PhotometricInterpretation
   RGB, which are passed through to the PDF, in their colours.  Their JPEG
   data codes the RGB samples themselves, but their images told viewers to

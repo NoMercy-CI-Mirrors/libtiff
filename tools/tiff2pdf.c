@@ -6787,9 +6787,14 @@ static tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t tile, T2P *t2p,
             /* The JPEG data of RGB tiles passed through codes the RGB
              * samples, not YCbCr (#1241).  That of RGB strips does too, but
              * they carry an APP14 marker that says so, which overrides the
-             * dictionary. */
-            if (tile != 0 && t2p->pdf_transcode == T2P_TRANSCODE_RAW &&
-                t2p->tiff_photometric == PHOTOMETRIC_RGB)
+             * dictionary.  The JPEG data of images in the CMYK colour space,
+             * passed through or encoded with -j, codes their four samples,
+             * not YCCK, and libtiff writes no APP14 marker for it; YCCK data
+             * from other writers carries one, which overrides the
+             * dictionary (#1252). */
+            if ((tile != 0 && t2p->pdf_transcode == T2P_TRANSCODE_RAW &&
+                 t2p->tiff_photometric == PHOTOMETRIC_RGB) ||
+                (t2p->pdf_colorspace & T2P_CS_CMYK) != 0)
             {
                 add_t2pWriteFile_check(output, "/DecodeParms ", 13, mod,
                                        written);
