@@ -416,8 +416,12 @@ Consult the TIFF specification for information on the meaning of each tag.
   8-bit contiguous image is stored as the LERC validity mask only when the
   other samples of every fully transparent pixel are 0, so that nothing is
   lost.  NaN, negative and infinite values are rejected.
-  :c:macro:`TIFFTAG_LERC_VERSION` selects the Lerc2 codec version written:
-  ``LERC_VERSION_2_4`` (4).  :c:macro:`TIFFTAG_LERC_ADD_COMPRESSION` selects
+  :c:macro:`TIFFTAG_LERC_VERSION` selects the Lerc2 codec version written,
+  from 2 to 6 (Lerc2 v2.2 to v2.6) where the liblerc in use can write it, and
+  ``LERC_VERSION_2_4`` (4) by default.  Versions 2 and 3 store one value per
+  pixel, so a strip or tile that needs several is refused.  Version 2.6
+  compresses lossless floating-point data, but does not keep the sign of a
+  negative zero.  :c:macro:`TIFFTAG_LERC_ADD_COMPRESSION` selects
   the compression applied to the LERC blob: ``LERC_ADD_COMPRESSION_NONE``
   (the default), ``LERC_ADD_COMPRESSION_DEFLATE`` or
   ``LERC_ADD_COMPRESSION_ZSTD``.

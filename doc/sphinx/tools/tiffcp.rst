@@ -141,9 +141,20 @@ Options
     lossless),
   * ``s`` and the additional compression applied after LERC: ``s0`` for
     none (the default), ``s1`` for Deflate, or ``s2`` for Zstandard (if
-    libtiff was built with Zstandard support), and
+    libtiff was built with Zstandard support),
   * ``p`` and the level of that additional compression, as for Deflate
-    and Zstandard above.
+    and Zstandard above, and
+  * ``v`` and the Lerc2 version to write, from ``v2`` to ``v6`` (the
+    default is ``v4``).  ``v6`` compresses lossless floating-point data,
+    which earlier versions store at about its raw size, but needs
+    liblerc 4.0 or later to write and to read.  ``v2`` and ``v3`` store
+    one value per pixel in each LERC blob, so a strip or tile that needs
+    several is refused.  Of contiguous images with several samples per
+    pixel, they can write two unsigned 8-bit samples whose second is
+    unassociated alpha, such as grey or palette and alpha (without
+    liblerc 3.0, only where the alpha is 0 or 255 and the first sample is
+    0 under alpha 0), and, with liblerc 3.0 or later, strips or tiles of
+    floating-point data with NaN in some samples of a pixel.
 
   LERC-specific options are specified by appending a ``:``-separated list
   to the ``lerc`` option; e.g. :command:`-c lerc:0.5:s2:p22` for a maximum

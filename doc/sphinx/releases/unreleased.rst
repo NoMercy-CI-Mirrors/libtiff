@@ -171,6 +171,12 @@ New/improved functionalities:
   that a mismatched blob is reported as such rather than as an allocation
   failure (:issue:`1221`)
 
+* tif_lerc: accept TIFFTAG_LERC_VERSION values 2 to 6, for Lerc2 v2.2 to v2.6,
+  where the liblerc in use can write them, and add LERC_VERSION_2_5 and
+  LERC_VERSION_2_6 to tiff.h. Version 2.6, written by liblerc 4.0 and later,
+  compresses lossless floating-point data, but does not keep the sign of a
+  negative zero; 2.4 stays the default (:issue:`1223`)
+
 API/ABI breaks:
 
 * None
@@ -935,6 +941,10 @@ New/improved functionality:
 * tiffinfo: add the -A option, which limits the memory libtiff allocates for
   each file, as the cumulated allocation limit of TIFFOpenOptions does
   (:issue:`1137`)
+
+* :program:`tiffcp`: add the ``v`` sub-option of :command:`-c lerc`, to select
+  the Lerc2 version written, for example :command:`-c lerc:v6` for version
+  2.6, which compresses lossless floating-point data (:issue:`1223`)
 
 Bug fixes:
 

@@ -3555,3 +3555,117 @@ TEST_F(Lerc, ZeroUnderTransparentAlphaStillUsesTheMask)
         EXPECT_TRUE(capture.errors().empty());
     }
 }
+
+/*
+ * #1223: only Lerc2 version 2.4 could be written, and up to 2.5 lossless
+ * float LERC is slightly larger than the raw data.  liblerc 4.0 and later
+ * write 2.6, which compresses it.  Versions 2 to 6 are accepted when the
+ * liblerc in use can write them; 4 stays the default.
+ */
+TEST_F(Lerc, VersionSixCompressesLosslessFloat)
+{
+    constexpr uint32_t kDim = 256;
+    std::vector<float> in(static_cast<size_t>(kDim) * kDim);
+    for (uint32_t y = 0; y < kDim; y++)
+    {
+        for (uint32_t x = 0; x < kDim; x++)
+        {
+            in[static_cast<size_t>(y) * kDim + x] = static_cast<float>(
+                100.0 * std::sin(x / 20.0) * std::cos(y / 30.0) + 0.001 * x);
+        }
+    }
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, kDim, kDim, kDim, 32, SAMPLEFORMAT_IEEEFP);
+    for (const int bad : {1, 7})
+    {
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_VERSION, bad), 0);
+        ASSERT_FALSE(capture.errors().empty());
+        EXPECT_TRUE(isDiag(capture.errors().back(), "LERCVSetField",
+                           {"Invalid value for LercVersion"}));
+    }
+    if (TIFFSetField(w, TIFFTAG_LERC_VERSION, LERC_VERSION_2_6) != 1)
+    {
+        const bool unsupported =
+            isDiag(capture.errors().back(), "LERCVSetField",
+                   {"not supported by this liblerc"});
+        TIFFClose(w);
+        ASSERT_TRUE(unsupported);
+        GTEST_SKIP() << "liblerc cannot write Lerc2 v2.6";
+    }
+    std::vector<float> src = in;
+    const tmsize_t n =
+        static_cast<tmsize_t>(in.size()) * static_cast<tmsize_t>(sizeof(float));
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, src.data(), n), n);
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    uint32_t count = 0;
+    uint32_t *params = nullptr;
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_LERC_PARAMETERS, &count, &params), 1);
+    ASSERT_EQ(count, 2u);
+    EXPECT_EQ(params[0], static_cast<uint32_t>(LERC_VERSION_2_6));
+    EXPECT_LT(TIFFRawStripSize(r, 0), n * 7 / 10);
+    std::vector<float> out(in.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), n), n);
+    TIFFClose(r);
+    EXPECT_EQ(std::memcmp(out.data(), in.data(), static_cast<size_t>(n)), 0);
+    EXPECT_TRUE(capture.warnings().empty());
+}
+
+/*
+ * Lerc2 v2.2 and v2.3 cannot store more than one value per pixel, so
+ * with versions 2 and 3 a contiguous image of several samples is refused
+ * when encoding is set up, naming the version.  It used to fail in
+ * lerc_encode(), for some striles only, depending on their data.  One
+ * sample per pixel, or separate planes, can be written.
+ */
+TEST_F(Lerc, OldVersionsRejectSeveralSamplesPerPixel)
+{
+    for (const int version : {2, 3})
+    {
+        SCOPED_TRACE(version);
+        {
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *w = mem.open("w", capture.options());
+            ASSERT_NE(w, nullptr);
+            setFields(w, 4, 4, 4, 8, SAMPLEFORMAT_UINT, 3);
+            if (TIFFSetField(w, TIFFTAG_LERC_VERSION, version) != 1)
+            {
+                TIFFClose(w);
+                GTEST_SKIP() << "liblerc cannot write this version";
+            }
+            std::vector<uint8_t> px = makePixels<uint8_t>(48);
+            EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, px.data(), 48),
+                      static_cast<tmsize_t>(-1));
+            ASSERT_FALSE(capture.errors().empty());
+            EXPECT_TRUE(isDiag(
+                capture.errors()[0], "LERCSetupEncode",
+                {"version " + std::to_string(version), "one value per pixel"}));
+            TIFFClose(w);
+        }
+        for (const uint16_t planar :
+             {PLANARCONFIG_CONTIG, PLANARCONFIG_SEPARATE})
+        {
+            const uint16_t spp = planar == PLANARCONFIG_CONTIG ? 1 : 3;
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *w = mem.open("w", capture.options());
+            ASSERT_NE(w, nullptr);
+            setFields(w, 4, 4, 4, 8, SAMPLEFORMAT_UINT, spp, planar);
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_VERSION, version), 1);
+            std::vector<uint8_t> px = makePixels<uint8_t>(16);
+            for (uint16_t s = 0; s < spp; s++)
+            {
+                EXPECT_EQ(TIFFWriteEncodedStrip(w, s, px.data(), 16), 16);
+            }
+            TIFFClose(w);
+            EXPECT_TRUE(capture.errors().empty());
+        }
+    }
+}

@@ -1698,10 +1698,26 @@ typedef enum
 #define PERSAMPLE_MULTI 1
 /** @brief Pseudo-tag: ZSTD compression level. */
 #define TIFFTAG_ZSTD_LEVEL 65564
-/** @brief Pseudo-tag: LERC version. */
+/**
+ * @brief Pseudo-tag: Lerc2 codec version to write (int).
+ *
+ * 2 to 6, for Lerc2 v2.2 to v2.6, where the liblerc in use can write it;
+ * LERC_VERSION_2_4 by default. Versions 2 and 3 store one value per pixel,
+ * so a strip or tile that needs several is refused. Version 2.6 does not
+ * keep the sign of a negative zero. See @ref lerc.
+ */
 #define TIFFTAG_LERC_VERSION 65565
-/** @brief Select the LERC 2.4-compatible bitstream format. */
+/** @brief Select the LERC 2.4-compatible bitstream format (the default). */
 #define LERC_VERSION_2_4 4
+/** @brief Select the Lerc2 v2.5 bitstream format (liblerc 2.1 or later). */
+#define LERC_VERSION_2_5 5
+/**
+ * @brief Select the Lerc2 v2.6 bitstream format (liblerc 4.0 or later).
+ *
+ * Compresses lossless floating-point data, which earlier versions store
+ * at about its raw size. Reading it needs liblerc 4.0 or later.
+ */
+#define LERC_VERSION_2_6 6
 /** @brief Pseudo-tag: LERC additional compression. */
 #define TIFFTAG_LERC_ADD_COMPRESSION 65566
 /** @brief No additional compression around the LERC bitstream. */

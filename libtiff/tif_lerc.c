@@ -382,7 +382,7 @@ static int LERCAlphaMaskCandidate(TIFF *tif)
  */
 static int LERCIsKnownVersion(int version)
 {
-    return version >= 2 && version <= 6;
+    return version >= 2 && version <= LERC_VERSION_2_6;
 }
 
 /**
@@ -1609,15 +1609,14 @@ static int LERCSeek(TIFF *tif, uint32_t nrows)
     return 1;
 }
 
-#ifndef LERC_READ_ONLY
-
 /**
  * @brief Report whether the liblerc in use can write a Lerc2 codec version.
  * @ingroup libtiff_private_lerc
  *
  * Encodes one 8-bit pixel with that version into a local buffer: liblerc
  * refuses a version it does not know. liblerc allocates while encoding, so
- * this is called only when writing. No I/O, diagnostics or state changes.
+ * this is called only when writing or selecting a version. No I/O, diagnostics
+ * or state changes.
  *
  * @param[in] version Lerc2 codec version.
  * @return One when liblerc can write the version, zero otherwise.
@@ -1634,6 +1633,8 @@ static int LERCCanWriteVersion(int version)
 #endif
                                  NULL, 0.0, blob, sizeof(blob), &written) == 0;
 }
+
+#ifndef LERC_READ_ONLY
 
 /**
  * @brief Report whether every blob of the image has several values per pixel.
@@ -2695,9 +2696,16 @@ static int LERCVSetField(TIFF *tif, uint32_t tag, va_list ap)
         {
             int params[2] = {0, 0};
             int version = va_arg(ap, int);
-            if (version != LERC_VERSION_2_4)
+            if (!LERCIsKnownVersion(version))
             {
                 TIFFErrorExtR(tif, module, "Invalid value for LercVersion: %d",
+                              version);
+                return 0;
+            }
+            if (!LERCCanWriteVersion(version))
+            {
+                TIFFErrorExtR(tif, module,
+                              "LercVersion %d is not supported by this liblerc",
                               version);
                 return 0;
             }
