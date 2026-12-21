@@ -70,11 +70,12 @@ encoder writes raw J2K. The decoder also accepts JP2 files, which some writers
 stored in strips and tiles. OpenJPEG does not convert colour, so a JP2 colour
 specification must match the TIFF photometric: sRGB for contiguous RGB, sYCC for
 YCbCr, and greyscale for MinIsBlack or one plane of a separate-plane image.
-Other colour spaces, ICC profiles and greyscale for MinIsWhite are refused.
-Scanlines can be read in any order on a read-only handle; on a handle opened for
-writing they must be read in order, as with the other compressed codecs.
-OpenJPEG manages its internal allocations independently of libtiff's allocation
-limits.
+Other colour spaces, ICC profiles and greyscale for MinIsWhite are refused. So
+is a JP2 file with a palette, which would replace the samples that the TIFF tags
+describe. Scanlines can be read in any order on a read-only handle; on a handle
+opened for writing they must be read in order, as with the other compressed
+codecs. OpenJPEG manages its internal allocations independently of libtiff's
+allocation limits.
 
 YCbCr under 34712 needs three unsigned contiguous 8- or 16-bit samples and
 YCbCrSubSampling factors of 1, 2 or 4. The codestream holds luma at full

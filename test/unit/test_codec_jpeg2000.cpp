@@ -3679,4 +3679,130 @@ TEST_F(Jpeg2000, PackedTwelveBitYCbCrIsUnscaled)
     }
 }
 
+/* greyJp2's JP2 header box, which its codestream box follows. */
+constexpr std::ptrdiff_t greyJp2Header = 32;
+constexpr std::ptrdiff_t greyJp2Codestream = 77;
+
+/* greyJp2 with boxes inserted at an offset, and the JP2 header box
+ * lengthened to hold them if `inside`. */
+std::vector<uint8_t> greyJp2With(const std::vector<uint8_t> &boxes,
+                                 std::ptrdiff_t at, bool inside)
+{
+    std::vector<uint8_t> jp2(greyJp2.size() + boxes.size());
+    auto next = std::copy(greyJp2.begin(), greyJp2.begin() + at, jp2.begin());
+    next = std::copy(boxes.begin(), boxes.end(), next);
+    std::copy(greyJp2.begin() + at, greyJp2.end(), next);
+    if (inside)
+    {
+        putBigEndian32(
+            jp2, greyJp2Header,
+            static_cast<uint32_t>(greyJp2Codestream - greyJp2Header +
+                                  static_cast<std::ptrdiff_t>(boxes.size())));
+    }
+    return jp2;
+}
+
+/* Read a 16 x 4 greyscale JP2 file as a strip. */
+void readGreyJp2(std::vector<uint8_t> jp2, ErrorCapture &diag,
+                 std::vector<uint8_t> &out, tmsize_t &result)
+{
+    MemoryTiff mem;
+    TiffPtr tif(mem.open("wl"), TIFFClose);
+    ASSERT_NO_FATAL_FAILURE(
+        setFields(tif.get(), 16, 4, 1, 8, SAMPLEFORMAT_UINT));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 4), 1);
+    const auto size = static_cast<tmsize_t>(jp2.size());
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, jp2.data(), size), size);
+    tif.reset();
+    tif.reset(mem.open("r", diag.options()));
+    ASSERT_NE(tif, nullptr);
+    out.assign(16 * 4, 0);
+    result = TIFFReadEncodedStrip(tif.get(), 0, out.data(), -1);
+}
+
+/* A JP2 palette would replace the samples that the TIFF tags describe, and
+ * expand one component into as many as 255 channels inside OpenJPEG. A
+ * file with one is refused before decoding, wherever the palette box is,
+ * and whether or not OpenJPEG would use it. */
+TEST_F(Jpeg2000, Jp2PaletteIsRefused)
+{
+    /* Two 8-bit entries for one channel, and that channel's mapping. */
+    const std::vector<uint8_t> palette = {0,   0, 0, 14, 'p', 'c',  'l',
+                                          'r', 0, 2, 1,  7,   0x10, 0xE0};
+    const std::vector<uint8_t> mapped = {
+        0,    0, 0, 14, 'p', 'c', 'l', 'r', 0,   2, 1, 7, 0x10,
+        0xE0, 0, 0, 0,  12,  'c', 'm', 'a', 'p', 0, 0, 1, 0};
+    /* The header box with a 64-bit length, holding both boxes: the length
+     * goes between the box type and the first box in it. */
+    const std::vector<uint8_t> inside =
+        greyJp2With(mapped, greyJp2Codestream, true);
+    std::vector<uint8_t> extended(inside.size() + 8);
+    std::copy(inside.begin() + greyJp2Header + 8, inside.end(),
+              std::copy(inside.begin(), inside.begin() + greyJp2Header + 8,
+                        extended.begin()) +
+                  8);
+    putBigEndian32(extended, greyJp2Header, 1);
+    putBigEndian32(extended, greyJp2Header + 12,
+                   getBigEndian32(inside, greyJp2Header) + 8);
+
+    /* A box of the codestream's type inside the header box is not the
+     * codestream: OpenJPEG skips it and reads the boxes after it. */
+    std::vector<uint8_t> hidden(8 + mapped.size());
+    const std::vector<uint8_t> decoy = {0, 0, 0, 8, 'j', 'p', '2', 'c'};
+    std::copy(mapped.begin(), mapped.end(),
+              std::copy(decoy.begin(), decoy.end(), hidden.begin()));
+
+    for (const auto &[name, jp2] :
+         {std::make_pair("in the header box", inside),
+          std::make_pair("in the header box after a codestream box",
+                         greyJp2With(hidden, greyJp2Codestream, true)),
+          std::make_pair("in a header box with a 64-bit length", extended),
+          std::make_pair("after the header box",
+                         greyJp2With(mapped, greyJp2Codestream, false)),
+          std::make_pair("before the header box",
+                         greyJp2With(palette, greyJp2Header, false)),
+          std::make_pair("without a mapping",
+                         greyJp2With(palette, greyJp2Codestream, true))})
+    {
+        SCOPED_TRACE(name);
+        ErrorCapture diag;
+        std::vector<uint8_t> out;
+        tmsize_t result = 0;
+        ASSERT_NO_FATAL_FAILURE(readGreyJp2(jp2, diag, out, result));
+        EXPECT_EQ(result, -1);
+        EXPECT_TRUE(
+            diag.errorsContain("JP2 files with a palette are not supported"));
+    }
+}
+
+/* Other boxes in the same places are no reason to refuse the file. */
+TEST_F(Jpeg2000, OtherJp2BoxesAreIgnored)
+{
+    const std::vector<uint8_t> other = {0,   0,   0,   12,  'f', 'r',
+                                        'e', 'e', 'p', 'c', 'l', 'r'};
+    const std::vector<uint8_t> decoy = {0, 0, 0, 8, 'j', 'p', '2', 'c'};
+    ErrorCapture diag;
+    std::vector<uint8_t> expected;
+    tmsize_t result = 0;
+    ASSERT_NO_FATAL_FAILURE(
+        readGreyJp2({greyJp2.begin(), greyJp2.end()}, diag, expected, result));
+    ASSERT_EQ(result, 16 * 4);
+    for (const auto &[name, jp2] :
+         {std::make_pair("in the header box",
+                         greyJp2With(other, greyJp2Codestream, true)),
+          std::make_pair("a codestream box in the header box",
+                         greyJp2With(decoy, greyJp2Codestream, true)),
+          std::make_pair("after the header box",
+                         greyJp2With(other, greyJp2Codestream, false)),
+          std::make_pair("before the header box",
+                         greyJp2With(other, greyJp2Header, false))})
+    {
+        SCOPED_TRACE(name);
+        std::vector<uint8_t> out;
+        ASSERT_NO_FATAL_FAILURE(readGreyJp2(jp2, diag, out, result));
+        EXPECT_EQ(result, 16 * 4);
+        EXPECT_EQ(out, expected);
+    }
+}
+
 } // namespace
