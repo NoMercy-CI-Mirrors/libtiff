@@ -522,6 +522,11 @@ static int JPEG2000CheckColour(TIFF *tif, const opj_image_t *image,
  *  origin, so that each chroma sample covers the luma samples of one TIFF
  *  data unit.
  *
+ *  Each component's precision may be lower than BitsPerSample, such as
+ *  12-bit data in 16-bit samples; its values are stored unscaled. Its
+ *  signedness must match SampleFormat. Conversion of Aperio YCbCr to RGB
+ *  needs the three components to have the same precision.
+ *
  *  @param[in] tif TIFF handle.
  *  @param[in] image JPEG 2000 image.
  *  @param[in] layout Expected dimensions, sample count and subsampling.
@@ -547,7 +552,9 @@ static int JPEG2000CheckImage(TIFF *tif, const opj_image_t *image,
                 comp->dy != (chroma ? layout->sub_y : 1U) ||
                 comp->w != (chroma ? layout->chroma_width : layout->width) ||
                 comp->h != (chroma ? layout->chroma_height : layout->height) ||
-                comp->prec != td->td_bitspersample ||
+                comp->prec < 1 || comp->prec > td->td_bitspersample ||
+                (layout->mode == JPEG2000_YCBCR_TO_RGB &&
+                 comp->prec != image->comps[0].prec) ||
                 comp->sgnd !=
                     (OPJ_UINT32)(td->td_sampleformat == SAMPLEFORMAT_INT) ||
                 (decoded && comp->data == NULL))
@@ -744,8 +751,9 @@ static int64_t JPEG2000FloorDiv65536(int64_t value)
  *
  *  Pixel (x, y) takes chroma sample (x / sub_x, y / sub_y), so chroma is
  *  replicated, as OpenSlide and libvips do. The conversion is full-range
- *  BT.601 as in JFIF, with offset = 2^(p - 1) for p bits per sample,
- *  Cb' = Cb - offset and Cr' = Cr - offset:
+ *  BT.601 as in JFIF, with offset = 2^(p - 1) for p bits of codestream
+ *  precision, which all three components share and which may be lower than
+ *  BitsPerSample, Cb' = Cb - offset and Cr' = Cr - offset:
  *
  *  - R = Y + 1.402 Cr'
  *  - G = Y - 0.344136 Cb' - 0.714136 Cr'
@@ -764,8 +772,9 @@ static void JPEG2000StoreYCbCrAsRgb(const opj_image_t *image,
                                     const JPEG2000Layout *layout, uint8_t *out)
 {
     const tmsize_t bytes = layout->bytes_per_sample;
-    const int64_t offset = (int64_t)1 << (bytes * 8 - 1);
-    const int64_t max = ((int64_t)1 << (bytes * 8)) - 1;
+    const OPJ_UINT32 prec = image->comps[0].prec;
+    const int64_t offset = (int64_t)1 << (prec - 1);
+    const int64_t max = ((int64_t)1 << prec) - 1;
     const OPJ_INT32 *luma = image->comps[0].data;
     const OPJ_INT32 *cb = image->comps[1].data;
     const OPJ_INT32 *cr = image->comps[2].data;
