@@ -1121,6 +1121,15 @@ static int PixarLogGuessDataFmt(TIFFDirectory *td)
     return guess;
 }
 
+#ifndef multiply_ms_defined
+
+/** @brief prevents duplicated definition in CMake unity builds */
+#define multiply_ms_defined
+
+/* to make -Wunused-macros happy... */
+#ifdef multiply_ms_defined
+#endif
+
 /**
  * @brief Multiply positive buffer extents with signed-size checking.
  * @ingroup libtiff_private_pixarlog
@@ -1141,6 +1150,8 @@ static tmsize_t multiply_ms(TIFF *tif, const char *module, tmsize_t m1,
 {
     return _TIFFMultiplySSize(tif, m1, m2, module);
 }
+
+#endif /* multiply_ms_defined */
 
 /**
  * @brief Add positive buffer extents with signed overflow rejection.
