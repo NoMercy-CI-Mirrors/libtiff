@@ -221,6 +221,7 @@ static int TIFFWriteOvrRow(TIFFOvrCache *psCache)
     int bRet = TRUE, iTileX, iTileY = psCache->nBlockOffset;
     unsigned char *pabyData;
     toff_t nBaseDirOffset;
+    tdir_t nDirIndex;
     uint32_t RowsInStrip;
 
     /* The write path (TIFFWriteEncodedStrip/Tile) already byte-swaps the
@@ -241,6 +242,7 @@ static int TIFFWriteOvrRow(TIFFOvrCache *psCache)
         TIFFSetSubDirectory(psCache->hTIFF, nBaseDirOffset);
         return FALSE;
     }
+    nDirIndex = TIFFCurrentDirectory(psCache->hTIFF);
 
     /* -------------------------------------------------------------------- */
     /*      Write blocks to TIFF file.                                      */
@@ -374,6 +376,25 @@ static int TIFFWriteOvrRow(TIFFOvrCache *psCache)
 restore:
     if (!TIFFFlush(psCache->hTIFF))
     {
+        bRet = FALSE;
+    }
+    /* Flushing rewrites the overview directory, and moves it to the end of
+     * the file when it no longer fits where it was: JPEG adds JPEGTables
+     * and longer byte counts as the blocks are written.  Reopening it next
+     * time at the old offset rewrote that stale copy, which the directory
+     * chain no longer reaches, and failed with "IFD loop detected" with the
+     * file left unreadable (#1200).  The flush leaves no directory current,
+     * so find its new offset by its number in the chain. */
+    if (nDirIndex != TIFF_NON_EXISTENT_DIR_NUMBER &&
+        TIFFSetDirectory(psCache->hTIFF, nDirIndex))
+    {
+        psCache->nDirOffset = TIFFCurrentDirOffset(psCache->hTIFF);
+    }
+    else
+    {
+        /* Keeping the old offset would rewrite the stale copy next time. */
+        TIFFErrorExt(TIFFClientdata(psCache->hTIFF), "TIFFWriteOvrRow",
+                     "Can't find the overview directory after writing it.");
         bRet = FALSE;
     }
     if (!TIFFSetSubDirectory(psCache->hTIFF, nBaseDirOffset))

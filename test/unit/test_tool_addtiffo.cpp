@@ -769,14 +769,18 @@ TEST(AddtiffoOverviews, ItulabOverviewKeepsSubsampling)
     }
 }
 
-/* Write a 32x32 three-sample 8-bit JPEG image of photometric photo in one
- * 32x32 tile, with YCbCrSubSampling h,v if h is not zero.  The image is
- * four 16x16 cells of one colour each, so that the overviews' chroma is not
- * blurred across cells by subsampling.  YCbCr is written from RGB. */
+/* Write a size x size three-sample 8-bit JPEG image of photometric photo in
+ * tiles of tileSize (one tile if 0), with YCbCrSubSampling h,v if h is not
+ * zero.  The image is made of 16x16 cells of one colour each, so that the
+ * overviews' chroma is not blurred across cells by subsampling.  YCbCr is
+ * written from RGB. */
 bool writeJpegTiled(const std::string &path, uint16_t photo, uint16_t h,
-                    uint16_t v)
+                    uint16_t v, uint32_t size = 32, uint32_t tileSize = 0)
 {
-    const uint32_t size = 32;
+    if (tileSize == 0)
+    {
+        tileSize = size;
+    }
     TIFF *tif = TIFFOpen(path.c_str(), "w");
     if (tif == nullptr)
     {
@@ -797,21 +801,31 @@ bool writeJpegTiled(const std::string &path, uint16_t photo, uint16_t h,
     {
         TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, h, v);
     }
-    TIFFSetField(tif, TIFFTAG_TILEWIDTH, size);
-    TIFFSetField(tif, TIFFTAG_TILELENGTH, size);
-    std::vector<unsigned char> tile(static_cast<size_t>(size) * size * 3);
-    for (uint32_t y = 0; y < size; y++)
+    TIFFSetField(tif, TIFFTAG_TILEWIDTH, tileSize);
+    TIFFSetField(tif, TIFFTAG_TILELENGTH, tileSize);
+    std::vector<unsigned char> tile(static_cast<size_t>(tileSize) * tileSize *
+                                    3);
+    bool ok = true;
+    for (uint32_t ty = 0; ok && ty < size; ty += tileSize)
     {
-        for (uint32_t x = 0; x < size; x++)
+        for (uint32_t tx = 0; ok && tx < size; tx += tileSize)
         {
-            unsigned char *p = &tile[(static_cast<size_t>(y) * size + x) * 3];
-            const uint32_t cell = (y / 16) * 2 + x / 16;
-            p[0] = static_cast<unsigned char>(80 + cell * 30);
-            p[1] = static_cast<unsigned char>(150 - cell * 20);
-            p[2] = static_cast<unsigned char>(110 + (cell % 2) * 40);
+            for (uint32_t y = 0; y < tileSize; y++)
+            {
+                for (uint32_t x = 0; x < tileSize; x++)
+                {
+                    unsigned char *p =
+                        &tile[(static_cast<size_t>(y) * tileSize + x) * 3];
+                    const uint32_t cell =
+                        ((ty + y) / 16) * (size / 16) + (tx + x) / 16;
+                    p[0] = static_cast<unsigned char>(80 + (cell % 4) * 30);
+                    p[1] = static_cast<unsigned char>(150 - (cell % 4) * 20);
+                    p[2] = static_cast<unsigned char>(110 + (cell % 2) * 40);
+                }
+            }
+            ok = TIFFWriteTile(tif, tile.data(), tx, ty, 0, 0) >= 0;
         }
     }
-    const bool ok = TIFFWriteTile(tif, tile.data(), 0, 0, 0, 0) >= 0;
     TIFFClose(tif);
     return ok;
 }
@@ -918,12 +932,13 @@ int firstTileLumaSampling(TIFF *tif)
  * maxMean.  The bound is loose for subsampled images: an overview smaller
  * than its tile is encoded with the rest of the tile blank, and chroma
  * blocks that span the blank area ring. */
-void expectJpegOverviews(uint16_t photo, uint16_t h, uint16_t v, int maxMean)
+void expectJpegOverviews(uint16_t photo, uint16_t h, uint16_t v, int maxMean,
+                         uint32_t size = 32, uint32_t tileSize = 0)
 {
     const std::string path = "tool_addtiffo_jpeg_" + std::to_string(photo) +
                              "_" + std::to_string(h) + "_" + std::to_string(v) +
-                             ".tif";
-    ASSERT_TRUE(writeJpegTiled(path, photo, h, v));
+                             "_" + std::to_string(size) + ".tif";
+    ASSERT_TRUE(writeJpegTiled(path, photo, h, v, size, tileSize));
 
     ToolResult result = runTool("addtiffo", {path, "2", "4"});
     EXPECT_EQ(result.exitCode, 0) << "stderr:\n" << result.errors;
@@ -1061,6 +1076,26 @@ TEST(AddtiffoOverviews, TiledJpegRgbOverviews)
         GTEST_SKIP() << "8-bit JPEG support is not configured";
     }
     expectJpegOverviews(PHOTOMETRIC_RGB, 0, 0, 4);
+}
+
+/* A 64x64 image in 16x16 tiles has a 32x32 overview of two rows of 16x16
+ * tiles.  Each row written rewrites the overview directory, which grows for
+ * JPEG and moves: the next row reopened the stale copy, addtiffo failed with
+ * "IFD loop detected", and the file was left unreadable (#1200). */
+TEST(AddtiffoOverviews, TiledJpegOverviewsWithSeveralTileRows)
+{
+    if (!canWriteJpeg8())
+    {
+        GTEST_SKIP() << "8-bit JPEG support is not configured";
+    }
+    {
+        SCOPED_TRACE("RGB");
+        expectJpegOverviews(PHOTOMETRIC_RGB, 0, 0, 4, 64, 16);
+    }
+    {
+        SCOPED_TRACE("YCbCr 2,2");
+        expectJpegOverviews(PHOTOMETRIC_YCBCR, 2, 2, 24, 64, 16);
+    }
 }
 
 TEST(AddtiffoOverviews, DefaultFactors)
