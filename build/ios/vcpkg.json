@@ -1,0 +1,14 @@
+{
+  "$comment": "Libraries for the libtiff iOS CI builds; see build/ios/vcpkg-update.  zlib comes from the iOS SDK, which has liblzma but not its header.",
+  "dependencies": [
+    "gtest",
+    "jbigkit",
+    "lerc",
+    "libdeflate",
+    "libjpeg-turbo",
+    "liblzma",
+    "libwebp",
+    "openjpeg",
+    "zstd"
+  ]
+}

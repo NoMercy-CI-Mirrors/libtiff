@@ -245,6 +245,192 @@ cmake_build()
     # Stay in cmake-build for coverity_build()
 }
 
+# List each Mach-O file installed under $1 with its architectures and
+# platform, and fail unless there is at least one and every one is an
+# arm64 binary for platform $2 (IOS or IOSSIMULATOR, as vtool names them).
+ios_check_binaries()
+{
+    count=0
+    for f in $(find "$1" -type f); do
+        if ! file "$f" | grep -q "Mach-O"; then
+            continue
+        fi
+        archs=$(lipo -archs "$f")
+        platform=$(xcrun vtool -show-build "$f" | awk '$1 == "platform" { print $2 }')
+        echo "${f#$1/}: $archs $platform"
+        if [ "$archs" != "arm64" ] || [ "$platform" != "$2" ]; then
+            echo "$f is not an arm64 $2 binary" >&2
+            exit 1
+        fi
+        count=$((count + 1))
+    done
+    if [ "$count" -eq 0 ]; then
+        echo "No binaries were installed in $1" >&2
+        exit 1
+    fi
+    echo "$count arm64 $2 binaries installed"
+}
+
+# Boot the simulator device used to run the tests, and print its UDID.
+# The device is kept between jobs and left booted: the first boot of a
+# new device runs the iOS data migration, which can take several minutes.
+# It is named libtiff-ci-<runtime> and uses the newest installed iOS
+# runtime, with the first iPhone device type the runtime supports.  It is
+# created if it does not exist, and created again if it fails to boot.
+# Devices of this script for other runtimes are deleted.  The caller
+# holds the lock that keeps other jobs from using the device at once.
+ios_simulator_device()
+{
+    xcrun simctl list --json runtimes available > ios-simulator-runtimes.json
+    xcrun simctl list --json devices > ios-simulator-devices.json
+    python3 - ios-simulator-runtimes.json ios-simulator-devices.json > ios-simulator-device <<'PYTHON'
+import json, sys
+runtimes = [r for r in json.load(open(sys.argv[1]))["runtimes"]
+            if r["platform"] == "iOS" and r["isAvailable"]]
+if not runtimes:
+    sys.exit("No iOS Simulator runtime is installed")
+runtime = max(runtimes,
+              key=lambda r: [int(p) for p in r["version"].split(".")])
+phones = [d for d in runtime["supportedDeviceTypes"]
+          if d["productFamily"] == "iPhone"]
+if not phones:
+    sys.exit("No iPhone device type for " + runtime["name"])
+name = "libtiff-ci-" + runtime["identifier"].rsplit(".", 1)[-1]
+udid = "-"
+stale = []
+for devices in json.load(open(sys.argv[2]))["devices"].values():
+    for d in devices:
+        if not d["name"].startswith("libtiff-ci-"):
+            continue
+        if d["name"] == name and d["isAvailable"] and udid == "-":
+            udid = d["udid"]
+        else:
+            stale.append(d["udid"])
+print(phones[0]["identifier"], runtime["identifier"], name, udid,
+      *stale)
+PYTHON
+    read devicetype runtime name udid stale < ios-simulator-device
+    for old in $stale; do
+        echo "Deleting simulator device $old" >&2
+        xcrun simctl delete "$old" >&2 || true
+    done
+    for attempt in 1 2; do
+        if [ "$udid" = "-" ]; then
+            echo "Creating simulator device $name" >&2
+            udid=$(xcrun simctl create "$name" "$devicetype" "$runtime")
+        fi
+        echo "Booting simulator device $name ($udid)" >&2
+        if xcrun simctl bootstatus "$udid" -b > ios-simulator-boot.log 2>&1; then
+            echo "$udid"
+            return 0
+        fi
+        cat ios-simulator-boot.log >&2
+        echo "Simulator device $name failed to boot; deleting it" >&2
+        xcrun simctl delete "$udid" >&2 || true
+        udid=-
+    done
+    exit 1
+}
+
+# Test cmake cross-compiled build for iOS, with the codecs and GoogleTest
+# from vcpkg.  $1: vcpkg root; $2: generator; $3: comma-separated build
+# types (several need a multi-config generator, such as Xcode); $4: device
+# or simulator.  The vcpkg root is created or updated with
+# build/ios/vcpkg-update; the caller holds the lock for it.
+#
+# device: build the library, tools and tests for iOS devices, install,
+# check that every installed binary is an arm64 iOS binary, and build a
+# downstream project against the installed package.  Nothing can be run.
+#
+# simulator: build for the iOS Simulator, and run the test suite in a
+# simulator device kept for these jobs, as well as installing and
+# checking the binaries.  The test programs are run with
+# "xcrun simctl spawn" as the CMake cross-compiling emulator.  The Xcode
+# generator leaves Xcode's ${EFFECTIVE_PLATFORM_NAME} in the test program
+# paths, so use Ninja Multi-Config.
+cmake_ios_build()
+{
+    PATH="$(pwd)/tools/bin:$(pwd)/tools/CMake.app/Contents/bin:$PATH"
+    # The iOS SDK and the Xcode generator need a full Xcode installation,
+    # not only the Command Line Tools.  Use the newest installed Xcode if
+    # the selected developer directory is not one.
+    if [ -z "${DEVELOPER_DIR:-}" ] && ! xcodebuild -version >/dev/null 2>&1; then
+        for xcode in $(ls -d /Applications/Xcode*.app 2>/dev/null | sort -r); do
+            DEVELOPER_DIR="$xcode/Contents/Developer"
+            export DEVELOPER_DIR
+            break
+        done
+    fi
+    xcode-select -p
+    if ! xcodebuild -version || ! xcrun --sdk iphoneos --show-sdk-path; then
+        echo "The iOS build needs Xcode with the iOS SDK installed" >&2
+        exit 1
+    fi
+    vcpkg_root=$1
+    generator=$2
+    configs=$(echo "$3" | tr ',' ' ')
+    target=${4:-device}
+    case "$target" in
+        device)
+            triplet=arm64-ios
+            sysroot=iphoneos
+            platform=IOS
+            ;;
+        simulator)
+            triplet=arm64-ios-simulator
+            sysroot=iphonesimulator
+            platform=IOSSIMULATOR
+            ;;
+        *)
+            echo "Unknown iOS target \"$target\" (device or simulator)" >&2
+            exit 1
+            ;;
+    esac
+    sh build/ios/vcpkg-update "$vcpkg_root"
+    case "$generator" in
+        Xcode|*"Multi-Config")
+            config_opts="-DCMAKE_CONFIGURATION_TYPES=$(echo $configs | tr ' ' ';')"
+            ;;
+        *)
+            if [ "$(echo $configs | wc -w)" -gt 1 ]; then
+                echo "Several build types ($3) need a multi-config generator, not \"$generator\"" >&2
+                exit 1
+            fi
+            config_opts="-DCMAKE_BUILD_TYPE=$configs"
+            ;;
+    esac
+    ios_opts="-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$sysroot -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"
+    vcpkg_opts="-DCMAKE_TOOLCHAIN_FILE=$vcpkg_root/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=$triplet -DVCPKG_INSTALLED_DIR=$vcpkg_root/installed-$triplet -DVCPKG_MANIFEST_MODE=OFF"
+    # The tools are built as iOS application bundles, which Xcode would
+    # otherwise need to sign.
+    if [ "$generator" = "Xcode" ]; then
+        native_opts="-- CODE_SIGNING_ALLOWED=NO"
+    else
+        native_opts=""
+    fi
+    if [ "$target" = "simulator" ]; then
+        udid=$(ios_simulator_device)
+        emulator_opts="-DCMAKE_CROSSCOMPILING_EMULATOR=xcrun;simctl;spawn;$udid"
+    else
+        emulator_opts=""
+    fi
+    opts="-Dfatal-warnings=ON -Dextra-warnings=ON -Dcxx-compat-warnings=ON -Dhardening=ON -Dhardening-auto-var-init=pattern -Dunit-tests=ON"
+    cmake -G "$generator" "${config_opts}" -DCMAKE_INSTALL_PREFIX="$top_srcdir/cmake-install" ${ios_opts} ${vcpkg_opts} ${emulator_opts:+"$emulator_opts"} ${opts} -S . -B cmake-build
+    for config in $configs; do
+        cmake --build cmake-build --config "$config" ${native_opts}
+        if [ "$target" = "simulator" ]; then
+            (cd cmake-build && ctest --output-on-failure -j "$(ncpus)" -C "$config")
+        fi
+        cmake --install cmake-build --config "$config"
+        ios_check_binaries "$top_srcdir/cmake-install" "$platform"
+        # The downstream project is configured once the package is installed
+        if [ ! -d cmake-test-build ]; then
+            cmake -G "$generator" "${config_opts}" "-DTiff_DIR=$top_srcdir/cmake-install/lib/cmake/tiff" ${ios_opts} ${vcpkg_opts} -S build/test_cmake -B cmake-test-build
+        fi
+        cmake --build cmake-test-build --config "$config" ${native_opts}
+    done
+}
+
 # Static-analysis with coverity
 coverity_build()
 {
@@ -295,6 +481,18 @@ case $build in
     cmake)
         echo "Testing CMake build"
         cmake_build "$@"
+        ;;
+    cmake-ios)
+        # The iOS builds share a vcpkg checkout in the home directory
+        # (LIBTIFF_IOS_VCPKG_ROOT overrides it), which each job brings up
+        # to date.  Hold a lock while doing so, and while building against
+        # it, so that two jobs do not change it at once.
+        vcpkg_root=${LIBTIFF_IOS_VCPKG_ROOT:-$HOME/vcpkg-libtiff}
+        echo "Testing CMake build for iOS (vcpkg in $vcpkg_root)"
+        lockf -k "$vcpkg_root.lock" sh build/gitlab-ci cmake-ios-locked "$vcpkg_root" "$@"
+        ;;
+    cmake-ios-locked)
+        cmake_ios_build "$@"
         ;;
     coverity)
         echo "Static analysis with Coverity"

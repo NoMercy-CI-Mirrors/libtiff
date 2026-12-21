@@ -120,6 +120,10 @@ Software configuration changes
   defined it whenever static libraries were built, and CMake only for a
   static libtiff)
 
+* cmake: fix configuring for iOS and the other Apple embedded platforms, where
+  CMAKE_MACOSX_BUNDLE is on by default and the tools are built as application
+  bundles, and give the frameworks valid bundle identifiers (:issue:`282`)
+
 Library changes
 ---------------
 

@@ -52,11 +52,17 @@ struct ToolResult
     std::string errors; /* captured standard error */
 };
 
-/* The full path of the tool executable `name`. */
+/* The full path of the tool executable `name`.  With
+ * TIFFTEST_TOOLS_BUNDLE, each tool is an application bundle,
+ * <name>.app/<name>, in TIFFTEST_TOOLS_DIR. */
 inline std::string toolPath(const char *name)
 {
     std::string path = TIFFTEST_TOOLS_DIR;
     path += '/';
+#ifdef TIFFTEST_TOOLS_BUNDLE
+    path += name;
+    path += ".app/";
+#endif
     path += name;
 #ifdef _WIN32
     path += ".exe";

@@ -29,7 +29,10 @@
 # Each case creates stand-in OpenJPEG package configurations under
 # WORK_DIR and configures the test project with pkg-config disabled and
 # only those packages on the search path. OpenJPEG 2.5.0 and earlier
-# install no package version file; later releases do.
+# install no package version file; later releases do. Where a pkg-config
+# program is available (and not on Windows, where FindOpenJPEG does not
+# use pkg-config), further cases enable it with stand-in libopenjp2.pc
+# files.
 
 file(REMOVE_RECURSE "${WORK_DIR}")
 
@@ -149,6 +152,55 @@ check_case(dir-versioned "found versioned254" ""
 # The version of a selected package is still checked.
 check_case(dir-too-old "not-found" "${versioned254_prefix}"
     "-DOpenJPEG_DIR=${stock240_dir}")
+
+# Create a stand-in libopenjp2.pc for OpenJPEG 2.5.4 under PREFIX, with
+# a stand-in library unless NO_LIBRARY is given.
+function(make_pkgconfig prefix)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "NO_LIBRARY" "" "")
+    file(MAKE_DIRECTORY "${prefix}/lib/pkgconfig" "${prefix}/include")
+    file(WRITE "${prefix}/lib/pkgconfig/libopenjp2.pc"
+"prefix=${prefix}
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: openjp2
+Description: Stand-in OpenJPEG for the FindOpenJPEG test
+Version: 2.5.4
+Libs: -L\${libdir} -lopenjp2
+Cflags: -I\${includedir}
+")
+    if(NOT ARG_NO_LIBRARY)
+        file(WRITE "${prefix}/lib/libopenjp2.a" "")
+    endif()
+endfunction()
+
+if(NOT CMAKE_HOST_WIN32)
+    find_program(TIFF_TEST_PKG_CONFIG NAMES pkg-config pkgconf)
+endif()
+if(TIFF_TEST_PKG_CONFIG)
+    make_pkgconfig("${WORK_DIR}/pc-library")
+    make_pkgconfig("${WORK_DIR}/pc-no-library" NO_LIBRARY)
+    # Search only the stand-in .pc file, not the host's.
+    set(saved_libdir "$ENV{PKG_CONFIG_LIBDIR}")
+    set(saved_path "$ENV{PKG_CONFIG_PATH}")
+    set(ENV{PKG_CONFIG_PATH} "")
+    # A usable pkg-config module is preferred to a package configuration.
+    set(ENV{PKG_CONFIG_LIBDIR} "${WORK_DIR}/pc-library/lib/pkgconfig")
+    check_case(pkgconfig "found pkg-config" "${versioned254_prefix}"
+        -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=OFF
+        "-DPKG_CONFIG_EXECUTABLE=${TIFF_TEST_PKG_CONFIG}")
+    # A module whose library cannot be found is not used, as when
+    # cross-compiling against the host's libopenjp2.pc.
+    set(ENV{PKG_CONFIG_LIBDIR} "${WORK_DIR}/pc-no-library/lib/pkgconfig")
+    check_case(pkgconfig-no-library "found versioned254"
+        "${versioned254_prefix}"
+        -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=OFF
+        "-DPKG_CONFIG_EXECUTABLE=${TIFF_TEST_PKG_CONFIG}")
+    set(ENV{PKG_CONFIG_LIBDIR} "${saved_libdir}")
+    set(ENV{PKG_CONFIG_PATH} "${saved_path}")
+else()
+    message(STATUS "pkg-config not found: pkg-config cases skipped")
+endif()
 
 if(failures)
     message(FATAL_ERROR "${failures} FindOpenJPEG case(s) failed")
