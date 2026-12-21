@@ -203,6 +203,9 @@ include(JPEGCodec)
 # Check for JPEG 2000 codec
 include(JPEG2000Codec)
 
+# Check for JPEG-XL codec
+include(JXLCodec)
+
 # Check for JBIG codec
 include(JBIGCodec)
 
@@ -310,7 +313,7 @@ message(STATUS "  LogLuv high dynamic range encoding: ${logluv}")
 # A dependency whose option was disabled is not searched for, so its
 # availability is unknown.
 foreach(_tiff_var IN ITEMS ZLIB_FOUND Deflate_FOUND JPEG_FOUND OpenJPEG_FOUND JBIG_FOUND LERC_FOUND
-                           liblzma_FOUND ZSTD_USABLE WebP_FOUND HAVE_OPENGL)
+                           liblzma_FOUND ZSTD_USABLE WebP_FOUND HAVE_OPENGL JXL_FOUND)
   if(DEFINED ${_tiff_var})
     set(_tiff_avail_${_tiff_var} "${${_tiff_var}}")
   else()
@@ -334,6 +337,7 @@ else()
 endif()
 message(STATUS "  JPEG support:                       Requested:${jpeg} Availability:${_tiff_avail_JPEG_FOUND} Support:${JPEG_SUPPORT}")
 message(STATUS "  JPEG 2000 support:                  Requested:${jpeg2000} Availability:${_tiff_avail_OpenJPEG_FOUND} Support:${JPEG2000_SUPPORT}")
+message(STATUS "  JPEG-XL support:                    Requested:${jxl} Availability:${_tiff_avail_JXL_FOUND} Support:${JXL_SUPPORT}")
 if(JPEG_SUPPORT)
   message(STATUS "  Old JPEG support:                   Requested:${old-jpeg} Availability:${JPEG_SUPPORT} Support:${OJPEG_SUPPORT}")
 else()

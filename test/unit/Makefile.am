@@ -54,7 +54,11 @@ check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_
 	unit_rgba unit_getimage_formats unit_getimage_orientation \
 	unit_getimage_robustness unit_color unit_codec unit_codec_dumpmode \
 	unit_fillorder_mode \
-	unit_codec_fax unit_codec_jpeg unit_codec_jpeg2000 unit_codec_lerc unit_codec_luv \
+	unit_codec_fax \
+	unit_codec_jpeg \
+	unit_codec_jpeg2000 \
+	unit_codec_jxl \
+	unit_codec_lerc unit_codec_luv \
 	unit_codec_lzma unit_codec_lzw unit_codec_next unit_codec_packbits \
 	unit_codec_pixarlog unit_codec_predict unit_codec_thunder \
 	unit_codec_webp unit_codec_zip unit_codec_zstd unit_memory
@@ -256,6 +260,10 @@ unit_codec_jbig_LDADD = libtifftestsupport.la \
 
 unit_codec_jpeg2000_SOURCES = test_codec_jpeg2000.cpp
 unit_codec_jpeg2000_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_codec_jxl_SOURCES = test_codec_jxl.cpp
+unit_codec_jxl_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_codec_jpeg_SOURCES = test_codec_jpeg.cpp

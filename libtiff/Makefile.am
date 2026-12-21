@@ -82,6 +82,7 @@ libtiff_la_SOURCES = \
 	tif_jpeg2000.c \
 	tif_jpeg_12.c \
 	tif_jpeg_16.c \
+	tif_jxl.c \
 	tif_lerc.c \
 	tif_luv.c \
 	tif_lzma.c \

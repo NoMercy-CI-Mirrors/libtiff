@@ -3816,6 +3816,17 @@ extern "C"
     extern int TIFFInitJPEG2000(TIFF *tif, int scheme);
 #endif
 
+#ifdef JXL_SUPPORT
+    /**
+     * @brief Install the JPEGXL strip, tile and scanline codec.
+     * @ingroup libtiff_private_jxl
+     * @param[in,out] tif TIFF handle with default compression callbacks.
+     * @param[in] scheme COMPRESSION_JXL_DNG_1_7, COMPRESSION_JXL.
+     * @return 1 on success or 0 if the codec state could not be allocated.
+     */
+    extern int TIFFInitJXL(TIFF *tif, int scheme);
+#endif
+
 #ifdef WEBP_SUPPORT
     /**
      * @brief Allocate WebP codec state and install buffered frame callbacks.

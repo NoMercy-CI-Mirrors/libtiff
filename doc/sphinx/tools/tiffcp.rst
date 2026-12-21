@@ -62,6 +62,7 @@ Options
   :command:`-c jpeg` for baseline JPEG compression,
   :command:`-c jpeg2000` for JPEG 2000 compression (compression value
   34712), lossless unless a target below is given,
+  :command:`-c jxl` for JPEG-XL compression, lossless unless a distance is given,
   :command:`-c jbig` for ISO JBIG compression,
   :command:`-c g3` for CCITT Group 3 (T.4) compression,
   :command:`-c g4` for CCITT Group 4 (T.6) compression, or
@@ -175,6 +176,15 @@ Options
   jpeg2000:p0` is lossless. At most one of them may be non-zero; with
   neither, the output is lossless. Each ``-c jpeg2000`` option replaces the
   targets of an earlier one, so the last one given decides.
+
+  JPEG-XL compression is lossless by default. The following options are available:
+
+  * ``e`` and a level of effort, from 1 (fastest / lowest compression rate) to
+    9 (slowest / highest compression ratio), defaults to 5; e.g. :command:`-c jxl:e9`, or
+  * ``d`` and a target Buteraugli distance, from 0 (highest quality) to 15 (lowest quality),
+    which sets up the lossy mode; e.g. :command:`-c jxl:d1`
+  * ``a`` and a target Buteraugli distance for the alpha channel, from 0 (highest quality) to 15 (lowest quality),
+    which sets up the lossy mode; e.g. :command:`-c jxl:a1`
 
 .. option:: -f fillorder
 

@@ -1091,6 +1091,46 @@ if test "$HAVE_JPEG2000" = "yes"; then
 fi
 
 dnl ---------------------------------------------------------------------------
+dnl Check for libjxl.
+dnl ---------------------------------------------------------------------------
+
+HAVE_JXL=no
+AC_ARG_ENABLE([jxl],
+    [AS_HELP_STRING([--disable-jxl], [disable JPEG-XL support])])
+
+if test "x$enable_jxl" != "xno"; then
+  PKG_CHECK_MODULES([JXL], [libjxl],
+    [HAVE_JXL=yes], [HAVE_JXL=no])
+fi
+if test "x$enable_jxl" = "xyes" && test "$HAVE_JXL" != "yes"; then
+  AC_MSG_ERROR([JPEG-XL support requested but libjxl was not found; check PKG_CONFIG_PATH or use --disable-jxl])
+fi
+if test "$HAVE_JXL" = "yes"; then
+  AC_DEFINE([JXL_SUPPORT], [1], [Support JPEG-XL compression])
+  CPPFLAGS="$JXL_CFLAGS $CPPFLAGS"
+  LIBS="$JXL_LIBS $LIBS"
+  tiff_libs_private="$JXL_LIBS ${tiff_libs_private}"
+  tiff_requires_private="libjxl ${tiff_requires_private}"
+
+  for func_name in JxlEncoderFrameSettingsSetOption \
+                   JxlEncoderFrameSettingsCreate \
+                   JxlEncoderSetFrameDistance \
+                   JxlEncoderSetFrameLossless \
+                   JxlEncoderSetCodestreamLevel \
+                   JxlEncoderInitExtraChannelInfo \
+                   JxlDecoderSetDecompressBoxes \
+                   JxlEncoderSetExtraChannelDistance; do
+    AC_CHECK_LIB(jxl, $func_name,
+      [AS_VAR_SET([HAVE_${func_name}], [yes])],
+      [AS_VAR_SET([HAVE_${func_name}], [no])],)
+    eval 'have_val=$HAVE_'"${func_name}"
+    if test "$have_val" = "yes"; then
+      CPPFLAGS="-DHAVE_${func_name} $CPPFLAGS"
+    fi
+  done
+fi
+
+dnl ---------------------------------------------------------------------------
 dnl Should 8/12 bit jpeg mode be enabled?
 dnl This should not be used starting with libjpeg-turbo >= 3.0 that has
 dnl built-in support for dual mode.
@@ -1875,6 +1915,7 @@ LOC_MSG([  LZMA2 support:                      ${HAVE_LZMA}])
 LOC_MSG([  ZSTD support:                       ${HAVE_ZSTD}])
 LOC_MSG([  WEBP support:                       ${HAVE_WEBP}])
 LOC_MSG([  JPEG 2000 support:                  ${HAVE_JPEG2000}])
+LOC_MSG([  JPEG-XL support:                    ${HAVE_JXL}])
 LOC_MSG()
 LOC_MSG([  C++ support:                        ${HAVE_CXX}])
 LOC_MSG([  Unit tests (Google Test):           ${TIFF_UNITTESTS}])
