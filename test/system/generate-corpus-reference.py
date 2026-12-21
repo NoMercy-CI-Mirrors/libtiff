@@ -18,7 +18,10 @@ import tifffile
 LIMIT = 16 * 1024 * 1024
 FNV_OFFSET = 0xCBF29CE484222325
 FNV_PRIME = 0x100000001B3
-PIXEL_CODECS = {1, 5, 7, 8, 32773, 32946}
+PIXEL_CODECS = {1, 5, 7, 8, 32773, 32946, 33003, 33005, 34712}
+# Probe tolerances: lossy JPEG, and Aperio YCbCr converted to RGB by libtiff's
+# JFIF formula rather than OpenJPEG's sample code.
+PROBE_TOLERANCE = {7: 3, 33003: 2}
 
 
 def fnv_bytes(data):
@@ -79,7 +82,7 @@ def pixels(page, index, raw):
     if valid_width <= 0 or valid_height <= 0 or shape[2] != width:
         return []
     return sample_points(decoded[0], width, valid_width, valid_height, samples,
-                         3 if compression == 7 else 0)
+                         PROBE_TOLERANCE.get(compression, 0))
 
 
 def sample_points(decoded, stride, width, height, channels, tolerance):

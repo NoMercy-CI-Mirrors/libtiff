@@ -107,9 +107,12 @@ photometric interpretation, compression, plane layout and other TIFF tag
 values. The strile checks include an exact hash of the encoded bytes and
 point samples of decoded pixels. JPEG comparisons allow a difference of
 three values per 8-bit channel. The probes include the centre and a candidate
-with more detail, chosen by compressed size. Proprietary JPEG 2000 codes in
-Aperio images get TIFF metadata and encoded-strile comparisons. Their
-decodable associated images still get pixel comparisons.
+with more detail, chosen by compressed size. JPEG 2000 directories (Aperio
+33003 and 33005, and 34712 in Olympus VSI) get pixel comparisons too. For
+Aperio 33003, libtiff converts YCbCr to RGB with the JFIF formula and
+tifffile with OpenJPEG's sample code, so those comparisons allow a
+difference of two values per channel. The dual-format DICOM members that
+label 33003 as YCbCr get metadata and encoded-strile comparisons only.
 
 The job opens mounted images in place. It extracts only the referenced
 ZIP members into writable scratch space, about 875 MiB in total, and
