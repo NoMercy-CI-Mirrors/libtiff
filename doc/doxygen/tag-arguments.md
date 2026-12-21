@@ -91,8 +91,8 @@ replace the special core conventions above.
 
 | Definition pattern | Setter arguments | Getter arguments |
 | --- | --- | --- |
-| ASCII without passcount | const char* terminated string, copied including its terminator | Borrowed string output slot (const char**) |
-| ASCII with passcount | uint32_t byte count, const char* readable bytes (writecount must be TIFF_VARIABLE2) | Count output then borrowed value output; count width follows readcount |
+| ASCII without passcount | const char* terminated string, copied including its terminator | Borrowed string output slot (void**) |
+| ASCII with passcount | uint32_t byte count if writecount is TIFF_VARIABLE2, else promoted 16-bit count; const char* readable bytes, non-NULL unless the count is zero | Count output, then borrowed value output slot (const void**); count width follows readcount |
 | Non-ASCII with passcount, TIFF_VARIABLE2 | uint32_t element count, pointer to elements | uint32_t* count, borrowed array output slot |
 | Non-ASCII with passcount, TIFF_VARIABLE | Promoted 16-bit count, pointer to elements | uint16_t* count, borrowed array output slot |
 | Fixed count > 1, without passcount | Pointer to exactly that many elements | Borrowed array output slot |
@@ -124,7 +124,21 @@ patterns disagree require care; the legacy registration routine performs only
 limited validation and does not make arbitrary patterns safe.
 
 The fixed ASCII case follows the generic string handling, not the numeric
-fixed-count rule. Fields of file type IFD registered with TIFFMergeFieldInfo(),
+fixed-count rule: the setter copies one terminated string, whatever its
+length, and the getter returns a pointer to the first string. A value read
+from a file is stored in full even if it holds several strings, so writing
+the directory again keeps them all, but the getter gives no length for them.
+A missing final terminator is added, with a warning. In an EXIF, GPS or other
+custom directory, where the reader enforces the count, it replaces the last byte
+of a value holding several strings instead. A single unterminated string is
+returned in full there too, so it is one byte longer than the count. The writer
+does not enforce the count of an ASCII tag: it writes the string as stored, and
+when that is read from a custom directory, a string that is too long is trimmed
+and one that is too short is ignored. An overriding setter keeps
+the complete value by passing the pointer it was given on to its parent; if it
+passes another string, only that string is stored.
+A variable-count ASCII tag without passcount keeps only the first string, with
+a warning. Fields of file type IFD registered with TIFFMergeFieldInfo(),
 and unknown IFD fields auto-registered from a file, have IFD8 set/get types
 and 64-bit storage (TIFFFieldSetGetSize() is 8): a scalar takes a uint64_t
 setter argument and a uint64_t* getter output, and arrays have uint64_t

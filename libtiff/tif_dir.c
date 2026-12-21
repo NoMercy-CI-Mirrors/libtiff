@@ -996,7 +996,9 @@ static int ChangeCompressionScheme(TIFF *tif, uint16_t scheme)
  * selection may clean up and
  * reinitialise codec state; if the new codec's init fails, the previous
  * codec stays in effect. Core setters copy arrays/strings without taking
- * ownership, but ExtraSamples may repair a caller element in place.
+ * ownership, but ExtraSamples may repair a caller element in place. An
+ * uncounted custom ASCII value is one terminated string, unless it is the
+ * value recorded in tif_readascii, which is stored with its full count.
  * Replacement copies the new value before releasing the old one, so input
  * may alias the stored value it replaces. Failure can discard old values or
  * alter codec/related tags; there is no rollback. A changed BitsPerSample
@@ -1845,7 +1847,13 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                            old_custom_count, had_custom_entry);
                         goto end;
                     }
-                    size_t len = strlen(mb) + 1;
+                    /* The directory reader gives the count of a value that
+                     * holds several strings. An overriding setter that
+                     * passes another string stores just that string. */
+                    size_t len =
+                        mb == tif->tif_readascii && tag == tif->tif_readasciitag
+                            ? tif->tif_readasciicount
+                            : strlen(mb) + 1;
                     if (len >= 0x80000000U)
                     {
                         status = 0;
@@ -1863,6 +1871,10 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 tv->value = setByteArray(tif, tv->value, mb, ma, 1);
                 if (!tv->value && ma != 0)
                 {
+                    TIFFErrorExtR(tif, module,
+                                  "%s: Failed to allocate space for the value "
+                                  "of \"%s\"",
+                                  tif->tif_name, fip->field_name);
                     restoreCustomValue(tif, td, iCustom, &old_custom_value,
                                        old_custom_count, had_custom_entry);
                     status = 0;

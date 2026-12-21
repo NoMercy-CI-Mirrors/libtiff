@@ -808,6 +808,19 @@ struct tiff
      * lives.
      */
     const TIFFField *tif_foundfield;
+    /**
+     * @brief Borrowed fixed-count ASCII value holding several strings, or NULL.
+     *
+     * Set by the directory reader only while it passes this pointer to
+     * TIFFSetField(), which takes no count for such a tag. The generic setter
+     * then stores all tif_readasciicount bytes if it is given this same
+     * pointer for tif_readasciitag, and one terminated string otherwise.
+     */
+    const char *tif_readascii;
+    /** @brief Tag that tif_readascii belongs to. */
+    uint32_t tif_readasciitag;
+    /** @brief Number of bytes at tif_readascii, with the last terminator. */
+    uint32_t tif_readasciicount;
     /** @brief Inline table of directory field and print callbacks. */
     TIFFTagMethods tif_tagmethods;
     /**
