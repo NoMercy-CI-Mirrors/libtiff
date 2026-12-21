@@ -36,6 +36,7 @@
 
 #include <gtest/gtest.h>
 
+#include "raw_tiff.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
 
@@ -49,6 +50,7 @@ namespace
 using tifftest::ErrorCapture;
 using tifftest::isDiag;
 using tifftest::MemoryTiff;
+using tifftest::RawTiff;
 
 /* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
 using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
@@ -1015,5 +1017,203 @@ void runGpsIfdScalar(const char *mode)
 TEST(ExifCustomIfd, GpsIfdScalarClassic) { runGpsIfdScalar("w"); }
 
 TEST(ExifCustomIfd, GpsIfdScalarBigTiff) { runGpsIfdScalar("w8"); }
+
+/* ===================================================================
+ * Values with more elements than their definition
+ * =================================================================== */
+
+/* The layout of a file, and whether it is read through a memory map. */
+struct FileLayout
+{
+    RawTiff::Variant variant;
+    RawTiff::ByteOrder order;
+    bool mapped;
+};
+
+std::string layoutName(const FileLayout &l)
+{
+    return std::string(l.variant == RawTiff::Variant::bigtiff ? "BigTiff"
+                                                              : "Classic") +
+           (l.order == RawTiff::ByteOrder::big ? "BigEndian" : "LittleEndian") +
+           (l.mapped ? "Mapped" : "Unmapped");
+}
+
+void PrintTo(const FileLayout &l, std::ostream *os) { *os << layoutName(l); }
+
+/*
+ * The reader trims a value that has more elements than the definition of its
+ * tag.  Whether the entry holds the value or its offset depends on the count
+ * in the file, not on the trimmed one.
+ */
+class TrimmedValue : public ::testing::TestWithParam<FileLayout>
+{
+  protected:
+    TrimmedValue() : raw(GetParam().order, GetParam().variant) {}
+
+    /* Open a file with a custom directory holding just the given entry, and
+     * read that directory. */
+    void read(Kind kind, const RawTiff::Entry &entry)
+    {
+        const std::vector<uint8_t> pixels(kStripBytes, kFill);
+        const uint64_t strip = raw.addData(pixels.data(), pixels.size());
+        RawTiff::IfdOptions unlinked;
+        unlinked.linkFromPrevious = false;
+        offset = raw.addIfd({entry}, unlinked);
+        raw.addIfd({
+            raw.entryLong(TIFFTAG_IMAGEWIDTH, {kWidth}),
+            raw.entryLong(TIFFTAG_IMAGELENGTH, {kLength}),
+            raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+            raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+            raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(strip)}),
+            raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+            raw.entryLong(TIFFTAG_ROWSPERSTRIP, {kLength}),
+            raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {kStripBytes}),
+        });
+        if (badOffset)
+        {
+            corruptOffset();
+        }
+        mem.data() = raw.bytes();
+        mem.enableMap(GetParam().mapped);
+        start = mark(cap);
+        tif = adopt(mem.open(GetParam().mapped ? "rM" : "rm", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(mem.mapCalls() > 0, GetParam().mapped);
+        ASSERT_EQ(readCustom(tif.get(), kind, offset), 1);
+    }
+
+    /* Point the entry past the end of the file. */
+    void corruptOffset()
+    {
+        const bool big = GetParam().variant == RawTiff::Variant::bigtiff;
+        const size_t slot =
+            static_cast<size_t>(offset) + (big ? 8 + 12 : 2 + 8);
+        for (size_t i = 0; i < (big ? 8u : 4u); i++)
+        {
+            raw.bytes().at(slot + i) = 0x7F;
+        }
+    }
+
+    /* The warnings since the file was opened. */
+    std::vector<std::string> newWarnings()
+    {
+        return {cap.warnings().begin() +
+                    static_cast<std::ptrdiff_t>(start.warnings),
+                cap.warnings().end()};
+    }
+
+    void expectOnlyTrimmed()
+    {
+        EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+        const auto warnings = newWarnings();
+        ASSERT_EQ(warnings.size(), 1u) << joined(warnings);
+        EXPECT_TRUE(isDiag(warnings[0], "CheckDirCount", {"tag trimmed"}))
+            << warnings[0];
+    }
+
+    RawTiff raw;
+    bool badOffset = false;
+    uint64_t offset = 0;
+    MemoryTiff mem;
+    ErrorCapture cap;
+    Mark start = {0, 0};
+    TiffPtr tif = adopt(nullptr);
+};
+
+TEST_P(TrimmedValue, Ascii)
+{
+    /* Nine bytes in the file, seven in the definition: the BigTIFF entry
+     * could hold the trimmed value. */
+    read(Kind::Exif,
+         RawTiff::entryRaw(EXIFTAG_OFFSETTIME, TIFF_ASCII, 9,
+                           {'+', '1', '2', ':', '3', '4', '\0', 'a', 'b'}));
+    ASSERT_FALSE(HasFatalFailure());
+    void *got = nullptr;
+    ASSERT_EQ(TIFFGetField(tif.get(), EXIFTAG_OFFSETTIME, &got), 1);
+    EXPECT_STREQ(static_cast<const char *>(got), "+12:34");
+    expectOnlyTrimmed();
+}
+
+TEST_P(TrimmedValue, Short)
+{
+    read(Kind::Exif, raw.entryShort(EXIFTAG_FLASH, {7, 8, 9, 10, 11}));
+    ASSERT_FALSE(HasFatalFailure());
+    uint16_t got = 0;
+    ASSERT_EQ(TIFFGetField(tif.get(), EXIFTAG_FLASH, &got), 1);
+    EXPECT_EQ(got, 7);
+    expectOnlyTrimmed();
+}
+
+TEST_P(TrimmedValue, Rational)
+{
+    /* SubjectDistance has a reader of its own. */
+    for (const uint32_t tag : {EXIFTAG_EXPOSURETIME, EXIFTAG_SUBJECTDISTANCE})
+    {
+        SCOPED_TRACE(tag);
+        raw = RawTiff(GetParam().order, GetParam().variant);
+        RawTiff::Entry entry =
+            raw.entryLong(static_cast<uint16_t>(tag), {1, 8, 1, 2});
+        entry.type = TIFF_RATIONAL;
+        entry.count = 2;
+        read(Kind::Exif, entry);
+        ASSERT_FALSE(HasFatalFailure());
+        float got = 0.0f;
+        ASSERT_EQ(TIFFGetField(tif.get(), tag, &got), 1);
+        EXPECT_EQ(got, 0.125f);
+        expectOnlyTrimmed();
+        tif.reset();
+    }
+}
+
+TEST_P(TrimmedValue, EveryCountAroundTheInlineSize)
+{
+    static const uint8_t kBytes[] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+    for (size_t count = 5; count <= sizeof(kBytes); count++)
+    {
+        SCOPED_TRACE(count);
+        raw = RawTiff(GetParam().order, GetParam().variant);
+        const std::vector<uint8_t> value(kBytes, kBytes + count);
+        read(Kind::Gps,
+             RawTiff::entryRaw(GPSTAG_VERSIONID, TIFF_BYTE, count, value));
+        ASSERT_FALSE(HasFatalFailure());
+        const uint8_t *got = nullptr;
+        ASSERT_EQ(TIFFGetField(tif.get(), GPSTAG_VERSIONID, &got), 1);
+        ASSERT_NE(got, nullptr);
+        EXPECT_EQ(std::vector<uint8_t>(got, got + 4),
+                  (std::vector<uint8_t>{2, 3, 4, 5}));
+        expectOnlyTrimmed();
+        tif.reset();
+    }
+}
+
+TEST_P(TrimmedValue, UnreadableValueIsIgnored)
+{
+    badOffset = true;
+    read(Kind::Exif, raw.entryShort(EXIFTAG_FLASH, {7, 8, 9, 10, 11}));
+    ASSERT_FALSE(HasFatalFailure());
+    uint16_t got = 0;
+    EXPECT_EQ(TIFFGetField(tif.get(), EXIFTAG_FLASH, &got), 0);
+    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+    ASSERT_EQ(cap.warnings().size(), 2u) << joined(cap.warnings());
+    EXPECT_TRUE(isDiag(cap.warnings()[1], "CheckDirCount",
+                       {"IO error", "Flash", "tag ignored"}))
+        << cap.warnings()[1];
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ReadCustomDirectory, TrimmedValue,
+    ::testing::Values(
+        FileLayout{RawTiff::Variant::classic, RawTiff::ByteOrder::little,
+                   false},
+        FileLayout{RawTiff::Variant::classic, RawTiff::ByteOrder::little, true},
+        FileLayout{RawTiff::Variant::classic, RawTiff::ByteOrder::big, false},
+        FileLayout{RawTiff::Variant::classic, RawTiff::ByteOrder::big, true},
+        FileLayout{RawTiff::Variant::bigtiff, RawTiff::ByteOrder::little,
+                   false},
+        FileLayout{RawTiff::Variant::bigtiff, RawTiff::ByteOrder::little, true},
+        FileLayout{RawTiff::Variant::bigtiff, RawTiff::ByteOrder::big, false},
+        FileLayout{RawTiff::Variant::bigtiff, RawTiff::ByteOrder::big, true}),
+    [](const ::testing::TestParamInfo<FileLayout> &info)
+    { return layoutName(info.param); });
 
 } // namespace

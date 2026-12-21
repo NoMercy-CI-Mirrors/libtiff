@@ -8725,13 +8725,18 @@ int _TIFFRemoveEntryFromDirectoryListByOffset(TIFF *tif, uint64_t diroff)
  *
  * A short entry warns and fails without trimming. An excessive count warns,
  * is reduced in the parsed entry, and succeeds. Exact counts succeed
- * silently. Does not fetch data, allocate, or transfer ownership.
+ * silently. The readers decide from the count whether the entry holds the
+ * value or its offset. If only the trimmed value fits in the entry, its raw
+ * bytes are therefore read from the file and replace the offset; a failure
+ * to read them warns and fails. Does not allocate or transfer ownership.
  *
  * @param[in,out] tif Non-NULL live handle with matching schema/state;
  * serialise access externally.
- * @param[in,out] dir Non-NULL parsed entry whose count may be reduced.
+ * @param[in,out] dir Non-NULL parsed entry whose count may be reduced, and
+ * whose offset may be replaced by the value.
  * @param[in] count Expected element count.
- * @return One for exact/trimmed counts, zero for insufficient count.
+ * @return One for exact/trimmed counts, zero for insufficient count or
+ * unreadable value.
  */
 static int CheckDirCount(TIFF *tif, TIFFDirEntry *dir, uint32_t count)
 {
@@ -8756,6 +8761,46 @@ static int CheckDirCount(TIFF *tif, TIFFDirEntry *dir, uint32_t count)
                         tif->tif_name,
                         fip ? fip->field_name : "unknown tagname",
                         dir->tdir_count, count);
+        const uint64_t slotsize = (tif->tif_flags & TIFF_BIGTIFF) ? 8U : 4U;
+        const uint64_t width =
+            (uint64_t)TIFFDataWidth((TIFFDataType)dir->tdir_type);
+        if (count > 0 && width > 0 && dir->tdir_count > slotsize / width &&
+            count <= slotsize / width)
+        {
+            /* The entry holds the offset of the value, but would be taken to
+             * hold the trimmed value itself. Make it do so. */
+            enum TIFFReadDirEntryErr err;
+            UInt64Aligned_t value;
+            uint64_t offset;
+            if (tif->tif_flags & TIFF_BIGTIFF)
+            {
+                offset = dir->tdir_offset.toff_long8;
+                if (tif->tif_flags & TIFF_SWAB)
+                {
+                    TIFFSwabLong8(&offset);
+                }
+            }
+            else
+            {
+                uint32_t offset32 = dir->tdir_offset.toff_long;
+                if (tif->tif_flags & TIFF_SWAB)
+                {
+                    TIFFSwabLong(&offset32);
+                }
+                offset = offset32;
+            }
+            value.l = 0;
+            err = TIFFReadDirEntryData(tif, offset, (tmsize_t)(count * width),
+                                       value.c);
+            if (err != TIFFReadDirEntryErrOk)
+            {
+                TIFFReadDirEntryOutputErr(
+                    tif, err, module, fip ? fip->field_name : "unknown tagname",
+                    TRUE);
+                return (0);
+            }
+            dir->tdir_offset.toff_long8 = value.l;
+        }
         dir->tdir_count = count;
         return (1);
     }
