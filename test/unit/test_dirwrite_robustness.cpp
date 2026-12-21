@@ -767,12 +767,12 @@ TEST_P(FaultSweep, EveryFaultIndexSurfacesAnErrorWithoutCrashing)
         if (std::string(c.mode) == "wl")
         {
             EXPECT_EQ(cleanWrites, 9u);
-            EXPECT_EQ(cleanSeeks, 10u);
+            EXPECT_EQ(cleanSeeks, 11u);
         }
         else
         {
             EXPECT_EQ(cleanWrites, 8u);
-            EXPECT_EQ(cleanSeeks, 9u);
+            EXPECT_EQ(cleanSeeks, 10u);
         }
     }
 
@@ -951,10 +951,10 @@ TEST(RewriteFault, FaultedRelocationDestroysThePreviouslyValidFile)
     const std::vector<uint8_t> original = base.data();
 
     /*
-     * The relocation path (TIFFRewriteDirectory) takes four writes:
-     * zeroing the header's first-IFD pointer, the out-of-line tag data,
-     * the IFD entry block at the end of the file, and the relink of the
-     * header pointer.
+     * The relocation path (TIFFRewriteDirectory) takes four writes, in
+     * this order: zeroing the header's first-IFD pointer, the out-of-line
+     * tag data, the IFD entry block at the end of the file, and the relink
+     * of the header pointer.
      */
     uint64_t cleanWrites = 0;
     EXPECT_EQ(faultedRewrite(original, true, 1000, &cleanWrites),
@@ -976,6 +976,597 @@ TEST(RewriteFault, FaultedRelocationDestroysThePreviouslyValidFile)
         EXPECT_EQ(faultedRewrite(original, true, i), FileState::unreadable);
     }
 }
+
+/* ===================================================================
+ * Going on after a failed TIFFWriteDirectory() (#1258)
+ *
+ * When a write or seek fails while a directory is written, the
+ * application can write the same directory again, or abandon it with
+ * TIFFCreateDirectory() and write another.  Either way, no link to the
+ * directory that failed may remain, in the file or in the handle.
+ * =================================================================== */
+
+/* The descriptions do not fit in an IFD entry, not even in BigTIFF, so
+ * that a directory takes three writes: tag data, entries and link. */
+const Page kGoodPages[] = {{"first good page", 0x11},
+                           {"second good page", 0x22}};
+const Page kFaultedPage = {"page whose directory fails", 0x33};
+const Page kNextPage = {"page after the failure", 0x44};
+
+/* Set the tags and write the data of a page, but not its directory. */
+void writePageData(TIFF *tif, const Page &p)
+{
+    ASSERT_NO_FATAL_FAILURE(setImage(tif, p.desc, 2, 2));
+    ASSERT_NO_FATAL_FAILURE(writeFill(tif, 0, p.fill, 2));
+}
+
+void writePage(TIFF *tif, const Page &p)
+{
+    ASSERT_NO_FATAL_FAILURE(writePageData(tif, p));
+    ASSERT_EQ(TIFFWriteDirectory(tif), 1) << p.desc;
+}
+
+/* Check that the main IFD chain holds exactly these pages. */
+void expectPages(MemoryTiff &mt, const std::vector<Page> &pages)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr) << joined(cap.errors());
+    EXPECT_EQ(TIFFNumberOfDirectories(tif.get()), pages.size());
+    for (size_t i = 0; i < pages.size(); i++)
+    {
+        SCOPED_TRACE("directory " + std::to_string(i));
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), static_cast<tdir_t>(i)), 1);
+        ASSERT_NO_FATAL_FAILURE(
+            expectValidImage(tif.get(), pages[i].desc, pages[i].fill, 2, 2));
+    }
+    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+}
+
+/* Check that the first main IFD has these pages as its SubIFDs. */
+void expectSubPages(MemoryTiff &mt, const std::vector<Page> &pages)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr) << joined(cap.errors());
+    uint16_t count = 0;
+    const uint64_t *offsets = nullptr;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_SUBIFD, &count, &offsets), 1);
+    ASSERT_EQ(count, pages.size());
+    const std::vector<uint64_t> subs(offsets, offsets + count);
+    for (size_t i = 0; i < pages.size(); i++)
+    {
+        SCOPED_TRACE("SubIFD " + std::to_string(i));
+        ASSERT_EQ(TIFFSetSubDirectory(tif.get(), subs[i]), 1);
+        ASSERT_NO_FATAL_FAILURE(
+            expectValidImage(tif.get(), pages[i].desc, pages[i].fill, 2, 2));
+        EXPECT_EQ(TIFFReadDirectory(tif.get()), 0) << "SubIFD has a next IFD";
+    }
+    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+}
+
+enum class Recovery
+{
+    retry,  /* write the same directory again */
+    abandon /* TIFFCreateDirectory(), then write another image */
+};
+
+struct RecoveryCase
+{
+    const char *mode;
+    FaultKind kind;
+    Recovery recovery;
+};
+
+void PrintTo(const RecoveryCase &c, std::ostream *os) { *os << c.mode; }
+
+class FailedDirectory : public ::testing::TestWithParam<RecoveryCase>
+{
+  protected:
+    /*
+     * Write the current directory with the write or seek after `n`
+     * successful ones failing.  Returns whether the call failed.  If the
+     * fault was reached there is a diagnostic, and the call failed unless
+     * the fault was in the last seek: that one only restores the file
+     * position, after the directory has been written and linked.
+     */
+    static bool writeFaulted(MemoryTiff &mt, TIFF *tif, ErrorCapture &cap,
+                             uint64_t n)
+    {
+        const size_t errors = cap.errors().size();
+        uint64_t before;
+        uint64_t after;
+        int wrote;
+        if (GetParam().kind == FaultKind::write)
+        {
+            before = mt.writeCalls();
+            mt.failWritesAfter(n);
+            wrote = TIFFWriteDirectory(tif);
+            after = mt.writeCalls();
+        }
+        else
+        {
+            before = mt.seekCalls();
+            mt.failOneSeekAfter(n);
+            wrote = TIFFWriteDirectory(tif);
+            after = mt.seekCalls();
+        }
+        mt.resetFaults();
+        const bool reached = after - before > n;
+        const bool restoring =
+            GetParam().kind == FaultKind::seek && after - before == n + 1;
+        EXPECT_EQ(cap.errors().size() > errors, reached);
+        if (wrote == 1 && reached)
+        {
+            EXPECT_TRUE(restoring);
+            EXPECT_TRUE(isDiag(cap.errors().back(), "TIFFWriteDirectorySec",
+                               {"after linking"}));
+        }
+        else
+        {
+            EXPECT_EQ(wrote, reached ? 0 : 1) << joined(cap.errors());
+        }
+        return wrote != 1;
+    }
+
+    /* Write the directory that failed again, or another in its place.
+     * Returns the page which that directory describes. */
+    static Page recover(TIFF *tif)
+    {
+        if (GetParam().recovery == Recovery::retry)
+        {
+            EXPECT_EQ(TIFFWriteDirectory(tif), 1);
+            return kFaultedPage;
+        }
+        TIFFCreateDirectory(tif);
+        writePage(tif, kNextPage);
+        return kNextPage;
+    }
+};
+
+TEST_P(FailedDirectory, LeavesTheMainChainIntact)
+{
+    for (size_t good = 0; good <= 2; good++)
+    {
+        uint64_t n = 0;
+        for (bool reached = true; reached; n++)
+        {
+            SCOPED_TRACE(std::to_string(good) + " good pages, fault at call " +
+                         std::to_string(n));
+            MemoryTiff mt;
+            ErrorCapture cap;
+            std::vector<Page> expected;
+            auto tif = adopt(mt.open(GetParam().mode, cap.options()));
+            ASSERT_NE(tif, nullptr);
+            for (size_t i = 0; i < good; i++)
+            {
+                ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kGoodPages[i]));
+                expected.push_back(kGoodPages[i]);
+            }
+            ASSERT_NO_FATAL_FAILURE(writePageData(tif.get(), kFaultedPage));
+            reached = writeFaulted(mt, tif.get(), cap, n);
+            if (!reached)
+            {
+                break;
+            }
+            EXPECT_EQ(TIFFCurrentDirOffset(tif.get()), 0u);
+            const size_t errors = cap.errors().size();
+            expected.push_back(recover(tif.get()));
+            /* The handle can go on to further directories. */
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kPages[0]));
+            expected.push_back(kPages[0]);
+            EXPECT_EQ(TIFFNumberOfDirectories(tif.get()), expected.size());
+            tif.reset();
+            EXPECT_EQ(cap.errors().size(), errors) << joined(cap.errors());
+            ASSERT_NO_FATAL_FAILURE(expectPages(mt, expected));
+        }
+        EXPECT_GE(n, 3u);
+    }
+}
+
+TEST_P(FailedDirectory, AppendingLeavesTheExistingChainIntact)
+{
+    MemoryTiff base;
+    {
+        ErrorCapture cap;
+        auto tif = adopt(base.open(GetParam().mode, cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kGoodPages[0]));
+        ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kGoodPages[1]));
+    }
+    uint64_t n = 0;
+    for (bool reached = true; reached; n++)
+    {
+        SCOPED_TRACE("fault at call " + std::to_string(n));
+        MemoryTiff mt;
+        mt.data() = base.data();
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("a", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(writePageData(tif.get(), kFaultedPage));
+        reached = writeFaulted(mt, tif.get(), cap, n);
+        if (!reached)
+        {
+            break;
+        }
+        /* The file can be read before the application goes on. */
+        ASSERT_NO_FATAL_FAILURE(
+            expectPages(mt, {kGoodPages[0], kGoodPages[1]}));
+        const size_t errors = cap.errors().size();
+        const Page last = recover(tif.get());
+        tif.reset();
+        EXPECT_EQ(cap.errors().size(), errors) << joined(cap.errors());
+        ASSERT_NO_FATAL_FAILURE(
+            expectPages(mt, {kGoodPages[0], kGoodPages[1], last}));
+    }
+    EXPECT_GE(n, 3u);
+}
+
+/* The directory that fails has a SubIFD tag: it must not be taken for its
+ * own SubIFD when it is written again, nor the image after it when it is
+ * abandoned. */
+TEST_P(FailedDirectory, WithSubIfdTagDoesNotStartItsSubIfds)
+{
+    const std::vector<uint64_t> placeholders(2, 0);
+    for (uint16_t subs = 1; subs <= 2; subs++)
+    {
+        uint64_t n = 0;
+        for (bool reached = true; reached; n++)
+        {
+            SCOPED_TRACE(std::to_string(subs) + " SubIFDs, fault at call " +
+                         std::to_string(n));
+            MemoryTiff mt;
+            ErrorCapture cap;
+            auto tif = adopt(mt.open(GetParam().mode, cap.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBIFD, subs,
+                                   placeholders.data()),
+                      1);
+            ASSERT_NO_FATAL_FAILURE(writePageData(tif.get(), kFaultedPage));
+            reached = writeFaulted(mt, tif.get(), cap, n);
+            if (!reached)
+            {
+                break;
+            }
+            const size_t errors = cap.errors().size();
+            const Page first = recover(tif.get());
+            std::vector<Page> children;
+            if (GetParam().recovery == Recovery::retry)
+            {
+                for (uint16_t i = 0; i < subs; i++)
+                {
+                    ASSERT_NO_FATAL_FAILURE(
+                        writePage(tif.get(), kGoodPages[i]));
+                    children.push_back(kGoodPages[i]);
+                }
+            }
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kPages[0]));
+            tif.reset();
+            EXPECT_EQ(cap.errors().size(), errors) << joined(cap.errors());
+            ASSERT_NO_FATAL_FAILURE(expectPages(mt, {first, kPages[0]}));
+            if (GetParam().recovery == Recovery::retry)
+            {
+                ASSERT_NO_FATAL_FAILURE(expectSubPages(mt, children));
+            }
+        }
+        EXPECT_GE(n, 3u);
+    }
+}
+
+/* The directory that fails is a SubIFD: the next directory written takes
+ * its place, whether it is the same one or another. */
+TEST_P(FailedDirectory, SubIfdKeepsItsPlace)
+{
+    const std::vector<uint64_t> placeholders(2, 0);
+    for (size_t faulted = 0; faulted < 2; faulted++)
+    {
+        uint64_t n = 0;
+        for (bool reached = true; reached; n++)
+        {
+            SCOPED_TRACE("SubIFD " + std::to_string(faulted) +
+                         ", fault at call " + std::to_string(n));
+            MemoryTiff mt;
+            ErrorCapture cap;
+            auto tif = adopt(mt.open(GetParam().mode, cap.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBIFD, uint16_t{2},
+                                   placeholders.data()),
+                      1);
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kGoodPages[0]));
+            std::vector<Page> children;
+            if (faulted == 1)
+            {
+                ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kPages[1]));
+                children.push_back(kPages[1]);
+            }
+            ASSERT_NO_FATAL_FAILURE(writePageData(tif.get(), kFaultedPage));
+            reached = writeFaulted(mt, tif.get(), cap, n);
+            if (!reached)
+            {
+                break;
+            }
+            const size_t errors = cap.errors().size();
+            children.push_back(recover(tif.get()));
+            if (faulted == 0)
+            {
+                ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kPages[1]));
+                children.push_back(kPages[1]);
+            }
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kGoodPages[1]));
+            tif.reset();
+            EXPECT_EQ(cap.errors().size(), errors) << joined(cap.errors());
+            ASSERT_NO_FATAL_FAILURE(
+                expectPages(mt, {kGoodPages[0], kGoodPages[1]}));
+            ASSERT_NO_FATAL_FAILURE(expectSubPages(mt, children));
+        }
+        EXPECT_GE(n, 3u);
+    }
+}
+
+std::vector<RecoveryCase> recoveryCases()
+{
+    std::vector<RecoveryCase> out;
+    for (const char *mode : {"wl", "wb", "w8l", "w8b"})
+    {
+        for (const FaultKind kind : {FaultKind::write, FaultKind::seek})
+        {
+            for (const Recovery r : {Recovery::retry, Recovery::abandon})
+            {
+                /* A byte-swapped BigTIFF directory cannot be written twice,
+                 * whether or not the first write succeeded: the first one
+                 * swaps the strip offsets of the handle in place. */
+                if (r == Recovery::retry && std::string(mode) == "w8b")
+                {
+                    continue;
+                }
+                out.push_back({mode, kind, r});
+            }
+        }
+    }
+    return out;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    DirWrite, FailedDirectory, ::testing::ValuesIn(recoveryCases()),
+    [](const ::testing::TestParamInfo<RecoveryCase> &i)
+    {
+        const std::string mode = i.param.mode;
+        return std::string(mode[1] == '8' ? "BigTiff" : "Classic") +
+               (mode.back() == 'b' ? "BE" : "LE") +
+               (i.param.kind == FaultKind::write ? "Write" : "Seek") +
+               (i.param.recovery == Recovery::retry ? "Retry" : "Abandon");
+    });
+
+class DirectoryRecovery : public ::testing::TestWithParam<const char *>
+{
+};
+
+TEST_P(DirectoryRecovery, FailedUnlinkBeforeRewriteKeepsTheChain)
+{
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writePages(mt, GetParam()));
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    const uint64_t offset = TIFFCurrentDirOffset(tif.get());
+
+    /* The first write clears the link to the directory in the header. */
+    mt.failWritesAfter(0);
+    EXPECT_EQ(TIFFRewriteDirectory(tif.get()), 0);
+    mt.resetFaults();
+    EXPECT_FALSE(cap.errors().empty());
+    EXPECT_EQ(TIFFCurrentDirOffset(tif.get()), offset);
+    const size_t errors = cap.errors().size();
+
+    TIFFCreateDirectory(tif.get());
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kNextPage));
+    tif.reset();
+    EXPECT_EQ(cap.errors().size(), errors) << joined(cap.errors());
+    ASSERT_NO_FATAL_FAILURE(
+        expectPages(mt, {kPages[0], kPages[1], kPages[2], kNextPage}));
+}
+
+TEST_P(DirectoryRecovery, FailedUnlinkBeforeRewriteCanBeRetried)
+{
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writePages(mt, GetParam()));
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    mt.failWritesAfter(0);
+    EXPECT_EQ(TIFFRewriteDirectory(tif.get()), 0);
+    mt.resetFaults();
+    const size_t errors = cap.errors().size();
+    EXPECT_EQ(TIFFRewriteDirectory(tif.get()), 1);
+    tif.reset();
+    EXPECT_EQ(cap.errors().size(), errors) << joined(cap.errors());
+    ASSERT_NO_FATAL_FAILURE(expectPages(mt, {kPages[0], kPages[1], kPages[2]}));
+}
+
+TEST_P(DirectoryRecovery, FailedCheckpointCanBeRetried)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open(GetParam(), cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kGoodPages[0]));
+    ASSERT_NO_FATAL_FAILURE(writePageData(tif.get(), kFaultedPage));
+    for (uint64_t n = 0; n < 3; n++)
+    {
+        mt.failWritesAfter(n);
+        EXPECT_EQ(TIFFCheckpointDirectory(tif.get()), 0) << n;
+        mt.resetFaults();
+        ASSERT_NO_FATAL_FAILURE(expectPages(mt, {kGoodPages[0]}));
+    }
+    const size_t errors = cap.errors().size();
+    EXPECT_EQ(TIFFCheckpointDirectory(tif.get()), 1);
+    ASSERT_NO_FATAL_FAILURE(expectPages(mt, {kGoodPages[0], kFaultedPage}));
+    EXPECT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    EXPECT_EQ(cap.errors().size(), errors) << joined(cap.errors());
+    ASSERT_NO_FATAL_FAILURE(expectPages(mt, {kGoodPages[0], kFaultedPage}));
+}
+
+/* The last SubIFD is complete in the file once it has been checkpointed, so
+ * abandoning it afterwards ends the SubIFDs. */
+TEST_P(DirectoryRecovery, AbandoningACheckpointedSubIfdEndsTheSubIfds)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    const uint64_t placeholder = 0;
+    auto tif = adopt(mt.open(GetParam(), cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(
+        TIFFSetField(tif.get(), TIFFTAG_SUBIFD, uint16_t{1}, &placeholder), 1);
+    /* A tag after SubIFD, whose entry a misplaced link would overwrite. */
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COPYRIGHT, "a copyright notice"),
+              1);
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kGoodPages[0]));
+    ASSERT_NO_FATAL_FAILURE(writePageData(tif.get(), kPages[0]));
+    ASSERT_EQ(TIFFCheckpointDirectory(tif.get()), 1);
+    TIFFCreateDirectory(tif.get());
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kGoodPages[1]));
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kNextPage));
+    tif.reset();
+    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+    ASSERT_NO_FATAL_FAILURE(
+        expectPages(mt, {kGoodPages[0], kGoodPages[1], kNextPage}));
+    ASSERT_NO_FATAL_FAILURE(expectSubPages(mt, {kPages[0]}));
+}
+
+/* A SubIFD tag without offsets is not written, and starts no SubIFDs. */
+TEST_P(DirectoryRecovery, EmptySubIfdTagIsNotWritten)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open(GetParam(), cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBIFD, uint16_t{0},
+                           static_cast<uint64_t *>(nullptr)),
+              1);
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kGoodPages[0]));
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kGoodPages[1]));
+    tif.reset();
+    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+    ASSERT_NO_FATAL_FAILURE(expectPages(mt, {kGoodPages[0], kGoodPages[1]}));
+}
+
+/* A chain that cannot be followed is found before anything is written. */
+TEST_P(DirectoryRecovery, UnreadableChainIsRejectedBeforeWriting)
+{
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeBase(mt, GetParam(), kDescBase, 0x3C));
+    /* Point the link of the only directory at the end of the file, where
+     * the next directory will be written. */
+    std::vector<uint8_t> &d = mt.data();
+    if (d.size() % 2 != 0)
+    {
+        d.push_back(0);
+    }
+    const uint64_t end = d.size() + 8; /* past the 8 bytes of pixels */
+    const uint64_t dir = headerDirOffset(d);
+    const size_t link = static_cast<size_t>(
+        dir + countSize(d) +
+        getN(d, static_cast<size_t>(dir), countSize(d)) * entrySize(d));
+    for (size_t i = 0; i < linkSize(d); i++)
+    {
+        d[link + i] = static_cast<uint8_t>(end >> (8 * i));
+    }
+
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("a", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(writePageData(tif.get(), kNextPage));
+    ASSERT_EQ(mt.data().size(), end);
+    const std::vector<uint8_t> before = mt.data();
+    EXPECT_EQ(TIFFWriteDirectory(tif.get()), 0);
+    EXPECT_EQ(mt.data(), before);
+    ASSERT_FALSE(cap.errors().empty());
+    EXPECT_TRUE(isDiag(cap.errors().back(), "TIFFLocateDirectoryLink",
+                       {"Error fetching directory count"}));
+    TIFFCreateDirectory(tif.get());
+}
+
+TEST_P(DirectoryRecovery, ClosingWritesNothingMore)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open(GetParam(), cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kGoodPages[0]));
+    ASSERT_NO_FATAL_FAILURE(writePageData(tif.get(), kFaultedPage));
+    TIFFCreateDirectory(tif.get());
+    const uint64_t writes = mt.writeCalls();
+    tif.reset();
+    EXPECT_EQ(mt.writeCalls(), writes);
+    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+    ASSERT_NO_FATAL_FAILURE(expectPages(mt, {kGoodPages[0]}));
+}
+
+/* Rows of the abandoned image are still in the raw data buffer: they must
+ * not reach the next image, whose tags can be set. */
+TEST_P(DirectoryRecovery, PartlyWrittenStripIsDiscarded)
+{
+    for (const uint16_t compression :
+         {uint16_t{COMPRESSION_NONE}, uint16_t{COMPRESSION_PACKBITS}})
+    {
+        for (const bool ownBuffer : {false, true})
+        {
+            SCOPED_TRACE("compression " + std::to_string(compression) +
+                         (ownBuffer ? ", caller's buffer" : ""));
+            MemoryTiff mt;
+            ErrorCapture cap;
+            std::vector<uint8_t> raw(1024);
+            auto tif = adopt(mt.open(GetParam(), cap.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(setImage(tif.get(), "partial", 4, 4));
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COMPRESSION, compression),
+                      1);
+            if (ownBuffer)
+            {
+                ASSERT_EQ(
+                    TIFFWriteBufferSetup(tif.get(), raw.data(),
+                                         static_cast<tmsize_t>(raw.size())),
+                    1);
+            }
+            std::vector<uint8_t> row(kWidth, 0x77);
+            ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), 0, 0), 1);
+            TIFFCreateDirectory(tif.get());
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kNextPage));
+            tif.reset();
+            EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+            ASSERT_NO_FATAL_FAILURE(expectPages(mt, {kNextPage}));
+        }
+    }
+}
+
+/* TIFFWriteDirectory() fails to flush the last strip, before it reaches the
+ * directory. */
+TEST_P(DirectoryRecovery, FailedFlushIsDiscarded)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open(GetParam(), cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setImage(tif.get(), "not flushed", 1, 1));
+    std::vector<uint8_t> row(kWidth, 0x77);
+    ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), 0, 0), 1);
+    mt.failWritesAfter(0);
+    EXPECT_EQ(TIFFWriteDirectory(tif.get()), 0);
+    mt.resetFaults();
+    const size_t errors = cap.errors().size();
+    EXPECT_GT(errors, 0u);
+    TIFFCreateDirectory(tif.get());
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), kNextPage));
+    tif.reset();
+    EXPECT_EQ(cap.errors().size(), errors) << joined(cap.errors());
+    ASSERT_NO_FATAL_FAILURE(expectPages(mt, {kNextPage}));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    DirWrite, DirectoryRecovery, ::testing::Values("wl", "w8l"),
+    [](const ::testing::TestParamInfo<const char *> &i)
+    { return std::string(i.param[1] == '8' ? "BigTiff" : "Classic"); });
 
 } // namespace
 

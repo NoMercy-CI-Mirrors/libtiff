@@ -29,6 +29,13 @@ The newly created directory will not exist on the file till
 current directory state of ``*tif`` and sets up a new one. The TIFF handle
 itself is not freed.
 
+:c:func:`TIFFCreateDirectory` can also be used to abandon the current image,
+for example after :c:func:`TIFFWriteDirectory` has failed. The tags and any
+image data not yet written to the file are discarded, and the next image can
+be set up. Image data already written stays in the file, but nothing refers
+to it. If the abandoned image was to be a SubIFD, the next directory
+written takes its place.
+
 :c:func:`TIFFFreeDirectory` releases allocated storage associated with a
 directory, especially custom-fields.
 However, the main part of the directory is not touched. Routine

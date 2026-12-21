@@ -396,6 +396,17 @@ Bug fixes:
 * TIFFLinkDirectory(), TIFFWriteCustomDirectory(): fail if seeking to the end of
   the file fails (:issue:`944`)
 
+* TIFFWriteDirectory(): link a new directory into the file only after it has
+  been written, and keep the state of the handle if a write fails.  The
+  directory can then be written again, or abandoned with TIFFCreateDirectory().
+  Before, the next directory could be linked after one that did not exist, or
+  its link could overwrite the file header, which left a file that could not be
+  opened (:issue:`1258`)
+
+* TIFFCreateDirectory(): discard the unwritten data and the write state of the
+  current image, so that tags can be set for the next one and TIFFClose() does
+  not try to write an empty directory (:issue:`1258`)
+
 * TIFFCheckpointDirectory(), TIFFAppendToStrip(): fail if seeking to the end of
   the file fails, without storing a bad strip offset (:issue:`1001`)
 
