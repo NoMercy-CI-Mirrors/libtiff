@@ -10524,7 +10524,9 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
                     }
                     ninks--;
                 }
-                TIFFSetField(out, TIFFTAG_INKNAMES, inknameslen, inknames);
+                /* The setter reads char *, but only copies the names. */
+                TIFFSetField(out, TIFFTAG_INKNAMES, inknameslen,
+                             TIFF_CONST_CAST(char *, inknames));
             }
         }
     }
@@ -11527,7 +11529,9 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
                     }
                     ninks--;
                 }
-                TIFFSetField(out, TIFFTAG_INKNAMES, inknameslen, inknames);
+                /* The setter reads char *, but only copies the names. */
+                TIFFSetField(out, TIFFTAG_INKNAMES, inknameslen,
+                             TIFF_CONST_CAST(char *, inknames));
             }
         }
     }

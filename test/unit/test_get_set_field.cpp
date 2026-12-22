@@ -1126,7 +1126,7 @@ TEST(TagRoundTrip, AsciiTagsRoundTrip)
                      {TIFFTAG_UNIQUECAMERAMODEL, "No camera"},
                      {TIFFTAG_CAMERASERIALNUMBER, "1234567890"}};
     /* Three ink names separated by embedded NULs, 15 bytes in all. */
-    static const char inkNames[] = "Red\0Green\0Blue";
+    char inkNames[] = "Red\0Green\0Blue";
     constexpr int kInkNamesSize = 15;
 
     MemoryTiff mem;
@@ -1168,7 +1168,7 @@ TEST(TagRoundTrip, AsciiTagsRoundTrip)
                 << "tag " << t.tag;
             EXPECT_STREQ(value, t.value) << "tag " << t.tag;
         }
-        char *value = nullptr;
+        const char *value = nullptr;
         ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_INKNAMES, &value), 1);
         EXPECT_EQ(std::memcmp(value, inkNames, kInkNamesSize), 0);
     }
@@ -2003,18 +2003,18 @@ TEST_F(ColorMapBitsPerSample, ColorMapRoundTrip)
  */
 TEST_F(GetSetField, InkNamesNullStringIsRejected)
 {
-    static const char kNames[] = "cyan\0magenta";
+    char inkNames[] = "cyan\0magenta";
     ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_INKNAMES,
-                           static_cast<uint16_t>(sizeof kNames), kNames),
+                           static_cast<uint16_t>(sizeof inkNames), inkNames),
               1);
     EXPECT_EQ(TIFFSetField(tif(), TIFFTAG_INKNAMES, uint16_t{4},
-                           static_cast<const char *>(nullptr)),
+                           static_cast<char *>(nullptr)),
               0);
     EXPECT_TRUE(cap_.errorsContain("Invalid InkNames value; NULL string"));
     const char *names = kPoisonString;
     ASSERT_EQ(TIFFGetField(tif(), TIFFTAG_INKNAMES, &names), 1);
     ASSERT_NE(names, nullptr);
-    EXPECT_EQ(std::memcmp(names, kNames, sizeof kNames), 0);
+    EXPECT_EQ(std::memcmp(names, inkNames, sizeof inkNames), 0);
     uint16_t inks = kPoison16;
     ASSERT_EQ(TIFFGetField(tif(), TIFFTAG_NUMBEROFINKS, &inks), 1);
     EXPECT_EQ(inks, 2u);
