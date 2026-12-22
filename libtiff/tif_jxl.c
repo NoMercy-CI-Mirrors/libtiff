@@ -975,10 +975,13 @@ static int JXLPostEncode(TIFF *tif)
     }
 
     int bAlphaEmbedded = 0;
+    /* The equality tests are written as ordered comparisons, which, unlike
+     * TIFF_FLOAT_EQ(), are false for a NaN. */
     const int bAlphaDistanceSameAsMainChannel =
         (sp->alpha_distance < 0.0f) ||
-        ((sp->lossless && sp->alpha_distance == 0.0f) ||
-         (!sp->lossless && sp->alpha_distance - sp->distance == 0.0f));
+        ((sp->lossless && sp->alpha_distance <= 0.0f) ||
+         (!sp->lossless && sp->alpha_distance <= sp->distance &&
+          sp->alpha_distance >= sp->distance));
 #ifndef HAVE_JxlEncoderSetExtraChannelDistance
     if (!bAlphaDistanceSameAsMainChannel)
     {
@@ -1021,7 +1024,8 @@ static int JXLPostEncode(TIFF *tif)
         { // rgb with alpha, and same distance for alpha vs non-alpha channels
             format.num_channels = 4;
             basic_info.num_color_channels = 3;
-            basic_info.num_extra_channels = td->td_samplesperpixel - 3;
+            basic_info.num_extra_channels =
+                (uint32_t)(td->td_samplesperpixel - 3);
             basic_info.alpha_bits = td->td_bitspersample;
             basic_info.alpha_exponent_bits =
                 basic_info.exponent_bits_per_sample;
@@ -1037,7 +1041,8 @@ static int JXLPostEncode(TIFF *tif)
             // channels
             format.num_channels = 3;
             basic_info.num_color_channels = 3;
-            basic_info.num_extra_channels = td->td_samplesperpixel - 3;
+            basic_info.num_extra_channels =
+                (uint32_t)(td->td_samplesperpixel - 3);
             basic_info.alpha_bits = 0;
             basic_info.alpha_exponent_bits = 0;
         }
@@ -1045,7 +1050,8 @@ static int JXLPostEncode(TIFF *tif)
         { // fallback to gray without alpha and with eventual extra channels
             format.num_channels = 1;
             basic_info.num_color_channels = 1;
-            basic_info.num_extra_channels = td->td_samplesperpixel - 1;
+            basic_info.num_extra_channels =
+                (uint32_t)(td->td_samplesperpixel - 1);
             basic_info.alpha_bits = 0;
             basic_info.alpha_exponent_bits = 0;
         }
@@ -1408,7 +1414,7 @@ static int JXLVSetField(TIFF *tif, uint32_t tag, va_list ap)
         {
             const double dfAlphaDistance = va_arg(ap, double);
             const float alpha_distance = (float)dfAlphaDistance;
-            if (alpha_distance - (-1.0f) != 0.0f &&
+            if (!TIFF_FLOAT_EQ(alpha_distance, -1.0f) &&
                 (alpha_distance < 0 || alpha_distance > 15))
             {
                 TIFFErrorExtR(tif, module,
