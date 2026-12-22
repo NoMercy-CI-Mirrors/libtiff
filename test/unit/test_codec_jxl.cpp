@@ -4,8 +4,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "tiff_test_support.h"
 #include "tiffio.h"
@@ -120,6 +124,51 @@ TEST_F(Jxl, tile)
         for (int px = 0; px < 768; ++px)
         {
             EXPECT_EQ(pixels[px], expectedRgb(i + px));
+        }
+    }
+}
+
+/* With CHUNKY_STRIP_READ_SUPPORT, TIFFReadScanline() on an unmapped file
+ * loads a large strip in parts. The codestream must be read whole, or the
+ * decoder sees it truncated (#1263). MemoryTiff is unmapped by default. */
+TEST_F(Jxl, LargeStripScanlinesWithoutMapping)
+{
+    constexpr uint32_t size = 256;
+    std::vector<uint8_t> pixels(static_cast<size_t>(size) * size);
+    uint32_t state = 12345;
+    for (auto &pixel : pixels)
+    {
+        state = state * 1103515245U + 12345U;
+        pixel = static_cast<uint8_t>(state >> 16);
+    }
+    for (const int compression : {COMPRESSION_JXL_DNG_1_7, COMPRESSION_JXL})
+    {
+        SCOPED_TRACE(compression);
+        MemoryTiff mem;
+        TiffPtr tif(mem.open("wl"), TIFFClose);
+        ASSERT_NO_FATAL_FAILURE(
+            setFields(tif.get(), size, size, 1, 8, SAMPLEFORMAT_UINT));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COMPRESSION, compression), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, size), 1);
+        auto input = pixels;
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, input.data(),
+                                        static_cast<tmsize_t>(input.size())),
+                  static_cast<tmsize_t>(input.size()));
+        ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+        tif.reset();
+        tif.reset(mem.open("r"));
+        ASSERT_NE(tif, nullptr);
+        /* Noise does not compress, so the strip is much larger than the part
+         * that a chunked scanline read loads first. */
+        ASSERT_GT(TIFFGetStrileByteCount(tif.get(), 0), 32U * 1024U);
+        std::vector<uint8_t> row(size);
+        for (uint32_t y = 0; y < size; ++y)
+        {
+            ASSERT_EQ(TIFFReadScanline(tif.get(), row.data(), y, 0), 1) << y;
+            ASSERT_TRUE(std::equal(row.begin(), row.end(),
+                                   pixels.begin() +
+                                       static_cast<std::ptrdiff_t>(y) * size))
+                << y;
         }
     }
 }
