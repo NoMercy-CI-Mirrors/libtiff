@@ -47,10 +47,12 @@ The job runs on protected refs and merge request pipelines in the upstream
 libtiff project. It uses the Debug executable and shared libtiff from the
 `freebsd15` build, so the corpus runner must have compatible system and codec
 libraries. The job checks which libtiff the loader resolves before running the
-tests. Stage a hydrated `libtiff-pics/` checkout and the
-`openslide/` archive under that root, alongside the `libtiff-test-data/`
-reference repository. The job verifies fixture checksums and reads the mounted
-archive directly. It needs writable scratch space for selected ZIP members.
+tests. Stage a hydrated `libtiff-pics/` checkout, the `openslide/` archive
+and an `openjpeg-data/` checkout under that root, alongside the
+`libtiff-test-data/` reference repository. The job verifies fixture
+checksums and reads the mounted archive directly. It needs writable scratch
+space for selected ZIP members and the generated OpenJPEG reference, and
+Python 3 with tifffile, imagecodecs and numpy on the runner.
 
 Very large files can be staged on the host and mounted read-only into the
 jail when corresponding tests are added. Keep restricted fixtures on a
@@ -105,9 +107,12 @@ photometric interpretation, compression, plane layout and other TIFF tag
 values. The strile checks include an exact hash of the encoded bytes and
 point samples of decoded pixels. JPEG comparisons allow a difference of
 three values per 8-bit channel. The probes include the centre and a candidate
-with more detail, chosen by compressed size. Proprietary JPEG 2000 codes in
-Aperio images get TIFF metadata and encoded-strile comparisons. Their
-decodable associated images still get pixel comparisons.
+with more detail, chosen by compressed size. JPEG 2000 directories (Aperio
+33003 and 33005, and 34712 in Olympus VSI) get pixel comparisons too. For
+Aperio 33003, libtiff converts YCbCr to RGB with the JFIF formula and
+tifffile with OpenJPEG's sample code, so those comparisons allow a
+difference of two values per channel. The dual-format DICOM members that
+label 33003 as YCbCr get metadata and encoded-strile comparisons only.
 
 The job opens mounted images in place. It extracts only the referenced
 ZIP members into writable scratch space, about 875 MiB in total, and
@@ -132,8 +137,54 @@ Pass `--inventory` to use another copy, or pass image paths, including
 before replacing the one on the host. The reference records the package
 versions used.
 
+## OpenJPEG test data
+
+The extended suite reads every codestream in the `input/` directory of
+[OpenJPEG's test data][opjdata] (`.jp2`, `.j2k`, `.j2c`, `.jpc`, `.jhc` and
+`.jph`: 210 files from the JPEG 2000 conformance set and OpenJPEG's
+non-regression and fuzzing cases) through libtiff's JPEG 2000 codec. The
+repository has no licence file, so none of it is copied here. Stage a
+checkout under `$TIFF_CORPUS_CACHE/openjpeg-data/` at the commit recorded in
+`test/system/openjpeg-data-revision`; only `input/` is needed:
+
+```sh
+git clone --filter=blob:none --no-checkout \
+  https://github.com/uclouvain/openjpeg-data.git openjpeg-data
+git -C openjpeg-data sparse-checkout set input
+git -C openjpeg-data checkout "$(cat test/system/openjpeg-data-revision)"
+```
+
+`run-extended.sh` refuses a checkout at another commit, and the generator
+refuses one whose codestreams are missing or differ from the commit's
+(it compares git's blob IDs from the commit). It generates the
+reference at run time with `generate-corpus-reference.py --openjpeg`, which
+decodes each codestream with imagecodecs against the installed OpenJPEG, so
+the expected values follow that OpenJPEG. For each file the reference
+records the TIFF tags for wrapping it as one strip and the outcome: an exact
+CRC-32 of the decoded strip, probes of Aperio 33003 YCbCr converted to RGB,
+a successful read where no independent decoded values exist, a failure, or a
+refusal with libtiff's message. The test wraps each codestream in a TIFF in
+memory and reads it with a 64 MiB single-allocation limit.
+
+`test/system/openjpeg-expected.tsv` overrides outcomes that the generator
+cannot model, one tab-separated line per file: path, outcome, libtiff
+message for a refusal, and reason. A known libtiff bug is recorded as `skip`
+with its issue, and the test lists every skipped file. Update the file in the
+same change as any libtiff change to what the codec accepts.
+
+To generate the reference by hand, for example to see the outcomes:
+
+```sh
+python3 test/system/generate-corpus-reference.py --openjpeg \
+  /zarchive/images/openjpeg-data --expected test/system/openjpeg-expected.tsv \
+  --self-check > /tmp/openjpeg-reference.tsv
+```
+
+## Running the extended suite
+
 To run the extended checks locally, point `TIFF_CORPUS_CACHE` at the shared
 root and use `sh test/system/run-extended.sh` with the path to the built
 `system_tiff_corpus` program.
 
 [oscatalogue]: https://openslide.cs.cmu.edu/download/openslide-testdata/index.json
+[opjdata]: https://github.com/uclouvain/openjpeg-data

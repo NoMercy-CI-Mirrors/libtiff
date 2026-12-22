@@ -1,0 +1,5 @@
+# Hand-written outcomes for OpenJPEG test data that override the generated
+# reference: path, outcome (fails, decodes, refused or skip), libtiff message
+# (refused only), reason. Tab-separated. Every line needs a reason, and a
+# known libtiff bug names its issue.
+input/nonregression/issue206_image-000.jp2	skip		libtiff's opj_decoder_set_strict_mode() call turns off OpenJPEG's TPsot==TNsot correction, so this codestream decodes differently from OpenJPEG's default (#1255)

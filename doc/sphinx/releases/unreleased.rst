@@ -55,6 +55,11 @@ Major changes
   and lossy JPEG 2000 with :command:`-c jpeg2000:p<dB>` or
   :command:`-c jpeg2000:r<ratio>` (:issue:`1192`).
 
+* The JPEG 2000 codec reads codestreams whose components have lower
+  precision than BitsPerSample, such as 12-bit data in 16-bit samples, and
+  stores the values unscaled. Aperio YCbCr is converted to RGB at the
+  codestream's precision (:issue:`1193`).
+
 Software configuration changes
 ------------------------------
 
