@@ -267,9 +267,18 @@ TEST(ThumbnailCli, UndecodableStripFailsWithoutOutput)
 
 TEST(ThumbnailCli, SuccessIsQuiet)
 {
+    if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
+        GTEST_SKIP() << "PackBits support is not configured";
+    }
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_thumbnail_quiet_out.tif");
-    for (const char *image : {kBilevel, "testfax4.tiff"})
+    std::vector<const char *> images = {kBilevel};
+    if (TIFFIsCODECConfigured(COMPRESSION_CCITTFAX4))
+    {
+        images.push_back("testfax4.tiff");
+    }
+    for (const char *image : images)
     {
         const ToolResult result = runTool("thumbnail", {imagePath(image), out});
         EXPECT_EQ(result.exitCode, 0) << image;
@@ -283,6 +292,20 @@ TEST(ThumbnailCli, SuccessIsQuiet)
 
 namespace
 {
+
+/* thumbnail always compresses its thumbnails with PackBits, and has no
+ * option to choose another scheme. */
+class ThumbnailConvert : public testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+        {
+            GTEST_SKIP() << "PackBits support is not configured";
+        }
+    }
+};
 
 /* A thumbnail of an all-black bilevel page of @p width x @p length must be
  * fully black (255 in the min-is-white output) everywhere, whatever the
@@ -331,14 +354,14 @@ void expectSolidBlackIsUniform(uint32_t width, uint32_t length,
 
 } // namespace
 
-TEST(ThumbnailConvert, SolidBlackIsUniform)
+TEST_F(ThumbnailConvert, SolidBlackIsUniform)
 {
     /* 1080 = 5 x 216: every filter window is five pixels wide, and most
      * straddle a byte boundary. */
     expectSolidBlackIsUniform(1080, 300, 216, 40);
 }
 
-TEST(ThumbnailConvert, SolidBlackIsUniformForUnevenWindows)
+TEST_F(ThumbnailConvert, SolidBlackIsUniformForUnevenWindows)
 {
     /* Widths that are not a multiple of the thumbnail width give windows
      * of two different widths. */
@@ -347,13 +370,13 @@ TEST(ThumbnailConvert, SolidBlackIsUniformForUnevenWindows)
     expectSolidBlackIsUniform(2480, 100, 216, 40);
 }
 
-TEST(ThumbnailConvert, SolidBlackIsUniformWhenEnlarged)
+TEST_F(ThumbnailConvert, SolidBlackIsUniformWhenEnlarged)
 {
     /* A page narrower than the thumbnail: windows of less than a pixel. */
     expectSolidBlackIsUniform(100, 300, 216, 40);
 }
 
-TEST(ThumbnailConvert, SolidBlackIsUniformForWideWindows)
+TEST_F(ThumbnailConvert, SolidBlackIsUniformForWideWindows)
 {
     /* One window covering more than 255 whole bytes. */
     expectSolidBlackIsUniform(3000, 50, 1, 10);
@@ -365,12 +388,8 @@ TEST(ThumbnailConvert, SolidBlackIsUniformForWideWindows)
  * white on the right.  thumbnail allocates a 256 MiB raster for this page
  * (watch this test on 32-bit hosts); the input's PackBits strip is only
  * 4 MiB. */
-TEST(ThumbnailConvert, WidestImageScalesAcrossTheWholeWidth)
+TEST_F(ThumbnailConvert, WidestImageScalesAcrossTheWholeWidth)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
-    {
-        GTEST_SKIP() << "PackBits support is not configured";
-    }
     ScratchFiles scratch;
     const std::string in = scratch.add("tool_thumbnail_widest_in.tif");
     const std::string out = scratch.add("tool_thumbnail_widest_out.tif");
@@ -423,7 +442,7 @@ TEST(ThumbnailConvert, WidestImageScalesAcrossTheWholeWidth)
     }
 }
 
-TEST(ThumbnailConvert, DefaultThumbnailIs216By274Grey)
+TEST_F(ThumbnailConvert, DefaultThumbnailIs216By274Grey)
 {
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_thumbnail_default_out.tif");
@@ -437,7 +456,7 @@ TEST(ThumbnailConvert, DefaultThumbnailIs216By274Grey)
     EXPECT_TRUE(tifftest::structurallySound(out));
 }
 
-TEST(ThumbnailConvert, WidthAndHeightOptions)
+TEST_F(ThumbnailConvert, WidthAndHeightOptions)
 {
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_thumbnail_size_out.tif");
@@ -447,7 +466,7 @@ TEST(ThumbnailConvert, WidthAndHeightOptions)
     EXPECT_EQ(info.length, 40u);
 }
 
-TEST(ThumbnailConvert, OriginalImageIsCopiedToTheSubIfd)
+TEST_F(ThumbnailConvert, OriginalImageIsCopiedToTheSubIfd)
 {
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_thumbnail_subifd_out.tif");
@@ -476,7 +495,7 @@ TEST(ThumbnailConvert, OriginalImageIsCopiedToTheSubIfd)
 /* WhitePoint is copied to the copy of the original image in the SubIFD
  * (#1145).  The thumbnail directory itself copies only a few ASCII tags,
  * so it is not checked. */
-TEST(ThumbnailConvert, WhitePointIsCopiedToTheSubIfd)
+TEST_F(ThumbnailConvert, WhitePointIsCopiedToTheSubIfd)
 {
     ScratchFiles scratch;
     const std::string in = scratch.add("tool_thumbnail_whitepoint_in.tif");
@@ -517,7 +536,7 @@ TEST(ThumbnailConvert, WhitePointIsCopiedToTheSubIfd)
     EXPECT_EQ(y, ey);
 }
 
-TEST(ThumbnailConvert, OneThumbnailPerDirectory)
+TEST_F(ThumbnailConvert, OneThumbnailPerDirectory)
 {
     ScratchFiles scratch;
     const std::string in = scratch.add("tool_thumbnail_two_pages_in.tif");

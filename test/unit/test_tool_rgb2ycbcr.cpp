@@ -91,7 +91,8 @@ std::vector<float> referenceBlackWhite(const std::string &path)
 
 void runRgb2YCbCrOk(const std::vector<std::string> &args)
 {
-    const ToolResult result = runTool("rgb2ycbcr", args);
+    const ToolResult result =
+        runTool("rgb2ycbcr", tifftest::withoutMissingPackBits(args));
     ASSERT_EQ(result.exitCode, 0) << "rgb2ycbcr failed; stderr:\n"
                                   << result.errors;
     EXPECT_FALSE(result.signalled);

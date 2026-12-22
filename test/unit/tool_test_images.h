@@ -28,7 +28,7 @@ inline constexpr ToolImage kToolImages[17] = {
     {"logluv-3c-16b.tiff", COMPRESSION_SGILOG},
     {"minisblack-1c-16b.tiff", 0},
     {"minisblack-1c-8b.tiff", 0},
-    {"minisblack-2c-8b-alpha.tiff", 0},
+    {"minisblack-2c-8b-alpha.tiff", COMPRESSION_PACKBITS},
     {"miniswhite-1c-1b.tiff", 0},
     {"palette-1c-1b.tiff", 0},
     {"palette-1c-4b.tiff", 0},
