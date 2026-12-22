@@ -1173,6 +1173,25 @@ Bug fixes:
   select the same ones in their frame and scan headers, are still passed
   through, and a warning names the strip that differs (:issue:`1243`)
 
+* ppm2tiff, raw2tiff, tiff2bw, tiffdither and tiffmedian: exit with status 1
+  when the image cannot be written, for example because the disk is full, and
+  remove the incomplete output file.  They exited with status 0 and left the
+  file behind (:issue:`1281`)
+
+* rgb2ycbcr: fail when the image data cannot be encoded, for example because
+  the compression scheme is not configured, instead of writing a file without
+  image data and exiting with status 0 (:issue:`1281`)
+
+* fax2ps, pal2rgb, tiff2pdf, tiff2ps and tiffsplit: exit with status 1 when the
+  last writes, made as the output is closed, fail; fax2ps and tiff2ps ignored
+  every write error (:issue:`1281`)
+
+* fax2tiff, thumbnail: check the writing of the image rows, and of the
+  directory of the thumbnail (:issue:`1281`)
+
+* tiffcp: report a compression scheme that is not configured, for the input or
+  the output, instead of exiting with status 1 and no message (:issue:`1281`)
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 

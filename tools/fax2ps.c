@@ -574,6 +574,12 @@ int main(int argc, char **argv)
         printf("%%%%Pages: %d\n", totalPages);
         printf("%%%%EOF\n");
     }
+    /* The write errors of the whole run are checked here. */
+    if (fflush(stdout) != 0 || ferror(stdout))
+    {
+        fprintf(stderr, "%s: Write error.\n", argv[0]);
+        status = EXIT_FAILURE;
+    }
 
     free(pages);
     return (status);

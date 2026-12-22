@@ -32,6 +32,7 @@
 #include <gtest/gtest.h>
 
 #include "tiffio.h"
+#include "tool_cli.h"
 #include "tool_runner.h"
 
 using tifftest::runTool;
@@ -337,6 +338,26 @@ TEST_F(TiffSplit, UnwritableOutputPrefixFails)
                                         "output file " +
                                             splitName(prefix, 1)))
         << "stderr was: " << result.errors;
+}
+
+TEST_F(TiffSplit, FailedWriteFails)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    const std::string input = regFile("tsplit-full-in.tif");
+    TIFF *tif = TIFFOpen(input.c_str(), "w");
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(
+        writeSimplePage(tif, 64, 64, pagePixels(0, 64, 64), COMPRESSION_NONE));
+    TIFFClose(tif);
+
+    /* The incomplete file is kept, as when the copy fails for any other
+     * reason. */
+    const std::string prefix = regPrefix("tsplit-full-out-");
+    EXPECT_TRUE(tifftest::reportsFailedWrites("tiffsplit", {input, prefix},
+                                              splitName(prefix, 1), true));
 }
 
 /*

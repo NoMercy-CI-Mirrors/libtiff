@@ -20,6 +20,7 @@
 #ifndef TIFF_TEST_TOOL_CLI_H
 #define TIFF_TEST_TOOL_CLI_H
 
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -212,6 +213,53 @@ inline testing::AssertionResult failsWith(const ToolResult &r, int exitCode,
         return testing::AssertionFailure()
                << "\"" << stderrMarker << "\" not found on stderr\n"
                << internal::describeRun(r);
+    }
+    return testing::AssertionSuccess();
+}
+
+/*
+ * @p tool, run with @p args to write @p out, reports a write that fails
+ * part way through @p out, as it does when the disk is full.  The tool is
+ * run without a limit to find the size of @p out, then with the size of
+ * files limited to half of that, and to one byte less than it.  Only the
+ * last write reaches the second limit; for many tools TIFFClose() would
+ * make that write, and could not report that it failed.  Each limited run
+ * must exit normally with status 1, write something on stderr, and remove
+ * @p out unless @p keepsOutput.  Requires canLimitFileSize().
+ */
+inline testing::AssertionResult
+reportsFailedWrites(const char *tool, const std::vector<std::string> &args,
+                    const std::string &out, bool keepsOutput = false)
+{
+    const ToolResult full = runTool(tool, args);
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(out, ec);
+    if (full.exitCode != 0 || ec || size < 2)
+    {
+        return testing::AssertionFailure()
+               << "the run without a limit did not write " << out << "\n"
+               << internal::describeRun(full);
+    }
+    for (const std::uintmax_t limit : {size / 2, size - 1})
+    {
+        std::filesystem::remove(out, ec);
+        const ToolResult r =
+            runToolWithFileSizeLimit(tool, args, static_cast<size_t>(limit));
+        if (r.signalled || r.exitCode != 1 || r.errors.empty())
+        {
+            return testing::AssertionFailure()
+                   << "expected exit status 1 and an error message when only "
+                   << limit << " of " << size << " bytes can be written\n"
+                   << internal::describeRun(r);
+        }
+        if (fileExists(out) != keepsOutput)
+        {
+            return testing::AssertionFailure()
+                   << out << (keepsOutput ? " was removed" : " was left behind")
+                   << " when only " << limit << " of " << size
+                   << " bytes could be written\n"
+                   << internal::describeRun(r);
+        }
     }
     return testing::AssertionSuccess();
 }

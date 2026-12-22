@@ -117,6 +117,7 @@ int main(int argc, char *argv[])
 {
     uint32_t rowsperstrip = (uint32_t)-1;
     TIFF *in, *out;
+    int outremovable = 0;
     uint32_t w, h;
     uint16_t samplesperpixel;
     uint16_t bitspersample;
@@ -239,6 +240,7 @@ int main(int argc, char *argv[])
     TIFFGetField(in, TIFFTAG_IMAGELENGTH, &h);
     TIFFGetField(in, TIFFTAG_PLANARCONFIG, &config);
 
+    outremovable = TIFFToolsOutputRemovable(argv[optind + 1], 0);
     out = TIFFOpen(argv[optind + 1], "w");
     if (out == NULL)
     {
@@ -321,7 +323,7 @@ int main(int argc, char *argv[])
                 compresspalette(outbuf, inbuf, w, red, green, blue);
                 if (TIFFWriteScanline(out, outbuf, row, 0) < 0)
                 {
-                    break;
+                    goto tiff2bw_error;
                 }
             }
             break;
@@ -341,7 +343,7 @@ int main(int argc, char *argv[])
                 compresscontig(outbuf, inbuf, w);
                 if (TIFFWriteScanline(out, outbuf, row, 0) < 0)
                 {
-                    break;
+                    goto tiff2bw_error;
                 }
             }
             break;
@@ -383,7 +385,7 @@ int main(int argc, char *argv[])
                 }
                 if (TIFFWriteScanline(out, outbuf, row, 0) < 0)
                 {
-                    break;
+                    goto tiff2bw_error;
                 }
             }
             break;
@@ -392,6 +394,11 @@ int main(int argc, char *argv[])
             break;
     }
 #undef pack
+    /* TIFFClose() would not report that the last writes failed. */
+    if (!TIFFFlush(out))
+    {
+        goto tiff2bw_error;
+    }
     if (inbuf)
     {
         _TIFFfree(inbuf);
@@ -416,6 +423,10 @@ tiff2bw_error:
     if (out)
     {
         TIFFClose(out);
+        if (outremovable)
+        {
+            (void)remove(argv[optind + 1]);
+        }
     }
     if (in)
     {

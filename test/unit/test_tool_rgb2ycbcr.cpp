@@ -181,10 +181,11 @@ TEST(Rgb2YCbCrCli, MissingSecondInputFailsWithoutOutput)
 {
     ScratchFiles scratch;
     const std::string out = scratch.add("tool_rgb2ycbcr_missing2_out.tif");
-    EXPECT_TRUE(
-        failsWith(runTool("rgb2ycbcr",
-                          {imagePath(kRgb), "tool_rgb2ycbcr_no_such.tif", out}),
-                  1, "tool_rgb2ycbcr_no_such.tif"));
+    EXPECT_TRUE(failsWith(
+        runTool("rgb2ycbcr",
+                tifftest::withoutMissingPackBits(
+                    {imagePath(kRgb), "tool_rgb2ycbcr_no_such.tif", out})),
+        1, "tool_rgb2ycbcr_no_such.tif"));
     EXPECT_FALSE(tifftest::fileExists(out));
 }
 
@@ -194,6 +195,61 @@ TEST(Rgb2YCbCrCli, UnwritableOutputFails)
         failsWith(runTool("rgb2ycbcr", {imagePath(kRgb),
                                         "tool_rgb2ycbcr_no_such_dir/out.tif"}),
                   1, "tool_rgb2ycbcr_no_such_dir/out.tif"));
+}
+
+TEST(Rgb2YCbCrCli, FailedWriteFailsWithoutOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_rgb2ycbcr_full_out.tif");
+    EXPECT_TRUE(tifftest::reportsFailedWrites(
+        "rgb2ycbcr", {"-c", "none", imagePath(kRgb), out}, out));
+}
+
+/* The strips cannot be compressed, but the directory could still be
+ * written. */
+TEST(Rgb2YCbCrCli, FailedEncodeFailsWithoutOutput)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
+    {
+        GTEST_SKIP() << "JPEG support is not configured";
+    }
+    /* Wider than a JPEG image can be. */
+    constexpr uint32_t kTooWide = 65536;
+    ScratchFiles scratch;
+    const std::string in = scratch.add("tool_rgb2ycbcr_wide_in.tif");
+    const std::string out = scratch.add("tool_rgb2ycbcr_wide_out.tif");
+    TIFF *tif = TIFFOpen(in.c_str(), "w");
+    ASSERT_NE(tif, nullptr);
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kTooWide);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+    std::vector<uint8_t> row(static_cast<size_t>(kTooWide) * 3);
+    const int written = TIFFWriteScanline(tif, row.data(), 0, 0);
+    TIFFClose(tif);
+    ASSERT_EQ(written, 1);
+    EXPECT_TRUE(failsWith(runTool("rgb2ycbcr", {"-c", "jpeg", in, out}), 1,
+                          "too large for JPEG"));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
+TEST(Rgb2YCbCrCli, UnconfiguredCodecFailsWithoutOutput)
+{
+    if (TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
+        GTEST_SKIP() << "PackBits support is configured";
+    }
+    ScratchFiles scratch;
+    const std::string out = scratch.add("tool_rgb2ycbcr_no_codec_out.tif");
+    EXPECT_TRUE(failsWith(runTool("rgb2ycbcr", {imagePath(kRgb), out}), 1,
+                          "PackBits compression support is not configured"));
+    EXPECT_FALSE(tifftest::fileExists(out));
 }
 
 /* --------------------------- rgb2ycbcr convert --------------------------- */

@@ -294,6 +294,7 @@ int main(int argc, char *argv[])
     extern int optind;
 #endif
     FILE *output = stdout;
+    int status = EXIT_SUCCESS;
 
     pageOrientation[0] = '\0';
 
@@ -615,11 +616,17 @@ int main(int argc, char *argv[])
     {
         usage(EXIT_FAILURE);
     }
+    /* The write errors of the whole run are checked here. */
+    if (fflush(output) != 0 || ferror(output))
+    {
+        fprintf(stderr, "%s: Write error.\n", argv[0]);
+        status = EXIT_FAILURE;
+    }
     if (output != stdout)
     {
         fclose(output);
     }
-    return (EXIT_SUCCESS);
+    return (status);
 }
 
 static uint16_t samplesperpixel;

@@ -272,6 +272,7 @@ static int processCompressOptions(char *opt)
 int main(int argc, char *argv[])
 {
     TIFF *in, *out;
+    int outremovable;
     uint16_t samplesperpixel, bitspersample = 1, shortv;
     float floatv;
     char thing[1024];
@@ -359,6 +360,7 @@ int main(int argc, char *argv[])
         TIFFClose(in);
         return (EXIT_FAILURE);
     }
+    outremovable = TIFFToolsOutputRemovable(argv[optind + 1], 0);
     out = TIFFOpen(argv[optind + 1], "w");
     if (out == NULL)
     {
@@ -409,8 +411,16 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
-        fsdither(in, out);
-        TIFFWriteDirectory(out);
+        if (fsdither(in, out) != 0 || !TIFFWriteDirectory(out))
+        {
+            TIFFClose(in);
+            TIFFClose(out);
+            if (outremovable)
+            {
+                (void)remove(argv[optind + 1]);
+            }
+            return (EXIT_FAILURE);
+        }
     } while (TIFFReadDirectory(in));
 
     TIFFClose(in);

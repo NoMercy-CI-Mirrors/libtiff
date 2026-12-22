@@ -319,6 +319,52 @@ TEST(Ppm2TiffCli, UnwritableOutputFails)
         1, "tool_ppm2tiff_cli_no_such_dir/out.tif"));
 }
 
+/* The codec refuses the predictor when the first row is written. */
+TEST(Ppm2TiffCli, FailedEncodeFailsWithoutOutput)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW support is not configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_ppm2tiff_encode_out.tif");
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("ppm2tiff", {"-c", "lzw:99", imagePath("rgb-3c-8b.ppm"), out}),
+        1, "\"Predictor\" value 99 not supported"));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
+TEST(Ppm2TiffCli, FailedEncodeKeepsAFifoOutput)
+{
+    /* An output that is not a regular file is never removed. */
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW support is not configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_ppm2tiff_fifo_out");
+    if (!tifftest::makeFifo(out))
+    {
+        GTEST_SKIP() << "cannot create a FIFO";
+    }
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("ppm2tiff", {"-c", "lzw:99", imagePath("rgb-3c-8b.ppm"), out}),
+        1, "\"Predictor\" value 99 not supported"));
+    EXPECT_TRUE(tifftest::isFifo(out));
+}
+
+TEST(Ppm2TiffCli, FailedWriteFailsWithoutOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_ppm2tiff_full_out.tif");
+    EXPECT_TRUE(tifftest::reportsFailedWrites(
+        "ppm2tiff", {"-c", "none", imagePath("rgb-3c-8b.ppm"), out}, out));
+}
+
 /* A numeric option argument that is not a number, has trailing
  * characters, or does not fit its type, is rejected rather than taken as
  * a different value. */

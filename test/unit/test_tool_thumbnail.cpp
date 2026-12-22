@@ -210,6 +210,22 @@ TEST(ThumbnailCli, UnwritableOutputFails)
                   1, "tool_thumbnail_no_such_dir/out.tif"));
 }
 
+TEST(ThumbnailCli, FailedWriteFailsWithoutOutput)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
+        GTEST_SKIP() << "PackBits support is not configured";
+    }
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_thumbnail_full_out.tif");
+    EXPECT_TRUE(tifftest::reportsFailedWrites("thumbnail",
+                                              {imagePath(kBilevel), out}, out));
+}
+
 TEST(ThumbnailCli, NonBilevelInputIsReported)
 {
     ScratchFiles scratch;

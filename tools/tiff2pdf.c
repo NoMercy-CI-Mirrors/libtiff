@@ -1049,6 +1049,13 @@ int main(int argc, char **argv)
                   "An error occurred creating output PDF file");
         goto fail;
     }
+    /* TIFFClose() would not report that the last writes failed. */
+    if (fflush(t2p->outputfile) != 0 || ferror(t2p->outputfile))
+    {
+        TIFFError(TIFF2PDF_MODULE, "Error writing output PDF file %s",
+                  outfilename);
+        goto fail;
+    }
 
     goto success;
 fail:

@@ -98,6 +98,7 @@ int main(int argc, char *argv[])
     int fd;
     char *outfilename = NULL;
     TIFF *out;
+    int outremovable;
     uint32_t row, col, band;
     int c;
     int row_ok;
@@ -337,6 +338,7 @@ int main(int argc, char *argv[])
     {
         outfilename = argv[optind + 1];
     }
+    outremovable = TIFFToolsOutputRemovable(outfilename, 0);
     out = TIFFOpen(outfilename, "w");
     if (out == NULL)
     {
@@ -427,17 +429,13 @@ int main(int argc, char *argv[])
             if (linebytes64 == 0 || linebytes == 0)
             {
                 fprintf(stderr, "Too large image size specified.\n");
-                close(fd);
-                TIFFClose(out);
-                return (EXIT_FAILURE);
+                goto fail;
             }
             buf = (unsigned char *)_TIFFCheckMalloc(
                 out, linebytes, sizeof(unsigned char), "scanline buffer");
             if (buf == NULL)
             {
-                close(fd);
-                TIFFClose(out);
-                return (EXIT_FAILURE);
+                goto fail;
             }
             break;
         }
@@ -453,9 +451,7 @@ int main(int argc, char *argv[])
             if (linebytes64 == 0 || linebytes == 0)
             {
                 fprintf(stderr, "Too large image size specified.\n");
-                close(fd);
-                TIFFClose(out);
-                return (EXIT_FAILURE);
+                goto fail;
             }
             break;
         }
@@ -469,19 +465,14 @@ int main(int argc, char *argv[])
         if (bufsize64 == 0 || bufsize == 0)
         {
             fprintf(stderr, "Too large image size specified.\n");
-            close(fd);
-            TIFFClose(out);
-            return (EXIT_FAILURE);
+            goto fail;
         }
     }
     buf1 = (unsigned char *)_TIFFCheckMalloc(
         out, bufsize, sizeof(unsigned char), "input buffer");
     if (buf1 == NULL)
     {
-        _TIFFfree(buf);
-        close(fd);
-        TIFFClose(out);
-        return (EXIT_FAILURE);
+        goto fail;
     }
 
     rowsperstrip = TIFFDefaultStripSize(out, rowsperstrip);
@@ -594,29 +585,37 @@ int main(int argc, char *argv[])
         }
         if (!row_ok)
         {
-            close(fd);
-            TIFFClose(out);
-            return (EXIT_FAILURE);
+            goto fail;
         }
 
         if (TIFFWriteScanline(out, buf1, row, 0) < 0)
         {
             fprintf(stderr, "%s: %s: scanline %" PRIu32 ": Write error.\n",
                     argv[0], outfilename, row);
-            break;
+            goto fail;
         }
     }
-    if (buf)
+    /* TIFFClose() would not report that the last writes failed. */
+    if (!TIFFFlush(out))
     {
-        _TIFFfree(buf);
+        goto fail;
     }
-    if (buf1)
-    {
-        _TIFFfree(buf1);
-    }
+    _TIFFfree(buf);
+    _TIFFfree(buf1);
     TIFFClose(out);
     close(fd);
     return (EXIT_SUCCESS);
+
+fail:
+    _TIFFfree(buf);
+    _TIFFfree(buf1);
+    TIFFClose(out);
+    if (outremovable)
+    {
+        (void)remove(outfilename);
+    }
+    close(fd);
+    return (EXIT_FAILURE);
 }
 
 static void swapBytesInScanline(void *buf, uint32_t width, TIFFDataType dtype)

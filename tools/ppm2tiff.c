@@ -232,6 +232,7 @@ int main(int argc, char *argv[])
     tmsize_t sample_count = 0;
     unsigned int pack_samples = 0;
     TIFF *out;
+    int outremovable;
     FILE *in;
     int close_in = 0; /* in was opened here, rather than stdin */
     /* Set by ReadHeaderValue(); initialised because MSVC's Debug build
@@ -458,6 +459,7 @@ int main(int argc, char *argv[])
                 break;
         }
     }
+    outremovable = TIFFToolsOutputRemovable(argv[optind], 0);
     out = TIFFOpen(argv[optind], "w");
     if (out == NULL)
     {
@@ -499,8 +501,7 @@ int main(int argc, char *argv[])
     if (sample_count == 0 || sample_count > UINT_MAX)
     {
         fprintf(stderr, "%s: sample count overflow\n", infile);
-        TIFFClose(out);
-        exit(EXIT_FAILURE);
+        goto fail;
     }
     pack_samples = (unsigned int)sample_count;
 
@@ -535,15 +536,13 @@ int main(int argc, char *argv[])
     if (linebytes == 0)
     {
         fprintf(stderr, "%s: scanline size overflow\n", infile);
-        TIFFClose(out);
-        exit(EXIT_FAILURE);
+        goto fail;
     }
     scanline_size = TIFFScanlineSize(out);
     if (scanline_size == 0)
     {
         /* overflow - TIFFScanlineSize already printed a message */
-        TIFFClose(out);
-        exit(EXIT_FAILURE);
+        goto fail;
     }
     if (scanline_size < linebytes)
     {
@@ -556,8 +555,7 @@ int main(int argc, char *argv[])
     if (buf == NULL)
     {
         fprintf(stderr, "%s: Not enough memory\n", infile);
-        TIFFClose(out);
-        exit(EXIT_FAILURE);
+        goto fail;
     }
     if (resolution > 0)
     {
@@ -575,19 +573,34 @@ int main(int argc, char *argv[])
         pack_func(buf, pack_samples, bpp);
         if (TIFFWriteScanline(out, buf, row, 0) < 0)
         {
-            break;
+            goto fail;
         }
+    }
+    /* TIFFClose() would not report that the last writes failed. */
+    if (!TIFFFlush(out))
+    {
+        goto fail;
     }
     if (close_in)
     {
         fclose(in);
     }
     TIFFClose(out);
-    if (buf)
-    {
-        _TIFFfree(buf);
-    }
+    _TIFFfree(buf);
     return (EXIT_SUCCESS);
+
+fail:
+    if (close_in)
+    {
+        fclose(in);
+    }
+    TIFFClose(out);
+    if (outremovable)
+    {
+        (void)remove(argv[optind]);
+    }
+    _TIFFfree(buf);
+    return (EXIT_FAILURE);
 }
 
 static void processG3Options(char *cp)

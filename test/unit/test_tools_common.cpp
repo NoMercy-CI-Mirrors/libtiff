@@ -1,10 +1,13 @@
-// Unit tests for the number parsing functions shared by the command-line
-// tools (tools/tiff_tools.c), which replace atoi(), atol() and atof().
+// Unit tests for the functions shared by the command-line tools
+// (tools/tiff_tools.c): number parsing, which replaces atoi(), atol() and
+// atof(), and whether a failed run may remove its output.
 
 #include "tiff_tools.h"
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cstdio>
+#include <fstream>
 #include <limits>
 
 /* ---- TIFFToolsParseInt64 ---------------------------------------------- */
@@ -290,4 +293,32 @@ TEST(ToolsParseRowsPerStrip, RejectsOtherValues)
     EXPECT_EQ(TIFFToolsParseRowsPerStrip("8:", &v), 0);
     EXPECT_EQ(v, 7u);
     EXPECT_EQ(TIFFToolsParseRowsPerStrip("8", nullptr), 0);
+}
+
+/* ---- TIFFToolsOutputRemovable ----------------------------------------- */
+
+TEST(ToolsOutputRemovable, MissingFileIsRemovable)
+{
+    const char *const path = "tools_common_missing.tif";
+    (void)std::remove(path);
+    EXPECT_NE(TIFFToolsOutputRemovable(path, 0), 0);
+    // The run creates the file, even when it was asked to append.
+    EXPECT_NE(TIFFToolsOutputRemovable(path, 1), 0);
+}
+
+TEST(ToolsOutputRemovable, ExistingFileIsRemovableUnlessAppending)
+{
+    const char *const path = "tools_common_existing.tif";
+    ASSERT_TRUE(std::ofstream(path).is_open());
+    EXPECT_NE(TIFFToolsOutputRemovable(path, 0), 0);
+    EXPECT_EQ(TIFFToolsOutputRemovable(path, 1), 0);
+    EXPECT_EQ(std::remove(path), 0);
+}
+
+TEST(ToolsOutputRemovable, OtherPathsAreNotRemovable)
+{
+    // A directory stands for anything that is not a regular file.
+    EXPECT_EQ(TIFFToolsOutputRemovable(".", 0), 0);
+    // An operand missing from the command line.
+    EXPECT_EQ(TIFFToolsOutputRemovable(nullptr, 0), 0);
 }

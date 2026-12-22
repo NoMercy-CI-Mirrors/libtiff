@@ -442,7 +442,7 @@ static int cvtRaster(TIFF *tif, uint32_t *raster, uint32_t width,
             _TIFFfree(buf);
             return 0;
         }
-        if (!TIFFWriteEncodedStrip(tif, strip++, buf, acc))
+        if (TIFFWriteEncodedStrip(tif, strip++, buf, acc) < 0)
         {
             _TIFFfree(buf);
             return (0);

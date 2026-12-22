@@ -623,6 +623,18 @@ TEST(Tiff2PsCli, NonTiffInputShowsUsageAndFails)
         << result.errors;
 }
 
+TEST(Tiff2PsCli, FailedWriteFails)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiff2ps_full_out.ps");
+    EXPECT_TRUE(tifftest::reportsFailedWrites(
+        "tiff2ps", {"-O", out, imagePath("minisblack-1c-8b.tiff")}, out, true));
+}
+
 /* A numeric option argument that is not a number, has trailing
  * characters, or does not fit its type, is rejected rather than taken as
  * a different value. */

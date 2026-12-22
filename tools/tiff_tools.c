@@ -296,6 +296,10 @@ int TIFFToolsOutputRemovable(const char *path, int appending)
 {
     struct stat st;
 
+    if (path == NULL)
+    {
+        return 0;
+    }
     if (stat(path, &st) != 0)
     {
         return errno == ENOENT;

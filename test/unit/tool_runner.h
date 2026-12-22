@@ -33,7 +33,9 @@
 #include <process.h>
 #include <windows.h>
 #else
+#include <csignal>
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -245,9 +247,11 @@ inline ToolResult runTool(const std::string &exe,
 
 #else /* POSIX */
 
+/* A @p fileSizeLimit other than 0 is the largest size, in bytes, of any
+ * file the tool can write, the captured output streams included. */
 inline ToolResult runTool(const std::string &exe,
                           const std::vector<std::string> &args,
-                          bool rawStdout = false)
+                          bool rawStdout = false, size_t fileSizeLimit = 0)
 {
     ToolResult result;
     const std::string outPath = internal::captureName("out");
@@ -284,6 +288,19 @@ inline ToolResult runTool(const std::string &exe,
             argv.push_back(const_cast<char *>(arg.c_str()));
         }
         argv.push_back(nullptr);
+        if (fileSizeLimit != 0)
+        {
+            /* A write past the limit raises SIGXFSZ, or fails with EFBIG
+             * when the signal is ignored, which exec preserves. */
+            struct rlimit limit;
+            limit.rlim_cur = static_cast<rlim_t>(fileSizeLimit);
+            limit.rlim_max = static_cast<rlim_t>(fileSizeLimit);
+            if (signal(SIGXFSZ, SIG_IGN) == SIG_ERR ||
+                setrlimit(RLIMIT_FSIZE, &limit) != 0)
+            {
+                _exit(126);
+            }
+        }
         execv(exe.c_str(), argv.data());
         _exit(127); /* exec failed */
     }
@@ -324,6 +341,34 @@ inline ToolResult runToolRaw(const char *name,
                              const std::vector<std::string> &args)
 {
     return runTool(toolPath(name), args, true);
+}
+
+/* Whether runToolWithFileSizeLimit() can limit file sizes here. */
+inline constexpr bool canLimitFileSize()
+{
+#ifdef _WIN32
+    return false;
+#else
+    return true;
+#endif
+}
+
+/* As runTool, but writing more than @p limit bytes (at least 1) to any
+ * file fails, as it does when the disk is full.  Where there is no such
+ * limit (canLimitFileSize() is false) the tool is not run, and the result
+ * is that of a tool that could not be started. */
+inline ToolResult runToolWithFileSizeLimit(const char *name,
+                                           const std::vector<std::string> &args,
+                                           size_t limit)
+{
+#ifdef _WIN32
+    (void)name;
+    (void)args;
+    (void)limit;
+    return ToolResult();
+#else
+    return runTool(toolPath(name), args, false, limit);
+#endif
 }
 
 } // namespace tifftest

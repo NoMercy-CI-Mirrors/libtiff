@@ -380,6 +380,11 @@ int main(int argc, char *argv[])
             (void)TIFFSetWarningHandler(whandler);
         }
 
+        if (rows < 0)
+        {
+            goto fail;
+        }
+
         TIFFSetField(out, TIFFTAG_IMAGELENGTH, rows);
 
         if (verbose)
@@ -431,12 +436,14 @@ fail:
     return (EXIT_FAILURE);
 }
 
+/* Returns the number of rows written, or -1 if a row cannot be written. */
 static int copyFaxFile(TIFF *tifin, TIFF *tifout)
 {
     uint32_t row;
     uint32_t linesize = TIFFhowmany8(xsize);
     uint16_t badrun;
     int ok;
+    int failed = 0;
     tmsize_t rawdatasize;
     uint8_t *rawdata;
 
@@ -508,6 +515,7 @@ static int copyFaxFile(TIFF *tifin, TIFF *tifout)
         {
             fprintf(stderr, "%s: Write error at row %" PRIu32 ".\n",
                     tifout->tif_name, row);
+            failed = 1;
             break;
         }
         row++;
@@ -517,6 +525,7 @@ static int copyFaxFile(TIFF *tifin, TIFF *tifout)
             {
                 fprintf(stderr, "%s: Write error at row %" PRIu32 ".\n",
                         tifout->tif_name, row);
+                failed = 1;
                 break;
             }
             row++;
@@ -529,7 +538,7 @@ static int copyFaxFile(TIFF *tifin, TIFF *tifout)
     _TIFFfree(tifin->tif_rawdata);
     tifin->tif_rawdatasize = 0;
     tifin->tif_rawdata = NULL;
-    return ((int)row);
+    return (failed ? -1 : (int)row);
 }
 
 static const char usage_info[] =

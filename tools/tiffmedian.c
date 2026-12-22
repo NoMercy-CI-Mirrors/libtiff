@@ -110,8 +110,8 @@ static void get_histogram(TIFF *, Colorbox *);
 static void splitbox(Colorbox *);
 static void shrinkbox(Colorbox *);
 static void map_colortable(void);
-static void quant(TIFF *, TIFF *);
-static void quant_fsdither(TIFF *, TIFF *);
+static int quant(TIFF *, TIFF *);
+static int quant_fsdither(TIFF *, TIFF *);
 static Colorbox *largest_box(void);
 
 static void usage(int) TIFF_ATTRIBUTE((__noreturn__));
@@ -127,6 +127,7 @@ static int processCompressOptions(char *);
 int main(int argc, char *argv[])
 {
     int i, dither = 0;
+    int outremovable, ok;
     uint16_t shortv, config, photometric;
     Colorbox *box_list, *ptr;
     float floatv;
@@ -305,6 +306,7 @@ int main(int argc, char *argv[])
     /*
      * STEP 6: scan image, match input values to table entries
      */
+    outremovable = TIFFToolsOutputRemovable(argv[optind + 1], 0);
     out = TIFFOpen(argv[optind + 1], "w");
     if (out == NULL)
     {
@@ -357,11 +359,11 @@ int main(int argc, char *argv[])
 
     if (dither)
     {
-        quant_fsdither(in, out);
+        ok = quant_fsdither(in, out);
     }
     else
     {
-        quant(in, out);
+        ok = quant(in, out);
     }
     /*
      * Scale colormap to TIFF-required 16-bit values.
@@ -374,7 +376,16 @@ int main(int argc, char *argv[])
         bm[i] = SCALE(bm[i]);
     }
     TIFFSetField(out, TIFFTAG_COLORMAP, rm, gm, bm);
+    /* TIFFClose() would not report that the last writes failed. */
+    if (ok && !TIFFFlush(out))
+    {
+        ok = 0;
+    }
     TIFFClose(out);
+    if (!ok && outremovable)
+    {
+        (void)remove(argv[optind + 1]);
+    }
     TIFFClose(in);
 
     for (i = 0; i < C_LEN * C_LEN * C_LEN; i++)
@@ -382,7 +393,7 @@ int main(int argc, char *argv[])
         _TIFFfree(ColorCells[i]);
     }
     _TIFFfree((void *)ColorCells);
-    return (EXIT_SUCCESS);
+    return (ok ? EXIT_SUCCESS : EXIT_FAILURE);
 }
 
 static int processCompressOptions(char *opt)
@@ -1032,14 +1043,16 @@ static void map_colortable(void)
 /*
  * straight quantization.  Each pixel is mapped to the colors
  * closest to it.  Color values are rounded to the nearest color
- * table entry.
+ * table entry.  Returns 0 if the output cannot be written, and 1
+ * otherwise.
  */
-static void quant(TIFF *local_in, TIFF *local_out)
+static int quant(TIFF *local_in, TIFF *local_out)
 {
     unsigned char *outline, *inputline;
     unsigned char *outptr, *inptr;
     uint32_t i, j;
     int red, green, blue;
+    int ok = 1;
 
     inputline = (unsigned char *)_TIFFCheckMalloc(
         local_in, TIFFScanlineSize(local_in), sizeof(unsigned char),
@@ -1048,7 +1061,9 @@ static void quant(TIFF *local_in, TIFF *local_out)
         local_out, imagewidth, sizeof(unsigned char), "output scanline buffer");
     if (inputline == NULL || outline == NULL)
     {
-        exit(EXIT_FAILURE);
+        _TIFFfree(inputline);
+        _TIFFfree(outline);
+        return 0;
     }
     for (i = 0; i < imagelength; i++)
     {
@@ -1068,11 +1083,13 @@ static void quant(TIFF *local_in, TIFF *local_out)
         }
         if (TIFFWriteScanline(local_out, outline, i, 0) < 0)
         {
+            ok = 0;
             break;
         }
     }
     _TIFFfree(inputline);
     _TIFFfree(outline);
+    return ok;
 }
 
 #define SWAP(type, a, b)                                                       \
@@ -1111,7 +1128,8 @@ static void quant(TIFF *local_in, TIFF *local_out)
         (cshift) >>= COLOR_SHIFT;                                              \
     } while (0)
 
-static void quant_fsdither(TIFF *local_in, TIFF *local_out)
+/* As quant(), with Floyd-Steinberg dithering. */
+static int quant_fsdither(TIFF *local_in, TIFF *local_out)
 {
     unsigned char *outline, *inputline, *inptr;
     short *thisline, *nextline;
@@ -1120,6 +1138,7 @@ static void quant_fsdither(TIFF *local_in, TIFF *local_out)
     uint32_t i, j;
     uint32_t imax, jmax;
     int lastline, lastpixel;
+    int ok = 1;
 
     imax = imagelength - 1;
     jmax = imagewidth - 1;
@@ -1136,7 +1155,8 @@ static void quant_fsdither(TIFF *local_in, TIFF *local_out)
     if (inputline == NULL || thisline == NULL || nextline == NULL ||
         outline == NULL)
     {
-        exit(EXIT_FAILURE);
+        ok = 0;
+        goto bad;
     }
 
     GetInputLine(local_in, 0, goto bad); /* get first line */
@@ -1228,6 +1248,7 @@ static void quant_fsdither(TIFF *local_in, TIFF *local_out)
         }
         if (TIFFWriteScanline(local_out, outline, i, 0) < 0)
         {
+            ok = 0;
             break;
         }
     }
@@ -1236,4 +1257,5 @@ bad:
     _TIFFfree(thisline);
     _TIFFfree(nextline);
     _TIFFfree(outline);
+    return ok;
 }

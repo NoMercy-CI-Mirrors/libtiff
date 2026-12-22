@@ -207,6 +207,55 @@ TEST(TiffditherCli, UnwritableOutputFails)
         1, "tool_tiffdither_no_such_dir/out.tif"));
 }
 
+/* The codec refuses the predictor when the first row is written. */
+TEST(TiffditherCli, FailedEncodeFailsWithoutOutput)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW support is not configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiffdither_encode_out.tif");
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("tiffdither",
+                {"-c", "lzw:99", imagePath("minisblack-1c-8b.tiff"), out}),
+        1, "\"Predictor\" value 99 not supported"));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
+TEST(TiffditherCli, FailedEncodeKeepsAFifoOutput)
+{
+    /* An output that is not a regular file is never removed. */
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW support is not configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiffdither_fifo_out");
+    if (!tifftest::makeFifo(out))
+    {
+        GTEST_SKIP() << "cannot create a FIFO";
+    }
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("tiffdither",
+                {"-c", "lzw:99", imagePath("minisblack-1c-8b.tiff"), out}),
+        1, "\"Predictor\" value 99 not supported"));
+    EXPECT_TRUE(tifftest::isFifo(out));
+}
+
+TEST(TiffditherCli, FailedWriteFailsWithoutOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiffdither_full_out.tif");
+    EXPECT_TRUE(tifftest::reportsFailedWrites(
+        "tiffdither", {"-c", "none", imagePath("minisblack-1c-8b.tiff"), out},
+        out));
+}
+
 TEST(TiffditherCli, RejectsColourInput)
 {
     ScratchFiles scratch;
