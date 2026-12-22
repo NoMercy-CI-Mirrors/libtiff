@@ -27,7 +27,9 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <ostream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -1958,5 +1960,658 @@ const IfdFormat kIfdFormats[] = {
 INSTANTIATE_TEST_SUITE_P(Formats, IfdTags, ::testing::ValuesIn(kIfdFormats),
                          [](const ::testing::TestParamInfo<IfdFormat> &info)
                          { return std::string(info.param.name); });
+
+/* ===================================================================
+ * Custom TIFF_ASCII tags: C16_ASCII, fixed-length ASCII, and bounds
+ * =================================================================== */
+
+constexpr uint32_t kC16AsciiTag = 65310;
+constexpr uint32_t kFixedAsciiTag = 65311;
+constexpr uint32_t kC32AsciiTag = 65312;
+
+const TIFFFieldInfo kCustomAsciiFields[] = {
+    {kC16AsciiTag, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_ASCII, FIELD_CUSTOM, 1, 1,
+     "UnitTestC16Ascii"},
+    {kFixedAsciiTag, 20, 20, TIFF_ASCII, FIELD_CUSTOM, 1, 0,
+     "UnitTestFixedAscii"},
+    {kC32AsciiTag, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_ASCII, FIELD_CUSTOM, 1,
+     1, "UnitTestC32Ascii"},
+};
+
+void customAsciiExtender(TIFF *tif)
+{
+    TIFFMergeFieldInfo(tif, kCustomAsciiFields, 3);
+}
+
+TEST(CustomAsciiTags, C16AsciiRoundTripsWithoutAbort)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    const char kPayload[] = "Alpha\0Beta";
+    const uint16_t kPayloadLen = static_cast<uint16_t>(sizeof(kPayload));
+
+    {
+        ExtenderGuard guard(&customAsciiExtender, nullptr);
+        TiffPtr w = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(w, nullptr);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_IMAGEWIDTH, uint32_t{2}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_IMAGELENGTH, uint32_t{1}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_BITSPERSAMPLE, uint16_t{8}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_SAMPLESPERPIXEL, uint16_t{1}),
+                  1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_PHOTOMETRIC,
+                               uint16_t{PHOTOMETRIC_MINISBLACK}),
+                  1);
+        ASSERT_EQ(TIFFSetField(w.get(), kC16AsciiTag, kPayloadLen, kPayload),
+                  1);
+        uint8_t row[2] = {1, 2};
+        ASSERT_EQ(TIFFWriteScanline(w.get(), row, 0, 0), 1);
+        ASSERT_EQ(TIFFWriteDirectory(w.get()), 1);
+    }
+
+    {
+        ExtenderGuard guard(&customAsciiExtender, nullptr);
+        TiffPtr r = adopt(mem.open("r", cap.options()));
+        ASSERT_NE(r, nullptr);
+        uint16_t count = 0;
+        const void *val = nullptr;
+        ASSERT_EQ(TIFFGetField(r.get(), kC16AsciiTag, &count, &val), 1);
+        ASSERT_EQ(count, kPayloadLen);
+        ASSERT_NE(val, nullptr);
+        EXPECT_EQ(std::memcmp(val, kPayload, kPayloadLen), 0);
+    }
+    EXPECT_TRUE(cap.errors().empty());
+}
+
+TEST(CustomAsciiTags, FixedLengthAsciiRoundTripsWithoutAbort)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    const char kStamp[] = "2026:12:15 12:00:00";
+
+    {
+        ExtenderGuard guard(&customAsciiExtender, nullptr);
+        TiffPtr w = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(w, nullptr);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_IMAGEWIDTH, uint32_t{2}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_IMAGELENGTH, uint32_t{1}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_BITSPERSAMPLE, uint16_t{8}), 1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_SAMPLESPERPIXEL, uint16_t{1}),
+                  1);
+        ASSERT_EQ(TIFFSetField(w.get(), TIFFTAG_PHOTOMETRIC,
+                               uint16_t{PHOTOMETRIC_MINISBLACK}),
+                  1);
+        ASSERT_EQ(TIFFSetField(w.get(), kFixedAsciiTag, kStamp), 1);
+        uint8_t row[2] = {1, 2};
+        ASSERT_EQ(TIFFWriteScanline(w.get(), row, 0, 0), 1);
+        ASSERT_EQ(TIFFWriteDirectory(w.get()), 1);
+    }
+
+    {
+        ExtenderGuard guard(&customAsciiExtender, nullptr);
+        TiffPtr r = adopt(mem.open("r", cap.options()));
+        ASSERT_NE(r, nullptr);
+        void *val = nullptr;
+        ASSERT_EQ(TIFFGetField(r.get(), kFixedAsciiTag, &val), 1);
+        ASSERT_NE(val, nullptr);
+        EXPECT_STREQ(static_cast<const char *>(val), kStamp);
+    }
+    EXPECT_TRUE(cap.errors().empty());
+}
+
+TEST(CustomAsciiTags, NullAndOversizedAsciiValuesRejectedCleanly)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    ExtenderGuard guard(&customAsciiExtender, nullptr);
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFMergeFieldInfo(tif.get(), kCustomFields, 2), 0);
+
+    ASSERT_EQ(TIFFSetField(tif.get(), kAsciiTag, "keep"), 1);
+    EXPECT_EQ(
+        TIFFSetField(tif.get(), kAsciiTag, static_cast<const char *>(nullptr)),
+        0);
+    void *got = nullptr;
+    ASSERT_EQ(TIFFGetField(tif.get(), kAsciiTag, &got), 1);
+    EXPECT_STREQ(static_cast<const char *>(got), "keep");
+
+    ASSERT_EQ(TIFFSetField(tif.get(), kC32AsciiTag, uint32_t{5}, "prev"), 1);
+    EXPECT_EQ(TIFFSetField(tif.get(), kC32AsciiTag, uint32_t{4},
+                           static_cast<const char *>(nullptr)),
+              0);
+    EXPECT_EQ(
+        TIFFSetField(tif.get(), kC32AsciiTag, uint32_t{0x80000000U}, "too-big"),
+        0);
+    uint32_t count32 = 0;
+    const void *got32 = nullptr;
+    ASSERT_EQ(TIFFGetField(tif.get(), kC32AsciiTag, &count32, &got32), 1);
+    EXPECT_EQ(count32, 5u);
+    EXPECT_STREQ(static_cast<const char *>(got32), "prev");
+    EXPECT_FALSE(cap.errors().empty());
+}
+
+TEST(CustomAsciiTags, C16AsciiUnterminated65535DoesNotWrapToZero)
+{
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint8_t pixels[4] = {1, 2, 3, 4};
+    const uint64_t stripOff = raw.addData(pixels, sizeof(pixels));
+    const std::string unterminated(0xFFFFu, 'A');
+
+    std::vector<RawTiff::Entry> entries = {
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {4}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(stripOff)}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {sizeof(pixels)}),
+        raw.entryAscii(static_cast<uint16_t>(kC16AsciiTag), unterminated,
+                       false),
+    };
+    raw.addIfd(entries);
+
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+    ErrorCapture cap;
+    ExtenderGuard guard(&customAsciiExtender, nullptr);
+    TiffPtr r = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(r, nullptr);
+
+    /* Must reject the overlong unterminated tag rather than truncating
+     * 0x10000 to (uint16_t)0 and silently installing a zero-length tag. */
+    uint16_t count = 99;
+    const void *val = nullptr;
+    EXPECT_EQ(TIFFGetField(r.get(), kC16AsciiTag, &count, &val), 0);
+    EXPECT_FALSE(cap.warnings().empty() && cap.errors().empty());
+}
+
+/* A one-directory little-endian file with an ASCII tag of exactly the given
+ * bytes. */
+std::vector<uint8_t> fileWithAscii(uint32_t tag, const std::string &value,
+                                   RawTiff::Variant variant)
+{
+    RawTiff raw(RawTiff::ByteOrder::little, variant);
+    const uint8_t pixels[4] = {1, 2, 3, 4};
+    const uint64_t stripOff = raw.addData(pixels, sizeof(pixels));
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {4}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(stripOff)}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {sizeof(pixels)}),
+        raw.entryAscii(static_cast<uint16_t>(tag), value, false),
+    });
+    return raw.bytes();
+}
+
+/* A little-endian unsigned integer of n bytes at pos. */
+uint64_t littleEndian(const std::vector<uint8_t> &d, uint64_t pos, unsigned n)
+{
+    uint64_t v = 0;
+    for (unsigned i = 0; i < n; i++)
+    {
+        v |= static_cast<uint64_t>(d.at(static_cast<size_t>(pos) + i))
+             << (8 * i);
+    }
+    return v;
+}
+
+/* The bytes of a value in the directory at ifd in a little-endian file, or an
+ * empty string if the tag is not there.  Read from the file itself:
+ * TIFFGetField() gives no length for a fixed-count ASCII tag. */
+std::string storedValueAt(const std::vector<uint8_t> &d, uint64_t ifd,
+                          uint32_t tag, RawTiff::Variant variant)
+{
+    const bool big = variant == RawTiff::Variant::bigtiff;
+    const unsigned word = big ? 8 : 4;
+    const uint64_t entries = littleEndian(d, ifd, big ? 8 : 2);
+    uint64_t pos = ifd + (big ? 8 : 2);
+    for (uint64_t i = 0; i < entries; i++, pos += big ? 20 : 12)
+    {
+        if (littleEndian(d, pos, 2) == tag)
+        {
+            const uint64_t count = littleEndian(d, pos + 4, word);
+            const uint64_t slot = pos + 4 + word;
+            const uint64_t offset =
+                count <= word ? slot : littleEndian(d, slot, word);
+            std::string value;
+            for (uint64_t k = 0; k < count; k++)
+            {
+                value.push_back(
+                    static_cast<char>(d.at(static_cast<size_t>(offset + k))));
+            }
+            return value;
+        }
+    }
+    return {};
+}
+
+/* The same, in the first directory of the file. */
+std::string storedValue(const std::vector<uint8_t> &d, uint32_t tag,
+                        RawTiff::Variant variant)
+{
+    const bool big = variant == RawTiff::Variant::bigtiff;
+    return storedValueAt(d, littleEndian(d, big ? 8 : 4, big ? 8 : 4), tag,
+                         variant);
+}
+
+/* Change another tag and write the directory again. */
+void rewriteDirectory(TIFF *tif)
+{
+    ASSERT_EQ(
+        TIFFSetField(tif, TIFFTAG_ORIENTATION, uint16_t{ORIENTATION_TOPLEFT}),
+        1);
+    ASSERT_EQ(TIFFRewriteDirectory(tif), 1);
+}
+
+struct FixedAsciiCase
+{
+    const char *name;
+    std::string value;
+};
+
+/* Without this, GoogleTest prints the bytes of the structure, some of which
+ * are not initialised. */
+void PrintTo(const FixedAsciiCase &c, std::ostream *os) { *os << c.name; }
+
+using FixedAsciiParam = std::tuple<uint32_t, FixedAsciiCase, RawTiff::Variant>;
+
+/* An ASCII value can hold several NUL-terminated strings (TIFF 6.0, section
+ * 2).  A fixed-count tag keeps all of them, whatever count the file has.  The
+ * last byte must be NUL: a missing one is added, with a warning. */
+class FixedAsciiValues : public ::testing::TestWithParam<FixedAsciiParam>
+{
+};
+
+TEST_P(FixedAsciiValues, CompleteValueSurvivesARewrite)
+{
+    const uint32_t tag = std::get<0>(GetParam());
+    const std::string &value = std::get<1>(GetParam()).value;
+    const RawTiff::Variant variant = std::get<2>(GetParam());
+    MemoryTiff mem;
+    mem.data() = fileWithAscii(tag, value, variant);
+    ErrorCapture cap;
+    ExtenderGuard guard(&customAsciiExtender, nullptr);
+    {
+        TiffPtr tif = adopt(mem.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        /* The getter still gives the first string. */
+        void *got = nullptr;
+        ASSERT_EQ(TIFFGetField(tif.get(), tag, &got), 1);
+        ASSERT_NE(got, nullptr);
+        EXPECT_STREQ(static_cast<const char *>(got), value.c_str());
+        ASSERT_NO_FATAL_FAILURE(rewriteDirectory(tif.get()));
+    }
+    EXPECT_TRUE(cap.errors().empty());
+    if (value.back() == '\0')
+    {
+        EXPECT_EQ(storedValue(mem.data(), tag, variant), value);
+        EXPECT_TRUE(cap.warnings().empty());
+    }
+    else
+    {
+        EXPECT_EQ(storedValue(mem.data(), tag, variant), value + '\0');
+        ASSERT_EQ(cap.warnings().size(), 1u);
+        EXPECT_NE(cap.warnings()[0].find("does not end in null byte"),
+                  std::string::npos)
+            << cap.warnings()[0];
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    CustomAsciiTags, FixedAsciiValues,
+    ::testing::Combine(
+        ::testing::Values(kFixedAsciiTag, uint32_t{TIFFTAG_DATETIME}),
+        ::testing::Values(
+            FixedAsciiCase{"Strings", {"Alpha\0Beta\0Gamma\0XY\0", 20}},
+            FixedAsciiCase{"Padded",
+                           {"Alpha\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 20}},
+            FixedAsciiCase{"EmptyFirst", {"\0Beta\0Gamma\0Delta\0\0\0", 20}},
+            FixedAsciiCase{"LastUnterminated", {"Alpha\0Beta\0Gamma\0XYZ", 20}},
+            FixedAsciiCase{"ShorterCount", {"Alpha\0Beta\0", 11}},
+            FixedAsciiCase{"LongerCount", {"Alpha\0Beta\0Gamma\0Delta\0", 23}}),
+        ::testing::Values(RawTiff::Variant::classic,
+                          RawTiff::Variant::bigtiff)),
+    [](const ::testing::TestParamInfo<FixedAsciiParam> &info)
+    {
+        return std::string(std::get<0>(info.param) == kFixedAsciiTag
+                               ? "Custom"
+                               : "DateTime") +
+               std::get<1>(info.param).name +
+               (std::get<2>(info.param) == RawTiff::Variant::bigtiff
+                    ? "BigTiff"
+                    : "Classic");
+    });
+
+/* A little-endian file with an EXIF directory holding only an ASCII tag of
+ * exactly the given bytes.  exifOffset receives that directory's offset. */
+std::vector<uint8_t> fileWithExifAscii(uint32_t tag, const std::string &value,
+                                       RawTiff::Variant variant,
+                                       uint64_t &exifOffset)
+{
+    RawTiff raw(RawTiff::ByteOrder::little, variant);
+    const uint8_t pixels[4] = {1, 2, 3, 4};
+    const uint64_t stripOff = raw.addData(pixels, sizeof(pixels));
+    RawTiff::IfdOptions unlinked;
+    unlinked.linkFromPrevious = false;
+    exifOffset = raw.addIfd(
+        {raw.entryAscii(static_cast<uint16_t>(tag), value, false)}, unlinked);
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {4}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(stripOff)}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {sizeof(pixels)}),
+        raw.entryLong(TIFFTAG_EXIFIFD, {static_cast<uint32_t>(exifOffset)}),
+    });
+    return raw.bytes();
+}
+
+struct ExifAsciiCase
+{
+    const char *name;
+    uint32_t tag;
+    std::string value;
+    std::string written;
+    /* A part of each warning expected from the first read. */
+    std::vector<std::string> warnings;
+};
+
+void PrintTo(const ExifAsciiCase &c, std::ostream *os) { *os << c.name; }
+
+using ExifAsciiParam = std::tuple<ExifAsciiCase, RawTiff::Variant>;
+
+/* The reader holds the count of a fixed-count tag in an EXIF directory to its
+ * definition, so a missing terminator replaces the last byte: with one more
+ * byte, the next read would trim the value and repair it again. */
+class ExifAsciiValues : public ::testing::TestWithParam<ExifAsciiParam>
+{
+};
+
+TEST_P(ExifAsciiValues, RepairedValueIsStable)
+{
+    const ExifAsciiCase &c = std::get<0>(GetParam());
+    const RawTiff::Variant variant = std::get<1>(GetParam());
+    uint64_t offset = 0;
+    MemoryTiff mem;
+    mem.data() = fileWithExifAscii(c.tag, c.value, variant, offset);
+    for (int pass = 0; pass < 2; pass++)
+    {
+        SCOPED_TRACE(pass == 0 ? "first read" : "second read");
+        ErrorCapture cap;
+        {
+            TiffPtr tif = adopt(mem.open("r+", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_EQ(TIFFReadEXIFDirectory(tif.get(), offset), 1);
+            void *got = nullptr;
+            ASSERT_EQ(TIFFGetField(tif.get(), c.tag, &got), 1);
+            ASSERT_NE(got, nullptr);
+            EXPECT_STREQ(static_cast<const char *>(got), c.written.c_str());
+            ASSERT_EQ(TIFFWriteCustomDirectory(tif.get(), &offset), 1);
+            /* Closing with the EXIF directory current reports an error. */
+            ASSERT_EQ(TIFFSetDirectory(tif.get(), 0), 1);
+        }
+        EXPECT_EQ(storedValueAt(mem.data(), offset, c.tag, variant), c.written);
+        EXPECT_TRUE(cap.errors().empty());
+        const std::vector<std::string> expected =
+            pass == 0 ? c.warnings : std::vector<std::string>();
+        ASSERT_EQ(cap.warnings().size(), expected.size());
+        for (size_t i = 0; i < expected.size(); i++)
+        {
+            EXPECT_NE(cap.warnings()[i].find(expected[i]), std::string::npos)
+                << cap.warnings()[i];
+        }
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    CustomAsciiTags, ExifAsciiValues,
+    ::testing::Combine(
+        ::testing::Values(ExifAsciiCase{"Terminated",
+                                        EXIFTAG_DATETIMEORIGINAL,
+                                        {"Alpha\0Beta\0Gamma\0XY\0", 20},
+                                        {"Alpha\0Beta\0Gamma\0XY\0", 20},
+                                        {}},
+                          ExifAsciiCase{"Unterminated",
+                                        EXIFTAG_DATETIMEORIGINAL,
+                                        {"Alpha\0Beta\0Gamma\0XYZ", 20},
+                                        {"Alpha\0Beta\0Gamma\0XY\0", 20},
+                                        {"Replacing its last byte"}},
+                          ExifAsciiCase{
+                              "TrimmedInsideAString",
+                              EXIFTAG_DATETIMEORIGINAL,
+                              {"Alpha\0Beta\0Gamma\0XYZabcd\0", 25},
+                              {"Alpha\0Beta\0Gamma\0XY\0", 20},
+                              {"tag trimmed", "Replacing its last byte"}},
+                          /* Stored in the entry itself in BigTIFF. */
+                          ExifAsciiCase{"Short",
+                                        EXIFTAG_OFFSETTIME,
+                                        {"A\0B\0C\0D", 7},
+                                        {"A\0B\0C\0\0", 7},
+                                        {"Replacing its last byte"}}),
+        ::testing::Values(RawTiff::Variant::classic,
+                          RawTiff::Variant::bigtiff)),
+    [](const ::testing::TestParamInfo<ExifAsciiParam> &info)
+    {
+        return std::string(std::get<0>(info.param).name) +
+               (std::get<1>(info.param) == RawTiff::Variant::bigtiff
+                    ? "BigTiff"
+                    : "Classic");
+    });
+
+/* A single string that fills the count is not shortened, as its last byte is
+ * part of what TIFFGetField() returns.  The terminator is added to it, and the
+ * writer stores it as it does any other length: it does not enforce the count.
+ * The next read therefore trims and repairs the value again, but returns the
+ * same string. */
+TEST(CustomAsciiTags, SingleUnterminatedExifStringIsKeptInFull)
+{
+    const std::string value = "2026:12:15 12:00:00Z";
+    for (const RawTiff::Variant variant :
+         {RawTiff::Variant::classic, RawTiff::Variant::bigtiff})
+    {
+        SCOPED_TRACE(variant == RawTiff::Variant::bigtiff ? "BigTIFF"
+                                                          : "ClassicTIFF");
+        uint64_t offset = 0;
+        MemoryTiff mem;
+        mem.data() =
+            fileWithExifAscii(EXIFTAG_DATETIMEORIGINAL, value, variant, offset);
+        for (int pass = 0; pass < 3; pass++)
+        {
+            SCOPED_TRACE(pass);
+            ErrorCapture cap;
+            {
+                TiffPtr tif = adopt(mem.open("r+", cap.options()));
+                ASSERT_NE(tif, nullptr);
+                ASSERT_EQ(TIFFReadEXIFDirectory(tif.get(), offset), 1);
+                void *got = nullptr;
+                ASSERT_EQ(
+                    TIFFGetField(tif.get(), EXIFTAG_DATETIMEORIGINAL, &got), 1);
+                ASSERT_NE(got, nullptr);
+                EXPECT_EQ(std::string(static_cast<const char *>(got)), value);
+                ASSERT_EQ(TIFFWriteCustomDirectory(tif.get(), &offset), 1);
+                ASSERT_EQ(TIFFSetDirectory(tif.get(), 0), 1);
+            }
+            EXPECT_EQ(storedValueAt(mem.data(), offset,
+                                    EXIFTAG_DATETIMEORIGINAL, variant),
+                      value + '\0');
+            EXPECT_TRUE(cap.errors().empty());
+            ASSERT_EQ(cap.warnings().size(), pass == 0 ? 1u : 2u);
+            if (pass > 0)
+            {
+                EXPECT_NE(cap.warnings()[0].find("tag trimmed"),
+                          std::string::npos)
+                    << cap.warnings()[0];
+            }
+            EXPECT_NE(cap.warnings().back().find("Forcing it to be null"),
+                      std::string::npos)
+                << cap.warnings().back();
+        }
+    }
+}
+
+TEST(CustomAsciiTags, SettingAFixedAsciiTagReplacesTheCompleteValue)
+{
+    MemoryTiff mem;
+    mem.data() = fileWithAscii(kFixedAsciiTag, {"Alpha\0Beta\0", 11},
+                               RawTiff::Variant::classic);
+    ErrorCapture cap;
+    ExtenderGuard guard(&customAsciiExtender, nullptr);
+    {
+        TiffPtr tif = adopt(mem.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif.get(), kFixedAsciiTag, "Gamma"), 1);
+        ASSERT_NO_FATAL_FAILURE(rewriteDirectory(tif.get()));
+    }
+    EXPECT_EQ(
+        storedValue(mem.data(), kFixedAsciiTag, RawTiff::Variant::classic),
+        std::string("Gamma\0", 6));
+    EXPECT_TRUE(cap.errors().empty());
+}
+
+TIFFVSetMethod g_asciiParentVSet = nullptr;
+
+int callAsciiParent(TIFF *tif, uint32_t tag, ...)
+{
+    va_list ap;
+    va_start(ap, tag);
+    const int ret = (*g_asciiParentVSet)(tif, tag, ap);
+    va_end(ap);
+    return ret;
+}
+
+/* What the overriding setter does with the string it is given. */
+enum class Override
+{
+    passOn,
+    storeFirstString,
+    storeOther
+};
+
+Override g_override = Override::passOn;
+
+int overridingVSet(TIFF *tif, uint32_t tag, va_list ap)
+{
+    if (tag != kFixedAsciiTag)
+    {
+        return (*g_asciiParentVSet)(tif, tag, ap);
+    }
+    const char *given = va_arg(ap, const char *);
+    switch (g_override)
+    {
+        case Override::storeFirstString:
+        {
+            const std::string first(given);
+            return callAsciiParent(tif, tag, first.c_str());
+        }
+        case Override::storeOther:
+            return callAsciiParent(tif, tag, "Other");
+        case Override::passOn:
+        default:
+            return callAsciiParent(tif, tag, given);
+    }
+}
+
+void overridingExtender(TIFF *tif)
+{
+    customAsciiExtender(tif);
+    TIFFTagMethods *methods = TIFFAccessTagMethods(tif);
+    g_asciiParentVSet = methods->vsetfield;
+    methods->vsetfield = &overridingVSet;
+}
+
+/* The bytes written back after an overriding setter handled the value. */
+std::string rewrittenWithOverride(Override override)
+{
+    g_override = override;
+    MemoryTiff mem;
+    mem.data() = fileWithAscii(kFixedAsciiTag, {"Alpha\0Beta\0", 11},
+                               RawTiff::Variant::classic);
+    ErrorCapture cap;
+    ExtenderGuard guard(&overridingExtender, nullptr);
+    {
+        TiffPtr tif = adopt(mem.open("r+", cap.options()));
+        if (tif == nullptr)
+        {
+            ADD_FAILURE() << "cannot open the file";
+            return {};
+        }
+        rewriteDirectory(tif.get());
+    }
+    EXPECT_TRUE(cap.errors().empty());
+    return storedValue(mem.data(), kFixedAsciiTag, RawTiff::Variant::classic);
+}
+
+/* The complete value is kept only if the setter passes it on: any string of
+ * its own is stored as it is, even if it equals the first one in the file. */
+TEST(CustomAsciiTags, OverridingSetterDecidesWhatIsStored)
+{
+    EXPECT_EQ(rewrittenWithOverride(Override::passOn),
+              std::string("Alpha\0Beta\0", 11));
+    EXPECT_EQ(rewrittenWithOverride(Override::storeFirstString),
+              std::string("Alpha\0", 6));
+    EXPECT_EQ(rewrittenWithOverride(Override::storeOther),
+              std::string("Other\0", 6));
+}
+
+/* Under every memory limit that lets the file open, the value is stored in
+ * full or not at all, and its absence is reported. */
+TEST(CustomAsciiTags, ValueThatDoesNotFitIsNotShortened)
+{
+    const std::string value =
+        std::string("A\0", 2) + std::string(4000, 'B') + '\0';
+    const std::vector<uint8_t> file =
+        fileWithAscii(kFixedAsciiTag, value, RawTiff::Variant::classic);
+    ExtenderGuard guard(&customAsciiExtender, nullptr);
+    bool copyFailed = false;
+    for (tmsize_t limit = 1024;; limit += 512)
+    {
+        ASSERT_LE(limit, 1000000) << "value still not stored";
+        MemoryTiff mem;
+        mem.data() = file;
+        ErrorCapture cap;
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(cap.options(), limit);
+        TiffPtr tif = adopt(mem.open("r+", cap.options()));
+        if (tif == nullptr)
+        {
+            continue;
+        }
+        void *got = nullptr;
+        const bool present = TIFFGetField(tif.get(), kFixedAsciiTag, &got) == 1;
+        for (const std::string &message : cap.errors())
+        {
+            copyFailed = copyFailed || message.find("space for the value of") !=
+                                           std::string::npos;
+        }
+        if (!present)
+        {
+            EXPECT_FALSE(cap.errors().empty()) << "limit " << limit;
+            continue;
+        }
+        EXPECT_TRUE(cap.errors().empty()) << "limit " << limit;
+        /* The rewrite may itself run out of memory. */
+        const int written = TIFFSetField(tif.get(), TIFFTAG_ORIENTATION,
+                                         uint16_t{ORIENTATION_TOPLEFT}) == 1 &&
+                            TIFFRewriteDirectory(tif.get()) == 1;
+        tif.reset();
+        if (written)
+        {
+            EXPECT_EQ(storedValue(mem.data(), kFixedAsciiTag,
+                                  RawTiff::Variant::classic),
+                      value)
+                << "limit " << limit;
+            break;
+        }
+    }
+    EXPECT_TRUE(copyFailed) << "no limit made storing the value fail";
+}
 
 } // namespace

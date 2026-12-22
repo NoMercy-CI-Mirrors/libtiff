@@ -390,10 +390,12 @@ class AllTagsRoundtrip : public ::testing::Test
                 case TIFF_SETGET_C16_ASCII:
                     if (tTag == TIFFTAG_INKNAMES)
                     {
-                        ASSERT_EQ(TIFFSetField(tif, tTag,
-                                               (int)sizeof(kInkNamesW),
-                                               kInkNamesW),
-                                  1);
+                        /* The setter reads char *. */
+                        char names[sizeof(kInkNamesW)];
+                        memcpy(names, kInkNamesW, sizeof(names));
+                        ASSERT_EQ(
+                            TIFFSetField(tif, tTag, (int)sizeof(names), names),
+                            1);
                     }
                     break;
                 case TIFF_SETGET_UINT8:
@@ -637,10 +639,11 @@ class AllTagsRoundtrip : public ::testing::Test
                 case TIFF_SETGET_C16_ASCII:
                     if (tTag == TIFFTAG_INKNAMES)
                     {
-                        ASSERT_EQ(TIFFGetField(tif, tTag, &pVoidArray), 1);
-                        EXPECT_EQ(_TIFFmemcmp(kInkNamesW, pVoidArray,
-                                              sizeof(kInkNamesW)),
-                                  0);
+                        const char *names = nullptr;
+                        ASSERT_EQ(TIFFGetField(tif, tTag, &names), 1);
+                        EXPECT_EQ(
+                            _TIFFmemcmp(kInkNamesW, names, sizeof(kInkNamesW)),
+                            0);
                     }
                     break;
                 case TIFF_SETGET_UINT8:

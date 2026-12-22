@@ -2087,8 +2087,9 @@ static int tiffcp(TIFF *in, TIFF *out)
                 }
                 if (inknameslen <= INT_MAX)
                 {
+                    /* The setter reads char *, but only copies the names. */
                     TIFFSetField(out, TIFFTAG_INKNAMES, (int)inknameslen,
-                                 inknames);
+                                 TIFF_CONST_CAST(char *, inknames));
                 }
                 else
                 {

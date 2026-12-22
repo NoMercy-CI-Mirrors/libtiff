@@ -1200,3 +1200,28 @@ TEST(DirReadMalformedFixed, FailedAnonymousFieldRegistrationDoesNotLeak)
     EXPECT_TRUE(exifMergeFailed)
         << "no limit made the EXIF IFD's field registration fail";
 }
+
+TEST(DirReadMalformedFixed, InkNamesUnterminated65535RejectedAsCountError)
+{
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t strip = raw.addData(kPixels, sizeof(kPixels));
+    const std::string unterminated(0xFFFFu, 'A');
+
+    std::vector<RawTiff::Entry> entries = baseEntries(raw, strip);
+    entries.push_back(raw.entryAscii(TIFFTAG_INKNAMES, unterminated, false));
+    raw.addIfd(entries);
+
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+
+    const char *names = nullptr;
+    EXPECT_EQ(TIFFGetField(tif.get(), TIFFTAG_INKNAMES, &names), 0);
+    EXPECT_TRUE(anyContains(cap.warnings(), "maximum 16-bit count") ||
+                anyContains(cap.warnings(), "incorrect count"))
+        << "warnings:\n"
+        << joined(cap.warnings()) << "errors:\n"
+        << joined(cap.errors());
+}
