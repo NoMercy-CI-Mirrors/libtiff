@@ -74,6 +74,7 @@ set(tiff_lib_SOURCES
         tif_jpeg2000.c
         tif_jpeg_12.c
         tif_jpeg_16.c
+        tif_jxl.c
         tif_lerc.c
         tif_luv.c
         tif_lzma.c
@@ -244,6 +245,9 @@ endif()
 if(JPEG2000_SUPPORT)
   tiff_link_dependency(LINK OpenJPEG::OpenJPEG CMAKE OpenJPEG 2.5 MODULE
                        PKGCONFIG "libopenjp2 >= 2.5")
+endif()
+if(JXL_SUPPORT)
+  tiff_link_dependency(LINK JXL::JXL CMAKE jxl PKGCONFIG libjxl)
 endif()
 if(JBIG_SUPPORT)
   # jbigkit installs no pkg-config module.

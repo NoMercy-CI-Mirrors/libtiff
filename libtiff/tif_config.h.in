@@ -290,6 +290,12 @@
  */
 #undef JPEG2000_SUPPORT
 
+/**
+ * @brief Indicate inclusion of JPEG-XL codec support when defined.
+ * @ingroup libtiff_private_configuration
+ */
+#undef JXL_SUPPORT
+
 /* Define WORDS_BIGENDIAN to 1 if your processor stores words with the most
    significant byte first (like Motorola and SPARC, unlike Intel). */
 #if defined AC_APPLE_UNIVERSAL_BUILD

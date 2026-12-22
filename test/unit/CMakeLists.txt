@@ -159,6 +159,7 @@ tiff_public_test(codec_dumpmode)
 tiff_public_test(fillorder_mode)
 tiff_public_test(codec_fax)
 tiff_public_test(codec_jpeg2000)
+tiff_public_test(codec_jxl)
 tiff_public_test(codec_jpeg)
 if(JPEG_SUPPORT)
   # One test compares with the allocation limit of the libjpeg in use.

@@ -98,6 +98,9 @@ static uint16_t defcompression = (uint16_t)-1;
 static uint16_t defpredictor = (uint16_t)-1;
 static int defpreset = -1;
 static int subcodec = -1;
+static int jxl_effort = -1;
+static double jxl_distance = -1;
+static double jxl_alpha_distance = -1;
 
 static int tiffcp(TIFF *, TIFF *);
 static void AbandonOutput(TIFF *out, const char *name, int removable);
@@ -655,6 +658,44 @@ static void processJPEG2000Options(char *cp)
     jpeg2000_ratio = ratio;
 }
 
+static void processJXLOptions(char *cp)
+{
+    cp = strchr(cp, ':');
+    if (cp)
+    {
+        do
+        {
+            cp++;
+            if (*cp == 'e')
+            {
+                if (!TIFFToolsParseSuboptInt(++cp, 1, 9, &jxl_effort))
+                {
+                    usage(EXIT_FAILURE);
+                }
+            }
+            else if (*cp == 'd')
+            {
+                if (!TIFFToolsParseSuboptDouble(++cp, 0, 15, &jxl_distance))
+                {
+                    usage(EXIT_FAILURE);
+                }
+            }
+            else if (*cp == 'a')
+            {
+                if (!TIFFToolsParseSuboptDouble(++cp, 0, 15,
+                                                &jxl_alpha_distance))
+                {
+                    usage(EXIT_FAILURE);
+                }
+            }
+            else
+            {
+                usage(EXIT_FAILURE);
+            }
+        } while ((cp = strchr(cp, ':')));
+    }
+}
+
 static void processG3Options(char *cp)
 {
     cp = strchr(cp, ':');
@@ -728,6 +769,11 @@ static int processCompressOptions(char *opt)
 
             cp = strchr(cp + 1, ':');
         }
+    }
+    else if (strneq(opt, "jxl", 3))
+    {
+        processJXLOptions(opt);
+        defcompression = COMPRESSION_JXL_DNG_1_7;
     }
     else if (strneq(opt, "g3", 2))
     {
@@ -872,6 +918,10 @@ static const char usage_info[] =
     "    p#           set lossy quality level (1-99, default 75)\n"
     "    p100         use lossless compression\n"
 #endif
+    ;
+
+/* usage split into 2 parts to remain below 4095 characters */
+static const char usage_info2[] =
 #ifdef JPEG_SUPPORT
     " -c jpeg[:opts]  compress output with JPEG encoding\n"
     /* "    JPEG options:", */
@@ -888,6 +938,15 @@ static const char usage_info[] =
     "                 for none\n"
     "    At most one of p and r may be non-zero; with neither, the output is\n"
     "    lossless.\n"
+#endif
+#ifdef JXL_SUPPORT
+    " -c jxl[:opts]\n"
+    "                 compress output with JPEG-XL encoding\n"
+    "    e#           level of effort (1-9, default 5)\n"
+    "    d#           distance level for lossy compression\n"
+    "                 (0-15, lower value = higher quality).\n"
+    "    a#           distance level for lossy compression of alpha channel\n"
+    "                 (0-15, lower value = higher quality).\n"
 #endif
 #ifdef JBIG_SUPPORT
     " -c jbig         compress output with ISO JBIG encoding\n"
@@ -926,7 +985,7 @@ static void usage(int code)
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 
     fprintf(out, "%s\n\n", TIFFGetVersion());
-    fprintf(out, "%s", usage_info);
+    fprintf(out, "%s%s", usage_info, usage_info2);
     exit(code);
 }
 
@@ -2012,6 +2071,26 @@ static int tiffcp(TIFF *in, TIFF *out)
             }
             if (jpeg2000_ratio > 0 &&
                 TIFFSetField(out, TIFFTAG_JPEG2000_RATIO, jpeg2000_ratio) != 1)
+            {
+                return FALSE;
+            }
+            break;
+        case COMPRESSION_JXL_DNG_1_7:
+            if (jxl_effort > 0 &&
+                TIFFSetField(out, TIFFTAG_JXL_EFFORT, jxl_effort) != 1)
+            {
+                return FALSE;
+            }
+            if (jxl_distance >= 0 &&
+                (TIFFSetField(out, TIFFTAG_JXL_LOSSYNESS, JXL_LOSSY) != 1 ||
+                 TIFFSetField(out, TIFFTAG_JXL_DISTANCE, jxl_distance) != 1))
+            {
+                return FALSE;
+            }
+            if (jxl_alpha_distance >= 0 &&
+                (TIFFSetField(out, TIFFTAG_JXL_LOSSYNESS, JXL_LOSSY) != 1 ||
+                 TIFFSetField(out, TIFFTAG_JXL_ALPHA_DISTANCE,
+                              jxl_alpha_distance) != 1))
             {
                 return FALSE;
             }
