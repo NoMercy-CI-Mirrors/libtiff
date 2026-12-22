@@ -261,9 +261,15 @@ unit_codec_jpeg2000_LDADD = libtifftestsupport.la \
 unit_codec_jpeg_SOURCES = test_codec_jpeg.cpp
 unit_codec_jpeg_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
-# 12-bit JPEG: libjpeg-turbo >= 3.0 dual mode, or a separate libjpeg12
-unit_codec_jpeg_CPPFLAGS = $(AM_CPPFLAGS)
+# CPPFLAGS may name the directory of libjpeg's headers.  That of GoogleTest may
+# hold another libjpeg, so its flags are in CXXFLAGS, which come after CPPFLAGS.
+unit_codec_jpeg_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_builddir)/libtiff
+unit_codec_jpeg_CXXFLAGS = $(AM_CXXFLAGS) $(GTEST_CFLAGS)
 if HAVE_JPEG
+# One test compares with the allocation limit of the libjpeg in use, which
+# configure adds to LIBS.
+unit_codec_jpeg_CPPFLAGS += -DTIFFTEST_HAVE_LIBJPEG
+# 12-bit JPEG: libjpeg-turbo >= 3.0 dual mode, or a separate libjpeg12
 if HAVE_JPEGTURBO_DUAL_MODE_8_12
 unit_codec_jpeg_CPPFLAGS += -DTIFFTEST_HAVE_JPEG12
 else

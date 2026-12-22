@@ -76,6 +76,14 @@ the positive-limit checks.
     and :c:func:`_TIFFrealloc` **do not apply** this internal memory
     allocation limit set by :c:func:`TIFFOpenOptionsSetMaxCumulatedMemAlloc`!
 
+Memory allocated by the libraries which codecs use is not tracked, with one
+exception. For a multi-scan (progressive or non-interleaved) JPEG strip or tile,
+``libjpeg`` buffers the whole strip or tile before it returns a row. Such a
+strip or tile is not decoded if the largest of these buffers exceeds the single
+limit, or if the estimated total exceeds what remains of the cumulated limit.
+The total is an upper bound which includes the working memory of ``libjpeg``:
+buffers that depend on the width of the image, and 1 MiB for the rest.
+
 :c:func:`TIFFOpenOptionsSetErrorHandlerExtR` sets the function pointer to
 an application-specific and per-TIFF handle (re-entrant) error handler.
 Furthermore, a pointer to a **custom defined data structure** *errorhandler_user_data* 

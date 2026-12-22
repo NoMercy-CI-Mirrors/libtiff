@@ -160,6 +160,14 @@ tiff_public_test(fillorder_mode)
 tiff_public_test(codec_fax)
 tiff_public_test(codec_jpeg2000)
 tiff_public_test(codec_jpeg)
+if(JPEG_SUPPORT)
+  # One test compares with the allocation limit of the libjpeg in use.
+  target_compile_definitions(unit_codec_jpeg PRIVATE TIFFTEST_HAVE_LIBJPEG)
+  target_link_libraries(unit_codec_jpeg PRIVATE JPEG::JPEG)
+  # Before those of GoogleTest, whose directory may hold another libjpeg.
+  target_include_directories(unit_codec_jpeg SYSTEM PRIVATE
+    $<TARGET_PROPERTY:JPEG::JPEG,INTERFACE_INCLUDE_DIRECTORIES>)
+endif()
 # 12-bit JPEG: libjpeg-turbo >= 3.0 dual mode, or a separate libjpeg12
 if(HAVE_JPEGTURBO_DUAL_MODE_8_12 OR JPEG_DUAL_MODE_8_12)
   target_compile_definitions(unit_codec_jpeg PRIVATE TIFFTEST_HAVE_JPEG12)
