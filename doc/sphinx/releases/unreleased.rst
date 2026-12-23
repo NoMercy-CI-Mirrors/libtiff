@@ -611,6 +611,16 @@ Bug fixes:
   same handle, and stop leaking the zlib decoder state on handles not opened
   read-only (:issue:`987`)
 
+* PixarLog: refuse to read or write a scanline, strip or tile whose size comes
+  from a BitsPerSample that does not match TIFFTAG_PIXARLOGDATAFMT, as when it
+  is changed afterwards. Part of the image was stored or read without an error,
+  or the caller's buffer was overrun. Strips and tiles written with the size
+  that the samples need are still accepted (:issue:`1271`)
+
+* PixarLog: use the current SamplesPerPixel when writing after a
+  :c:func:`TIFFFlush` in update mode, instead of the value from before it
+  (:issue:`1271`)
+
 * WebP: refuse PlanarConfig=Separate when encoding, and check the setup result in
   TWebPPreEncode()
 

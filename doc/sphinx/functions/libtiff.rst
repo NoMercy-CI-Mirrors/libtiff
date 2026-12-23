@@ -797,6 +797,24 @@ written, and YCbCr images must not be subsampled or use
 
     for 32-bit IEEE floating point samples.
 
+  Setting this tag also sets ``BitsPerSample`` and ``SampleFormat`` to describe
+  the user data; 11-bit and 12-bit data use 16 bits per sample. If
+  ``BitsPerSample`` is changed afterwards, the sizes of scanlines, strips and
+  tiles that libtiff works out from the tags no longer fit the user data.
+  Reading and writing with these sizes then fail: this affects every scanline,
+  tiles written or read with a size of -1, and strips and tiles whose size was
+  taken from functions such as :c:func:`TIFFStripSize` and
+  :c:func:`TIFFTileSize`. Strips and tiles can still be written and read with
+  the size that the user data needs. If the tags give a smaller size, this
+  works only for writing strips, because :c:func:`TIFFReadEncodedStrip`,
+  :c:func:`TIFFReadEncodedTile` and :c:func:`TIFFWriteEncodedTile` limit the
+  size to that of the tags. To put the tags right when reading, set this tag
+  again. Once a write has failed in this way they cannot be changed, because
+  the image is then being written.
+
+  ``SamplesPerPixel`` is not affected by this tag, and can be set before or
+  after it.
+
 :c:macro:`TIFFTAG_PIXARLOGQUALITY`:
 
   Control the compression technique used by the PixarLog codec.

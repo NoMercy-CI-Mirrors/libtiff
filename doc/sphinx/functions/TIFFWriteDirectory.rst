@@ -109,8 +109,9 @@ samples passed by the application, so more image data of the same type can be
 written without setting them again. ``ColorMap``, ``TransferFunction``,
 ``SMinSampleValue`` and ``SMaxSampleValue``, which these codecs remove when they
 change ``BitsPerSample`` or ``SamplesPerPixel``, are not restored. To write
-samples of another type, set ``BitsPerSample`` and ``SampleFormat``, or set
-``PixarLogDataFmt`` or ``SGILogDataFmt``.
+samples of another type, set ``PixarLogDataFmt`` or ``SGILogDataFmt``. If that
+tag was not set before, ``BitsPerSample`` and ``SampleFormat`` can be set
+instead.
 
 If image data is not written again, the earlier strips or tiles are kept, and
 the tags must still describe them. A change that does not affect how they are

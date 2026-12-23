@@ -1678,3 +1678,628 @@ TEST_F(PixarLog, SixteenBitTablesAreDroppedAndEightBitTablesSurvive)
     ASSERT_NO_FATAL_FAILURE(
         plsCheckTable(PIXARLOGDATAFMT_8BIT, false, true, "xfer-8bit"));
 }
+
+/* ===================================================================== */
+/* TIFFTAG_PIXARLOGDATAFMT decides how many bytes the codec takes for a  */
+/* sample, while BitsPerSample decides how many bytes libtiff takes a    */
+/* scanline, strip or tile to have.  BitsPerSample changed after the     */
+/* data format can disagree with it.  A size taken from the tags is then */
+/* wrong and must be refused: part of the image used to be stored or     */
+/* read without an error, or the caller's buffer was overrun.  A size    */
+/* that the application worked out for its own samples is right.         */
+/* ===================================================================== */
+
+namespace
+{
+
+constexpr uint32_t kMixDim = 16;
+constexpr uint32_t kMixLength = 12; // strips of 8 and 4 rows
+constexpr uint32_t kMixRowsPerStrip = 8;
+constexpr const char *kMixMessage = "but the PixarLog data format has";
+
+struct MixFormat
+{
+    const char *name;
+    int datafmt;
+    uint16_t bits;
+    uint16_t samples;
+    uint16_t planar;
+    bool writable;
+};
+
+const MixFormat kMixFormats[] = {
+    {"float", PIXARLOGDATAFMT_FLOAT, 32, 1, PLANARCONFIG_CONTIG, true},
+    {"16-bit", PIXARLOGDATAFMT_16BIT, 16, 1, PLANARCONFIG_CONTIG, true},
+    {"8-bit", PIXARLOGDATAFMT_8BIT, 8, 1, PLANARCONFIG_CONTIG, true},
+    {"float RGB", PIXARLOGDATAFMT_FLOAT, 32, 3, PLANARCONFIG_CONTIG, true},
+    {"16-bit RGB", PIXARLOGDATAFMT_16BIT, 16, 3, PLANARCONFIG_CONTIG, true},
+    {"8-bit planes", PIXARLOGDATAFMT_8BIT, 8, 3, PLANARCONFIG_SEPARATE, true},
+    {"float planes", PIXARLOGDATAFMT_FLOAT, 32, 3, PLANARCONFIG_SEPARATE, true},
+    {"11-bit log", PIXARLOGDATAFMT_11BITLOG, 16, 1, PLANARCONFIG_CONTIG, false},
+    {"12-bit PICIO", PIXARLOGDATAFMT_12BITPICIO, 16, 1, PLANARCONFIG_CONTIG,
+     false},
+    {"8-bit ABGR", PIXARLOGDATAFMT_8BITABGR, 8, 4, PLANARCONFIG_CONTIG, false},
+};
+
+// BitsPerSample values that are not those of the format.
+std::vector<uint16_t> mixOtherBits(const MixFormat &f)
+{
+    std::vector<uint16_t> result;
+    for (const uint16_t bits : {4, 8, 12, 16, 32})
+    {
+        if (bits != f.bits)
+        {
+            result.push_back(bits);
+        }
+    }
+    return result;
+}
+
+size_t mixRowSize(const MixFormat &f)
+{
+    const size_t samples = f.planar == PLANARCONFIG_CONTIG ? f.samples : 1;
+    return kMixDim * samples * f.bits / 8;
+}
+
+// One strip or tile of an image, and the bytes the application holds for it.
+struct MixStrile
+{
+    uint32_t index;
+    uint32_t rows;
+};
+
+// Every strip or tile of the image, the short last strips included.
+std::vector<MixStrile> mixStriles(const MixFormat &f, bool tiled)
+{
+    std::vector<MixStrile> result;
+    const uint32_t planes = f.planar == PLANARCONFIG_CONTIG ? 1 : f.samples;
+    for (uint32_t plane = 0; plane < planes; plane++)
+    {
+        if (tiled)
+        {
+            result.push_back({plane, kMixDim});
+        }
+        else
+        {
+            result.push_back({plane * 2, kMixRowsPerStrip});
+            result.push_back({plane * 2 + 1, kMixLength - kMixRowsPerStrip});
+        }
+    }
+    return result;
+}
+
+// Samples in the application's format, in a buffer of exactly their size, so
+// that AddressSanitizer sees an access past the end.
+std::vector<uint8_t> mixPixels(const MixFormat &f, uint32_t rows)
+{
+    std::vector<uint8_t> bytes(mixRowSize(f) * rows);
+    const auto store = [&bytes](size_t i, auto value)
+    { memcpy(&bytes[i * sizeof(value)], &value, sizeof(value)); };
+    for (size_t i = 0; i < bytes.size() / (f.bits / 8U); i++)
+    {
+        if (f.bits == 32)
+        {
+            store(i, static_cast<float>(i % 97) / 97.F);
+        }
+        else if (f.bits == 16)
+        {
+            store(i, static_cast<uint16_t>(8000 + (i % 251) * 20));
+        }
+        else
+        {
+            store(i, static_cast<uint8_t>(i * 7));
+        }
+    }
+    return bytes;
+}
+
+void mixSetFields(TIFF *tif, const MixFormat &f, bool tiled)
+{
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setFields(tif, kMixDim,
+                                      tiled ? kMixDim : kMixLength, f.samples,
+                                      f.bits, kMixRowsPerStrip));
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, f.planar), 1);
+    if (tiled)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILEWIDTH, kMixDim), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILELENGTH, kMixDim), 1);
+    }
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PIXARLOGDATAFMT, f.datafmt), 1);
+}
+
+tmsize_t mixWriteStrile(TIFF *tif, uint32_t strile, std::vector<uint8_t> &data,
+                        tmsize_t size)
+{
+    return TIFFIsTiled(tif)
+               ? TIFFWriteEncodedTile(tif, strile, data.data(), size)
+               : TIFFWriteEncodedStrip(tif, strile, data.data(), size);
+}
+
+tmsize_t mixReadStrile(TIFF *tif, uint32_t strile, std::vector<uint8_t> &out,
+                       tmsize_t size)
+{
+    return TIFFIsTiled(tif)
+               ? TIFFReadEncodedTile(tif, strile, out.data(), size)
+               : TIFFReadEncodedStrip(tif, strile, out.data(), size);
+}
+
+// The size that the tags give a strip or tile.
+tmsize_t mixTagSize(TIFF *tif, const MixStrile &strile)
+{
+    return TIFFIsTiled(tif) ? TIFFTileSize(tif)
+                            : TIFFVStripSize(tif, strile.rows);
+}
+
+// The compressed bytes of every strip or tile; empty where none is stored.
+std::vector<std::vector<uint8_t>> mixStored(MemoryTiff &mem)
+{
+    std::vector<std::vector<uint8_t>> stored;
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    if (tif == nullptr)
+    {
+        return stored;
+    }
+    const uint32_t count =
+        TIFFIsTiled(tif) ? TIFFNumberOfTiles(tif) : TIFFNumberOfStrips(tif);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        std::vector<uint8_t> raw(
+            static_cast<size_t>(TIFFGetStrileByteCount(tif, i)));
+        const auto size = static_cast<tmsize_t>(raw.size());
+        if (!raw.empty())
+        {
+            EXPECT_EQ(TIFFIsTiled(tif)
+                          ? TIFFReadRawTile(tif, i, raw.data(), size)
+                          : TIFFReadRawStrip(tif, i, raw.data(), size),
+                      size);
+        }
+        stored.push_back(raw);
+    }
+    TIFFClose(tif);
+    return stored;
+}
+
+// Write a file whose tags match the data format.  The formats that cannot be
+// written are read from 8-bit data.
+void mixWriteReference(MemoryTiff &mem, const MixFormat &format, bool tiled)
+{
+    MixFormat f = format;
+    if (!f.writable)
+    {
+        f.datafmt = PIXARLOGDATAFMT_8BIT;
+        f.bits = 8;
+    }
+    ErrorCapture capture;
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NO_FATAL_FAILURE(mixSetFields(tif, f, tiled));
+    for (const MixStrile &strile : mixStriles(f, tiled))
+    {
+        std::vector<uint8_t> data = mixPixels(f, strile.rows);
+        const auto size = static_cast<tmsize_t>(data.size());
+        ASSERT_EQ(mixWriteStrile(tif, strile.index, data, size), size);
+    }
+    TIFFClose(tif);
+    EXPECT_TRUE(capture.errors().empty())
+        << ::testing::PrintToString(capture.errors());
+}
+
+// Open a file for reading in a data format, then change BitsPerSample.
+TIFF *mixOpen(MemoryTiff &mem, ErrorCapture &capture, const MixFormat &f,
+              uint16_t bits)
+{
+    TIFF *tif = mem.open("r", capture.options());
+    if (tif == nullptr ||
+        !TIFFSetField(tif, TIFFTAG_PIXARLOGDATAFMT, f.datafmt) ||
+        !TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bits))
+    {
+        ADD_FAILURE() << "cannot open the file";
+        return nullptr;
+    }
+    return tif;
+}
+
+// The decoded strips or tiles, read with tags that match the data format.
+std::vector<std::vector<uint8_t>> mixDecoded(MemoryTiff &mem,
+                                             const MixFormat &f, bool tiled)
+{
+    std::vector<std::vector<uint8_t>> decoded;
+    ErrorCapture capture;
+    TIFF *tif = mixOpen(mem, capture, f, f.bits);
+    if (tif == nullptr)
+    {
+        return decoded;
+    }
+    for (const MixStrile &strile : mixStriles(f, tiled))
+    {
+        std::vector<uint8_t> out(mixRowSize(f) * strile.rows);
+        const auto size = static_cast<tmsize_t>(out.size());
+        EXPECT_EQ(mixReadStrile(tif, strile.index, out, size), size);
+        decoded.push_back(out);
+    }
+    TIFFClose(tif);
+    return decoded;
+}
+
+std::string mixDescribe(const MixFormat &f, uint16_t bits, bool tiled)
+{
+    return std::string(f.name) + (tiled ? " tiles" : " strips") +
+           ", BitsPerSample " + std::to_string(bits);
+}
+
+// Call test(format, bits, tiled) for every format, value of BitsPerSample
+// that does not match it, and layout.
+template <typename Test> void mixForEach(bool writing, const Test &test)
+{
+    for (const MixFormat &f : kMixFormats)
+    {
+        for (const uint16_t bits : mixOtherBits(f))
+        {
+            for (const bool tiled : {false, true})
+            {
+                if (writing && !f.writable)
+                {
+                    continue;
+                }
+                SCOPED_TRACE(mixDescribe(f, bits, tiled));
+                ASSERT_NO_FATAL_FAILURE(test(f, bits, tiled));
+            }
+        }
+    }
+}
+
+} // namespace
+
+/* This has always worked, and applications can rely on it.  Tiles are the
+ * exception if the tags give the smaller size: TIFFWriteEncodedTile() limits
+ * the size to that of the tags. */
+TEST_F(PixarLog, WriteWithTheSizeOfTheSamplesIgnoresBitsPerSample)
+{
+    mixForEach(
+        true,
+        [](const MixFormat &f, uint16_t bits, bool tiled)
+        {
+            if (tiled && bits < f.bits)
+            {
+                return;
+            }
+            MemoryTiff reference;
+            ASSERT_NO_FATAL_FAILURE(mixWriteReference(reference, f, tiled));
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *tif = mem.open("w", capture.options());
+            ASSERT_NO_FATAL_FAILURE(mixSetFields(tif, f, tiled));
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bits), 1);
+            for (const MixStrile &strile : mixStriles(f, tiled))
+            {
+                std::vector<uint8_t> data = mixPixels(f, strile.rows);
+                const auto size = static_cast<tmsize_t>(data.size());
+                EXPECT_EQ(mixWriteStrile(tif, strile.index, data, size), size);
+            }
+            TIFFClose(tif);
+            EXPECT_TRUE(capture.errors().empty())
+                << ::testing::PrintToString(capture.errors());
+            EXPECT_EQ(mixStored(mem), mixStored(reference));
+        });
+}
+
+TEST_F(PixarLog, WriteRefusesStripAndTileSizesOfOtherBitsPerSample)
+{
+    mixForEach(
+        true,
+        [](const MixFormat &f, uint16_t bits, bool tiled)
+        {
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *tif = mem.open("w", capture.options());
+            ASSERT_NO_FATAL_FAILURE(mixSetFields(tif, f, tiled));
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bits), 1);
+            for (const MixStrile &strile : mixStriles(f, tiled))
+            {
+                std::vector<uint8_t> data = mixPixels(f, strile.rows);
+                const std::vector<uint8_t> before = data;
+                /* The library takes the size of a tile from the tags
+                 * for -1, and for a size larger than that. */
+                EXPECT_EQ(mixWriteStrile(tif, strile.index, data,
+                                         tiled ? -1 : mixTagSize(tif, strile)),
+                          -1);
+                EXPECT_TRUE(capture.errorsContain(kMixMessage))
+                    << ::testing::PrintToString(capture.errors());
+                if (tiled && bits < f.bits)
+                {
+                    EXPECT_EQ(
+                        mixWriteStrile(tif, strile.index, data,
+                                       static_cast<tmsize_t>(data.size())),
+                        -1);
+                }
+                EXPECT_EQ(data, before);
+            }
+            TIFFClose(tif);
+            for (const auto &stored : mixStored(mem))
+            {
+                EXPECT_TRUE(stored.empty());
+            }
+        });
+}
+
+/* The size of a scanline always comes from the tags. */
+TEST_F(PixarLog, WriteRefusesScanlinesOfOtherBitsPerSample)
+{
+    mixForEach(true,
+               [](const MixFormat &f, uint16_t bits, bool tiled)
+               {
+                   if (tiled)
+                   {
+                       return;
+                   }
+                   MemoryTiff mem;
+                   ErrorCapture capture;
+                   TIFF *tif = mem.open("w", capture.options());
+                   ASSERT_NO_FATAL_FAILURE(mixSetFields(tif, f, false));
+                   ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bits), 1);
+                   for (uint32_t y = 0; y < kMixLength; y++)
+                   {
+                       std::vector<uint8_t> row = mixPixels(f, 1);
+                       EXPECT_EQ(TIFFWriteScanline(tif, row.data(), y, 0), -1);
+                       EXPECT_EQ(capture.errors().size(), y + 1);
+                   }
+                   EXPECT_TRUE(capture.errorsContain(kMixMessage))
+                       << ::testing::PrintToString(capture.errors());
+                   TIFFClose(tif);
+                   for (const auto &stored : mixStored(mem))
+                   {
+                       EXPECT_TRUE(stored.empty());
+                   }
+               });
+}
+
+/* One 8-bit sample is less than one float: the row used to be accepted, and
+ * nothing was stored. */
+TEST_F(PixarLog, WriteRefusesAScanlineSmallerThanOneSample)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NO_FATAL_FAILURE(setFields(tif, 1, 1, 1, 32, 1));
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_FLOAT),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    float sample = 0.5F;
+    EXPECT_EQ(TIFFWriteScanline(tif, &sample, 0, 0), -1);
+    ASSERT_EQ(capture.errors().size(), 1U);
+    EXPECT_TRUE(isDiag(capture.errors()[0], "PixarLogCheckSize",
+                       {"A size of 1 bytes comes from BitsPerSample 8, but the "
+                        "PixarLog data format has 32-bit samples"}))
+        << capture.errors()[0];
+    TIFFClose(tif);
+}
+
+/* A refused scanline must not replace the strip that is in the file. */
+TEST_F(PixarLog, RefusedScanlineKeepsTheStoredStrip)
+{
+    const MixFormat &f = kMixFormats[2];
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(mixWriteReference(mem, f, false));
+    const std::vector<std::vector<uint8_t>> before = mixStored(mem);
+    ASSERT_EQ(before.size(), 2U);
+
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r+", capture.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_FLOAT),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    std::vector<uint8_t> row = mixPixels(kMixFormats[0], 1);
+    EXPECT_EQ(TIFFWriteScanline(tif, row.data(), 0, 0), -1);
+    EXPECT_EQ(TIFFWriteScanline(tif, row.data(), 1, 0), -1);
+    TIFFClose(tif);
+    EXPECT_EQ(mixStored(mem), before);
+}
+
+TEST_F(PixarLog, ReadWithTheSizeOfTheSamplesIgnoresBitsPerSample)
+{
+    mixForEach(
+        false,
+        [](const MixFormat &f, uint16_t bits, bool tiled)
+        {
+            MemoryTiff mem;
+            ASSERT_NO_FATAL_FAILURE(mixWriteReference(mem, f, tiled));
+            const std::vector<std::vector<uint8_t>> want =
+                mixDecoded(mem, f, tiled);
+            const std::vector<std::vector<uint8_t>> stored = mixStored(mem);
+            ErrorCapture capture;
+            TIFF *tif = mixOpen(mem, capture, f, bits);
+            ASSERT_NE(tif, nullptr);
+            size_t i = 0;
+            for (const MixStrile &strile : mixStriles(f, tiled))
+            {
+                /* The size is passed on as it is. */
+                std::vector<uint8_t> raw = stored.at(i);
+                std::vector<uint8_t> out(want.at(i).size());
+                EXPECT_EQ(TIFFReadFromUserBuffer(
+                              tif, strile.index, raw.data(),
+                              static_cast<tmsize_t>(raw.size()), out.data(),
+                              static_cast<tmsize_t>(out.size())),
+                          1);
+                EXPECT_EQ(out, want.at(i));
+
+                /* Limited to the size that the tags give. */
+                if (bits > f.bits)
+                {
+                    std::fill(out.begin(), out.end(), uint8_t{0});
+                    const auto size = static_cast<tmsize_t>(out.size());
+                    EXPECT_EQ(mixReadStrile(tif, strile.index, out, size),
+                              size);
+                    EXPECT_EQ(out, want.at(i));
+                }
+
+                /* Fewer rows than the tags give. */
+                std::vector<uint8_t> part(mixRowSize(f));
+                const auto size = static_cast<tmsize_t>(part.size());
+                if (size < mixTagSize(tif, strile))
+                {
+                    EXPECT_EQ(mixReadStrile(tif, strile.index, part, size),
+                              size);
+                    EXPECT_TRUE(std::equal(part.begin(), part.end(),
+                                           want.at(i).begin()));
+                }
+                i++;
+            }
+            EXPECT_TRUE(capture.errors().empty())
+                << ::testing::PrintToString(capture.errors());
+            TIFFClose(tif);
+        });
+}
+
+TEST_F(PixarLog, ReadRefusesSizesOfOtherBitsPerSample)
+{
+    mixForEach(
+        false,
+        [](const MixFormat &f, uint16_t bits, bool tiled)
+        {
+            MemoryTiff mem;
+            ASSERT_NO_FATAL_FAILURE(mixWriteReference(mem, f, tiled));
+            const std::vector<std::vector<uint8_t>> want =
+                mixDecoded(mem, f, tiled);
+            ErrorCapture capture;
+            TIFF *tif = mixOpen(mem, capture, f, bits);
+            ASSERT_NE(tif, nullptr);
+            for (const MixStrile &strile : mixStriles(f, tiled))
+            {
+                /* Large enough for the samples, not for the tags: neither
+                 * the decoder nor the clearing may write past it.  What
+                 * the size covers is cleared. */
+                std::vector<uint8_t> out(mixRowSize(f) * strile.rows, 0xCD);
+                EXPECT_EQ(mixReadStrile(tif, strile.index, out, -1), -1);
+                const size_t covered = std::min(
+                    out.size(), static_cast<size_t>(mixTagSize(tif, strile)));
+                EXPECT_TRUE(std::all_of(
+                    out.begin(),
+                    out.begin() + static_cast<std::ptrdiff_t>(covered),
+                    [](uint8_t b) { return b == 0; }));
+                EXPECT_TRUE(std::all_of(
+                    out.begin() + static_cast<std::ptrdiff_t>(covered),
+                    out.end(), [](uint8_t b) { return b == 0xCD; }));
+            }
+            if (!tiled)
+            {
+                std::vector<uint8_t> row(mixRowSize(f), 0xCD);
+                EXPECT_EQ(TIFFReadScanline(tif, row.data(), 0, 0), -1);
+                EXPECT_EQ(row[0], 0);
+            }
+            for (const std::string &message : capture.errors())
+            {
+                EXPECT_NE(message.find(kMixMessage), std::string::npos)
+                    << message;
+            }
+
+            /* Setting the data format again puts the tags right. */
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PIXARLOGDATAFMT, f.datafmt), 1);
+            if (!tiled)
+            {
+                std::vector<uint8_t> row(mixRowSize(f));
+                EXPECT_EQ(TIFFReadScanline(tif, row.data(), 0, 0), 1);
+                EXPECT_TRUE(
+                    std::equal(row.begin(), row.end(), want.at(0).begin()));
+            }
+            std::vector<uint8_t> out(want.at(0).size());
+            const auto size = static_cast<tmsize_t>(out.size());
+            EXPECT_EQ(mixReadStrile(tif, 0, out, -1), size);
+            EXPECT_EQ(out, want.at(0));
+            TIFFClose(tif);
+        });
+}
+
+/* A file can have the same effect without the application changing a tag.
+ * BitsPerSample 12 is taken to ask for PIXARLOGDATAFMT_12BITPICIO, whose
+ * samples have 16 bits.  Scanlines used to read as zeros without an error. */
+TEST_F(PixarLog, ReadRefusesAFileWhoseBitsPerSampleDoesNotMatchTheGuess)
+{
+    MemoryTiff reference;
+    ASSERT_NO_FATAL_FAILURE(
+        mixWriteReference(reference, kMixFormats[2], false));
+    const std::vector<uint8_t> strip = mixStored(reference).at(0);
+
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t data = raw.addData(strip.data(), strip.size());
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {kMixDim}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {kMixRowsPerStrip}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {12}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_PIXARLOG}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {kMixRowsPerStrip}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS,
+                      {static_cast<uint32_t>(strip.size())}),
+        raw.entryShort(TIFFTAG_SAMPLEFORMAT, {SAMPLEFORMAT_INT}),
+    });
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> row(static_cast<size_t>(TIFFScanlineSize(tif)), 0xCD);
+    EXPECT_EQ(TIFFReadScanline(tif, row.data(), 0, 0), -1);
+    EXPECT_EQ(row, std::vector<uint8_t>(row.size(), 0));
+    std::vector<uint8_t> out(static_cast<size_t>(TIFFStripSize(tif)), 0xCD);
+    EXPECT_EQ(mixReadStrile(tif, 0, out, -1), -1);
+    EXPECT_EQ(out, std::vector<uint8_t>(out.size(), 0));
+    EXPECT_TRUE(capture.errorsContain(kMixMessage))
+        << ::testing::PrintToString(capture.errors());
+
+    /* Asking for the format sets BitsPerSample 16. */
+    ASSERT_EQ(
+        TIFFSetField(tif, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_12BITPICIO),
+        1);
+    out.assign(static_cast<size_t>(TIFFStripSize(tif)), 0);
+    const auto size = static_cast<tmsize_t>(out.size());
+    EXPECT_EQ(size, static_cast<tmsize_t>(kMixDim) * kMixRowsPerStrip * 2);
+    EXPECT_EQ(mixReadStrile(tif, 0, out, -1), size);
+    TIFFClose(tif);
+}
+
+/* The data format does not depend on SamplesPerPixel, so that tag can be set
+ * after it, before the first write or after a flush in update mode.  The
+ * encoder stays set up over such a flush, and used the old value. */
+TEST_F(PixarLog, SamplesPerPixelCanBeSetAfterTheDataFormat)
+{
+    const MixFormat &grey = kMixFormats[2];
+    MixFormat rgb = grey;
+    rgb.samples = 3;
+    MemoryTiff reference;
+    ASSERT_NO_FATAL_FAILURE(mixWriteReference(reference, rgb, true));
+
+    for (const bool flush : {false, true})
+    {
+        SCOPED_TRACE(flush);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        TIFF *tif = mem.open("w", capture.options());
+        ASSERT_NO_FATAL_FAILURE(mixSetFields(tif, grey, true));
+        if (flush)
+        {
+            std::vector<uint8_t> flat(mixRowSize(grey) * kMixDim, 0x40);
+            ASSERT_GT(mixWriteStrile(tif, 0, flat, -1), 0);
+            TIFFClose(tif);
+            tif = mem.open("r+", capture.options());
+            ASSERT_NE(tif, nullptr);
+            /* A tile that compresses worse moves, so that the flush writes
+             * only the tile arrays, which lets the tags change again. */
+            std::vector<uint8_t> busy = mixPixels(grey, kMixDim);
+            ASSERT_GT(mixWriteStrile(tif, 0, busy, -1), 0);
+            ASSERT_EQ(TIFFFlush(tif), 1);
+        }
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+        std::vector<uint8_t> data = mixPixels(rgb, kMixDim);
+        EXPECT_EQ(mixWriteStrile(tif, 0, data, -1),
+                  static_cast<tmsize_t>(data.size()));
+        TIFFClose(tif);
+        EXPECT_TRUE(capture.errors().empty())
+            << ::testing::PrintToString(capture.errors());
+        EXPECT_EQ(mixStored(mem), mixStored(reference));
+    }
+}
