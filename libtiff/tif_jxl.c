@@ -1191,7 +1191,7 @@ static int JXLPostEncode(TIFF *tif)
                 _TIFFfreeExt(tif, main_buffer);
                 return 0;
             }
-#if HAVE_JxlEncoderSetExtraChannelDistance
+#ifdef HAVE_JxlEncoderSetExtraChannelDistance
             if (channelType == JXL_CHANNEL_ALPHA && sp->alpha_distance >= 0.0f)
             {
                 if (JXL_ENC_SUCCESS !=

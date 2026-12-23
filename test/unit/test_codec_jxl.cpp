@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "tiff_test_support.h"
@@ -18,6 +19,8 @@
 
 namespace
 {
+using tifftest::GlobalDiagnostics;
+using tifftest::isDiag;
 using tifftest::MemoryTiff;
 using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
 
@@ -284,7 +287,9 @@ TEST_F(Jxl, LosslessAlphaDistance)
 }
 
 /* With lossy compression, the default alpha distance of -1 means the same as
- * giving the colours' distance; other distances apply to alpha alone. */
+ * giving the colours' distance; other distances apply to alpha alone. libjxl
+ * before 0.9 cannot set the alpha distance: libtiff then warns that it is
+ * ignored, so changing it makes no difference. */
 TEST_F(Jxl, LossyAlphaDistance)
 {
     const std::vector<uint8_t> pixels = samplePixels(4);
@@ -293,6 +298,7 @@ TEST_F(Jxl, LossyAlphaDistance)
     std::vector<uint8_t> same;
     std::vector<uint8_t> exact;
     std::vector<uint8_t> coarse;
+    GlobalDiagnostics diag;
     ASSERT_NO_FATAL_FAILURE(
         roundTrip(pixels, PHOTOMETRIC_RGB, 4, extra, true, -1.0, byDefault));
     ASSERT_NO_FATAL_FAILURE(
@@ -303,8 +309,20 @@ TEST_F(Jxl, LossyAlphaDistance)
         roundTrip(pixels, PHOTOMETRIC_RGB, 4, extra, true, 15.0, coarse));
     EXPECT_GT(countWrong(pixels, byDefault, false), 0U);
     EXPECT_EQ(same, byDefault);
-    EXPECT_EQ(countWrong(pixels, exact, true), 0U);
-    EXPECT_GT(countWrong(pixels, coarse, true), 0U);
+    if (GlobalDiagnostics::warnings().empty())
+    {
+        EXPECT_EQ(countWrong(pixels, exact, true), 0U);
+        EXPECT_GT(countWrong(pixels, coarse, true), 0U);
+    }
+    else
+    {
+        for (const std::string &warning : GlobalDiagnostics::warnings())
+        {
+            EXPECT_TRUE(
+                isDiag(warning, "JXLPostEncode", {"AlphaDistance ignored"}));
+        }
+        EXPECT_EQ(coarse, exact);
+    }
 }
 
 /* Extra samples other than alpha, for RGB and greyscale images. */
