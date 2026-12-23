@@ -15,8 +15,10 @@
  *
  * TIFFTEST_TOOLS_DIR must be defined by the build as the directory
  * holding the tool executables; toolPath() composes the full path (with
- * the .exe suffix on Windows).  Under Autotools the entries may be
- * libtool wrapper scripts, which execute like any other program.
+ * the .exe suffix on Windows).  A tool which has been split into modules
+ * is built in a directory of its own, which the build defines as
+ * TIFFTEST_<TOOL>_DIR.  Under Autotools the entries may be libtool wrapper
+ * scripts, which execute like any other program.
  */
 #ifndef TIFF_TEST_TOOL_RUNNER_H
 #define TIFF_TEST_TOOL_RUNNER_H
@@ -58,12 +60,28 @@ struct ToolResult
     std::string errors; /* captured standard error */
 };
 
+/* The directory holding the tool executable `name` (or, with
+ * TIFFTEST_TOOLS_BUNDLE, its application bundle): TIFFTEST_TOOLS_DIR,
+ * except for the tools which are built in a directory of their own. */
+inline std::string toolDir(const char *name)
+{
+#ifdef TIFFTEST_TIFFSPLIT_DIR
+    if (std::string(name) == "tiffsplit")
+    {
+        return TIFFTEST_TIFFSPLIT_DIR;
+    }
+#else
+    (void)name;
+#endif
+    return TIFFTEST_TOOLS_DIR;
+}
+
 /* The full path of the tool executable `name`.  With
  * TIFFTEST_TOOLS_BUNDLE, each tool is an application bundle,
- * <name>.app/<name>, in TIFFTEST_TOOLS_DIR. */
+ * <name>.app/<name>, in its directory. */
 inline std::string toolPath(const char *name)
 {
-    std::string path = TIFFTEST_TOOLS_DIR;
+    std::string path = toolDir(name);
     path += '/';
 #ifdef TIFFTEST_TOOLS_BUNDLE
     path += name;

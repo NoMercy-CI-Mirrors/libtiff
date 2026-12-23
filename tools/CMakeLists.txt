@@ -111,9 +111,15 @@ add_executable(tiffset ../placeholder.h)
 target_sources(tiffset PRIVATE tiffset.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiffset PRIVATE tiff tiff_port)
 
-add_executable(tiffsplit ../placeholder.h)
-target_sources(tiffsplit PRIVATE tiffsplit.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(tiffsplit PRIVATE tiff tiff_port)
+# The functions shared by the tools, for the tools which have been split into
+# modules (the others compile tiff_tools.c themselves).  Never installed.
+add_library(tool_common STATIC ${TIFF_TOOLS_COMMON_SOURCES})
+target_include_directories(tool_common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(tool_common PUBLIC tiff tiff_port)
+
+# A tool which has been split into modules has a directory of its own, which
+# builds, installs and sets the options of its targets.
+add_subdirectory(tiffsplit)
 
 foreach(target fax2ps
                fax2tiff
@@ -132,8 +138,7 @@ foreach(target fax2ps
                tiffdither
                tiffinfo
                tiffmedian
-               tiffset
-               tiffsplit)
+               tiffset)
   target_sources(${target} PRIVATE ${TIFF_TOOLS_COMMON_SOURCES})
 endforeach()
 
@@ -173,7 +178,6 @@ set(libtiff_tools
     tiffinfo
     tiffmedian
     tiffset
-    tiffsplit
 )
 
 # BUNDLE DESTINATION is needed when CMAKE_MACOSX_BUNDLE is on, as it is
@@ -215,7 +219,7 @@ foreach(target fax2ps
                tiffinfo
                tiffmedian
                tiffset
-               tiffsplit)
+               tool_common)
   tiff_target_compile_as_cxx(${target})
 endforeach()
 
@@ -248,8 +252,7 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
                  tiffdump
                  tiffinfo
                  tiffmedian
-                 tiffset
-                 tiffsplit)
+                 tiffset)
     target_link_options(${target} PUBLIC "-Wl,--shared-memory")
   endforeach()
 endif()

@@ -22,22 +22,11 @@
  * OF THIS SOFTWARE.
  */
 
-#include "libport.h"
 #include "tif_config.h"
 
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 
-#include "tiff_tools.h"
-#include "tiffio.h"
-
-#ifndef EXIT_SUCCESS
-#define EXIT_SUCCESS 0
-#endif
-#ifndef EXIT_FAILURE
-#define EXIT_FAILURE 1
-#endif
+#include "tiffsplit.h"
 
 #define CopyField(tag, v)                                                      \
     if (TIFFGetField(in, tag, &(v)))                                           \
@@ -52,224 +41,10 @@
     if (TIFFGetField(in, tag, &(v1), &(v2), &(v3)))                            \
     TIFFSetField(out, tag, v1, v2, v3)
 
-#define PATH_LENGTH 8192
-
-#define DEFAULT_MAX_MALLOC (256 * 1024 * 1024)
-
-/* malloc size limit (in bytes)
- * disabled when set to 0 */
-static tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
-
-static const char TIFF_SUFFIX[] = ".tif";
-
-static char fname[PATH_LENGTH];
-
-static int tiffcp(TIFF *, TIFF *);
-static void newfilename(void);
 static int cpStrips(TIFF *, TIFF *);
 static int cpTiles(TIFF *, TIFF *);
 
-static void usage(int) TIFF_ATTRIBUTE((__noreturn__));
-
-#define MAXFILES 9999999U
-
-/**
- * This custom malloc function enforce a maximum allocation size
- */
-static void *limitMalloc(tmsize_t s)
-{
-    /* tmsize_t is signed and _TIFFmalloc() converts s to size_t. Therefore
-     * check for negative s. */
-    if (maxMalloc && ((s > maxMalloc) || (s < 0)))
-    {
-        fprintf(stderr,
-                "MemoryLimitError: allocation of %" TIFF_SSIZE_FORMAT
-                " bytes is forbidden. Limit is %" TIFF_SSIZE_FORMAT ".\n",
-                s, maxMalloc);
-        fprintf(stderr, "                  use -M option to change limit.\n");
-        return NULL;
-    }
-    return _TIFFmalloc(s);
-}
-
-static void *limitRealloc(void *buf, tmsize_t s)
-{
-    if (maxMalloc && ((s > maxMalloc) || (s < 0)))
-    {
-        fprintf(stderr,
-                "MemoryLimitError: re-allocation of %" TIFF_SSIZE_FORMAT
-                " bytes is forbidden. Limit is %" TIFF_SSIZE_FORMAT ".\n",
-                s, maxMalloc);
-        fprintf(stderr, "                  use -M option to change limit.\n");
-        if (buf != NULL)
-        {
-            _TIFFfree(buf);
-        }
-        return NULL;
-    }
-    return _TIFFrealloc(buf, s);
-}
-
-int main(int argc, char *argv[])
-{
-    TIFF *in, *out;
-#if !HAVE_DECL_OPTARG
-    extern char *optarg;
-    extern int optind;
-#endif
-    int c;
-
-    while ((c = getopt(argc, argv, "hM:")) != -1)
-    {
-        switch (c)
-        {
-            case 'h':
-                usage(EXIT_SUCCESS);
-            case 'M':
-                if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
-                {
-                    usage(EXIT_FAILURE);
-                }
-                break;
-            case '?':
-                usage(EXIT_FAILURE);
-            default:
-                break;
-        }
-    }
-
-    c = argc - optind;
-    if (c < 1 || c > 2)
-    {
-        usage(EXIT_FAILURE);
-    }
-
-    if (c > 1 && strlen(argv[optind + 1]) > sizeof(fname) - 8)
-    {
-        fprintf(stderr, "tiffsplit: filename too long\n");
-        return EXIT_FAILURE;
-    }
-
-    if (c > 1)
-    {
-        strncpy(fname, argv[optind + 1], sizeof(fname));
-        fname[sizeof(fname) - 1] = '\0';
-    }
-
-    TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
-    if (opts == NULL)
-    {
-        return EXIT_FAILURE;
-    }
-    TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
-    in = TIFFOpenExt(argv[optind], "r", opts);
-    if (in == NULL)
-    {
-        fprintf(stderr, "tiffsplit: Error: Could not open %s \n", argv[optind]);
-        TIFFOpenOptionsFree(opts);
-        usage(EXIT_FAILURE);
-    }
-
-    do
-    {
-        size_t path_len;
-        char *path = NULL;
-
-        newfilename();
-
-        path_len = strlen(fname) + sizeof(TIFF_SUFFIX);
-        path = (char *)limitMalloc((tmsize_t)path_len);
-        if (!path)
-        {
-            fprintf(stderr,
-                    "tiffsplit: Error: Can't allocate %" TIFF_SIZE_FORMAT
-                    " bytes for path-variable.\n",
-                    path_len);
-            TIFFClose(in);
-            TIFFOpenOptionsFree(opts);
-            return (EXIT_FAILURE);
-        }
-        strncpy(path, fname, path_len);
-        path[path_len - 1] = '\0';
-        strncat(path, TIFF_SUFFIX, path_len - strlen(path) - 1);
-        out = TIFFOpenExt(path, TIFFIsBigEndian(in) ? "wb" : "wl", opts);
-
-        if (out == NULL)
-        {
-            TIFFClose(in);
-            fprintf(stderr,
-                    "tiffsplit: Error: Could not open output file %s \n", path);
-            _TIFFfree(path);
-            TIFFOpenOptionsFree(opts);
-            return (EXIT_FAILURE);
-        }
-        printf("%s\n", path);
-        _TIFFfree(path);
-        if (!tiffcp(in, out))
-        {
-            TIFFClose(in);
-            TIFFClose(out);
-            TIFFOpenOptionsFree(opts);
-            fprintf(stderr, "tiffsplit: Error: Could not copy data from input "
-                            "to output.\n");
-            return (EXIT_FAILURE);
-        }
-        /* TIFFClose() would not report that the last writes failed. */
-        if (!TIFFFlush(out))
-        {
-            TIFFClose(in);
-            TIFFClose(out);
-            TIFFOpenOptionsFree(opts);
-            fprintf(stderr,
-                    "tiffsplit: Error: Could not write the output file.\n");
-            return (EXIT_FAILURE);
-        }
-        TIFFClose(out);
-    } while (TIFFReadDirectory(in));
-
-    TIFFOpenOptionsFree(opts);
-    TIFFClose(in);
-
-    return (EXIT_SUCCESS);
-}
-
-static void newfilename(void)
-{
-    static int first = 1;
-    static unsigned int fnum;
-    static short defname;
-    static char *fpnt;
-
-    if (first)
-    {
-        if (fname[0])
-        {
-            fpnt = fname + strlen(fname);
-            defname = 0;
-        }
-        else
-        {
-            fname[0] = 'x';
-            fpnt = fname + 1;
-            defname = 1;
-        }
-        first = 0;
-    }
-    if (fnum == MAXFILES)
-    {
-        if (!defname || fname[0] == 'z')
-        {
-            fprintf(stderr, "tiffsplit: too many files.\n");
-            exit(EXIT_FAILURE);
-        }
-        fname[0]++;
-        fnum = 0;
-    }
-    fnum++;
-    snprintf(fpnt, 8, "%07u", fnum);
-}
-
-static int tiffcp(TIFF *in, TIFF *out)
+int tiffcp(TIFF *in, TIFF *out)
 {
     uint16_t bitspersample, samplesperpixel, compression, shortv, *shortav;
     uint32_t w, l;
@@ -450,18 +225,4 @@ static int cpTiles(TIFF *in, TIFF *out)
                 bufsize);
     }
     return (0);
-}
-
-static void usage(int code)
-{
-    FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
-
-    fprintf(out, "\n\n%s\n\n", TIFFGetVersion());
-    fprintf(out, "Split a multi-image TIFF into single-image TIFF files\n\n");
-    fprintf(out, "usage: tiffsplit [option] input.tif [prefix]\n");
-    fprintf(out, "where option is:\n");
-    fprintf(out, " -h            display this help and exit\n");
-    fprintf(out, " -M size       set the memory allocation limit in MiB. 0 to "
-                 "disable limit.\n");
-    exit(code);
 }

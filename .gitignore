@@ -61,7 +61,7 @@ tools/tiffgt
 tools/tiffinfo
 tools/tiffmedian
 tools/tiffset
-tools/tiffsplit
+tools/tiffsplit/tiffsplit
 test/ascii_tag
 test/custom_dir
 test/long_tag

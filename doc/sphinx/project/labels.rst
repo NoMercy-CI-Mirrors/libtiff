@@ -282,7 +282,7 @@ Tools
     * - ``tool:tiffset``
       - tiffset (set tags; tools/tiffset.c, doc/tools/tiffset.rst)
     * - ``tool:tiffsplit``
-      - tiffsplit (split multi-page; tools/tiffsplit.c, doc/tools/tiffsplit.rst)
+      - tiffsplit (split multi-page; tools/tiffsplit/, doc/tools/tiffsplit.rst)
     * - ``tool:common``
       - Shared tool infrastructure (tools/tiff_tools.c/.h, port/ getopt, tools build)
     * - ``tool:archived``

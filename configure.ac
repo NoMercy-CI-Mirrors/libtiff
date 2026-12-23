@@ -1851,7 +1851,8 @@ AC_CONFIG_FILES([Makefile \
 		 test/Makefile \
 		 test/unit/Makefile \
 		 test/system/Makefile \
-		 tools/Makefile])
+		 tools/Makefile \
+		 tools/tiffsplit/Makefile])
 AC_OUTPUT
 
 dnl ---------------------------------------------------------------------------

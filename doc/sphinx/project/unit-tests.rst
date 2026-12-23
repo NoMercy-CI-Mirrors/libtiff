@@ -244,6 +244,148 @@ To promote a function:
 
 ``_TIFFReadDirEntryCheckedRational`` in ``tif_dirread.c`` is an example.
 
+Tool layout
+~~~~~~~~~~~
+
+Command-line tools are being split, one at a time, from a single source
+file into modules which tests can call.  ``tiffsplit`` is the first::
+
+    tools/tiffsplit/
+        CMakeLists.txt  the tool's CMake build
+        Makefile.am     the tool's Autotools build
+        main.c          main() and, for tiffsplit, usage()
+        tiffsplit.h     declarations private to the tool
+        alloc.c         size-limited allocation
+        filename.c      output file names
+        copy.c          copying a directory's tags and image data
+
+A split tool's folder is ``tools/<tool>/``.  It has build files of its
+own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
+build tree, because a file and a directory cannot both be named
+``tools/<tool>``.  The installed name and location do not change.  A tool
+without a folder is still a single file, ``tools/<name>.c``, built in
+``tools/``.  A split tool follows these rules:
+
+- ``main.c`` holds ``main()`` only.  A tool's existing option-parsing and
+  usage functions go in ``options.c``, which is part of the library so that
+  they can be tested.  ``tiffsplit`` is an exception: its option parsing is
+  inline in ``main()``, and ``usage()`` is called only from ``main()``, so
+  it stays in ``main.c``, because a move-only split does not extract code
+  from a function body.
+- Declarations shared between the tool's files are in a header private to
+  the tool, ``<tool>.h``.
+- ``static`` is removed only from functions and variables which another
+  file or a test needs; anything used only inside its own file stays
+  ``static``.
+- File-scope variables stay with their main user, and are declared
+  ``extern`` in the private header.
+- The module list follows how the tool's functions already group.  No
+  common layout is imposed beyond ``main.c``, ``options.c`` and the private
+  header.
+- Everything except ``main.c`` builds into a static library which is
+  never installed: ``tool_<tool>`` in CMake and the convenience library
+  ``libtool_<tool>.la`` in Automake.  The program is ``main.c`` linked
+  with that library.  Both build systems must be updated.
+- The shared ``tiff_tools.c`` is built once for the split tools, in
+  ``tools/``, as ``tool_common`` (``libtool_common.la``), which each
+  tool's library links.
+
+A split only moves code: function names, bodies and behaviour do not
+change in the same commit.  It is checked as follows:
+
+- ``git diff --color-moved=dimmed-zebra`` shows nothing but moved lines,
+  apart from removed ``static`` keywords, includes, declarations, licence
+  headers and build files.
+- The tool's suite of child-process tests passes before and after,
+  unchanged.
+- The tool's standard output, standard error, exit status and output
+  files are identical before and after for the images in
+  ``test/images``.
+
+``git blame -C`` follows lines into the new files.
+
+Splitting a tool
+^^^^^^^^^^^^^^^^
+
+Below, ``<tool>`` is the tool and ``<module>`` is the new file which will
+receive most of its code (``copy`` for ``tiffsplit``).
+
+#. Before changing anything, build the tool and record the reference
+   output of the last check above: standard output, standard error, exit
+   status and a checksum of every output file, over every image in
+   ``test/images``, with the tool's main options and its argument errors.
+   For ``tiffsplit`` each image was run plain, with a prefix and with
+   ``-M 1``.
+#. ``git mv tools/<tool>.c tools/<tool>/<module>.c``, then move the
+   other functions from it into ``main.c``, ``options.c`` and the other
+   modules, and the shared macros and declarations into ``<tool>.h``.
+   Give each new file the licence header of the original.  Give the header
+   an include guard, ``extern "C"`` and a comment for each declaration.
+#. Remove ``static`` only from what the header declares.
+#. Add ``tools/<tool>/CMakeLists.txt``, following
+   ``tools/tiffsplit/CMakeLists.txt``:
+
+   - add ``add_library(tool_<tool> STATIC ...)`` listing the module files
+     and ``<tool>.h``, with its own directory as a ``PUBLIC`` include
+     directory, and link it ``PUBLIC`` with ``tool_common``;
+   - build the executable from ``main.c`` and, on Windows,
+     ``../tif_tools_versioninfo.rc``, and link it with ``tool_<tool>``;
+   - install the executable, and call ``tiff_install_pdb`` and
+     ``tiff_target_compile_as_cxx`` (for both targets) here: C++
+     compatibility mode is set on source files, which only the directory
+     that creates a target can do;
+   - carry over anything else set for the tool alone: extra libraries
+     (``${CMath_LIBRARIES}`` for some tools; OpenGL and GLUT for
+     ``tiffgt``), conditions such as ``OPENGL_SUPPORT``, and compile
+     definitions or options.  What the module code needs is set on the
+     library, as ``PUBLIC``.
+
+#. In ``tools/CMakeLists.txt``, replace the tool's targets with
+   ``add_subdirectory(<tool>)``, and remove the tool from every list of
+   tools in that file.
+#. Add ``tools/<tool>/Makefile.am``, following
+   ``tools/tiffsplit/Makefile.am``:
+
+   - list ``CMakeLists.txt`` in ``EXTRA_DIST``;
+   - add the program to ``bin_PROGRAMS`` and ``libtool_<tool>.la`` to
+     ``noinst_LTLIBRARIES``, inside the conditionals the program had in
+     ``tools/Makefile.am``;
+   - set ``libtool_<tool>_la_SOURCES`` to the module files and
+     ``<tool>.h``, and ``libtool_<tool>_la_LIBADD`` to
+     ``../libtool_common.la``;
+   - set ``<tool>_SOURCES = main.c``, and put ``libtool_<tool>.la`` first
+     in ``<tool>_LDADD``, keeping the other libraries and any per-tool
+     flags.  Flags which the module code needs (``$(GLUT_CFLAGS)`` for
+     ``tiffgt``) go on the library as well.
+
+#. Remove the tool from ``tools/Makefile.am``, add its directory to
+   ``SUBDIRS`` there, and add ``tools/<tool>/Makefile`` to
+   ``AC_CONFIG_FILES`` in ``configure.ac``.
+#. Tell the command-line suites where the executable now is: define
+   ``TIFFTEST_<TOOL>_DIR`` for ``unit_tools`` in
+   ``test/unit/CMakeLists.txt`` and ``test/unit/Makefile.am``, as for
+   ``tiffsplit``, and return it from ``toolDir()`` in
+   ``test/unit/tool_runner.h``.  Change the tool's ``.gitignore`` entry
+   to ``tools/<tool>/<tool>``.
+#. Update whatever names the old file: the ``tool:<tool>`` row in
+   ``doc/sphinx/project/labels.rst``, and comments, including those in the
+   tests (in a later commit, as the tests must pass unchanged in the split
+   commit).
+#. Run these checks:
+
+   - ``git diff --color-moved=dimmed-zebra`` shows a move only;
+   - the output is identical to the reference output;
+   - CMake builds in Debug and Release, with the warning options that CI
+     uses, and the tests pass;
+   - CMake builds with ``-DCMAKE_UNITY_BUILD=ON``, which compiles the
+     library's sources as one file, so names which are ``static`` in two of
+     them clash;
+   - CMake builds with ``-Dunit-tests=OFF`` and with ``-Dtiff-tools=OFF``;
+   - Autotools builds in the source tree and outside it;
+   - clang-tidy reports nothing, in Debug and Release;
+   - death tests, if the tool's tests have any, are compiled only where
+     ``GTEST_HAS_DEATH_TEST`` is defined.
+
 Command-line tool tests
 ~~~~~~~~~~~~~~~~~~~~~~~
 

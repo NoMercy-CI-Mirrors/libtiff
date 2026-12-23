@@ -30,6 +30,10 @@ EXTRA_DIST = \
 	CMakeLists.txt \
 	tif_tools_versioninfo.rc
 
+# A tool which has been split into modules has a directory of its own, built
+# after this one, as it links libtool_common.la.
+SUBDIRS = . tiffsplit
+
 if TIFF_TOOLS
 bin_PROGRAMS = \
 	fax2ps \
@@ -48,11 +52,14 @@ bin_PROGRAMS = \
 	tiffdump \
 	tiffinfo \
 	tiffmedian \
-	tiffset \
-	tiffsplit
+	tiffset
 if HAVE_OPENGL
 bin_PROGRAMS += tiffgt
 endif
+
+# The functions shared by the tools, for the tools which have been split into
+# modules (the others compile tiff_tools.c themselves).
+noinst_LTLIBRARIES = libtool_common.la
 endif
 
 EXTRA_PROGRAMS = rgb2ycbcr thumbnail
@@ -127,14 +134,16 @@ tiffmedian_LDADD = $(LIBTIFF) $(LIBPORT)
 tiffset_SOURCES = tiffset.c $(TIFF_TOOLS_COMMON)
 tiffset_LDADD = $(LIBTIFF) $(LIBPORT)
 
-tiffsplit_SOURCES = tiffsplit.c $(TIFF_TOOLS_COMMON)
-tiffsplit_LDADD = $(LIBTIFF) $(LIBPORT)
+libtool_common_la_SOURCES = $(TIFF_TOOLS_COMMON)
+# Per-target flags give this object a name of its own, as tiff_tools.c is
+# also compiled, without libtool, into the other tools.
+libtool_common_la_CPPFLAGS = $(AM_CPPFLAGS)
 
 tiffgt_SOURCES = tiffgt.c $(TIFF_TOOLS_COMMON)
 tiffgt_CFLAGS = $(CFLAGS) $(GLUT_CFLAGS) $(AM_CFLAGS)
 tiffgt_LDADD = $(LIBTIFF) $(LIBPORT) $(X_LIBS) $(GLUT_LIBS)
 
-AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_srcdir)/port
+AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_srcdir)/port -I$(srcdir)
 
 echo:
 	(echo $(CFLAGS))
