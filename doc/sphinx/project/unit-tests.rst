@@ -386,9 +386,15 @@ CMake
     cmake --build cmake-build --target coverage
 
 ``-Dcoverage=ON`` adds the ``--coverage`` compiler and linker flags, and
-provides a ``coverage`` target which runs ``gcovr``.  The HTML report
-(``index.html``), a Cobertura XML report (``cobertura.xml``) and a text
-summary are written to the ``coverage/`` directory in the build directory.
+provides a ``coverage`` target which runs ``gcovr`` (version 8.4 or
+later).  The report covers the sources in ``libtiff/``, ``tools/``,
+``port/``, ``contrib/addtiffo/`` and ``contrib/iptcutil/``.  The HTML report
+(``index.html``), a Cobertura XML report (``cobertura.xml``), a JSON
+summary (``summary.json``) and a text summary (``summary.txt``) are written
+to the ``coverage/`` directory in the build directory.  The target prints
+the line coverage of each top-level directory, using
+``build/coverage-summary.py``, followed by the text summary.  The text
+output shows line coverage only.
 
 Autotools
 ~~~~~~~~~
@@ -406,30 +412,50 @@ of the source tree::
 
     gcovr --root /path/to/source \
         --filter '/path/to/source/libtiff/' \
+        --filter '/path/to/source/tools/' \
+        --filter '/path/to/source/port/' \
+        --filter '/path/to/source/contrib/addtiffo/' \
+        --filter '/path/to/source/contrib/iptcutil/' \
+        --merge-lines \
         --merge-mode-functions merge-use-line-min \
         . \
         --html-details coverage/index.html \
         --cobertura coverage/cobertura.xml \
         --txt
 
-The ``--filter`` argument must be an absolute path.  The ``.`` is the
-directory searched for coverage data; it must precede ``--txt``, which
-would otherwise take it as its output file.  Create the ``coverage``
+``--merge-lines`` (gcovr 8.4 or later) is needed because some unit tests
+include a source file to reach its static functions.  That file is then
+compiled twice, and without this option its lines are counted twice,
+once for each copy.
+
+Each ``--filter`` argument must be an absolute path.  It is a regular
+expression, which ``gcovr`` matches against file names with all symbolic
+links resolved: in the filters, but not in ``--root``, give the resolved
+path of the source tree (as ``pwd -P`` prints it there), and escape any
+character in it which is special in a regular expression, such as ``+``.
+The CMake target does both.  The ``.`` is the directory searched for
+coverage data; it must precede ``--txt``, which would otherwise take it
+as its output file.  Create the ``coverage``
 directory first.  With GCC, also pass
 ``--gcov-ignore-parse-errors=negative_hits.warn_once_per_file``, so that a
 negative counter, which ``gcov`` can report because of a bug in GCC, is a
 warning rather than an error.  With Apple Clang, also pass
 ``--gcov-executable "xcrun llvm-cov gcov"``; with other Clang builds, pass
-``--gcov-executable "llvm-cov gcov"``.
+``--gcov-executable "llvm-cov gcov"``.  To print the per-directory figures,
+also pass ``--json-summary coverage/summary.json`` and then run
+``/path/to/source/build/coverage-summary.py coverage/summary.json``.
 
 Continuous integration
 ~~~~~~~~~~~~~~~~~~~~~~
 
 The ``coverage`` job in the GitLab CI pipeline (which runs only in the main
-repository) builds with coverage enabled, runs the unit tests, and
-publishes the Cobertura report.  GitLab uses this to annotate the lines
-of merge request diffs as covered or uncovered, so a merge request's new
-code can be checked for test coverage directly in the diff view.
+repository) builds with coverage enabled, runs the whole test suite
+(``ctest`` without ``-L unit``), and publishes the Cobertura report.
+GitLab uses this to annotate the lines of merge request diffs as covered
+or uncovered, so a merge request's new code can be checked for test
+coverage directly in the diff view.  The CMake recipe above runs only the
+unit tests (``-L unit``), which leaves out the corpus system test, so its
+figures for ``libtiff/`` can be a little lower than those of the CI job.
 
 
 Testing policy for contributions
