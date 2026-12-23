@@ -2884,10 +2884,10 @@ TEST_F(Luv, DataFmtChangeWhileReadingTakesEffectAfterAWrite)
         });
 }
 
-/* A handle that has read cannot write SGILog data, and says so.  It must do
- * the same if it wrote before it read, not convert the caller's buffer with
- * the conversion for reading. */
-TEST_F(Luv, WriteAfterAReadIsRefusedAfterADataFmtChange)
+/* The read sets the codec up for the new format, but to decode: the write must
+ * set it up again, not convert the caller's buffer with the conversion for
+ * reading. */
+TEST_F(Luv, WriteAfterAReadUsesTheChangedDataFmt)
 {
     flushForEachChange(
         [](const MixFormat &from, const MixFormat &to)
@@ -2896,9 +2896,12 @@ TEST_F(Luv, WriteAfterAReadIsRefusedAfterADataFmtChange)
             {
                 SCOPED_TRACE(static_cast<int>(access));
                 MemoryTiff mem;
+                MemoryTiff toReference;
                 ErrorCapture capture;
                 ASSERT_NO_FATAL_FAILURE(
                     flushMakeFile(mem, from, mixTiled(access)));
+                ASSERT_NO_FATAL_FAILURE(
+                    mixWriteReference(toReference, to, access));
                 TIFF *tif = flushOpenAndWrite(mem, capture, from, access);
                 ASSERT_NE(tif, nullptr);
                 ASSERT_EQ(TIFFFlush(tif), 1);
@@ -2906,26 +2909,24 @@ TEST_F(Luv, WriteAfterAReadIsRefusedAfterADataFmtChange)
                           1);
                 std::vector<uint8_t> out(kMixPixels * to.pixelSize);
                 EXPECT_TRUE(mixRead(tif, access, out));
-                EXPECT_TRUE(capture.errors().empty())
-                    << ::testing::PrintToString(capture.errors());
 
                 std::vector<uint8_t> pixels = mixPixels(to);
                 const std::vector<uint8_t> before = pixels;
-                EXPECT_FALSE(mixWrite(tif, access, pixels, 1));
-                EXPECT_TRUE(
-                    capture.errorsContain("encoding is not implemented"))
-                    << ::testing::PrintToString(capture.errors());
+                EXPECT_TRUE(mixWrite(tif, access, pixels, 1));
                 EXPECT_EQ(pixels, before);
                 TIFFClose(tif);
+                EXPECT_TRUE(capture.errors().empty())
+                    << ::testing::PrintToString(capture.errors());
+                EXPECT_EQ(mixStored(mem, 1), mixStored(toReference));
             }
         });
 }
 
-/* The other way round: a handle that has written cannot read SGILog data.  A
- * refused read selects the decoder first, and correcting the tags lets the
- * encoder be set up.  Reading then used to succeed without storing the pixels
- * in the caller's buffer, which it converted as if they were to be written. */
-TEST_F(Luv, ReadAfterAWriteIsRefusedAfterARefusedRead)
+/* The other way round.  A refused read selects the decoder first, and
+ * correcting the tags lets the encoder be set up.  Reading then used to succeed
+ * without storing the pixels in the caller's buffer, which it converted as if
+ * they were to be written. */
+TEST_F(Luv, ReadAfterAWriteSucceedsAfterARefusedRead)
 {
     for (const MixFormat &f : kMixFormats)
     {
@@ -2936,6 +2937,7 @@ TEST_F(Luv, ReadAfterAWriteIsRefusedAfterARefusedRead)
             MemoryTiff mem;
             ErrorCapture capture;
             ASSERT_NO_FATAL_FAILURE(flushMakeFile(mem, f, mixTiled(access)));
+            const std::vector<uint8_t> want = flushReadBack(mem, f, access, 2);
             TIFF *tif = mem.open("r+", capture.options());
             ASSERT_NE(tif, nullptr);
             ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, f.datafmt), 1);
@@ -2944,22 +2946,24 @@ TEST_F(Luv, ReadAfterAWriteIsRefusedAfterARefusedRead)
             EXPECT_FALSE(mixRead(tif, access, out, 2));
             EXPECT_TRUE(capture.errorsContain(kMixMessage))
                 << ::testing::PrintToString(capture.errors());
+            const size_t refusals = capture.errors().size();
 
             ASSERT_NO_FATAL_FAILURE(mixSetTags(
                 tif, {f.bitsPerSample, f.samplesPerPixel, SAMPLEFORMAT_UINT}));
             std::vector<uint8_t> pixels = mixPixels(f);
             EXPECT_TRUE(mixWrite(tif, access, pixels));
-            EXPECT_FALSE(mixRead(tif, access, out, 2));
-            EXPECT_TRUE(capture.errorsContain("decoding is not implemented"))
-                << ::testing::PrintToString(capture.errors());
+            EXPECT_TRUE(mixRead(tif, access, out, 2));
+            EXPECT_EQ(out, want);
             TIFFClose(tif);
+            EXPECT_EQ(capture.errors().size(), refusals)
+                << ::testing::PrintToString(capture.errors());
         }
     }
 }
 
-/* After a write, a read is refused until the codec is set up again.  Changing
- * the format does that, also for the strip that could not be read. */
-TEST_F(Luv, DataFmtChangeAllowsARefusedStripToBeRead)
+/* Reading after a write sets the codec up to decode, so that a change of the
+ * format then sets up the decoder again. */
+TEST_F(Luv, DataFmtChangeAfterAWriteAndAReadIsUsedByTheNextRead)
 {
     flushForEachChange(
         [](const MixFormat &from, const MixFormat &to)
@@ -2970,16 +2974,16 @@ TEST_F(Luv, DataFmtChangeAllowsARefusedStripToBeRead)
             TIFF *tif = flushOpenAndWrite(mem, capture, from, MixAccess::strip);
             ASSERT_NE(tif, nullptr);
             ASSERT_EQ(TIFFFlush(tif), 1);
-            std::vector<uint8_t> refused(kMixPixels * from.pixelSize);
-            EXPECT_FALSE(mixRead(tif, MixAccess::strip, refused, 2));
-            EXPECT_EQ(capture.errors().size(), 1U);
+            std::vector<uint8_t> first(kMixPixels * from.pixelSize, 0xCD);
+            EXPECT_TRUE(mixRead(tif, MixAccess::strip, first, 2));
 
             ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, to.datafmt), 1);
             std::vector<uint8_t> out(kMixPixels * to.pixelSize, 0xCD);
             EXPECT_TRUE(mixRead(tif, MixAccess::scanline, out, 2));
             TIFFClose(tif);
-            EXPECT_EQ(capture.errors().size(), 1U)
+            EXPECT_TRUE(capture.errors().empty())
                 << ::testing::PrintToString(capture.errors());
+            EXPECT_EQ(first, flushReadBack(mem, from, MixAccess::strip, 2));
             EXPECT_EQ(out, flushReadBack(mem, to, MixAccess::strip, 2));
         });
 }
@@ -3007,4 +3011,420 @@ TEST_F(Luv, EightBitDataFmtSetAfterAFlushIsRefusedByTheNextWrite)
         EXPECT_EQ(pixels, before);
         TIFFClose(tif);
     }
+}
+
+/* ===================================================================== */
+/* An update-mode handle can both read and write.  TIFF_CODERSETUP stays */
+/* set after the first access, so the codec itself has to notice that it */
+/* is set up for the other direction.  It used to fail with "scanline    */
+/* encoding is not implemented" or "decoding".                           */
+/* ===================================================================== */
+
+namespace
+{
+
+// How a test writes and reads the striles of one image.
+struct SwitchAccesses
+{
+    MixAccess write;
+    MixAccess read;
+};
+constexpr SwitchAccesses kSwitchAccesses[] = {
+    {MixAccess::strip, MixAccess::strip},
+    {MixAccess::tile, MixAccess::tile},
+    {MixAccess::wholeTile, MixAccess::wholeTile},
+    {MixAccess::scanline, MixAccess::scanline},
+    {MixAccess::strip, MixAccess::scanline},
+    {MixAccess::scanline, MixAccess::strip}};
+
+struct SwitchStep
+{
+    bool write;
+    uint32_t strile;
+    size_t variant; // of the pixels to write
+};
+
+// Different pixels for each variant, so that one strile is not mistaken for
+// another.
+std::vector<uint8_t> switchPixels(const MixFormat &f, size_t variant)
+{
+    std::vector<uint8_t> pixels = mixPixels(f);
+    std::rotate(pixels.begin(),
+                pixels.begin() +
+                    static_cast<std::ptrdiff_t>(variant * 5 * f.pixelSize),
+                pixels.end());
+    return pixels;
+}
+
+// Write a strile on a handle that is used for nothing else.
+void switchWriteAlone(MemoryTiff &mem, const MixFormat &f, MixAccess access,
+                      uint32_t strile, std::vector<uint8_t> &pixels)
+{
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r+", capture.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, f.datafmt), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGENCODE, SGILOGENCODE_NODITHER),
+              1);
+    EXPECT_TRUE(mixWrite(tif, access, pixels, strile));
+    TIFFClose(tif);
+    EXPECT_TRUE(capture.errors().empty())
+        << ::testing::PrintToString(capture.errors());
+}
+
+/* Run the steps on one handle.  Every read must return, and every strile must
+ * store, what separate handles do. */
+void switchRun(const MixFormat &f, const SwitchAccesses &access,
+               const std::vector<SwitchStep> &steps)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    ASSERT_NO_FATAL_FAILURE(flushMakeFile(mem, f, mixTiled(access.write)));
+    MemoryTiff reference;
+    reference.data() = mem.data();
+    TIFF *tif = mem.open("r+", capture.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGENCODE, SGILOGENCODE_NODITHER),
+              1);
+    for (size_t i = 0; i < steps.size(); i++)
+    {
+        SCOPED_TRACE("step " + std::to_string(i));
+        const SwitchStep &step = steps[i];
+        if (step.write)
+        {
+            std::vector<uint8_t> pixels = switchPixels(f, step.variant);
+            const std::vector<uint8_t> before = pixels;
+            EXPECT_TRUE(mixWrite(tif, access.write, pixels, step.strile));
+            EXPECT_EQ(pixels, before);
+            ASSERT_NO_FATAL_FAILURE(switchWriteAlone(reference, f, access.write,
+                                                     step.strile, pixels));
+        }
+        else
+        {
+            std::vector<uint8_t> out(kMixPixels * f.pixelSize, 0xCD);
+            EXPECT_TRUE(mixRead(tif, access.read, out, step.strile));
+            EXPECT_EQ(out,
+                      flushReadBack(reference, f, access.read, step.strile));
+        }
+    }
+    TIFFClose(tif);
+    EXPECT_TRUE(capture.errors().empty())
+        << ::testing::PrintToString(capture.errors());
+    for (uint32_t strile = 0; strile < kFlushStriles; strile++)
+    {
+        EXPECT_EQ(mixStored(mem, strile), mixStored(reference, strile))
+            << "strile " << strile;
+    }
+}
+
+// Run the steps for every data format and access.
+void switchRunAll(const std::vector<SwitchStep> &steps)
+{
+    for (const MixFormat &f : kMixFormats)
+    {
+        for (const SwitchAccesses &access : kSwitchAccesses)
+        {
+            SCOPED_TRACE(f.name);
+            SCOPED_TRACE("write access " +
+                         std::to_string(static_cast<int>(access.write)) +
+                         ", read access " +
+                         std::to_string(static_cast<int>(access.read)));
+            switchRun(f, access, steps);
+        }
+    }
+}
+
+} // namespace
+
+TEST_F(Luv, OneHandleCanReadAndThenWrite)
+{
+    switchRunAll({{false, 2, 0},
+                  {true, 0, 1},
+                  {false, 0, 0},
+                  {true, 1, 2},
+                  {false, 2, 0},
+                  {true, 2, 3}, // the strile that was read last
+                  {false, 1, 0},
+                  {false, 2, 0}});
+}
+
+TEST_F(Luv, OneHandleCanWriteAndThenRead)
+{
+    switchRunAll({{true, 0, 1},
+                  {false, 2, 0},
+                  {true, 1, 2},
+                  {false, 1, 0}, // the strile that was written last
+                  {true, 1, 3},
+                  {true, 0, 4},
+                  {false, 1, 0},
+                  {false, 0, 0}});
+}
+
+/* Scanline access continues a strip without starting it again.  A read in the
+ * middle of a strip that is being written ends that strip: its next row must
+ * not reach the decoder's conversion, or be stored after the wrong rows. */
+TEST_F(Luv, ReadingInTheMiddleOfAWrittenStripEndsIt)
+{
+    constexpr uint32_t kHalf = kMixDim / 2;
+    for (const MixFormat &f : kMixFormats)
+    {
+        for (const uint32_t readStrip : {0U, 2U})
+        {
+            SCOPED_TRACE(f.name);
+            SCOPED_TRACE(readStrip);
+            MemoryTiff mem;
+            ErrorCapture capture;
+            ASSERT_NO_FATAL_FAILURE(flushMakeFile(mem, f, false));
+            TIFF *tif = mem.open("r+", capture.options());
+            ASSERT_NE(tif, nullptr);
+            ASSERT_EQ(
+                TIFFSetField(tif, TIFFTAG_SGILOGENCODE, SGILOGENCODE_NODITHER),
+                1);
+            std::vector<uint8_t> pixels = switchPixels(f, 1);
+            const std::vector<uint8_t> before = pixels;
+            const size_t rowSize = pixels.size() / kMixDim;
+            std::vector<uint8_t> out(pixels.size(), 0xCD);
+            for (uint32_t y = 0; y < kHalf; y++)
+            {
+                ASSERT_EQ(TIFFWriteScanline(tif, &pixels[rowSize * y], y, 0),
+                          1);
+            }
+            for (uint32_t y = 0; y < kHalf; y++)
+            {
+                EXPECT_EQ(TIFFReadScanline(tif, &out[rowSize * y],
+                                           readStrip * kMixDim + y, 0),
+                          1);
+            }
+            EXPECT_TRUE(capture.errors().empty())
+                << ::testing::PrintToString(capture.errors());
+
+            EXPECT_EQ(
+                TIFFWriteScanline(tif, &pixels[rowSize * kHalf], kHalf, 0), -1);
+            EXPECT_EQ(capture.errors().size(), 1U)
+                << ::testing::PrintToString(capture.errors());
+            EXPECT_EQ(pixels, before);
+
+            /* The strip can be written again from its first row. */
+            EXPECT_TRUE(mixWrite(tif, MixAccess::scanline, pixels, 0));
+            TIFFClose(tif);
+            EXPECT_EQ(capture.errors().size(), 1U)
+                << ::testing::PrintToString(capture.errors());
+
+            const std::vector<uint8_t> want =
+                flushReadBack(mem, f, MixAccess::strip, readStrip);
+            EXPECT_EQ(memcmp(out.data(), want.data(), rowSize * kHalf), 0);
+            MemoryTiff reference;
+            ASSERT_NO_FATAL_FAILURE(flushMakeFile(reference, f, false));
+            ASSERT_NO_FATAL_FAILURE(
+                switchWriteAlone(reference, f, MixAccess::scanline, 0, pixels));
+            EXPECT_EQ(mixStored(mem), mixStored(reference));
+        }
+    }
+}
+
+/* And the other way round: the next row of a strip that was being read must
+ * not reach the encoder's conversion. */
+TEST_F(Luv, WritingInTheMiddleOfAReadStripEndsIt)
+{
+    constexpr uint32_t kHalf = kMixDim / 2;
+    constexpr uint32_t kFirst = 2 * kMixDim;
+    for (const MixFormat &f : kMixFormats)
+    {
+        for (const MixAccess access : {MixAccess::strip, MixAccess::scanline})
+        {
+            SCOPED_TRACE(f.name);
+            SCOPED_TRACE(static_cast<int>(access));
+            MemoryTiff mem;
+            ErrorCapture capture;
+            ASSERT_NO_FATAL_FAILURE(flushMakeFile(mem, f, false));
+            const std::vector<uint8_t> want =
+                flushReadBack(mem, f, MixAccess::strip, 2);
+            TIFF *tif = mem.open("r+", capture.options());
+            ASSERT_NE(tif, nullptr);
+            std::vector<uint8_t> out(want.size(), 0xCD);
+            const size_t rowSize = out.size() / kMixDim;
+            for (uint32_t y = 0; y < kHalf; y++)
+            {
+                ASSERT_EQ(
+                    TIFFReadScanline(tif, &out[rowSize * y], kFirst + y, 0), 1);
+            }
+            std::vector<uint8_t> pixels = mixPixels(f);
+            EXPECT_TRUE(mixWrite(tif, access, pixels, 0));
+            EXPECT_TRUE(capture.errors().empty())
+                << ::testing::PrintToString(capture.errors());
+
+            /* The codec cannot seek, so the strip starts at its first row. */
+            EXPECT_EQ(
+                TIFFReadScanline(tif, &out[rowSize * kHalf], kFirst + kHalf, 0),
+                -1);
+            EXPECT_EQ(capture.errors().size(), 1U)
+                << ::testing::PrintToString(capture.errors());
+            EXPECT_TRUE(mixRead(tif, MixAccess::scanline, out, 2));
+            EXPECT_EQ(out, want);
+            TIFFClose(tif);
+            EXPECT_EQ(capture.errors().size(), 1U)
+                << ::testing::PrintToString(capture.errors());
+        }
+    }
+}
+
+/* TIFFReadFromUserBuffer() decodes without reading a strile of the file. */
+TEST_F(Luv, UserBufferCanBeDecodedBetweenWrites)
+{
+    for (const MixFormat &f : kMixFormats)
+    {
+        for (const MixAccess access : kMixAccesses)
+        {
+            SCOPED_TRACE(f.name);
+            SCOPED_TRACE(static_cast<int>(access));
+            MemoryTiff mem;
+            MemoryTiff reference;
+            ErrorCapture capture;
+            ASSERT_NO_FATAL_FAILURE(flushMakeFile(mem, f, mixTiled(access)));
+            ASSERT_NO_FATAL_FAILURE(mixWriteReference(reference, f, access));
+            std::vector<uint8_t> stored = mixStored(mem, 2);
+            const std::vector<uint8_t> want = flushReadBack(mem, f, access, 2);
+            TIFF *tif = flushOpenAndWrite(mem, capture, f, access);
+            ASSERT_NE(tif, nullptr);
+            std::vector<uint8_t> out(want.size(), 0xCD);
+            EXPECT_EQ(TIFFReadFromUserBuffer(
+                          tif, 2, stored.data(),
+                          static_cast<tmsize_t>(stored.size()), out.data(),
+                          static_cast<tmsize_t>(out.size())),
+                      1);
+            EXPECT_EQ(out, want);
+            std::vector<uint8_t> pixels = mixPixels(f);
+            EXPECT_TRUE(mixWrite(tif, access, pixels, 1));
+            TIFFClose(tif);
+            EXPECT_TRUE(capture.errors().empty())
+                << ::testing::PrintToString(capture.errors());
+            EXPECT_EQ(mixStored(mem, 0), mixStored(reference));
+            EXPECT_EQ(mixStored(mem, 1), mixStored(reference));
+        }
+    }
+}
+
+/* A write that cannot be set up is refused, and leaves the handle able to read
+ * the same strile. */
+TEST_F(Luv, ReadingGoesOnAfterAWriteThatTheDataFormatDoesNotAllow)
+{
+    for (const MixFormat &f : kMixFormats)
+    {
+        for (const MixAccess access : kMixAccesses)
+        {
+            SCOPED_TRACE(f.name);
+            SCOPED_TRACE(static_cast<int>(access));
+            MemoryTiff mem;
+            ErrorCapture capture;
+            ASSERT_NO_FATAL_FAILURE(flushMakeFile(mem, f, mixTiled(access)));
+            TIFF *tif = mem.open("r+", capture.options());
+            ASSERT_NE(tif, nullptr);
+            /* The file made for the raw format has only one. */
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL,
+                                   f.photometric == PHOTOMETRIC_LOGL ? 1 : 3),
+                      1);
+            ASSERT_EQ(
+                TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_8BIT),
+                1);
+            const tmsize_t size =
+                TIFFIsTiled(tif) ? TIFFTileSize(tif) : TIFFStripSize(tif);
+            std::vector<uint8_t> first(static_cast<size_t>(size), 0xCD);
+            ASSERT_TRUE(mixRead(tif, access, first, 2));
+            ASSERT_TRUE(capture.errors().empty())
+                << ::testing::PrintToString(capture.errors());
+
+            std::vector<uint8_t> pixels(first.size(), 0x40);
+            const std::vector<uint8_t> before = pixels;
+            EXPECT_FALSE(mixWrite(tif, access, pixels, 2));
+            EXPECT_TRUE(
+                capture.errorsContain("SGILog compression supported only"))
+                << ::testing::PrintToString(capture.errors());
+            EXPECT_EQ(pixels, before);
+            const size_t refusals = capture.errors().size();
+
+            std::vector<uint8_t> again(first.size(), 0xCD);
+            EXPECT_TRUE(mixRead(tif, access, again, 2));
+            EXPECT_EQ(again, first);
+            EXPECT_EQ(capture.errors().size(), refusals)
+                << ::testing::PrintToString(capture.errors());
+            TIFFClose(tif);
+        }
+    }
+}
+
+/* The row size is checked for the write as well, not only when the codec was
+ * set up to read. */
+TEST_F(Luv, WriteAfterAReadRefusesTagsThatDoNotMatchTheDataFormat)
+{
+    for (const MixFormat &f : kMixFormats)
+    {
+        for (const MixTags &tags : mixMismatches(f))
+        {
+            for (const MixAccess access : kMixAccesses)
+            {
+                SCOPED_TRACE(mixDescribe(f, tags, access));
+                MemoryTiff mem;
+                ErrorCapture capture;
+                ASSERT_NO_FATAL_FAILURE(
+                    flushMakeFile(mem, f, mixTiled(access)));
+                TIFF *tif = mem.open("r+", capture.options());
+                ASSERT_NE(tif, nullptr);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, f.datafmt),
+                          1);
+                std::vector<uint8_t> out(kMixPixels * f.pixelSize);
+                ASSERT_TRUE(mixRead(tif, access, out, 2));
+                ASSERT_TRUE(capture.errors().empty())
+                    << ::testing::PrintToString(capture.errors());
+                ASSERT_NO_FATAL_FAILURE(mixSetTags(tif, tags));
+                std::vector<uint8_t> pixels = mixPixels(f);
+                const std::vector<uint8_t> before = pixels;
+                EXPECT_FALSE(mixWrite(tif, access, pixels));
+                EXPECT_TRUE(capture.errorsContain(kMixMessage))
+                    << ::testing::PrintToString(capture.errors());
+                EXPECT_EQ(pixels, before);
+                TIFFClose(tif);
+            }
+        }
+    }
+}
+
+/* A data format that was guessed for the read is guessed again for the write,
+ * from the tags the application has set since. */
+TEST_F(Luv, DataFormatGuessedForAReadIsGuessedAgainForAWrite)
+{
+    flushForEachChange(
+        [](const MixFormat &from, const MixFormat &to)
+        {
+            for (const MixAccess access : kMixAccesses)
+            {
+                SCOPED_TRACE(static_cast<int>(access));
+                MemoryTiff mem;
+                MemoryTiff reference;
+                ErrorCapture capture;
+                ASSERT_NO_FATAL_FAILURE(
+                    flushMakeFile(mem, from, mixTiled(access)));
+                ASSERT_NO_FATAL_FAILURE(
+                    mixWriteReference(reference, to, access));
+                TIFF *tif = mem.open("r+", capture.options());
+                ASSERT_NE(tif, nullptr);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGENCODE,
+                                       SGILOGENCODE_NODITHER),
+                          1);
+                std::vector<uint8_t> out(kMixPixels * from.pixelSize);
+                ASSERT_TRUE(mixRead(tif, access, out, 2));
+                const int sampleFormat =
+                    to.datafmt == SGILOGDATAFMT_FLOAT ? SAMPLEFORMAT_IEEEFP
+                    : to.datafmt == SGILOGDATAFMT_RAW ? SAMPLEFORMAT_UINT
+                                                      : SAMPLEFORMAT_INT;
+                ASSERT_NO_FATAL_FAILURE(
+                    mixSetTags(tif, {to.bitsPerSample, to.samplesPerPixel,
+                                     static_cast<uint16_t>(sampleFormat)}));
+                std::vector<uint8_t> pixels = mixPixels(to);
+                EXPECT_TRUE(mixWrite(tif, access, pixels));
+                TIFFClose(tif);
+                EXPECT_TRUE(capture.errors().empty())
+                    << ::testing::PrintToString(capture.errors());
+                EXPECT_EQ(mixStored(mem), mixStored(reference));
+            }
+        });
 }

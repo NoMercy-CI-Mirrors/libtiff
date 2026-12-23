@@ -491,6 +491,11 @@ Bug fixes:
   That data was stored wrongly without an error, and the caller's buffer was
   overwritten (:issue:`1272`)
 
+* SGILog: allow image data to be both read and written on one handle opened in
+  update mode. Writing after a read failed with "SGILog scanline encoding is
+  not implemented", and reading after a write with "SGILog scanline decoding is
+  not implemented" (:issue:`1273`)
+
 * SGILog: **this changes the data written in two cases.** SGILog24 encoding
   of SGILOGDATAFMT_16BIT data now uses the documented luminance offset 13314
   instead of 3314, and clamps low values instead of wrapping them; files
