@@ -5284,3 +5284,155 @@ INSTANTIATE_TEST_SUITE_P(Layouts, JpegRgbaSubsampling,
                          ::testing::ValuesIn(subsampledLayouts()),
                          [](const ::testing::TestParamInfo<PackedLayout> &info)
                          { return layoutName(info.param); });
+
+/*
+ * Only contiguous YCbCr is up-sampled by JPEGCOLORMODE_RGB, so changing the
+ * PlanarConfiguration must recompute the up-sampling, and with it the
+ * scanline and strip sizes.  They kept the separate-plane values, and
+ * TIFFWriteScanline() handed libjpeg rows shorter than it read (#1187).
+ */
+TEST_F(Jpeg, PlanarConfigurationChangeRecomputesUpsampling)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JPEG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, 2, 2), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_SEPARATE),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB), 1);
+    const tmsize_t separate = TIFFScanlineSize(tif);
+
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    const tmsize_t contig = TIFFScanlineSize(tif);
+    /* Up-sampled RGB: three bytes a pixel. */
+    EXPECT_EQ(contig, 16 * 3);
+    EXPECT_NE(contig, separate);
+    /* Setting the colour mode again recomputes nothing new. */
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB), 1);
+    EXPECT_EQ(TIFFScanlineSize(tif), contig);
+    TIFFClose(tif);
+}
+
+#ifdef TIFFTEST_HAVE_JPEG12
+/* Write one 64x16 RGB JPEG strip of the given precision; return what
+ * TIFFWriteEncodedStrip() returns. */
+static tmsize_t writeJpegPage(TIFF *tif, uint16_t bits)
+{
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 64), 1);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 16), 1);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bits), 1);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 16), 1);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JPEG), 1);
+    const tmsize_t size = TIFFStripSize(tif);
+    std::vector<uint8_t> strip(static_cast<size_t>(size), 0);
+    return TIFFWriteEncodedStrip(tif, 0, strip.data(), size);
+}
+
+/* The precision of the frame of strip 0 of the current directory, or 0. */
+static int jpegFramePrecision(TIFF *tif)
+{
+    const tmsize_t rawSize = TIFFRawStripSize(tif, 0);
+    if (rawSize <= 0)
+    {
+        return 0;
+    }
+    std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
+    if (TIFFReadRawStrip(tif, 0, raw.data(), rawSize) != rawSize)
+    {
+        return 0;
+    }
+    size_t i = 2;
+    while (i + 4 < raw.size() && raw[i] == 0xFF && raw[i + 1] != 0xC0 &&
+           raw[i + 1] != 0xC1)
+    {
+        i += 2 + ((static_cast<size_t>(raw[i + 2]) << 8) | raw[i + 3]);
+    }
+    return i + 4 < raw.size() ? raw[i + 4] : 0;
+}
+
+/*
+ * TIFFWriteDirectory() shuts the encoder down before writing.  When the
+ * write then fails and the application goes on writing on the handle, the
+ * next image must set the encoder up again (#1227).  It was not: the image
+ * was encoded with the setup of the previous one, here a 12-bit image by
+ * the 8-bit encoder, with an 8-bit frame.
+ */
+TEST_F(Jpeg, FailedDirectoryWriteSetsTheEncoderUpAgain)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_GT(writeJpegPage(tif, 8), 0);
+    mem.failWritesAfter(0);
+    EXPECT_EQ(TIFFWriteDirectory(tif), 0);
+    mem.resetFaults();
+    ASSERT_GT(writeJpegPage(tif, 12), 0);
+    ASSERT_EQ(TIFFWriteDirectory(tif), 1);
+    TIFFClose(tif);
+
+    tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    bool found = false;
+    do
+    {
+        uint16_t bits = 0;
+        TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &bits);
+        if (bits == 12)
+        {
+            found = true;
+            EXPECT_EQ(jpegFramePrecision(tif), 12);
+        }
+    } while (TIFFReadDirectory(tif));
+    EXPECT_TRUE(found);
+    TIFFClose(tif);
+}
+
+/*
+ * The reverse, as in #1227: after a 12-bit image, the handle's JPEG codec
+ * does not return to 8 bits, so the 8-bit image now fails with an error
+ * when the encoder is set up again, rather than being written with a
+ * 12-bit frame.
+ */
+TEST_F(Jpeg, FailedDirectoryWriteRefusesAPrecisionItCannotSetUp)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_GT(writeJpegPage(tif, 12), 0);
+    mem.failWritesAfter(0);
+    EXPECT_EQ(TIFFWriteDirectory(tif), 0);
+    mem.resetFaults();
+    EXPECT_EQ(writeJpegPage(tif, 8), static_cast<tmsize_t>(-1));
+    EXPECT_TRUE(capture.errorsContain("BitsPerSample 8 not allowed for JPEG"));
+
+    /* The refused write leaves the 12-bit strip, which is not put in a
+     * directory that says 8 bits. */
+    EXPECT_NE(TIFFGetStrileByteCount(tif, 0), 0U);
+    EXPECT_EQ(TIFFWriteDirectory(tif), 0);
+    EXPECT_TRUE(capture.errorsContain("no longer match the strips or tiles"));
+
+    /* It can still be written with its own tags. */
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 12), 1);
+    EXPECT_EQ(TIFFWriteDirectory(tif), 1);
+    TIFFClose(tif);
+    tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    uint16_t bits = 0;
+    ASSERT_EQ(TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &bits), 1);
+    EXPECT_EQ(bits, 12);
+    EXPECT_EQ(jpegFramePrecision(tif), 12);
+    TIFFClose(tif);
+}
+#endif

@@ -844,6 +844,12 @@ typedef struct
     int state;
     /** @brief Cached application-facing format, initially UNKNOWN. */
     int user_datafmt;
+    /** @brief Nonzero if user_datafmt was guessed from the tags. */
+    int datafmt_guessed;
+    /** @brief BitsPerSample that user_datafmt was guessed from. */
+    uint16_t guessed_bitspersample;
+    /** @brief SampleFormat that user_datafmt was guessed from. */
+    uint16_t guessed_sampleformat;
     /**
      * @brief Cached zlib quality, applied at setup or active parameter update.
      */
@@ -1292,6 +1298,9 @@ static int PixarLogSetupDecode(TIFF *tif)
     if (sp->user_datafmt == PIXARLOGDATAFMT_UNKNOWN)
     {
         sp->user_datafmt = PixarLogGuessDataFmt(td);
+        sp->datafmt_guessed = 1;
+        sp->guessed_bitspersample = td->td_bitspersample;
+        sp->guessed_sampleformat = td->td_sampleformat;
     }
     if (sp->user_datafmt == PIXARLOGDATAFMT_UNKNOWN)
     {
@@ -1672,6 +1681,9 @@ static int PixarLogSetupEncode(TIFF *tif)
     if (sp->user_datafmt == PIXARLOGDATAFMT_UNKNOWN)
     {
         sp->user_datafmt = PixarLogGuessDataFmt(td);
+        sp->datafmt_guessed = 1;
+        sp->guessed_bitspersample = td->td_bitspersample;
+        sp->guessed_sampleformat = td->td_sampleformat;
     }
     if (sp->user_datafmt == PIXARLOGDATAFMT_UNKNOWN)
     {
@@ -2314,7 +2326,9 @@ static int PixarLogPostEncode(TIFF *tif)
  * and TransferFunction (sized by 1<<BitsPerSample) and SMinSampleValue and
  * SMaxSampleValue (no longer describing the stored samples), so they are not
  * written. This changes
- * the advertised format regardless of application input representation.
+ * the advertised format regardless of application input representation. If
+ * the directory write then fails, its caller restores BitsPerSample and
+ * SampleFormat, but not the cleared tags.
  * Does not free state, emit/flush payload, close the handle or return
  * status; no ownership transfer.
  *
@@ -2441,6 +2455,38 @@ static void PixarLogCleanup(TIFF *tif)
 }
 
 /**
+ * @brief Forget a guessed data format after a tag it was guessed from changed.
+ * @ingroup libtiff_private_pixarlog
+ *
+ * After a failed directory write the application can change BitsPerSample
+ * and SampleFormat before the encoder is set up again. The next setup then
+ * has to guess again. Does nothing if the application set the format itself,
+ * while the codec is set up, or if the tag has the value the format was
+ * guessed from.
+ *
+ * @param[in,out] tif Non-NULL live PixarLog handle; serialise handle
+ * operations.
+ * @param[in] tag TIFFTAG_BITSPERSAMPLE or TIFFTAG_SAMPLEFORMAT, already set.
+ */
+static void PixarLogForgetGuess(TIFF *tif, uint32_t tag)
+{
+    PixarLogState *sp = (PixarLogState *)tif->tif_data;
+    const TIFFDirectory *td = &tif->tif_dir;
+
+    if (!sp->datafmt_guessed || (tif->tif_flags & TIFF_CODERSETUP))
+    {
+        return;
+    }
+    if (tag == TIFFTAG_BITSPERSAMPLE
+            ? td->td_bitspersample != sp->guessed_bitspersample
+            : td->td_sampleformat != sp->guessed_sampleformat)
+    {
+        sp->user_datafmt = PIXARLOGDATAFMT_UNKNOWN;
+        sp->datafmt_guessed = 0;
+    }
+}
+
+/**
  * @brief Set PixarLog quality or user data format and update directory sizes.
  * @ingroup libtiff_private_pixarlog
  *
@@ -2450,8 +2496,9 @@ static void PixarLogCleanup(TIFF *tif)
  * format through nested TIFFSetField calls whose statuses are ignored, then
  * recomputes tile/scanline sizes and returns success even for unrecognised
  * values. Changes apply beyond private state and can dirty tags/invoke
- * callbacks; no rollback or ownership transfer. Other tags follow parent
- * variadic contracts.
+ * callbacks; no rollback or ownership transfer. Setting BitsPerSample or
+ * SampleFormat can also drop a guessed data format, see
+ * PixarLogForgetGuess(). Other tags follow parent variadic contracts.
  *
  * @param[in,out] tif Non-NULL live PixarLog handle with valid
  * state/geometry; serialise handle operations.
@@ -2484,6 +2531,7 @@ static int PixarLogVSetField(TIFF *tif, uint32_t tag, va_list ap)
             return (1);
         case TIFFTAG_PIXARLOGDATAFMT:
             sp->user_datafmt = (int)va_arg(ap, int);
+            sp->datafmt_guessed = 0;
             /* Tweak the TIFF header so that the rest of libtiff knows what
              * size of data will be passed between app and library, and
              * assume that the app knows what it is doing and is not
@@ -2524,6 +2572,14 @@ static int PixarLogVSetField(TIFF *tif, uint32_t tag, va_list ap)
             tif->tif_dir.td_scanlinesize = TIFFScanlineSize(tif);
             result = 1; /* NB: pseudo tag */
             break;
+        case TIFFTAG_BITSPERSAMPLE:
+        case TIFFTAG_SAMPLEFORMAT:
+            if (!(*sp->vsetparent)(tif, tag, ap))
+            {
+                return (0);
+            }
+            PixarLogForgetGuess(tif, tag);
+            return (1);
         default:
             result = (*sp->vsetparent)(tif, tag, ap);
     }

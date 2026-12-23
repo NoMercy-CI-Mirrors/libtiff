@@ -32,6 +32,11 @@ Return values
 
 0 is returned if an error is encountered, otherwise 1 is returned.
 
+If writing pending image data fails, the data that was buffered is lost, and
+calling either function again does not write it. Write the whole strip or tile
+again, with :c:func:`TIFFWriteEncodedStrip` or :c:func:`TIFFWriteEncodedTile`,
+or with :c:func:`TIFFWriteScanline` from the first row of the strip.
+
 Diagnostics
 -----------
 

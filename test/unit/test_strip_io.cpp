@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <numeric>
 #include <ostream>
 #include <string>
 #include <tuple>
@@ -3602,6 +3603,7 @@ TEST(StripWriteGrowing, ContiguousImageGrowingByStripsPassesSampleZero)
                           static_cast<tmsize_t>(sizeof(int16_t));
         for (uint32_t strip = 0; strip < 3; strip++)
         {
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, strip + 1), 1);
             ASSERT_EQ(TIFFWriteEncodedStrip(t, strip, pixels.data(), size),
                       size)
                 << "strip " << strip;
@@ -3743,4 +3745,2736 @@ TEST(StripIONullBuffer, DecodeFunctionsRefuseIt)
         const auto strip0 = expectedStrip(c, 0);
         EXPECT_TRUE(std::equal(row.begin(), row.end(), strip0.begin()));
     }
+}
+
+/*
+ * A negative data size is refused, as TIFFWriteRawStrip() refuses it, rather
+ * than passed to the encoder, which read that many bytes from the caller's
+ * buffer (#1205).
+ */
+TEST(StripIOWriteEncoded, NegativeSizeIsRejected)
+{
+    for (const uint16_t scheme :
+         {static_cast<uint16_t>(COMPRESSION_NONE),
+          static_cast<uint16_t>(COMPRESSION_ADOBE_DEFLATE)})
+    {
+        if (!TIFFIsCODECConfigured(scheme))
+        {
+            continue;
+        }
+        SCOPED_TRACE(::testing::Message() << "compression " << scheme);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        TIFF *tif = mt.open("w", cap.options());
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 16), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 4), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, scheme), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 4), 1);
+        std::vector<uint8_t> data(64, 0x42);
+        EXPECT_EQ(TIFFWriteEncodedStrip(tif, 0, data.data(), -2),
+                  static_cast<tmsize_t>(-1));
+        EXPECT_TRUE(cap.errorsContain("Invalid data size -2"));
+        TIFFClose(tif);
+    }
+}
+
+/*
+ * ImageLength can be reduced after strips are allocated.  A strip that then
+ * starts past the end of the image is refused: the codecs count its rows as
+ * ImageLength minus its first row, which wrapped (#1186).
+ */
+TEST(StripIOWriteEncoded, StripPastAReducedImageLengthIsRejected)
+{
+    for (const uint16_t scheme :
+         {static_cast<uint16_t>(COMPRESSION_NONE),
+          static_cast<uint16_t>(COMPRESSION_ADOBE_DEFLATE)})
+    {
+        if (!TIFFIsCODECConfigured(scheme))
+        {
+            continue;
+        }
+        SCOPED_TRACE(::testing::Message() << "compression " << scheme);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        TIFF *tif = mt.open("w", cap.options());
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 16), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 72), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, scheme), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 8), 1);
+        std::vector<uint8_t> data(16 * 8, 0x42);
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, data.data(),
+                                        static_cast<tmsize_t>(data.size())),
+                  static_cast<tmsize_t>(data.size()));
+        /* Strip 8 started at row 64 of 72; the image now has 2 rows. */
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2), 1);
+        EXPECT_EQ(TIFFWriteEncodedStrip(tif, 8, data.data(),
+                                        static_cast<tmsize_t>(data.size())),
+                  static_cast<tmsize_t>(-1));
+        EXPECT_TRUE(cap.errorsContain(
+            "Strip 8 starts at row 64, past the image length of 2 rows"));
+        TIFFClose(tif);
+    }
+}
+
+namespace
+{
+
+/* The schemes whose encoders behave differently when a strip is flushed:
+ * uncompressed data can be continued, an LZW or Deflate stream cannot. */
+std::vector<uint16_t> pendingStripSchemes()
+{
+    std::vector<uint16_t> schemes;
+    schemes.reserve(3);
+    for (const int scheme :
+         {COMPRESSION_NONE, COMPRESSION_LZW, COMPRESSION_ADOBE_DEFLATE})
+    {
+        if (TIFFIsCODECConfigured(static_cast<uint16_t>(scheme)))
+        {
+            schemes.push_back(static_cast<uint16_t>(scheme));
+        }
+    }
+    return schemes;
+}
+
+constexpr uint32_t kGrowWidth = 16;
+constexpr uint32_t kGrowRows = 8; /* rows per strip */
+constexpr tmsize_t kGrowStrip = tmsize_t{kGrowWidth} * kGrowRows;
+
+/* Distinct bytes for one strip of kGrowRows rows. */
+std::vector<uint8_t> growStrip(unsigned seed)
+{
+    std::vector<uint8_t> data(static_cast<size_t>(kGrowStrip));
+    for (size_t i = 0; i < data.size(); i++)
+    {
+        data[i] = static_cast<uint8_t>((i * 7U + seed) & 0xFFU);
+    }
+    return data;
+}
+
+/* Set the tags of an 8-bit image of kGrowWidth columns; ImageLength is set
+ * only if it is not 0. */
+void setGrowTags(TIFF *tif, uint16_t scheme, uint32_t length,
+                 uint32_t rowsPerStrip = kGrowRows)
+{
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kGrowWidth), 1);
+    if (length != 0)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length), 1);
+    }
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, scheme), 1);
+    if (rowsPerStrip != 0)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rowsPerStrip), 1);
+    }
+}
+
+/* Write strip, which may be modified in place, from a copy of data. */
+tmsize_t writeStripCopy(TIFF *tif, uint32_t strip, std::vector<uint8_t> data)
+{
+    return TIFFWriteEncodedStrip(tif, strip, data.data(),
+                                 static_cast<tmsize_t>(data.size()));
+}
+
+/* Check the decoded contents of a strip of the current directory. */
+void expectStripData(TIFF *tif, uint32_t strip,
+                     const std::vector<uint8_t> &expected)
+{
+    std::vector<uint8_t> actual(expected.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(tif, strip, actual.data(),
+                                   static_cast<tmsize_t>(actual.size())),
+              static_cast<tmsize_t>(actual.size()))
+        << "strip " << strip;
+    EXPECT_EQ(actual, expected) << "strip " << strip;
+}
+
+} // namespace
+
+/*
+ * A contiguous image grows by strips only after ImageLength is increased.
+ * The first strip past the end was accepted: growing the strip arrays left
+ * the strips per image at the count for the old length, so that the strip
+ * was taken to start at row 0 (review of #1186).
+ */
+TEST(StripIOWriteEncoded, StripPastImageLengthIsRefusedUntilItIsIncreased)
+{
+    for (const uint16_t scheme : pendingStripSchemes())
+    {
+        SCOPED_TRACE(::testing::Message() << "compression " << scheme);
+        const auto first = growStrip(1);
+        const auto second = growStrip(2);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        {
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(setGrowTags(t, scheme, kGrowRows));
+            ASSERT_EQ(writeStripCopy(t, 0, first), kGrowStrip);
+            EXPECT_EQ(writeStripCopy(t, 1, second), -1);
+            EXPECT_TRUE(cap.errorsContain(
+                "Strip 1 starts at row 8, past the image length of 8 rows"));
+            EXPECT_EQ(t->tif_dir.td_nstrips, 1U);
+            /* The last strip can be short. */
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kGrowRows + 1), 1);
+            EXPECT_EQ(writeStripCopy(t, 1, second), kGrowStrip);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2 * kGrowRows), 1);
+            EXPECT_EQ(writeStripCopy(t, 1, second), kGrowStrip);
+            EXPECT_EQ(t->tif_dir.td_row, kGrowRows);
+        }
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(TIFFNumberOfStrips(tif.get()), 2U);
+        expectStripData(tif.get(), 0, first);
+        expectStripData(tif.get(), 1, second);
+    }
+}
+
+/*
+ * TIFFWriteRawStrip() does not count rows, and can still store a strip past
+ * ImageLength.  Such a strip starts at its own row, not at row 0, when it is
+ * then encoded.
+ */
+TEST(StripIOWriteEncoded, StripGrownByARawWriteStartsAtItsOwnRow)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_NONE, kGrowRows));
+    auto raw = growStrip(1);
+    ASSERT_EQ(TIFFWriteRawStrip(t, 0, raw.data(), kGrowStrip), kGrowStrip);
+    ASSERT_EQ(TIFFWriteRawStrip(t, 1, raw.data(), kGrowStrip), kGrowStrip);
+    EXPECT_EQ(writeStripCopy(t, 1, raw), -1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2 * kGrowRows), 1);
+    EXPECT_EQ(writeStripCopy(t, 1, raw), kGrowStrip);
+    EXPECT_EQ(t->tif_dir.td_row, kGrowRows);
+    EXPECT_EQ(t->tif_dir.td_stripsperimage, 2U);
+}
+
+/*
+ * The first strip can be written before ImageLength is set: it starts at row
+ * 0, which no length can put past the end.
+ */
+TEST(StripIOWriteEncoded, FirstStripIsAcceptedBeforeImageLengthIsSet)
+{
+    for (const uint16_t scheme : pendingStripSchemes())
+    {
+        SCOPED_TRACE(::testing::Message() << "compression " << scheme);
+        const auto data = growStrip(3);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        {
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(setGrowTags(tif.get(), scheme, 0));
+            EXPECT_EQ(writeStripCopy(tif.get(), 0, data), kGrowStrip);
+            EXPECT_EQ(writeStripCopy(tif.get(), 1, data), -1);
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, kGrowRows),
+                      1);
+        }
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        expectStripData(tif.get(), 0, data);
+    }
+}
+
+/* Separate planes: a strip starts at its row within its own plane. */
+TEST(StripIOWriteEncoded, SeparatePlaneStripsAreCheckedWithinTheirPlane)
+{
+    const auto data = growStrip(4);
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_NONE, 2 * kGrowRows));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_SEPARATE), 1);
+    EXPECT_EQ(writeStripCopy(t, 5, data), kGrowStrip);
+    EXPECT_EQ(t->tif_dir.td_row, kGrowRows);
+    EXPECT_EQ(writeStripCopy(t, 6, data), -1);
+    EXPECT_TRUE(cap.errorsContain(
+        "Can not grow image by strips when using separate planes"));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kGrowRows), 1);
+    EXPECT_EQ(writeStripCopy(t, 4, data), kGrowStrip);
+    EXPECT_EQ(writeStripCopy(t, 5, data), -1);
+    EXPECT_TRUE(cap.errorsContain(
+        "Strip 5 starts at row 8, past the image length of 8 rows"));
+}
+
+/*
+ * A refused strip number leaves a strip that TIFFWriteScanline() is writing
+ * as it was.  The strip was flushed first, which ends an LZW or Deflate
+ * stream, and past ImageLength the current strip and the write buffer were
+ * replaced too, so that the next row could not be written.
+ */
+TEST(StripIOWriteEncoded, RefusedStripKeepsThePendingScanlineStrip)
+{
+    static const struct
+    {
+        const char *name;
+        uint32_t length; /* ImageLength for the refused write */
+        uint32_t strip;
+        bool raw;
+    } kRefusals[] = {{"past ImageLength", kGrowRows, 1, false},
+                     {"out of range", 2 * kGrowRows, 9, false},
+                     {"raw, out of range", 2 * kGrowRows, 9, true}};
+    for (const uint16_t scheme : pendingStripSchemes())
+    {
+        for (const auto &refusal : kRefusals)
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << "compression " << scheme << ", " << refusal.name);
+            const auto data = growStrip(5);
+            MemoryTiff mt;
+            ErrorCapture cap;
+            {
+                auto tif = adopt(mt.open("w", cap.options()));
+                ASSERT_NE(tif, nullptr);
+                TIFF *t = tif.get();
+                ASSERT_NO_FATAL_FAILURE(setGrowTags(t, scheme, 2 * kGrowRows));
+                auto rows = data;
+                ASSERT_EQ(TIFFWriteScanline(t, rows.data(), 0, 0), 1);
+                ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, refusal.length),
+                          1);
+                auto other = growStrip(6);
+                EXPECT_EQ(refusal.raw
+                              ? TIFFWriteRawStrip(t, refusal.strip,
+                                                  other.data(), kGrowStrip)
+                              : TIFFWriteEncodedStrip(t, refusal.strip,
+                                                      other.data(), kGrowStrip),
+                          -1);
+                for (uint32_t row = 1; row < kGrowRows; row++)
+                {
+                    ASSERT_EQ(
+                        TIFFWriteScanline(
+                            t, rows.data() + size_t{row} * kGrowWidth, row, 0),
+                        1)
+                        << "row " << row;
+                }
+            }
+            auto tif = adopt(mt.open("r", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            expectStripData(tif.get(), 0, data);
+        }
+    }
+}
+
+/* ===================================================================
+ * Writing again after TIFFWriteDirectory() failed (#1227)
+ * =================================================================== */
+
+namespace
+{
+
+/* Make TIFFWriteDirectory() fail while it writes the directory, after the
+ * image data has reached the file. */
+void failDirectoryWrite(TIFF *tif, MemoryTiff &mt)
+{
+    ASSERT_EQ(TIFFFlushData(tif), 1);
+    mt.failWritesAfter(0);
+    EXPECT_EQ(TIFFWriteDirectory(tif), 0);
+    mt.resetFaults();
+}
+
+} // namespace
+
+/*
+ * The strips written before the failure belong to the image as it was then.
+ * With the layout changed, they were kept, and the directory described them
+ * with the new tags.
+ */
+TEST(StripWriteAfterFailedDirectory, ChangedLayoutDropsTheOldStrips)
+{
+    static const struct
+    {
+        const char *name;
+        uint32_t tag;
+        uint32_t value;
+    } kChanges[] = {
+        {"ImageWidth", TIFFTAG_IMAGEWIDTH, 8},
+        {"BitsPerSample", TIFFTAG_BITSPERSAMPLE, 4},
+        {"SamplesPerPixel", TIFFTAG_SAMPLESPERPIXEL, 2},
+        {"RowsPerStrip", TIFFTAG_ROWSPERSTRIP, 4},
+        {"Photometric", TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE},
+        {"FillOrder", TIFFTAG_FILLORDER, FILLORDER_LSB2MSB},
+        {"SampleFormat", TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_INT},
+        {"ImageDepth", TIFFTAG_IMAGEDEPTH, 2},
+        {"PlanarConfiguration", TIFFTAG_PLANARCONFIG, PLANARCONFIG_SEPARATE},
+        {"Compression", TIFFTAG_COMPRESSION, COMPRESSION_PACKBITS}};
+    for (const auto &change : kChanges)
+    {
+        if (change.tag == TIFFTAG_COMPRESSION &&
+            !TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+        {
+            continue;
+        }
+        SCOPED_TRACE(change.name);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(
+            setGrowTags(t, COMPRESSION_NONE, 3 * kGrowRows));
+        for (uint32_t strip = 0; strip < 3; strip++)
+        {
+            ASSERT_EQ(writeStripCopy(t, strip, growStrip(strip)), kGrowStrip);
+        }
+        ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+        ASSERT_NE(TIFFGetStrileByteCount(t, 1), 0U);
+
+        ASSERT_EQ(TIFFSetField(t, change.tag, change.value), 1);
+        const tmsize_t size = TIFFStripSize(t);
+        ASSERT_GT(size, 0);
+        std::vector<uint8_t> data(static_cast<size_t>(size), 0x5A);
+        EXPECT_EQ(TIFFWriteEncodedStrip(t, 0, data.data(), size), size);
+        EXPECT_EQ(t->tif_dir.td_nstrips, TIFFNumberOfStrips(t));
+        EXPECT_NE(TIFFGetStrileByteCount(t, 0), 0U);
+        EXPECT_EQ(TIFFGetStrileByteCount(t, 1), 0U);
+        EXPECT_EQ(TIFFGetStrileByteCount(t, 2), 0U);
+    }
+}
+
+namespace
+{
+
+/* Codec settings which decide how a strip is decoded. */
+struct CodecSetting
+{
+    const char *name;
+    uint16_t scheme;
+    uint16_t bits;
+    uint32_t tag;
+    int before;
+    int after;
+};
+
+const CodecSetting kCodecSettings[] = {
+    {"LZW Predictor", COMPRESSION_LZW, 8, TIFFTAG_PREDICTOR, PREDICTOR_NONE,
+     PREDICTOR_HORIZONTAL},
+    {"Deflate Predictor", COMPRESSION_ADOBE_DEFLATE, 8, TIFFTAG_PREDICTOR,
+     PREDICTOR_HORIZONTAL, PREDICTOR_NONE},
+    {"ZSTD Predictor", COMPRESSION_ZSTD, 8, TIFFTAG_PREDICTOR, PREDICTOR_NONE,
+     PREDICTOR_HORIZONTAL},
+    {"LZMA Predictor", COMPRESSION_LZMA, 8, TIFFTAG_PREDICTOR, PREDICTOR_NONE,
+     PREDICTOR_HORIZONTAL},
+    {"Group3Options", COMPRESSION_CCITTFAX3, 1, TIFFTAG_GROUP3OPTIONS, 0,
+     GROUP3OPT_2DENCODING},
+    /* The 1-D encoder does not use the reference line of the 2-D one, which
+     * must still be released. */
+    {"Group3Options 1-D", COMPRESSION_CCITTFAX3, 1, TIFFTAG_GROUP3OPTIONS,
+     GROUP3OPT_2DENCODING, 0},
+    {"FaxMode", COMPRESSION_CCITTFAX4, 1, TIFFTAG_FAXMODE, FAXMODE_NORTC,
+     FAXMODE_NORTC | FAXMODE_BYTEALIGN},
+    {"LercParameters", COMPRESSION_LERC, 8, TIFFTAG_LERC_ADD_COMPRESSION,
+     LERC_ADD_COMPRESSION_NONE, LERC_ADD_COMPRESSION_DEFLATE},
+    {"JPEGTablesMode", COMPRESSION_JPEG, 8, TIFFTAG_JPEGTABLESMODE,
+     JPEGTABLESMODE_QUANT | JPEGTABLESMODE_HUFF, 0}};
+
+} // namespace
+
+/* Codec settings change how the old strips decode just as the layout tags
+ * do; setting the same value again does not. */
+TEST(StripWriteAfterFailedDirectory, ChangedCodecSettingDropsTheOldStrips)
+{
+    for (const auto &setting : kCodecSettings)
+    {
+        if (!TIFFIsCODECConfigured(setting.scheme))
+        {
+            continue;
+        }
+        for (const bool change : {false, true})
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << setting.name << ", change " << change);
+            MemoryTiff mt;
+            ErrorCapture cap;
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(
+                setGrowTags(t, setting.scheme, 2 * kGrowRows));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, setting.bits), 1);
+            ASSERT_EQ(TIFFSetField(t, setting.tag, setting.before), 1);
+            const tmsize_t size = TIFFStripSize(t);
+            ASSERT_GT(size, 0);
+            std::vector<uint8_t> data(static_cast<size_t>(size), 0x11);
+            for (uint32_t strip = 0; strip < 2; strip++)
+            {
+                auto copy = data;
+                ASSERT_EQ(TIFFWriteEncodedStrip(t, strip, copy.data(), size),
+                          size);
+            }
+            ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+            const uint64_t stored = TIFFGetStrileByteCount(t, 1);
+            ASSERT_NE(stored, 0U);
+            ASSERT_EQ(TIFFSetField(t, setting.tag,
+                                   change ? setting.after : setting.before),
+                      1);
+            auto copy = data;
+            EXPECT_EQ(TIFFWriteEncodedStrip(t, 0, copy.data(), size), size);
+            EXPECT_EQ(TIFFGetStrileByteCount(t, 1), change ? 0U : stored);
+            ASSERT_EQ(TIFFWriteDirectory(t), 1);
+            tif.reset();
+
+            tif = adopt(mt.open("r", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            if (setting.tag == TIFFTAG_FAXMODE)
+            {
+                /* FaxMode is not stored in the file. */
+                ASSERT_EQ(TIFFSetField(tif.get(), setting.tag,
+                                       change ? setting.after : setting.before),
+                          1);
+            }
+            expectStripData(tif.get(), 0, data);
+            if (!change)
+            {
+                expectStripData(tif.get(), 1, data);
+            }
+        }
+    }
+}
+
+/* Turning the predictor off also restores the byte swapping of the samples,
+ * which the predictor does itself. */
+TEST(StripWriteAfterFailedDirectory, PredictorTurnedOffSwapsTheSamples)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW not configured";
+    }
+    for (const char *mode : {"wl", "wb"})
+    {
+        SCOPED_TRACE(mode);
+        const std::vector<uint16_t> data(size_t{kGrowWidth} * kGrowRows,
+                                         0x1234);
+        const tmsize_t size = kGrowStrip * tmsize_t{2};
+        MemoryTiff mt;
+        ErrorCapture cap;
+        {
+            auto tif = adopt(mt.open(mode, cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_LZW, kGrowRows));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 16), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL),
+                      1);
+            auto copy = data;
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, copy.data(), size), size);
+            ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_PREDICTOR, PREDICTOR_NONE), 1);
+            copy = data;
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, copy.data(), size), size);
+        }
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        std::vector<uint16_t> actual(data.size());
+        ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, actual.data(), size),
+                  size);
+        EXPECT_EQ(actual, data);
+    }
+}
+
+/* Only a failed directory write starts another image.  A flush that succeeds
+ * in update mode also allows tags to be changed, but the strips that the
+ * application does not write again are still wanted. */
+TEST(StripWriteAfterFlush, ChangedTagKeepsTheUntouchedStrips)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW not configured";
+    }
+    for (const char *mode : {"w", "w8"})
+    {
+        SCOPED_TRACE(mode);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        {
+            auto tif = adopt(mt.open(mode, cap.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(
+                setGrowTags(tif.get(), COMPRESSION_LZW, 2 * kGrowRows));
+            /* A short strip 0, so that writing it again moves it. */
+            ASSERT_EQ(writeStripCopy(tif.get(), 0,
+                                     std::vector<uint8_t>(kGrowStrip, 1)),
+                      kGrowStrip);
+            ASSERT_EQ(writeStripCopy(tif.get(), 1, growStrip(1)), kGrowStrip);
+        }
+        {
+            auto tif = adopt(mt.open("r+", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_EQ(writeStripCopy(t, 0, growStrip(2)), kGrowStrip);
+            ASSERT_EQ(TIFFFlush(t), 1);
+            ASSERT_EQ(
+                TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE),
+                1);
+            ASSERT_EQ(writeStripCopy(t, 0, growStrip(3)), kGrowStrip);
+        }
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        expectStripData(tif.get(), 0, growStrip(3));
+        expectStripData(tif.get(), 1, growStrip(1));
+    }
+}
+
+/* The same after a directory write that failed, if a flush then writes the
+ * strip arrays.  The checkpoint lets the directory be written in place, so
+ * that the failure leaves it attached to the file. */
+TEST(StripWriteAfterFlush, FlushAfterAFailedDirectoryKeepsTheStrips)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW not configured";
+    }
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(
+            setGrowTags(tif.get(), COMPRESSION_LZW, 2 * kGrowRows));
+        ASSERT_EQ(
+            writeStripCopy(tif.get(), 0, std::vector<uint8_t>(kGrowStrip, 1)),
+            kGrowStrip);
+        ASSERT_EQ(writeStripCopy(tif.get(), 1, growStrip(1)), kGrowStrip);
+    }
+    {
+        auto tif = adopt(mt.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFCheckpointDirectory(t), 1);
+        ASSERT_EQ(writeStripCopy(t, 0, growStrip(2)), kGrowStrip);
+        ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+        ASSERT_NE(t->tif_dir.td_dirwritefailed, 0);
+        ASSERT_EQ(TIFFFlush(t), 1);
+        EXPECT_EQ(t->tif_dir.td_dirwritefailed, 0);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE),
+                  1);
+        ASSERT_EQ(writeStripCopy(t, 0, growStrip(3)), kGrowStrip);
+    }
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    expectStripData(tif.get(), 0, growStrip(3));
+    expectStripData(tif.get(), 1, growStrip(1));
+}
+
+/* A failed write of image data discards the rows that were buffered.  The
+ * directory can then be written, but the strip has to be written again. */
+TEST(StripWriteAfterFailedDirectory, StripLostByAFailedFlushCanBeWrittenAgain)
+{
+    for (const uint16_t scheme : pendingStripSchemes())
+    {
+        for (const bool again : {false, true})
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << "compression " << scheme << ", again " << again);
+            MemoryTiff mt;
+            ErrorCapture cap;
+            {
+                auto tif = adopt(mt.open("w", cap.options()));
+                ASSERT_NE(tif, nullptr);
+                TIFF *t = tif.get();
+                ASSERT_NO_FATAL_FAILURE(setGrowTags(t, scheme, 2 * kGrowRows));
+                ASSERT_EQ(writeStripCopy(t, 0, growStrip(0)), kGrowStrip);
+                auto rows = growStrip(1);
+                for (uint32_t row = 0; row < kGrowRows; row++)
+                {
+                    ASSERT_EQ(TIFFWriteScanline(
+                                  t, rows.data() + size_t{row} * kGrowWidth,
+                                  kGrowRows + row, 0),
+                              1);
+                }
+                mt.failWritesAfter(0);
+                EXPECT_EQ(TIFFWriteDirectory(t), 0);
+                mt.resetFaults();
+                EXPECT_TRUE(cap.errorsContain("before directory write"));
+                if (again)
+                {
+                    EXPECT_EQ(writeStripCopy(t, 1, growStrip(1)), kGrowStrip);
+                }
+                EXPECT_EQ(TIFFWriteDirectory(t), 1);
+            }
+            auto tif = adopt(mt.open("r", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            expectStripData(tif.get(), 0, growStrip(0));
+            if (again)
+            {
+                expectStripData(tif.get(), 1, growStrip(1));
+            }
+            else
+            {
+                EXPECT_EQ(TIFFGetStrileByteCount(tif.get(), 1), 0U);
+            }
+        }
+    }
+}
+
+/* With the same layout the strips are still the image's: the application can
+ * write the missing or damaged ones again and retry the directory. */
+TEST(StripWriteAfterFailedDirectory, SameLayoutKeepsTheOldStrips)
+{
+    for (const uint16_t scheme : pendingStripSchemes())
+    {
+        SCOPED_TRACE(::testing::Message() << "compression " << scheme);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        {
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(setGrowTags(t, scheme, 2 * kGrowRows));
+            ASSERT_EQ(writeStripCopy(t, 0, growStrip(0)), kGrowStrip);
+            ASSERT_EQ(writeStripCopy(t, 1, growStrip(1)), kGrowStrip);
+            ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+            /* The same values again, and a longer image. */
+            ASSERT_NO_FATAL_FAILURE(setGrowTags(t, scheme, 3 * kGrowRows));
+            EXPECT_EQ(writeStripCopy(t, 1, growStrip(7)), kGrowStrip);
+            EXPECT_EQ(writeStripCopy(t, 2, growStrip(2)), kGrowStrip);
+            EXPECT_EQ(TIFFWriteDirectory(t), 1);
+        }
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        expectStripData(tif.get(), 0, growStrip(0));
+        expectStripData(tif.get(), 1, growStrip(7));
+        expectStripData(tif.get(), 2, growStrip(2));
+    }
+}
+
+/* A new layout written by scanline starts its first strip afresh. */
+TEST(StripWriteAfterFailedDirectory, ChangedLayoutCanBeWrittenByScanline)
+{
+    for (const uint16_t scheme : pendingStripSchemes())
+    {
+        SCOPED_TRACE(::testing::Message() << "compression " << scheme);
+        const auto data = growStrip(8);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        {
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(setGrowTags(t, scheme, kGrowRows));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 16), 1);
+            std::vector<uint16_t> wide(kGrowWidth, 0x1234);
+            for (uint32_t row = 0; row < kGrowRows; row++)
+            {
+                ASSERT_EQ(TIFFWriteScanline(t, wide.data(), row, 0), 1);
+            }
+            ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+            ASSERT_NO_FATAL_FAILURE(setGrowTags(t, scheme, kGrowRows));
+            auto rows = data;
+            for (uint32_t row = 0; row < kGrowRows; row++)
+            {
+                ASSERT_EQ(
+                    TIFFWriteScanline(t, rows.data() + size_t{row} * kGrowWidth,
+                                      row, 0),
+                    1)
+                    << "row " << row;
+            }
+        }
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_GT(TIFFRawStripSize(tif.get(), 0), 0);
+        expectStripData(tif.get(), 0, data);
+    }
+}
+
+/* Tiles are dropped in the same way when their size changes. */
+TEST(StripWriteAfterFailedDirectory, ChangedTileSizeDropsTheOldTiles)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 32), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 32), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, 16), 1);
+    std::vector<uint8_t> tile(size_t{32} * 16, 0x33);
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        ASSERT_EQ(TIFFWriteEncodedTile(t, i, tile.data(), 256), 256);
+    }
+    ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 32), 1);
+    EXPECT_EQ(TIFFWriteEncodedTile(t, 1, tile.data(), 512), 512);
+    EXPECT_EQ(t->tif_dir.td_nstrips, 2U);
+    EXPECT_EQ(TIFFGetStrileByteCount(t, 0), 0U);
+    EXPECT_EQ(TIFFGetStrileByteCount(t, 1), 512U);
+}
+
+/* A tile lost by a failed flush can be written again too. */
+TEST(StripWriteAfterFailedDirectory, TileLostByAFailedFlushCanBeWrittenAgain)
+{
+    for (const uint16_t scheme : pendingStripSchemes())
+    {
+        SCOPED_TRACE(::testing::Message() << "compression " << scheme);
+        const std::vector<uint8_t> data(size_t{16} * 16, 0x33);
+        const tmsize_t size = 256;
+        MemoryTiff mt;
+        ErrorCapture cap;
+        {
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(setGrowTags(t, scheme, 16));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 16), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 16), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, 16), 1);
+            auto copy = data;
+            mt.failWritesAfter(0);
+            EXPECT_EQ(TIFFWriteEncodedTile(t, 0, copy.data(), size), -1);
+            mt.resetFaults();
+            copy = data;
+            EXPECT_EQ(TIFFWriteEncodedTile(t, 0, copy.data(), size), size);
+            EXPECT_EQ(TIFFWriteDirectory(t), 1);
+        }
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        std::vector<uint8_t> actual(data.size());
+        ASSERT_EQ(TIFFReadEncodedTile(tif.get(), 0, actual.data(), size), size);
+        EXPECT_EQ(actual, data);
+    }
+}
+
+/*
+ * PixarLog and SGILog store one format whatever the data format of the
+ * application, and BitsPerSample and SampleFormat describe it in the file.
+ * Setting the application's values again is not a change of layout.
+ */
+TEST(StripWriteAfterFailedDirectory, CodecsThatRewriteTheirTagsKeepTheStrips)
+{
+    static const struct
+    {
+        uint16_t scheme;
+        uint16_t photometric;
+        uint32_t formatTag;
+        int format;
+    } kCodecs[] = {{COMPRESSION_PIXARLOG, PHOTOMETRIC_MINISBLACK,
+                    TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_FLOAT},
+                   {COMPRESSION_SGILOG, PHOTOMETRIC_LOGL, TIFFTAG_SGILOGDATAFMT,
+                    SGILOGDATAFMT_FLOAT}};
+    for (const auto &codec : kCodecs)
+    {
+        for (const bool setAgain : {false, true})
+        {
+            if (!TIFFIsCODECConfigured(codec.scheme))
+            {
+                continue;
+            }
+            SCOPED_TRACE(::testing::Message() << "compression " << codec.scheme
+                                              << ", set again " << setAgain);
+            MemoryTiff mt;
+            ErrorCapture cap;
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(
+                setGrowTags(t, codec.scheme, 2 * kGrowRows));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, codec.photometric),
+                      1);
+            ASSERT_EQ(TIFFSetField(t, codec.formatTag, codec.format), 1);
+            std::vector<float> data(size_t{kGrowWidth} * kGrowRows, 0.5F);
+            const tmsize_t size =
+                kGrowStrip * static_cast<tmsize_t>(sizeof(float));
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, data.data(), size), size);
+            ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+            const uint64_t stored = TIFFGetStrileByteCount(t, 0);
+            ASSERT_NE(stored, 0U);
+            if (setAgain)
+            {
+                ASSERT_EQ(TIFFSetField(t, codec.formatTag, codec.format), 1);
+            }
+            EXPECT_EQ(TIFFWriteEncodedStrip(t, 1, data.data(), size), size);
+            EXPECT_EQ(TIFFGetStrileByteCount(t, 0), stored);
+        }
+    }
+}
+
+namespace
+{
+
+/* The BitsPerSample and SampleFormat of the application's samples. */
+struct SampleType
+{
+    uint16_t bits;
+    uint16_t format;
+};
+
+/* A PixarLog or SGILog image, for which the codec guesses the data format of
+ * the application from its tags. */
+struct GuessedImage
+{
+    uint16_t scheme;
+    uint16_t photometric;
+    uint16_t samples;
+    uint32_t formatTag;
+};
+
+const GuessedImage kPixarLogImage = {
+    COMPRESSION_PIXARLOG, PHOTOMETRIC_MINISBLACK, 1, TIFFTAG_PIXARLOGDATAFMT};
+const GuessedImage kLogLImage = {COMPRESSION_SGILOG, PHOTOMETRIC_LOGL, 1,
+                                 TIFFTAG_SGILOGDATAFMT};
+const GuessedImage kLogLuvImage = {COMPRESSION_SGILOG, PHOTOMETRIC_LOGLUV, 3,
+                                   TIFFTAG_SGILOGDATAFMT};
+
+void setSampleType(TIFF *tif, const SampleType &type)
+{
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, type.bits), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, type.format), 1);
+}
+
+void setGuessedTags(TIFF *tif, const GuessedImage &image,
+                    const SampleType &type)
+{
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(tif, image.scheme, 2 * kGrowRows));
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, image.photometric), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, image.samples), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_NO_FATAL_FAILURE(setSampleType(tif, type));
+}
+
+/* The bytes of rows of samples of a type. */
+std::vector<uint8_t> typedSamples(const GuessedImage &image,
+                                  const SampleType &type, uint32_t rows)
+{
+    const size_t count = size_t{kGrowWidth} * rows * image.samples;
+    const size_t width = type.bits / 8U;
+    std::vector<uint8_t> data(count * width);
+    for (size_t i = 0; i < count; i++)
+    {
+        const auto step = static_cast<unsigned int>((i % 7) + 1);
+        uint8_t *sample = data.data() + (i * width);
+        if (type.bits == 32)
+        {
+            const float value = 0.125F * static_cast<float>(step);
+            std::memcpy(sample, &value, sizeof(value));
+        }
+        else if (type.bits == 16)
+        {
+            const auto value = static_cast<uint16_t>(step * 4000);
+            std::memcpy(sample, &value, sizeof(value));
+        }
+        else
+        {
+            *sample = static_cast<uint8_t>(step * 30);
+        }
+    }
+    return data;
+}
+
+/* Write a strip of samples of a type; the size does not depend on the
+ * tags. */
+tmsize_t writeTypedStrip(TIFF *tif, uint32_t strip, const GuessedImage &image,
+                         const SampleType &type, tmsize_t &size)
+{
+    std::vector<uint8_t> data = typedSamples(image, type, kGrowRows);
+    size = static_cast<tmsize_t>(data.size());
+    return TIFFWriteEncodedStrip(tif, strip, data.data(), size);
+}
+
+/* The stored bytes of a strip or tile of the first directory of a file. */
+std::vector<uint8_t> storedStrip(MemoryTiff &mt, uint32_t strip)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    if (tif == nullptr)
+    {
+        return {};
+    }
+    std::vector<uint8_t> raw(
+        static_cast<size_t>(TIFFGetStrileByteCount(tif.get(), strip)));
+    const auto size = static_cast<tmsize_t>(raw.size());
+    if (raw.empty() ||
+        (TIFFIsTiled(tif.get())
+             ? TIFFReadRawTile(tif.get(), strip, raw.data(), size)
+             : TIFFReadRawStrip(tif.get(), strip, raw.data(), size)) != size)
+    {
+        return {};
+    }
+    return raw;
+}
+
+/* The stored bytes of a strip written on a new handle. */
+std::vector<uint8_t> freshStrip(const GuessedImage &image,
+                                const SampleType &type)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("w", cap.options()));
+        if (tif == nullptr)
+        {
+            return {};
+        }
+        setGuessedTags(tif.get(), image, type);
+        tmsize_t size = 0;
+        const tmsize_t written =
+            writeTypedStrip(tif.get(), 0, image, type, size);
+        EXPECT_EQ(written, size);
+    }
+    return storedStrip(mt, 0);
+}
+
+} // namespace
+
+/*
+ * PixarLog and SGILog guess the data format of the application from
+ * BitsPerSample and SampleFormat, unless it sets the format itself.  The
+ * guess was kept when those tags were changed after the failure, so that the
+ * new samples were encoded as if they were of the old type.  Each strip must
+ * be stored as on a new handle.
+ */
+TEST(StripWriteAfterFailedDirectory, ChangedSampleTypeIsGuessedAgain)
+{
+    const SampleType u8 = {8, SAMPLEFORMAT_UINT};
+    const SampleType u16 = {16, SAMPLEFORMAT_UINT};
+    const SampleType i16 = {16, SAMPLEFORMAT_INT};
+    const SampleType f32 = {32, SAMPLEFORMAT_IEEEFP};
+    const struct
+    {
+        const char *name;
+        GuessedImage image;
+        SampleType before;
+        SampleType after;
+    } kChanges[] = {{"PixarLog 8 to 16 bits", kPixarLogImage, u8, u16},
+                    {"PixarLog 8 bits to float", kPixarLogImage, u8, f32},
+                    {"PixarLog 16 to 8 bits", kPixarLogImage, u16, u8},
+                    {"PixarLog 16 bits to float", kPixarLogImage, u16, f32},
+                    {"PixarLog float to 8 bits", kPixarLogImage, f32, u8},
+                    {"PixarLog float to 16 bits", kPixarLogImage, f32, u16},
+                    {"PixarLog float again", kPixarLogImage, f32, f32},
+                    {"LogL 16 bits to float", kLogLImage, i16, f32},
+                    {"LogL float to 16 bits", kLogLImage, f32, i16},
+                    {"LogL float again", kLogLImage, f32, f32},
+                    {"LogLuv 16 bits to float", kLogLuvImage, i16, f32},
+                    {"LogLuv float to 16 bits", kLogLuvImage, f32, i16},
+                    {"LogLuv float again", kLogLuvImage, f32, f32}};
+    for (const auto &change : kChanges)
+    {
+        if (!TIFFIsCODECConfigured(change.image.scheme))
+        {
+            continue;
+        }
+        SCOPED_TRACE(change.name);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        {
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(
+                setGuessedTags(t, change.image, change.before));
+            tmsize_t size = 0;
+            for (uint32_t strip = 0; strip < 2; strip++)
+            {
+                const tmsize_t written = writeTypedStrip(t, strip, change.image,
+                                                         change.before, size);
+                ASSERT_EQ(written, size);
+            }
+            ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+            ASSERT_NO_FATAL_FAILURE(setSampleType(t, change.after));
+            const tmsize_t written =
+                writeTypedStrip(t, 0, change.image, change.after, size);
+            EXPECT_EQ(written, size);
+        }
+        const auto expected = freshStrip(change.image, change.after);
+        ASSERT_FALSE(expected.empty());
+        EXPECT_EQ(storedStrip(mt, 0), expected);
+        /* The stored format does not depend on the sample type, so the strip
+         * that was not written again is still valid. */
+        EXPECT_EQ(storedStrip(mt, 1), freshStrip(change.image, change.before));
+    }
+}
+
+/*
+ * The guess is kept if the application does not set BitsPerSample and
+ * SampleFormat, or sets one of them to the value that it has.
+ */
+TEST(StripWriteAfterFailedDirectory, UnchangedSampleTypeKeepsTheGuess)
+{
+    const SampleType f32 = {32, SAMPLEFORMAT_IEEEFP};
+    for (const auto &image : {kPixarLogImage, kLogLImage, kLogLuvImage})
+    {
+        if (!TIFFIsCODECConfigured(image.scheme))
+        {
+            continue;
+        }
+        const auto expected = freshStrip(image, f32);
+        ASSERT_FALSE(expected.empty());
+        for (const uint32_t tag : {uint32_t{0}, uint32_t{TIFFTAG_BITSPERSAMPLE},
+                                   uint32_t{TIFFTAG_SAMPLEFORMAT}})
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << "compression " << image.scheme << ", photometric "
+                         << image.photometric << ", tag " << tag);
+            MemoryTiff mt;
+            ErrorCapture cap;
+            {
+                auto tif = adopt(mt.open("w", cap.options()));
+                ASSERT_NE(tif, nullptr);
+                TIFF *t = tif.get();
+                ASSERT_NO_FATAL_FAILURE(setGuessedTags(t, image, f32));
+                tmsize_t size = 0;
+                tmsize_t written = writeTypedStrip(t, 0, image, f32, size);
+                ASSERT_EQ(written, size);
+                ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+                int before = 0;
+                ASSERT_EQ(TIFFGetField(t, image.formatTag, &before), 1);
+                if (tag != 0)
+                {
+                    ASSERT_EQ(TIFFSetField(t, tag,
+                                           tag == TIFFTAG_BITSPERSAMPLE
+                                               ? f32.bits
+                                               : f32.format),
+                              1);
+                }
+                int after = 0;
+                ASSERT_EQ(TIFFGetField(t, image.formatTag, &after), 1);
+                EXPECT_EQ(after, before);
+                written = writeTypedStrip(t, 1, image, f32, size);
+                EXPECT_EQ(written, size);
+            }
+            EXPECT_EQ(storedStrip(mt, 0), expected);
+            EXPECT_EQ(storedStrip(mt, 1), expected);
+        }
+    }
+}
+
+namespace
+{
+
+/* How a test writes the image. */
+enum class WriteUnit : std::uint8_t
+{
+    Strip,
+    Tile,
+    Scanline
+};
+
+/* A data format of a codec that describes its stored data with other values
+ * of BitsPerSample, SampleFormat and SamplesPerPixel than the application's,
+ * and those values. */
+struct RewrittenFormat
+{
+    const char *name;
+    GuessedImage image;
+    SampleType type;
+    int dataFormat;
+    SampleType fileType;
+    uint16_t fileSamples;
+};
+
+const SampleType kLogFileType = {16, SAMPLEFORMAT_INT};
+const SampleType kPixarFileType = {8, SAMPLEFORMAT_UINT};
+
+const RewrittenFormat kRewrittenFormats[] = {
+    {"LogL float", kLogLImage, SampleType{32, SAMPLEFORMAT_IEEEFP},
+     SGILOGDATAFMT_FLOAT, kLogFileType, 1},
+    {"LogL 16 bits", kLogLImage, SampleType{16, SAMPLEFORMAT_INT},
+     SGILOGDATAFMT_16BIT, kLogFileType, 1},
+    {"LogLuv float", kLogLuvImage, SampleType{32, SAMPLEFORMAT_IEEEFP},
+     SGILOGDATAFMT_FLOAT, kLogFileType, 3},
+    {"LogLuv 16 bits", kLogLuvImage, SampleType{16, SAMPLEFORMAT_INT},
+     SGILOGDATAFMT_16BIT, kLogFileType, 3},
+    {"LogLuv raw",
+     GuessedImage{COMPRESSION_SGILOG, PHOTOMETRIC_LOGLUV, 1,
+                  TIFFTAG_SGILOGDATAFMT},
+     SampleType{32, SAMPLEFORMAT_UINT}, SGILOGDATAFMT_RAW, kLogFileType, 3},
+    {"LogLuv24 float",
+     GuessedImage{COMPRESSION_SGILOG24, PHOTOMETRIC_LOGLUV, 3,
+                  TIFFTAG_SGILOGDATAFMT},
+     SampleType{32, SAMPLEFORMAT_IEEEFP}, SGILOGDATAFMT_FLOAT, kLogFileType, 3},
+    {"LogLuv24 raw",
+     GuessedImage{COMPRESSION_SGILOG24, PHOTOMETRIC_LOGLUV, 1,
+                  TIFFTAG_SGILOGDATAFMT},
+     SampleType{32, SAMPLEFORMAT_UINT}, SGILOGDATAFMT_RAW, kLogFileType, 3},
+    {"PixarLog float", kPixarLogImage, SampleType{32, SAMPLEFORMAT_IEEEFP},
+     PIXARLOGDATAFMT_FLOAT, kPixarFileType, 1},
+    {"PixarLog 16 bits", kPixarLogImage, SampleType{16, SAMPLEFORMAT_UINT},
+     PIXARLOGDATAFMT_16BIT, kPixarFileType, 1},
+    {"PixarLog 8 bits", kPixarLogImage, SampleType{8, SAMPLEFORMAT_UINT},
+     PIXARLOGDATAFMT_8BIT, kPixarFileType, 1}};
+
+constexpr uint32_t kRewrittenRows = 2 * kGrowRows; /* one tile, two strips */
+
+size_t rewrittenRowSize(const RewrittenFormat &format)
+{
+    return size_t{kGrowWidth} * format.image.samples * (format.type.bits / 8U);
+}
+
+/* Set the tags of an image; the data format is set, or left to the guess. */
+void setRewrittenTags(TIFF *tif, const RewrittenFormat &format, WriteUnit unit,
+                      bool setFormat)
+{
+    ASSERT_NO_FATAL_FAILURE(setGuessedTags(tif, format.image, format.type));
+    if (format.image.scheme == COMPRESSION_SGILOG24)
+    {
+        /* The default is random. */
+        ASSERT_EQ(
+            TIFFSetField(tif, TIFFTAG_SGILOGENCODE, SGILOGENCODE_NODITHER), 1);
+    }
+    if (unit == WriteUnit::Tile)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILEWIDTH, kGrowWidth), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILELENGTH, kRewrittenRows), 1);
+    }
+    if (setFormat)
+    {
+        ASSERT_EQ(TIFFSetField(tif, format.image.formatTag, format.dataFormat),
+                  1);
+    }
+}
+
+/* Write the whole image from a buffer of exactly its size. */
+void writeRewrittenImage(TIFF *tif, const RewrittenFormat &format,
+                         WriteUnit unit)
+{
+    const size_t row = rewrittenRowSize(format);
+    std::vector<uint8_t> data =
+        typedSamples(format.image, format.type, kRewrittenRows);
+    ASSERT_EQ(data.size(), row * kRewrittenRows);
+    const tmsize_t strip = static_cast<tmsize_t>(row) * kGrowRows;
+    switch (unit)
+    {
+        case WriteUnit::Strip:
+            ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, data.data(), strip), strip);
+            ASSERT_EQ(TIFFWriteEncodedStrip(tif, 1, data.data() + strip, strip),
+                      strip);
+            break;
+        case WriteUnit::Tile:
+            /* The size of the tile is left to the library. */
+            ASSERT_EQ(TIFFWriteEncodedTile(tif, 0, data.data(), -1), 2 * strip);
+            break;
+        case WriteUnit::Scanline:
+            for (uint32_t y = 0; y < kRewrittenRows; y++)
+            {
+                ASSERT_EQ(TIFFWriteScanline(tif, data.data() + (y * row), y, 0),
+                          1);
+            }
+            break;
+    }
+}
+
+void expectSampleTags(TIFF *tif, const SampleType &type, uint16_t samples)
+{
+    uint16_t value = 0;
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &value), 1);
+    EXPECT_EQ(value, type.bits);
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_SAMPLEFORMAT, &value), 1);
+    EXPECT_EQ(value, type.format);
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_SAMPLESPERPIXEL, &value), 1);
+    EXPECT_EQ(value, samples);
+}
+
+/* The handle describes the samples of the application. */
+void expectApplicationTags(TIFF *tif, const RewrittenFormat &format)
+{
+    ASSERT_NO_FATAL_FAILURE(
+        expectSampleTags(tif, format.type, format.image.samples));
+    const auto row = static_cast<tmsize_t>(rewrittenRowSize(format));
+    EXPECT_EQ(TIFFScanlineSize(tif), row);
+    if (TIFFIsTiled(tif))
+    {
+        EXPECT_EQ(TIFFTileSize(tif), row * kRewrittenRows);
+    }
+    else
+    {
+        EXPECT_EQ(TIFFStripSize(tif), row * kGrowRows);
+    }
+}
+
+/* The file describes the stored data, and holds the same as another one. */
+void expectSameImage(MemoryTiff &mt, MemoryTiff &fresh,
+                     const RewrittenFormat &format, WriteUnit unit)
+{
+    {
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(
+            expectSampleTags(tif.get(), format.fileType, format.fileSamples));
+    }
+    for (uint32_t strile = 0; strile < (unit == WriteUnit::Tile ? 1U : 2U);
+         strile++)
+    {
+        const auto expected = storedStrip(fresh, strile);
+        ASSERT_FALSE(expected.empty());
+        EXPECT_EQ(storedStrip(mt, strile), expected);
+    }
+}
+
+} // namespace
+
+/*
+ * PixarLog and SGILog change BitsPerSample, SampleFormat and SamplesPerPixel
+ * for the file when the directory is written.  The changes were kept when
+ * that failed, although the application goes on passing samples of the old
+ * type.  The sizes of rows, strips and tiles were then wrong: they were stored
+ * as garbage or in part, or read past the end of the buffer.  Try each write
+ * that can fail, from that of the pending data on.
+ */
+TEST(StripWriteAfterFailedDirectory, CodecsThatRewriteTheirTagsRestoreThem)
+{
+    for (const auto &format : kRewrittenFormats)
+    {
+        if (!TIFFIsCODECConfigured(format.image.scheme))
+        {
+            continue;
+        }
+        for (const WriteUnit unit :
+             {WriteUnit::Strip, WriteUnit::Tile, WriteUnit::Scanline})
+        {
+            for (const bool setFormat : {false, true})
+            {
+                SCOPED_TRACE(::testing::Message()
+                             << format.name << ", unit "
+                             << static_cast<int>(unit) << ", set format "
+                             << setFormat);
+                MemoryTiff fresh;
+                {
+                    auto tif = adopt(fresh.open("w"));
+                    ASSERT_NE(tif, nullptr);
+                    ASSERT_NO_FATAL_FAILURE(
+                        setRewrittenTags(tif.get(), format, unit, setFormat));
+                    ASSERT_NO_FATAL_FAILURE(
+                        writeRewrittenImage(tif.get(), format, unit));
+                }
+                int failed = 1;
+                uint64_t writes = 0;
+                for (; failed != 0; writes++)
+                {
+                    ASSERT_LT(writes, 100U);
+                    SCOPED_TRACE(::testing::Message()
+                                 << "failing after " << writes << " writes");
+                    MemoryTiff mt;
+                    ErrorCapture cap;
+                    {
+                        auto tif = adopt(mt.open("w", cap.options()));
+                        ASSERT_NE(tif, nullptr);
+                        TIFF *t = tif.get();
+                        ASSERT_NO_FATAL_FAILURE(
+                            setRewrittenTags(t, format, unit, setFormat));
+                        ASSERT_NO_FATAL_FAILURE(
+                            writeRewrittenImage(t, format, unit));
+                        mt.failWritesAfter(writes);
+                        failed = TIFFWriteDirectory(t) == 0 ? 1 : 0;
+                        mt.resetFaults();
+                        if (failed != 0)
+                        {
+                            ASSERT_NO_FATAL_FAILURE(
+                                expectApplicationTags(t, format));
+                            ASSERT_NO_FATAL_FAILURE(
+                                writeRewrittenImage(t, format, unit));
+                            ASSERT_EQ(TIFFWriteDirectory(t), 1);
+                        }
+                    }
+                    ASSERT_NO_FATAL_FAILURE(
+                        expectSameImage(mt, fresh, format, unit));
+                }
+                EXPECT_GT(writes, 1U);
+            }
+        }
+    }
+}
+
+/* Restoring the tags does not change what a repeated call writes. */
+TEST(StripWriteAfterFailedDirectory, RetryStoresTheTagsOfTheFile)
+{
+    for (const auto &format : kRewrittenFormats)
+    {
+        if (!TIFFIsCODECConfigured(format.image.scheme))
+        {
+            continue;
+        }
+        SCOPED_TRACE(format.name);
+        MemoryTiff fresh;
+        {
+            auto tif = adopt(fresh.open("w"));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(
+                setRewrittenTags(tif.get(), format, WriteUnit::Strip, false));
+            ASSERT_NO_FATAL_FAILURE(
+                writeRewrittenImage(tif.get(), format, WriteUnit::Strip));
+        }
+        MemoryTiff mt;
+        ErrorCapture cap;
+        {
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(
+                setRewrittenTags(t, format, WriteUnit::Strip, false));
+            ASSERT_NO_FATAL_FAILURE(
+                writeRewrittenImage(t, format, WriteUnit::Strip));
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+                ASSERT_NO_FATAL_FAILURE(expectApplicationTags(t, format));
+            }
+            ASSERT_EQ(TIFFWriteDirectory(t), 1);
+        }
+        ASSERT_NO_FATAL_FAILURE(
+            expectSameImage(mt, fresh, format, WriteUnit::Strip));
+    }
+}
+
+/* A directory that no longer fits in its place is moved, by a nested call that
+ * closes the encoder again. */
+TEST(StripWriteAfterFailedDirectory, TagsAreRestoredWhenMovingADirectoryFails)
+{
+    const std::string description(200, 'x');
+    for (const auto &format : kRewrittenFormats)
+    {
+        if (!TIFFIsCODECConfigured(format.image.scheme))
+        {
+            continue;
+        }
+        SCOPED_TRACE(format.name);
+        MemoryTiff fresh;
+        {
+            auto tif = adopt(fresh.open("w"));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(
+                setRewrittenTags(tif.get(), format, WriteUnit::Strip, true));
+            ASSERT_NO_FATAL_FAILURE(
+                writeRewrittenImage(tif.get(), format, WriteUnit::Strip));
+        }
+        int failed = 1;
+        uint64_t writes = 0;
+        for (; failed != 0; writes++)
+        {
+            ASSERT_LT(writes, 100U);
+            SCOPED_TRACE(::testing::Message()
+                         << "failing after " << writes << " writes");
+            MemoryTiff mt;
+            ErrorCapture cap;
+            {
+                auto tif = adopt(mt.open("w", cap.options()));
+                ASSERT_NE(tif, nullptr);
+                ASSERT_NO_FATAL_FAILURE(setRewrittenTags(
+                    tif.get(), format, WriteUnit::Strip, true));
+                ASSERT_NO_FATAL_FAILURE(
+                    writeRewrittenImage(tif.get(), format, WriteUnit::Strip));
+            }
+            auto tif = adopt(mt.open("r+", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_EQ(
+                TIFFSetField(t, format.image.formatTag, format.dataFormat), 1);
+            ASSERT_EQ(
+                TIFFSetField(t, TIFFTAG_IMAGEDESCRIPTION, description.c_str()),
+                1);
+            ASSERT_NO_FATAL_FAILURE(
+                writeRewrittenImage(t, format, WriteUnit::Strip));
+            mt.failWritesAfter(writes);
+            failed = TIFFWriteDirectory(t) == 0 ? 1 : 0;
+            mt.resetFaults();
+            if (failed != 0)
+            {
+                ASSERT_NO_FATAL_FAILURE(expectApplicationTags(t, format));
+            }
+        }
+        EXPECT_GT(writes, 2U);
+    }
+}
+
+/* A data format set by the application is not a guess, and a guess is not
+ * dropped while the codec is set up. */
+TEST(StripWriteAfterFailedDirectory, SetOrActiveDataFormatIsKept)
+{
+    const SampleType f32 = {32, SAMPLEFORMAT_IEEEFP};
+    const SampleType i16 = {16, SAMPLEFORMAT_INT};
+    const struct
+    {
+        GuessedImage image;
+        int floatFormat;
+    } kCodecs[] = {{kPixarLogImage, PIXARLOGDATAFMT_FLOAT},
+                   {kLogLImage, SGILOGDATAFMT_FLOAT}};
+    /* What both codecs report when they have no data format. */
+    const int unknown = -1;
+    for (const auto &codec : kCodecs)
+    {
+        if (!TIFFIsCODECConfigured(codec.image.scheme))
+        {
+            continue;
+        }
+        for (const bool set : {false, true})
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << "compression " << codec.image.scheme << ", set "
+                         << set);
+            MemoryTiff mt;
+            ErrorCapture cap;
+            {
+                auto tif = adopt(mt.open("w", cap.options()));
+                ASSERT_NE(tif, nullptr);
+                TIFF *t = tif.get();
+                ASSERT_NO_FATAL_FAILURE(setGuessedTags(t, codec.image, f32));
+                if (set)
+                {
+                    ASSERT_EQ(TIFFSetField(t, codec.image.formatTag,
+                                           codec.floatFormat),
+                              1);
+                }
+                tmsize_t size = 0;
+                const tmsize_t written =
+                    writeTypedStrip(t, 0, codec.image, f32, size);
+                ASSERT_EQ(written, size);
+                ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+                ASSERT_NO_FATAL_FAILURE(setSampleType(t, i16));
+                int format = 0;
+                ASSERT_EQ(TIFFGetField(t, codec.image.formatTag, &format), 1);
+                EXPECT_EQ(format, set ? codec.floatFormat : unknown);
+                ASSERT_NO_FATAL_FAILURE(setSampleType(t, f32));
+            }
+            /* The decoder guesses too. */
+            auto tif = adopt(mt.open("r", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            std::vector<uint8_t> pixels(static_cast<size_t>(TIFFStripSize(t)));
+            ASSERT_EQ(
+                TIFFReadEncodedStrip(t, 0, pixels.data(),
+                                     static_cast<tmsize_t>(pixels.size())),
+                static_cast<tmsize_t>(pixels.size()));
+            int before = 0;
+            ASSERT_EQ(TIFFGetField(t, codec.image.formatTag, &before), 1);
+            EXPECT_NE(before, unknown);
+            ASSERT_NO_FATAL_FAILURE(setSampleType(t, f32));
+            int after = 0;
+            ASSERT_EQ(TIFFGetField(t, codec.image.formatTag, &after), 1);
+            EXPECT_EQ(after, before);
+        }
+    }
+}
+
+namespace
+{
+
+/* A tag change after a failed directory write, for strips stored with one
+ * compression scheme. */
+struct RetryChange
+{
+    const char *name;
+    uint16_t scheme;
+    uint16_t bits;
+    uint32_t tag;
+    int before;
+    int after;
+};
+
+/* Start a file with two strips of data, whose directory write fails. */
+void startFailedImage(TIFF *t, MemoryTiff &mt, uint16_t scheme, uint16_t bits,
+                      uint32_t tag, int value, std::vector<uint8_t> &data)
+{
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, scheme, 2 * kGrowRows));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, bits), 1);
+    if (tag != 0)
+    {
+        ASSERT_EQ(TIFFSetField(t, tag, value), 1);
+    }
+    const tmsize_t size = TIFFStripSize(t);
+    ASSERT_GT(size, 0);
+    data.assign(static_cast<size_t>(size), 0x11);
+    for (uint32_t strip = 0; strip < 2; strip++)
+    {
+        auto copy = data;
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, strip, copy.data(), size), size);
+    }
+    ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+}
+
+/* The strips of the only directory of a file hold data. */
+void expectFileStrips(MemoryTiff &mt, const std::vector<uint8_t> &data)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    expectStripData(tif.get(), 0, data);
+    expectStripData(tif.get(), 1, data);
+}
+
+const char kRetryRefused[] = "no longer match the strips or tiles";
+
+} // namespace
+
+/*
+ * Repeating the directory write alone keeps the strips, so it is refused if
+ * the tags have changed in a way that makes them decode differently.  With
+ * the tags restored it succeeds.
+ */
+TEST(StripWriteAfterFailedDirectory, RetryThatWouldMisdescribeStripsIsRefused)
+{
+    static const RetryChange kChanges[] = {
+        {"LZW Predictor on", COMPRESSION_LZW, 8, TIFFTAG_PREDICTOR,
+         PREDICTOR_NONE, PREDICTOR_HORIZONTAL},
+        {"Deflate Predictor off", COMPRESSION_ADOBE_DEFLATE, 8,
+         TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL, PREDICTOR_NONE},
+        {"Group3Options", COMPRESSION_CCITTFAX3, 1, TIFFTAG_GROUP3OPTIONS, 0,
+         GROUP3OPT_2DENCODING},
+        {"LercParameters", COMPRESSION_LERC, 8, TIFFTAG_LERC_ADD_COMPRESSION,
+         LERC_ADD_COMPRESSION_NONE, LERC_ADD_COMPRESSION_DEFLATE},
+        {"LERC SampleFormat", COMPRESSION_LERC, 8, TIFFTAG_SAMPLEFORMAT,
+         SAMPLEFORMAT_UINT, SAMPLEFORMAT_INT},
+        {"JPEG Photometric", COMPRESSION_JPEG, 8, TIFFTAG_PHOTOMETRIC,
+         PHOTOMETRIC_MINISBLACK, PHOTOMETRIC_YCBCR},
+        {"FillOrder", COMPRESSION_LZW, 8, TIFFTAG_FILLORDER, FILLORDER_MSB2LSB,
+         FILLORDER_LSB2MSB},
+        {"Compression", COMPRESSION_LZW, 8, TIFFTAG_COMPRESSION,
+         COMPRESSION_LZW, COMPRESSION_NONE},
+        {"BitsPerSample", COMPRESSION_NONE, 8, TIFFTAG_BITSPERSAMPLE, 8, 4},
+        {"SamplesPerPixel", COMPRESSION_NONE, 8, TIFFTAG_SAMPLESPERPIXEL, 1, 2},
+        {"ImageWidth", COMPRESSION_NONE, 8, TIFFTAG_IMAGEWIDTH, kGrowWidth, 8},
+        {"RowsPerStrip", COMPRESSION_NONE, 8, TIFFTAG_ROWSPERSTRIP, kGrowRows,
+         4}};
+    for (const auto &change : kChanges)
+    {
+        if (!TIFFIsCODECConfigured(change.scheme))
+        {
+            continue;
+        }
+        SCOPED_TRACE(change.name);
+        std::vector<uint8_t> data;
+        MemoryTiff mt;
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(startFailedImage(t, mt, change.scheme,
+                                                 change.bits, change.tag,
+                                                 change.before, data));
+        const uint64_t stored = TIFFGetStrileByteCount(t, 1);
+        ASSERT_NE(stored, 0U);
+
+        ASSERT_EQ(TIFFSetField(t, change.tag, change.after), 1);
+        EXPECT_FALSE(cap.errorsContain(kRetryRefused));
+        EXPECT_EQ(TIFFWriteDirectory(t), 0);
+        EXPECT_TRUE(cap.errorsContain(kRetryRefused));
+        EXPECT_EQ(TIFFCheckpointDirectory(t), 0);
+        EXPECT_EQ(TIFFRewriteDirectory(t), 0);
+        EXPECT_EQ(TIFFFlush(t), 0);
+        EXPECT_EQ(TIFFGetStrileByteCount(t, 1), stored);
+
+        ASSERT_EQ(TIFFSetField(t, change.tag, change.before), 1);
+        EXPECT_EQ(TIFFWriteDirectory(t), 1);
+        tif.reset();
+        expectFileStrips(mt, data);
+    }
+}
+
+/* A change that does not affect decoding can be made before the retry, to
+ * correct a tag. */
+TEST(StripWriteAfterFailedDirectory, RetryWithAHarmlessChangeSucceeds)
+{
+    static const RetryChange kChanges[] = {
+        {"Photometric", COMPRESSION_NONE, 8, TIFFTAG_PHOTOMETRIC,
+         PHOTOMETRIC_MINISBLACK, PHOTOMETRIC_MINISWHITE},
+        {"LZW Photometric", COMPRESSION_LZW, 8, TIFFTAG_PHOTOMETRIC,
+         PHOTOMETRIC_MINISBLACK, PHOTOMETRIC_MINISWHITE},
+        {"JPEG Photometric", COMPRESSION_JPEG, 8, TIFFTAG_PHOTOMETRIC,
+         PHOTOMETRIC_MINISBLACK, PHOTOMETRIC_MINISWHITE},
+        {"LERC Photometric", COMPRESSION_LERC, 8, TIFFTAG_PHOTOMETRIC,
+         PHOTOMETRIC_MINISBLACK, PHOTOMETRIC_MINISWHITE},
+        {"SampleFormat", COMPRESSION_LZW, 8, TIFFTAG_SAMPLEFORMAT,
+         SAMPLEFORMAT_UINT, SAMPLEFORMAT_INT},
+        {"PlanarConfiguration of one sample", COMPRESSION_LZW, 8,
+         TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG, PLANARCONFIG_SEPARATE},
+        {"Group3Options fill bits", COMPRESSION_CCITTFAX3, 1,
+         TIFFTAG_GROUP3OPTIONS, 0, GROUP3OPT_FILLBITS},
+        /* These two are not stored in the file. */
+        {"FaxMode", COMPRESSION_CCITTFAX4, 1, TIFFTAG_FAXMODE, FAXMODE_NORTC,
+         FAXMODE_CLASSIC},
+        {"JPEGTablesMode", COMPRESSION_JPEG, 8, TIFFTAG_JPEGTABLESMODE,
+         JPEGTABLESMODE_QUANT | JPEGTABLESMODE_HUFF, 0}};
+    for (const auto &change : kChanges)
+    {
+        if (!TIFFIsCODECConfigured(change.scheme))
+        {
+            continue;
+        }
+        SCOPED_TRACE(change.name);
+        std::vector<uint8_t> data;
+        MemoryTiff mt;
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(startFailedImage(t, mt, change.scheme,
+                                                 change.bits, change.tag,
+                                                 change.before, data));
+        ASSERT_EQ(TIFFSetField(t, change.tag, change.after), 1);
+        EXPECT_EQ(TIFFWriteDirectory(t), 1);
+        tif.reset();
+        expectFileStrips(mt, data);
+    }
+}
+
+/* Replacing the JPEG tables that abbreviated strips refer to is refused. */
+TEST(StripWriteAfterFailedDirectory, RetryWithOtherJPEGTablesIsRefused)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
+    {
+        GTEST_SKIP() << "JPEG not configured";
+    }
+    std::vector<uint8_t> data;
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(
+        startFailedImage(t, mt, COMPRESSION_JPEG, 8, 0, 0, data));
+    uint32_t count = 0;
+    const void *value = nullptr;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_JPEGTABLES, &count, &value), 1);
+    ASSERT_GT(count, 30U);
+    const auto *bytes = static_cast<const uint8_t *>(value);
+    const std::vector<uint8_t> tables(bytes, bytes + count);
+    auto other = tables;
+    other[20] ^= 1U; /* in the first quantisation table */
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_JPEGTABLES, count, other.data()), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 0);
+    EXPECT_TRUE(cap.errorsContain(kRetryRefused));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_JPEGTABLES, count, tables.data()), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 1);
+    tif.reset();
+    expectFileStrips(mt, data);
+}
+
+/* The number of strips in each plane decides which plane a strip belongs to,
+ * so with separate planes ImageLength matters too. */
+TEST(StripWriteAfterFailedDirectory, RetryWithOtherStripsPerPlaneIsRefused)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_NONE, 2 * kGrowRows));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 2), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_SEPARATE), 1);
+    for (uint32_t strip = 0; strip < 4; strip++)
+    {
+        ASSERT_EQ(writeStripCopy(t, strip, growStrip(strip)), kGrowStrip);
+    }
+    ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kGrowRows), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 0);
+    EXPECT_TRUE(cap.errorsContain(kRetryRefused));
+    /* A shorter last strip in each plane changes nothing. */
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2 * kGrowRows - 1), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 1);
+    tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    expectStripData(tif.get(), 2, growStrip(2));
+}
+
+/* The last extra sample decides whether LERC stores alpha as a mask. */
+TEST(StripWriteAfterFailedDirectory, RetryWithOtherLERCAlphaIsRefused)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LERC))
+    {
+        GTEST_SKIP() << "LERC not configured";
+    }
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_LERC, kGrowRows));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 2), 1);
+    const uint16_t unassociated = EXTRASAMPLE_UNASSALPHA;
+    const uint16_t unspecified = EXTRASAMPLE_UNSPECIFIED;
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_EXTRASAMPLES, 1, &unassociated), 1);
+    std::vector<uint8_t> data(static_cast<size_t>(TIFFStripSize(t)), 0xFF);
+    ASSERT_GT(writeStripCopy(t, 0, data), 0);
+    ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_EXTRASAMPLES, 1, &unspecified), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 0);
+    EXPECT_TRUE(cap.errorsContain(kRetryRefused));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_EXTRASAMPLES, 1, &unassociated), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 1);
+}
+
+/* Without image data there is nothing for the tags to disagree with. */
+TEST(StripWriteAfterFailedDirectory, RetryWithoutStripsAcceptsAnyChange)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_NONE, kGrowRows));
+    ASSERT_EQ(TIFFWriteCheck(t, 0, "test"), 1);
+    ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+    ASSERT_NE(t->tif_dir.td_dirwritefailed, 0);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 16), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 1);
+}
+
+/* In update mode the refusal comes before the directory in the file is
+ * detached, so the file keeps it. */
+TEST(StripWriteAfterFailedDirectory, RefusedRetryKeepsTheDirectoryInTheFile)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW not configured";
+    }
+    MemoryTiff mt;
+    ErrorCapture cap;
+    {
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(
+            setGrowTags(tif.get(), COMPRESSION_LZW, 2 * kGrowRows));
+        ASSERT_EQ(writeStripCopy(tif.get(), 0, growStrip(0)), kGrowStrip);
+        ASSERT_EQ(writeStripCopy(tif.get(), 1, growStrip(1)), kGrowStrip);
+    }
+    {
+        auto tif = adopt(mt.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        /* Lets the directory be written in place. */
+        ASSERT_EQ(TIFFCheckpointDirectory(t), 1);
+        ASSERT_EQ(writeStripCopy(t, 1, growStrip(1)), kGrowStrip);
+        ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+        const uint64_t diroff = t->tif_diroff;
+        ASSERT_NE(diroff, 0U);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL), 1);
+        EXPECT_EQ(TIFFRewriteDirectory(t), 0);
+        EXPECT_TRUE(cap.errorsContain(kRetryRefused));
+        EXPECT_EQ(t->tif_diroff, diroff);
+    }
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    expectStripData(tif.get(), 0, growStrip(0));
+    expectStripData(tif.get(), 1, growStrip(1));
+}
+
+/* A checkpoint that succeeds ends the recovery, as a flush does: tags changed
+ * after it do not make a later write drop the strips. */
+TEST(StripWriteAfterFailedDirectory, CheckpointEndsTheRecovery)
+{
+    std::vector<uint8_t> data;
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(
+        startFailedImage(t, mt, COMPRESSION_NONE, 8, 0, 0, data));
+    ASSERT_NE(t->tif_dir.td_dirwritefailed, 0);
+    ASSERT_EQ(TIFFCheckpointDirectory(t), 1);
+    EXPECT_EQ(t->tif_dir.td_dirwritefailed, 0);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE), 1);
+    ASSERT_EQ(writeStripCopy(t, 0, data), kGrowStrip);
+    tif.reset();
+    expectFileStrips(mt, data);
+}
+
+/*
+ * The old strips are dropped only once the first write of the new image has
+ * succeeded.  A write that fails, for whatever reason, leaves them, so that
+ * the tags can be restored and the directory written.
+ */
+TEST(StripWriteAfterFailedDirectory, FailedReplacementKeepsTheOldStrips)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW not configured";
+    }
+    static const struct
+    {
+        const char *name;
+        /* Makes a write that must fail. */
+        tmsize_t (*write)(TIFF *, MemoryTiff &, uint8_t *);
+    } kFailures[] = {
+        {"strip out of range", [](TIFF *t, MemoryTiff &, uint8_t *buf)
+         { return TIFFWriteEncodedStrip(t, 9, buf, kGrowStrip); }},
+        {"strip past ImageLength", [](TIFF *t, MemoryTiff &, uint8_t *buf)
+         { return TIFFWriteEncodedStrip(t, 2, buf, kGrowStrip); }},
+        {"negative size", [](TIFF *t, MemoryTiff &, uint8_t *buf)
+         { return TIFFWriteEncodedStrip(t, 0, buf, -1); }},
+        {"raw strip out of range", [](TIFF *t, MemoryTiff &, uint8_t *buf)
+         { return TIFFWriteRawStrip(t, 9, buf, kGrowStrip); }},
+        {"scanline after a gap", [](TIFF *t, MemoryTiff &, uint8_t *buf)
+         { return tmsize_t{TIFFWriteScanline(t, buf, 3, 0)}; }},
+        {"tile of a striped image", [](TIFF *t, MemoryTiff &, uint8_t *buf)
+         { return TIFFWriteEncodedTile(t, 0, buf, kGrowStrip); }},
+        {"raw tile of a striped image", [](TIFF *t, MemoryTiff &, uint8_t *buf)
+         { return TIFFWriteRawTile(t, 0, buf, kGrowStrip); }},
+        {"write error",
+         [](TIFF *t, MemoryTiff &mt, uint8_t *buf)
+         {
+             mt.failWritesAfter(0);
+             const tmsize_t n = TIFFWriteEncodedStrip(t, 0, buf, kGrowStrip);
+             mt.resetFaults();
+             return n;
+         }},
+        {"raw write error",
+         [](TIFF *t, MemoryTiff &mt, uint8_t *buf)
+         {
+             mt.failWritesAfter(0);
+             const tmsize_t n = TIFFWriteRawStrip(t, 0, buf, kGrowStrip);
+             mt.resetFaults();
+             return n;
+         }},
+        {"encoder setup",
+         [](TIFF *t, MemoryTiff &, uint8_t *buf)
+         {
+             /* No predictor for 4 bits. */
+             EXPECT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 4), 1);
+             return TIFFWriteEncodedStrip(t, 0, buf, kGrowStrip / 2);
+         }},
+        {"encoder setup by a scanline past the end",
+         [](TIFF *t, MemoryTiff &, uint8_t *buf)
+         {
+             EXPECT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 4), 1);
+             return tmsize_t{TIFFWriteScanline(t, buf, 2 * kGrowRows, 0)};
+         }},
+        {"too many strips", [](TIFF *t, MemoryTiff &, uint8_t *buf)
+         {
+             EXPECT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1), 1);
+             EXPECT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 0x7FFFFFFF), 1);
+             const tmsize_t n = TIFFWriteEncodedStrip(t, 0, buf, kGrowWidth);
+             EXPECT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2 * kGrowRows), 1);
+             return n;
+         }}};
+    for (const auto &failure : kFailures)
+    {
+        SCOPED_TRACE(failure.name);
+        std::vector<uint8_t> data;
+        MemoryTiff mt;
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(startFailedImage(t, mt, COMPRESSION_LZW, 8,
+                                                 TIFFTAG_PREDICTOR,
+                                                 PREDICTOR_NONE, data));
+        const uint64_t offset = TIFFGetStrileOffset(t, 1);
+        const uint64_t stored = TIFFGetStrileByteCount(t, 1);
+        ASSERT_NE(stored, 0U);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL), 1);
+
+        auto buf = growStrip(9);
+        EXPECT_EQ(failure.write(t, mt, buf.data()), -1);
+        EXPECT_EQ(t->tif_dir.td_nstrips, 2U);
+        EXPECT_EQ(t->tif_dir.td_imagelength, 2 * kGrowRows);
+        EXPECT_EQ(TIFFGetStrileOffset(t, 1), offset);
+        EXPECT_EQ(TIFFGetStrileByteCount(t, 1), stored);
+        EXPECT_EQ(TIFFWriteDirectory(t), 0);
+
+        /* The tags are not frozen by the failure. */
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PREDICTOR, PREDICTOR_NONE), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kGrowRows), 1);
+        /* The old image can also be continued. */
+        EXPECT_EQ(writeStripCopy(t, 0, data), kGrowStrip);
+        EXPECT_EQ(TIFFGetStrileByteCount(t, 1), stored);
+        EXPECT_EQ(TIFFWriteDirectory(t), 1);
+        tif.reset();
+        expectFileStrips(mt, data);
+    }
+}
+
+/* After a refused write the replacement can still be written. */
+TEST(StripWriteAfterFailedDirectory, ReplacementCanFollowARefusedWrite)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW not configured";
+    }
+    for (const bool scanline : {false, true})
+    {
+        SCOPED_TRACE(::testing::Message() << "scanline " << scanline);
+        std::vector<uint8_t> data;
+        MemoryTiff mt;
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(startFailedImage(t, mt, COMPRESSION_LZW, 8,
+                                                 TIFFTAG_PREDICTOR,
+                                                 PREDICTOR_NONE, data));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL), 1);
+        EXPECT_EQ(writeStripCopy(t, 9, data), -1);
+        auto rows = growStrip(3);
+        if (scanline)
+        {
+            for (uint32_t row = 0; row < kGrowRows; row++)
+            {
+                ASSERT_EQ(
+                    TIFFWriteScanline(t, rows.data() + size_t{row} * kGrowWidth,
+                                      row, 0),
+                    1);
+            }
+        }
+        else
+        {
+            ASSERT_EQ(writeStripCopy(t, 0, rows), kGrowStrip);
+        }
+        EXPECT_EQ(TIFFGetStrileByteCount(t, 1), 0U);
+        EXPECT_EQ(TIFFWriteDirectory(t), 1);
+        tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        expectStripData(tif.get(), 0, growStrip(3));
+    }
+}
+
+/* The same for tiles. */
+TEST(StripWriteAfterFailedDirectory, FailedReplacementKeepsTheOldTiles)
+{
+    const std::vector<uint8_t> data(256, 0x33);
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_NONE, 16));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 32), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, 16), 1);
+    std::vector<uint8_t> buf = data;
+    ASSERT_EQ(TIFFWriteEncodedTile(t, 0, buf.data(), 256), 256);
+    ASSERT_EQ(TIFFWriteEncodedTile(t, 1, buf.data(), 256), 256);
+    ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 32), 1);
+
+    buf.resize(512);
+    EXPECT_EQ(TIFFWriteEncodedTile(t, 1, buf.data(), 512), -1);
+    EXPECT_EQ(TIFFWriteRawTile(t, 1, buf.data(), 512), -1);
+    EXPECT_EQ(TIFFWriteTile(t, buf.data(), 0, 16, 0, 0), -1);
+    EXPECT_EQ(TIFFWriteEncodedStrip(t, 0, buf.data(), 512), -1);
+    mt.failWritesAfter(0);
+    EXPECT_EQ(TIFFWriteTile(t, buf.data(), 0, 0, 0, 0), -1);
+    EXPECT_EQ(TIFFWriteRawTile(t, 0, buf.data(), 512), -1);
+    mt.resetFaults();
+    EXPECT_EQ(t->tif_dir.td_nstrips, 2U);
+    EXPECT_EQ(TIFFGetStrileByteCount(t, 0), 256U);
+    EXPECT_EQ(TIFFGetStrileByteCount(t, 1), 256U);
+    EXPECT_EQ(TIFFWriteDirectory(t), 0);
+    EXPECT_TRUE(cap.errorsContain(kRetryRefused));
+
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 16), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 1);
+    tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    for (uint32_t tile = 0; tile < 2; tile++)
+    {
+        std::vector<uint8_t> actual(data.size());
+        ASSERT_EQ(TIFFReadEncodedTile(tif.get(), tile, actual.data(), 256),
+                  256);
+        EXPECT_EQ(actual, data);
+    }
+}
+
+/* TIFFWriteCheck() starts the new image when the application calls it. */
+TEST(StripWriteAfterFailedDirectory, WriteCheckDropsTheStripsOnlyOnSuccess)
+{
+    std::vector<uint8_t> data;
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(
+        startFailedImage(t, mt, COMPRESSION_NONE, 8, 0, 0, data));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 16), 1);
+    EXPECT_EQ(TIFFWriteCheck(t, 1, "test"), 0);
+    EXPECT_NE(TIFFGetStrileByteCount(t, 0), 0U);
+    EXPECT_EQ(TIFFWriteCheck(t, 0, "test"), 1);
+    EXPECT_EQ(TIFFGetStrileByteCount(t, 0), 0U);
+    EXPECT_EQ(TIFFWriteDirectory(t), 1);
+}
+
+namespace
+{
+
+/* A codec for the ImageLength tests, with the format it needs. */
+struct LengthCodec
+{
+    const char *name;
+    uint16_t scheme;
+    uint16_t bits;
+    uint16_t samples;
+    /* The strips record how many rows they hold. */
+    bool storesHeight;
+};
+
+const LengthCodec kLengthCodecs[] = {
+    {"none", COMPRESSION_NONE, 8, 1, false},
+    {"LZW", COMPRESSION_LZW, 8, 1, false},
+    {"PackBits", COMPRESSION_PACKBITS, 8, 1, false},
+    {"Deflate", COMPRESSION_ADOBE_DEFLATE, 8, 1, false},
+    {"ZSTD", COMPRESSION_ZSTD, 8, 1, false},
+    {"LZMA", COMPRESSION_LZMA, 8, 1, false},
+    {"CCITT RLE", COMPRESSION_CCITTRLE, 1, 1, false},
+    {"Group 3", COMPRESSION_CCITTFAX3, 1, 1, false},
+    {"Group 4", COMPRESSION_CCITTFAX4, 1, 1, false},
+    {"JPEG", COMPRESSION_JPEG, 8, 1, false},
+    {"LERC", COMPRESSION_LERC, 8, 1, true},
+    {"WebP", COMPRESSION_WEBP, 8, 3, true},
+    {"JPEG 2000", COMPRESSION_JP2000, 8, 1, true},
+    {"JBIG", COMPRESSION_JBIG, 1, 1, true}};
+
+/* Data for one strip of rows rows. */
+std::vector<uint8_t> lengthStrip(TIFF *t, uint32_t rows)
+{
+    return std::vector<uint8_t>(static_cast<size_t>(TIFFVStripSize(t, rows)),
+                                0x11);
+}
+
+/* Write an image of length rows, with kGrowRows rows in each strip, whose
+ * directory write then fails.  RowsPerStrip is not set if it is zero, for an
+ * image of one strip. */
+void startFailedLength(TIFF *t, MemoryTiff &mt, const LengthCodec &codec,
+                       uint32_t length, uint32_t rowsPerStrip = kGrowRows)
+{
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, codec.scheme, length, rowsPerStrip));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, codec.bits), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, codec.samples), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    if (codec.samples == 3)
+    {
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    }
+    for (uint32_t row = 0; row < length; row += kGrowRows)
+    {
+        auto data = lengthStrip(t, std::min(kGrowRows, length - row));
+        const auto size = static_cast<tmsize_t>(data.size());
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, row / kGrowRows, data.data(), size),
+                  size);
+    }
+    ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+}
+
+/* Every strip of the file decodes to all the rows that ImageLength gives it.
+ * JPEG and WebP are not exact. */
+void expectWholeStrips(MemoryTiff &mt, uint32_t length)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    uint32_t stored = 0;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGELENGTH, &stored), 1);
+    EXPECT_EQ(stored, length);
+    for (uint32_t row = 0; row < length; row += kGrowRows)
+    {
+        SCOPED_TRACE(::testing::Message() << "row " << row);
+        const auto expected = lengthStrip(t, std::min(kGrowRows, length - row));
+        const auto size = static_cast<tmsize_t>(expected.size());
+        std::vector<uint8_t> actual(expected.size());
+        ASSERT_EQ(TIFFReadEncodedStrip(t, row / kGrowRows, actual.data(), size),
+                  size);
+        for (size_t i = 0; i < actual.size(); i++)
+        {
+            ASSERT_NEAR(actual[i], expected[i], 6) << "byte " << i;
+        }
+    }
+}
+
+const char kLengthRefused[] = "Cannot write the directory: ImageLength";
+
+} // namespace
+
+/*
+ * Strips do not follow ImageLength once they are written.  Repeating the
+ * directory write after increasing it is refused if a kept strip would then be
+ * short of rows.
+ */
+TEST(StripWriteAfterFailedDirectory, RetryThatLeavesAStripShortIsRefused)
+{
+    static const struct
+    {
+        uint32_t before;
+        uint32_t after;
+        const char *message;
+    } kLengths[] = {{4, 8, "strip 0 was written with 4 rows, not 8"},
+                    {4, 6, "strip 0 was written with 4 rows, not 6"},
+                    {4, 16, "strip 0 was written with 4 rows, not 8"},
+                    {12, 16, "strip 1 was written with 4 rows, not 8"}};
+    for (const auto &codec : kLengthCodecs)
+    {
+        if (!TIFFIsCODECConfigured(codec.scheme))
+        {
+            continue;
+        }
+        for (const auto &length : kLengths)
+        {
+            if (codec.scheme == COMPRESSION_JBIG && length.before > kGrowRows)
+            {
+                continue; /* one strip only */
+            }
+            SCOPED_TRACE(::testing::Message()
+                         << codec.name << ", " << length.before << " to "
+                         << length.after);
+            MemoryTiff mt;
+            ErrorCapture cap;
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(
+                startFailedLength(t, mt, codec, length.before));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, length.after), 1);
+            EXPECT_EQ(TIFFWriteDirectory(t), 0);
+            EXPECT_TRUE(cap.errorsContain(kLengthRefused));
+            EXPECT_TRUE(cap.errorsContain(length.message));
+            EXPECT_EQ(TIFFCheckpointDirectory(t), 0);
+            EXPECT_EQ(TIFFRewriteDirectory(t), 0);
+            EXPECT_EQ(TIFFFlush(t), 0);
+
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, length.before), 1);
+            EXPECT_EQ(TIFFWriteDirectory(t), 1);
+            tif.reset();
+            expectWholeStrips(mt, length.before);
+        }
+    }
+}
+
+namespace
+{
+
+/* Tags for an image of two strips, or of two tiles, in the codec's format. */
+void setTwoStriles(TIFF *t, const LengthCodec &codec, bool tiled)
+{
+    ASSERT_NO_FATAL_FAILURE(
+        setGrowTags(t, codec.scheme, 2 * kGrowRows, tiled ? 0 : kGrowRows));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, codec.bits), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, codec.samples), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    if (codec.samples == 3)
+    {
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    }
+    if (tiled)
+    {
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 32), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 16), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, 16), 1);
+    }
+}
+
+/* Write rows from to to - 1 of strip 1, until one is refused. */
+bool writeSecondStripRows(TIFF *t, uint32_t from, uint32_t to)
+{
+    const auto size = static_cast<size_t>(TIFFScanlineSize(t));
+    for (uint32_t row = from; row < to; row++)
+    {
+        std::vector<uint8_t> data(size, static_cast<uint8_t>(0x11 * (row + 1)));
+        if (TIFFWriteScanline(t, data.data(), kGrowRows + row, 0) != 1)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* The decoded strips of the file. */
+void readTwoStrips(MemoryTiff &mt, std::vector<uint8_t> &data)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    const tmsize_t size = TIFFStripSize(tif.get());
+    ASSERT_GT(size, 0);
+    data.assign(2 * static_cast<size_t>(size), 0);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, data.data(), size), size);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 1, data.data() + size, size),
+              size);
+}
+
+} // namespace
+
+/*
+ * The rows that are buffered when a write fails are lost.  A strip begun with
+ * TIFFWriteScanline() accepted its next row all the same, which stored a strip
+ * with rows missing or crashed the WebP encoder, but not its first row, which
+ * starts it again.  Only uncompressed rows that have reached the file can be
+ * followed by the next one.  Fail each write in turn.
+ */
+TEST(StripWriteAfterFailedDirectory, UnfinishedStripMustBeStartedAgain)
+{
+    constexpr uint32_t kHalf = kGrowRows / 2;
+    for (const auto &codec : kLengthCodecs)
+    {
+        if (!TIFFIsCODECConfigured(codec.scheme) ||
+            codec.scheme == COMPRESSION_JBIG /* no scanlines */)
+        {
+            continue;
+        }
+        SCOPED_TRACE(codec.name);
+        MemoryTiff fresh;
+        {
+            auto tif = adopt(fresh.open("w"));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(setTwoStriles(t, codec, false));
+            auto first = lengthStrip(t, kGrowRows);
+            const auto size = static_cast<tmsize_t>(first.size());
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, first.data(), size), size);
+            ASSERT_TRUE(writeSecondStripRows(t, 0, kGrowRows));
+        }
+        std::vector<uint8_t> expected;
+        ASSERT_NO_FATAL_FAILURE(readTwoStrips(fresh, expected));
+        /* These codecs refuse to end a strip that lacks rows, without any
+         * write failing. */
+        const bool needsAllRows = codec.scheme == COMPRESSION_JPEG ||
+                                  codec.scheme == COMPRESSION_LERC ||
+                                  codec.scheme == COMPRESSION_JP2000;
+
+        for (const bool flushOnly : {false, true})
+        {
+            bool failed = true;
+            for (uint64_t writes = 0; failed && !(needsAllRows && writes > 0);
+                 writes++)
+            {
+                ASSERT_LT(writes, 100U);
+                SCOPED_TRACE(::testing::Message()
+                             << (flushOnly ? "flush" : "directory")
+                             << " failing after " << writes << " writes");
+                MemoryTiff mt;
+                ErrorCapture cap;
+                {
+                    auto tif = adopt(mt.open("w", cap.options()));
+                    ASSERT_NE(tif, nullptr);
+                    TIFF *t = tif.get();
+                    ASSERT_NO_FATAL_FAILURE(setTwoStriles(t, codec, false));
+                    auto first = lengthStrip(t, kGrowRows);
+                    const auto size = static_cast<tmsize_t>(first.size());
+                    ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, first.data(), size),
+                              size);
+                    ASSERT_TRUE(writeSecondStripRows(t, 0, kHalf));
+                    mt.failWritesAfter(writes);
+                    failed = (flushOnly ? TIFFFlushData(t)
+                                        : TIFFWriteDirectory(t)) == 0;
+                    mt.resetFaults();
+                    if (!failed)
+                    {
+                        break;
+                    }
+                    const bool goesOn =
+                        codec.scheme == COMPRESSION_NONE && writes > 0;
+                    ASSERT_EQ(writeSecondStripRows(t, kHalf, kGrowRows),
+                              goesOn);
+                    if (!goesOn)
+                    {
+                        ASSERT_TRUE(writeSecondStripRows(t, 0, kGrowRows));
+                    }
+                    EXPECT_EQ(TIFFWriteDirectory(t), 1);
+                }
+                std::vector<uint8_t> actual;
+                ASSERT_NO_FATAL_FAILURE(readTwoStrips(mt, actual));
+                EXPECT_EQ(actual, expected);
+            }
+        }
+    }
+}
+
+/* A strip or tile that TIFFWriteRawStrip() or TIFFWriteRawTile() writes in
+ * pieces can go on after the directory write has failed: the next piece must
+ * not be written where that left the file position. */
+TEST(StripWriteAfterFailedDirectory, RawPiecesGoOn)
+{
+    const LengthCodec none = {"none", COMPRESSION_NONE, 8, 1, false};
+    for (const bool tiled : {false, true})
+    {
+        const auto writeRaw = tiled ? TIFFWriteRawTile : TIFFWriteRawStrip;
+        bool failed = true;
+        uint64_t writes = 0;
+        for (; failed; writes++)
+        {
+            ASSERT_LT(writes, 100U);
+            SCOPED_TRACE(::testing::Message()
+                         << (tiled ? "tile" : "strip") << ", failing after "
+                         << writes << " writes");
+            MemoryTiff mt;
+            ErrorCapture cap;
+            std::vector<uint8_t> data;
+            {
+                auto tif = adopt(mt.open("w", cap.options()));
+                ASSERT_NE(tif, nullptr);
+                TIFF *t = tif.get();
+                ASSERT_NO_FATAL_FAILURE(setTwoStriles(t, none, tiled));
+                const tmsize_t size =
+                    tiled ? TIFFTileSize(t) : TIFFStripSize(t);
+                ASSERT_GT(size, 0);
+                data.resize(static_cast<size_t>(size));
+                std::iota(data.begin(), data.end(), uint8_t{1});
+                const tmsize_t half = size / 2;
+                ASSERT_EQ(writeRaw(t, 0, data.data(), size), size);
+                ASSERT_EQ(writeRaw(t, 1, data.data(), half), half);
+                mt.failWritesAfter(writes);
+                failed = TIFFWriteDirectory(t) == 0;
+                mt.resetFaults();
+                if (!failed)
+                {
+                    break;
+                }
+                ASSERT_EQ(writeRaw(t, 1, data.data() + half, size - half),
+                          size - half);
+                EXPECT_EQ(TIFFWriteDirectory(t), 1);
+            }
+            auto tif = adopt(mt.open("r", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            const auto readEncoded =
+                tiled ? TIFFReadEncodedTile : TIFFReadEncodedStrip;
+            for (const uint32_t strile : {0U, 1U})
+            {
+                std::vector<uint8_t> actual(data.size());
+                ASSERT_EQ(readEncoded(tif.get(), strile, actual.data(),
+                                      static_cast<tmsize_t>(actual.size())),
+                          static_cast<tmsize_t>(actual.size()));
+                EXPECT_EQ(actual, data) << "strip or tile " << strile;
+            }
+        }
+        EXPECT_GT(writes, 1U);
+    }
+}
+
+/* A shorter image only needs part of the last strip, which most codecs can
+ * decode.  Those whose strips record their height cannot.  The JPEG decoder
+ * accepts a strip of up to RowsPerStrip rows, or of ImageLength rows if
+ * RowsPerStrip has its default value. */
+TEST(StripWriteAfterFailedDirectory, RetryWithAShorterImageDependsOnTheCodec)
+{
+    for (const auto &codec : kLengthCodecs)
+    {
+        if (!TIFFIsCODECConfigured(codec.scheme))
+        {
+            continue;
+        }
+        for (const uint32_t rowsPerStrip :
+             {kGrowRows, 2 * kGrowRows, uint32_t{0}, UINT32_MAX})
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << codec.name << ", RowsPerStrip " << rowsPerStrip);
+            const bool refused =
+                codec.storesHeight ||
+                (codec.scheme == COMPRESSION_JPEG &&
+                 (rowsPerStrip == 0 || rowsPerStrip == UINT32_MAX));
+            MemoryTiff mt;
+            ErrorCapture cap;
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(
+                startFailedLength(t, mt, codec, kGrowRows, rowsPerStrip));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 5), 1);
+            EXPECT_EQ(TIFFWriteDirectory(t), refused ? 0 : 1);
+            EXPECT_EQ(
+                cap.errorsContain("strip 0 was written with 8 rows, not 5"),
+                refused);
+            if (refused)
+            {
+                ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kGrowRows), 1);
+                EXPECT_EQ(TIFFWriteDirectory(t), 1);
+            }
+            tif.reset();
+            expectWholeStrips(mt, refused ? kGrowRows : 5);
+        }
+    }
+}
+
+/* The JPEG decoder does not accept a chroma strip that is too tall in a
+ * separate plane with vertical subsampling, whatever RowsPerStrip is. */
+TEST(StripWriteAfterFailedDirectory, RetryWithAShorterYCbCrJPEGImage)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
+    {
+        GTEST_SKIP() << "JPEG not configured";
+    }
+    constexpr uint32_t kRows = 16;
+    static const struct
+    {
+        uint16_t planar;
+        uint16_t vertical;
+        bool refused;
+    } kCases[] = {{PLANARCONFIG_CONTIG, 1, false},
+                  {PLANARCONFIG_CONTIG, 2, false},
+                  {PLANARCONFIG_SEPARATE, 1, false},
+                  {PLANARCONFIG_SEPARATE, 2, true}};
+    for (const auto &tc : kCases)
+    {
+        SCOPED_TRACE(::testing::Message()
+                     << "PlanarConfiguration " << tc.planar
+                     << ", vertical subsampling " << tc.vertical);
+        /* The size of a strip of rows rows of the image. */
+        const auto stripSize = [&tc](TIFF *t, uint32_t strip, uint32_t rows)
+        {
+            return strip == 0 ? TIFFVStripSize(t, rows)
+                              : TIFFScanlineSize(t) *
+                                    static_cast<tmsize_t>(rows / tc.vertical);
+        };
+        MemoryTiff mt;
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_JPEG, kRows, kRows));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, tc.planar), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_YCBCRSUBSAMPLING, 2, tc.vertical), 1);
+        const uint32_t strips = TIFFNumberOfStrips(t);
+        for (uint32_t strip = 0; strip < strips; strip++)
+        {
+            const tmsize_t size = stripSize(t, strip, kRows);
+            std::vector<uint8_t> data(static_cast<size_t>(size), 0x11);
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, strip, data.data(), size), size);
+        }
+        ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kRows / 2), 1);
+        EXPECT_EQ(TIFFWriteDirectory(t), tc.refused ? 0 : 1);
+        EXPECT_EQ(cap.errorsContain(kLengthRefused), tc.refused);
+        if (tc.refused)
+        {
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kRows), 1);
+            EXPECT_EQ(TIFFWriteDirectory(t), 1);
+        }
+        tif.reset();
+
+        tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        for (uint32_t strip = 0; strip < strips; strip++)
+        {
+            const tmsize_t size =
+                stripSize(tif.get(), strip, tc.refused ? kRows : kRows / 2);
+            std::vector<uint8_t> actual(static_cast<size_t>(size));
+            EXPECT_EQ(
+                TIFFReadEncodedStrip(tif.get(), strip, actual.data(), size),
+                size);
+        }
+    }
+}
+
+/* Whole strips are not affected by a change of ImageLength, and strips that
+ * fall outside the image are not decoded. */
+TEST(StripWriteAfterFailedDirectory, RetryThatKeepsStripsWholeSucceeds)
+{
+    for (const auto &codec : kLengthCodecs)
+    {
+        if (!TIFFIsCODECConfigured(codec.scheme) ||
+            codec.scheme == COMPRESSION_JBIG)
+        {
+            continue;
+        }
+        SCOPED_TRACE(codec.name);
+        {
+            MemoryTiff mt;
+            ErrorCapture cap;
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(
+                startFailedLength(tif.get(), mt, codec, 2 * kGrowRows));
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, kGrowRows),
+                      1);
+            EXPECT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            tif.reset();
+            expectWholeStrips(mt, kGrowRows);
+        }
+        MemoryTiff mt;
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(
+            startFailedLength(tif.get(), mt, codec, kGrowRows));
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, 2 * kGrowRows),
+                  1);
+        /* The missing strip is not a damaged one. */
+        EXPECT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    }
+}
+
+/* Writing image data can still make the image longer. */
+TEST(StripWriteAfterFailedDirectory, LongerImageCanBeWritten)
+{
+    for (const auto &codec : kLengthCodecs)
+    {
+        if (!TIFFIsCODECConfigured(codec.scheme) ||
+            codec.scheme == COMPRESSION_JBIG)
+        {
+            continue;
+        }
+        SCOPED_TRACE(codec.name);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(startFailedLength(t, mt, codec, 4));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2 * kGrowRows), 1);
+        for (uint32_t strip = 0; strip < 2; strip++)
+        {
+            auto data = lengthStrip(t, kGrowRows);
+            const auto size = static_cast<tmsize_t>(data.size());
+            EXPECT_EQ(TIFFWriteEncodedStrip(t, strip, data.data(), size), size);
+        }
+        EXPECT_EQ(TIFFWriteDirectory(t), 1);
+        tif.reset();
+        expectWholeStrips(mt, 2 * kGrowRows);
+    }
+}
+
+/* The size of an uncompressed strip shows how many rows it holds, whatever
+ * ImageLength was when it was written. */
+TEST(StripWriteAfterFailedDirectory, UncompressedStripWithEnoughDataIsKept)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_NONE, 4));
+    ASSERT_EQ(writeStripCopy(t, 0, growStrip(1)), kGrowStrip);
+    ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kGrowRows), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 1);
+    tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    expectStripData(tif.get(), 0, growStrip(1));
+}
+
+/* The first strip can be written, and the directory write fail, before
+ * ImageLength is set. */
+TEST(StripWriteAfterFailedDirectory, ImageLengthCanBeSetBeforeTheRetry)
+{
+    for (const uint16_t scheme : pendingStripSchemes())
+    {
+        SCOPED_TRACE(::testing::Message() << "compression " << scheme);
+        MemoryTiff mt;
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setGrowTags(t, scheme, 0));
+        ASSERT_EQ(writeStripCopy(t, 0, growStrip(1)), kGrowStrip);
+        ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kGrowRows), 1);
+        EXPECT_EQ(TIFFWriteDirectory(t), 1);
+        tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        expectStripData(tif.get(), 0, growStrip(1));
+    }
+}
+
+/* Each separate plane has its own last strip. */
+TEST(StripWriteAfterFailedDirectory, RetryChecksTheStripsOfEveryPlane)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_NONE, 12));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 2), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_SEPARATE), 1);
+    /* Only the short strip of the second plane. */
+    std::vector<uint8_t> data(size_t{kGrowWidth} * 4, 0x22);
+    ASSERT_EQ(writeStripCopy(t, 3, data), kGrowWidth * 4);
+    ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 16), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 0);
+    EXPECT_TRUE(cap.errorsContain("strip 3 was written with 4 rows, not 8"));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 12), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 1);
+}
+
+/* A tile is always whole, so ImageLength does not affect it. */
+TEST(StripWriteAfterFailedDirectory, RetryWithALongerTiledImageSucceeds)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_NONE, 4));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, 16), 1);
+    std::vector<uint8_t> tile(256, 0x33);
+    ASSERT_EQ(TIFFWriteEncodedTile(t, 0, tile.data(), 256), 256);
+    ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 16), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 1);
+}
+
+/*
+ * Only a write of image data that succeeds ends the recovery.  A refused one,
+ * or TIFFWriteCheck(), with the tags unchanged left nothing to check the next
+ * directory write against.
+ */
+TEST(StripWriteAfterFailedDirectory, RefusedWriteDoesNotEndTheRecovery)
+{
+    for (const uint16_t scheme : pendingStripSchemes())
+    {
+        for (const bool check : {false, true})
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << "compression " << scheme << ", check " << check);
+            MemoryTiff mt;
+            ErrorCapture cap;
+            auto tif = adopt(mt.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            const LengthCodec codec = {"", scheme, 8, 1, false};
+            ASSERT_NO_FATAL_FAILURE(startFailedLength(t, mt, codec, 4));
+            if (check)
+            {
+                ASSERT_EQ(TIFFWriteCheck(t, 0, "test"), 1);
+            }
+            else
+            {
+                EXPECT_EQ(writeStripCopy(t, 9, growStrip(1)), -1);
+            }
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kGrowRows), 1);
+            EXPECT_EQ(TIFFWriteDirectory(t), 0);
+            EXPECT_TRUE(cap.errorsContain(kLengthRefused));
+            /* A write that succeeds does end it. */
+            EXPECT_EQ(writeStripCopy(t, 0, growStrip(1)), kGrowStrip);
+            EXPECT_EQ(t->tif_dir.td_dirwritefailed, 0);
+            EXPECT_EQ(TIFFWriteDirectory(t), 1);
+            tif = adopt(mt.open("r", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            expectStripData(tif.get(), 0, growStrip(1));
+        }
+    }
+}
+
+/* With separate planes, ImageLength can also change the strips in each plane
+ * after such a refused write, when the tags are fixed again. */
+TEST(StripWriteAfterFailedDirectory, LengthChangedAfterARefusedWriteIsSafe)
+{
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setGrowTags(t, COMPRESSION_NONE, 2 * kGrowRows));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 2), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_SEPARATE), 1);
+    for (uint32_t strip = 0; strip < 4; strip++)
+    {
+        ASSERT_EQ(writeStripCopy(t, strip, growStrip(strip)), kGrowStrip);
+    }
+    ASSERT_NO_FATAL_FAILURE(failDirectoryWrite(t, mt));
+    EXPECT_EQ(writeStripCopy(t, 9, growStrip(1)), -1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kGrowRows), 1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 0);
+    EXPECT_EQ(writeStripCopy(t, 0, growStrip(5)), kGrowStrip);
+    EXPECT_EQ(t->tif_dir.td_nstrips, 4U);
+    EXPECT_NE(TIFFGetStrileByteCount(t, 3), 0U);
 }

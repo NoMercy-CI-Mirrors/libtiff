@@ -589,7 +589,8 @@ TEST(ScanlineIOWrite, SeparateWritePastImageLengthFails)
  * A failure inside the codec is reported as -1, like every other
  * TIFFWriteScanline() error (issue #1004; it used to be returned as 0).
  * A raw buffer of exactly one row makes DumpModeEncode() flush each row
- * as it is encoded, so a failing client write fails the encoder.
+ * as it is encoded, so a failing client write fails the encoder.  The row is
+ * lost, so later ones are refused until the strip is started again.
  */
 TEST(ScanlineIOWrite, EncoderFlushFailureReturnsMinusOne)
 {
@@ -612,10 +613,25 @@ TEST(ScanlineIOWrite, EncoderFlushFailureReturnsMinusOne)
         const Mark m = mark(cap);
         EXPECT_EQ(TIFFWriteScanline(tif.get(), buf.data(), row, 0), -1)
             << "row " << row;
-        EXPECT_TRUE(anyContains(errorsSince(cap, m), "Write error"))
+        EXPECT_TRUE(anyContains(errorsSince(cap, m),
+                                row == 1 ? "Write error" : "Cannot write row"))
             << "row " << row;
     }
     mt.resetFaults();
+    for (uint32_t row = 0; row < c.length; row++)
+    {
+        auto buf = expectedRow(c, row, 0);
+        EXPECT_EQ(TIFFWriteScanline(tif.get(), buf.data(), row, 0), 1)
+            << "row " << row;
+    }
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 0), 1);
+    for (uint32_t row = 0; row < c.length; row++)
+    {
+        std::vector<uint8_t> buf(scanlineBytes(c));
+        ASSERT_EQ(TIFFReadScanline(tif.get(), buf.data(), row, 0), 1);
+        EXPECT_EQ(buf, expectedRow(c, row, 0)) << "row " << row;
+    }
 }
 
 /* ===================================================================

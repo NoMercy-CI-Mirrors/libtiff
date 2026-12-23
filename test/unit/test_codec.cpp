@@ -1698,7 +1698,8 @@ TEST(CodecInitFailure, PartialBuiltinInitIsReleased)
     const uint64_t lzwRatio = ratioOf(COMPRESSION_LZW);
     MemoryTiff mem;
     ErrorCapture cap;
-    TIFFOpenOptionsSetMaxSingleMemAlloc(cap.options(), 1600);
+    /* More than the TIFF handle, less than the 2000-byte placeholder. */
+    TIFFOpenOptionsSetMaxSingleMemAlloc(cap.options(), 1900);
     TiffPtr tif = adopt(mem.open("w", cap.options()));
     ASSERT_NE(tif, nullptr);
     TIFF *t = tif.get();

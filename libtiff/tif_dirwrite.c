@@ -428,6 +428,12 @@ static int TIFFRewriteDirectorySec(TIFF *tif, int isimage, int imagedone,
 {
     static const char module[] = "TIFFRewriteDirectory";
 
+    /* Refuse before the directory in the file is unlinked below. */
+    if (isimage && !_TIFFCheckDirectoryRetry(tif, module))
+    {
+        return (0);
+    }
+
     /* We don't need to do anything special if it hasn't been written. */
     if (tif->tif_diroff == 0)
     {
@@ -641,7 +647,9 @@ int TIFFRewriteDirectory(TIFF *tif)
  * retaining mode keeps values and records written size. Any failure can
  * leave partial bytes, links, state, or mutated arrays; temporary
  * entry/serialisation buffers are freed on the ordinary bad path, without
- * rollback.
+ * rollback. Only BitsPerSample, SampleFormat and SamplesPerPixel are restored,
+ * because tif_close can replace them with values that describe the stored data
+ * instead of the application's samples (PixarLog, SGILog).
  *
  * @param[in,out] tif Non-NULL live handle with matching schema/state;
  * serialise access externally.
@@ -664,16 +672,25 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
 {
     static const char module[] = "TIFFWriteDirectorySec";
     uint32_t ndir;
-    TIFFDirEntry *dir;
+    TIFFDirEntry *dir = NULL;
     uint32_t dirsize;
-    void *dirmem;
+    void *dirmem = NULL;
     uint32_t m;
+    /* The application's values of the tags that tif_close() can change. */
+    const uint16_t bitspersample = tif->tif_dir.td_bitspersample;
+    const uint16_t sampleformat = tif->tif_dir.td_sampleformat;
+    const uint16_t samplesperpixel = tif->tif_dir.td_samplesperpixel;
     if (tif->tif_mode == O_RDONLY)
     {
         return (1);
     }
 
     _TIFFFillStriles(tif);
+
+    if (isimage && !_TIFFCheckDirectoryRetry(tif, module))
+    {
+        return (0);
+    }
 
     /*
      * Clear write state so that subsequent images with
@@ -685,6 +702,12 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
         if (tif->tif_flags & TIFF_POSTENCODE)
         {
             tif->tif_flags &= ~TIFF_POSTENCODE;
+            /* As in TIFFFlushData(): the strip cannot take more rows, even
+             * if the step fails. */
+            if ((tif->tif_flags & TIFF_RESUMABLEENCODE) == 0)
+            {
+                tif->tif_flags &= ~TIFF_SCANLINESTRIP;
+            }
             if (!(*tif->tif_postencode)(tif))
             {
                 TIFFErrorExtR(tif, module,
@@ -705,7 +728,7 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
         {
             TIFFErrorExtR(tif, module,
                           "Error flushing data before directory write");
-            return (0);
+            goto bad;
         }
         if ((tif->tif_flags & TIFF_MYBUFFER) && tif->tif_rawdata)
         {
@@ -717,7 +740,15 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
             tif->tif_rawdataoff = 0;
             tif->tif_rawdataloaded = 0;
         }
-        tif->tif_flags &= ~(TIFF_BEENWRITING | TIFF_BUFFERSETUP);
+        /* The encoder was shut down above: if this write fails and the
+         * application goes on writing on the handle, the next strip or tile
+         * must set it up again, for the directory as it is then (#1227). */
+        if (tif->tif_flags & TIFF_BEENWRITING)
+        {
+            _TIFFRecordStrileLayout(tif);
+        }
+        tif->tif_flags &=
+            ~(TIFF_BEENWRITING | TIFF_BUFFERSETUP | TIFF_CODERSETUP);
     }
 
     if (TIFFFieldSet(tif, FIELD_COMPRESSION) &&
@@ -727,8 +758,6 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
                         "Creating TIFF with legacy Deflate codec identifier, "
                         "COMPRESSION_ADOBE_DEFLATE is more widely supported");
     }
-    dir = NULL;
-    dirmem = NULL;
     dirsize = 0;
     while (1)
     {
@@ -1849,6 +1878,12 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
     _TIFFfreeExt(tif, dirmem);
     dirmem = NULL;
 
+    if (isimage)
+    {
+        /* The tags in the file now describe the strips or tiles. */
+        tif->tif_dir.td_dirwritefailed = 0;
+    }
+
     /* Increment tif_curdir if IFD wasn't already written to file and no error
      * occurred during IFD writing above. */
     if (isimage && !tif->tif_dir.td_iswrittentofile)
@@ -1937,6 +1972,20 @@ bad:
     if (dirmem != NULL)
     {
         _TIFFfreeExt(tif, dirmem);
+    }
+    /* The PixarLog and SGILog codecs changed these to describe the data in the
+     * file.  The application still passes samples of its own type if it goes
+     * on writing, and the sizes of rows, strips and tiles depend on them.  A
+     * repeated call closes the encoder, and so changes them, again. */
+    tif->tif_dir.td_bitspersample = bitspersample;
+    tif->tif_dir.td_sampleformat = sampleformat;
+    tif->tif_dir.td_samplesperpixel = samplesperpixel;
+    /* The file position is no longer at the end of a strip or tile that was
+     * being written.  If the application goes on with it, move it to the end
+     * of the file first, as after TIFFCheckpointDirectory(). */
+    if (tif->tif_curoff != 0)
+    {
+        TIFFSetWriteOffset(tif, TIFFSeekFile(tif, 0, SEEK_END));
     }
     return (0);
 }

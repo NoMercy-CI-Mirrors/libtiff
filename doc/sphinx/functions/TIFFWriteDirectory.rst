@@ -78,6 +78,58 @@ Return values
 Otherwise, 0 is returned if an error was encountered when writing
 the directory contents.
 
+If :c:func:`TIFFWriteDirectory` fails, the directory and the strips or tiles
+that have reached the file are kept. If only writing the directory failed, the
+call can be repeated.
+
+If writing the pending image data failed (the first two messages below), the
+rows that were buffered are lost. Repeating the call can then succeed, but
+leaves that strip or tile empty or incomplete. Write the whole strip or tile
+again first, with :c:func:`TIFFWriteEncodedStrip` or
+:c:func:`TIFFWriteEncodedTile`, or with :c:func:`TIFFWriteScanline` from the
+first row of the strip. :c:func:`TIFFWriteScanline` refuses its later rows until
+then.
+
+After writing the directory has failed, the tags can also be changed again, to
+write another image instead. This applies to the tags that decide how the image
+data is stored, such as ``BitsPerSample``, ``Compression``,
+``PhotometricInterpretation`` or ``RowsPerStrip``, and to the codec settings
+that are needed to decode it, such as ``Predictor``, ``Group3Options`` or
+``JPEGTablesMode``. If any of them has changed when the next strip, tile or
+scanline is written, all the earlier strips or tiles are dropped from the
+directory. In a file opened for update, this includes those that were in the
+file already. They are dropped only if the write succeeds. If it fails, for
+example because the strip number is out of range, they are kept, and the tags
+can be changed again.
+
+In the file, the PixarLog and SGILog codecs set ``BitsPerSample``,
+``SampleFormat`` and, for SGILog, ``SamplesPerPixel`` to describe the stored
+data. If the call fails, these tags still have the values that describe the
+samples passed by the application, so more image data of the same type can be
+written without setting them again. ``ColorMap``, ``TransferFunction``,
+``SMinSampleValue`` and ``SMaxSampleValue``, which these codecs remove when they
+change ``BitsPerSample`` or ``SamplesPerPixel``, are not restored. To write
+samples of another type, set ``BitsPerSample`` and ``SampleFormat``, or set
+``PixarLogDataFmt`` or ``SGILogDataFmt``.
+
+If image data is not written again, the earlier strips or tiles are kept, and
+the tags must still describe them. A change that does not affect how they are
+decoded, such as correcting ``PhotometricInterpretation`` for uncompressed
+data, can be made before the call is repeated. After any other change the call
+fails, and the directory is not written, until the tags are restored or image
+data is written. This also applies to :c:func:`TIFFCheckpointDirectory`,
+:c:func:`TIFFRewriteDirectory` and :c:func:`TIFFFlush`, and to
+:c:func:`TIFFClose`, which reports the error but cannot return it.
+
+``ImageLength`` can be changed before the call is repeated only if the strips
+already written still have the right number of rows. If the last strip was
+shorter than ``RowsPerStrip``, it does not grow with the image: write it again,
+whole, after increasing ``ImageLength``. This is checked only when the
+directory write is repeated without writing image data first. If the image is
+made shorter, this matters only for compression schemes whose strips record
+their height, such as LERC, WebP and JPEG 2000, and for JPEG if
+``RowsPerStrip`` is not set or if separate planes are subsampled vertically.
+
 Diagnostics
 -----------
 
@@ -92,6 +144,18 @@ All error messages are directed to the :c:func:`TIFFErrorExtR` routine.
 
   Before writing the contents of the current directory, any pending data are
   flushed. This message indicates that an error occurred while doing this.
+
+``%s: Cannot write the directory: tags changed since the last attempt failed no longer match the strips or tiles``:
+
+  An earlier attempt to write the directory failed, and tags changed since
+  then would make the strips or tiles already written decode differently.
+  Nothing is written. Restore the tags, or write the image data again.
+
+``%s: Cannot write the directory: ImageLength changed from %u to %u since the last attempt failed, but strip %u was written with %u rows, not %u``:
+
+  An earlier attempt to write the directory failed, and the strip cannot be
+  decoded with the new ``ImageLength``. Nothing is written. Restore
+  ``ImageLength``, or write the strip again.
 
 ``"Cannot write directory, out of space"``:
 
