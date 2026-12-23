@@ -227,6 +227,7 @@ linux-fuzzers:
     # build.sh's link line does not list them, so remove them to build the
     # same libtiff configuration that OSS-Fuzz builds.
     - apt-get remove -y libzstd-dev libwebp-dev liblerc-dev libdeflate-dev libopenjp2-7-dev
+      libjxl-dev
       || true
     # Nor does it have GoogleTest.  build.sh runs a plain "make", which
     # would otherwise build (but not run) every unit test program with the
