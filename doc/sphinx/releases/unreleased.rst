@@ -359,6 +359,10 @@ Bug fixes:
 
 * PackBits: refuse encoding into a raw data buffer that is too small
 
+* PackBits: do not leak the encoder's state when a scanline cannot be written
+  after a failed directory write, or when an image is abandoned while a strip
+  is being written (:issue:`1258`)
+
 * SGILog/LogLuv encoders: encode NaN float input as zero luminance or neutral
   chroma, as for zero or negative values, instead of converting NaN to an
   integer.  Likewise, the huge chroma that a tiny positive X + 15Y + 3Z gives

@@ -620,6 +620,51 @@ TEST_F(PackBits, WriteFaultFailsEncodedStrip)
     TIFFClose(r);
 }
 
+// Failing to write a row does not run the codec's post-encode step.  After a
+// failed directory write the first row can be written again with other tags,
+// which sets the encoder up anew each time: it must not lose the state of the
+// attempt before.  The leak is reported by LeakSanitizer, or by leaks(1) on
+// macOS.
+TEST_F(PackBits, RowRetriedAfterAFailedDirectoryWriteDoesNotLeak)
+{
+    constexpr uint32_t kSmallWidth = 16;
+    constexpr uint32_t kWidth = 20000;
+    std::vector<uint8_t> row(kWidth);
+    for (size_t i = 0; i < row.size(); i++)
+    {
+        row[i] = static_cast<uint8_t>(i * 7U); /* incompressible */
+    }
+    /* Smaller than an encoded row, so that the encoder writes the buffer
+     * itself. */
+    std::vector<uint8_t> raw(8192);
+    MemoryTiff mem;
+    ErrorCapture cap;
+    TIFF *tif = mem.open("w", cap.options());
+    ASSERT_NO_FATAL_FAILURE(setFields(tif, kSmallWidth, 1, 1));
+    ASSERT_EQ(TIFFWriteScanline(tif, row.data(), 0, 0), 1);
+    mem.failWritesAfter(1); /* the strip is written, the directory is not */
+    ASSERT_EQ(TIFFWriteDirectory(tif), 0);
+
+    ASSERT_NO_FATAL_FAILURE(setFields(tif, kWidth, 1, 1));
+    ASSERT_EQ(TIFFWriteBufferSetup(tif, raw.data(),
+                                   static_cast<tmsize_t>(raw.size())),
+              1);
+    for (int attempt = 0; attempt < 3; attempt++)
+    {
+        EXPECT_EQ(TIFFWriteScanline(tif, row.data(), 0, 0), -1);
+    }
+    mem.resetFaults();
+    ASSERT_EQ(TIFFWriteScanline(tif, row.data(), 0, 0), 1);
+    TIFFClose(tif);
+
+    tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(kWidth);
+    EXPECT_EQ(TIFFReadScanline(tif, back.data(), 0, 0), 1);
+    EXPECT_EQ(back, row);
+    TIFFClose(tif);
+}
+
 TEST_F(PackBits, TinyUserRawBufferIsRejectedCleanly)
 {
     /* A caller-supplied 4-byte raw buffer cannot hold a carried
