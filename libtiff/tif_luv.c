@@ -2994,6 +2994,62 @@ notsupported:
 }
 
 /**
+ * @brief Refuse a strip or tile whose rows do not have the size that the data
+ * format needs.
+ * @ingroup libtiff_private_sgilog
+ *
+ * The row and strile sizes come from BitsPerSample and SamplesPerPixel, but
+ * the row callbacks convert pixels of pixel_size bytes. Setting SGILOGDATAFMT
+ * makes the two agree; tags changed afterwards, or a SamplesPerPixel in the
+ * file that does not suit the format, can make them differ. The image would
+ * then be stored or decoded wrongly, or read past the end of the caller's
+ * buffer. Tags of the same size, such as another SampleFormat, are accepted.
+ *
+ * Installed as both tif_preencode and tif_predecode, so it runs for every
+ * strip and tile rather than once in the setup: after a flush the tags can
+ * change while the encoder stays set up. On a mismatch it diagnoses and clears
+ * TIFF_CODERSETUP, so that the next read or write sets the codec up again. A
+ * read can then succeed once the tags are corrected. After a refused write
+ * they cannot be, because TIFF_BEENWRITING is already set. No allocation, I/O
+ * or ownership transfer.
+ *
+ * @param[in,out] tif Non-NULL live SGILog handle after a successful setup;
+ * serialise handle operations.
+ * @param[in] s Unused sample-plane argument.
+ * @return One if the rows have the size that the data format needs, zero if
+ * they do not or their size cannot be calculated.
+ */
+static int LogLuvPreCode(TIFF *tif, uint16_t s)
+{
+    static const char module[] = "LogLuvPreCode";
+    const LogLuvState *sp = DecoderState(tif);
+    const TIFFDirectory *td = &tif->tif_dir;
+    const tmsize_t rowlen =
+        isTiled(tif) ? TIFFTileRowSize(tif) : TIFFScanlineSize(tif);
+    const uint64_t needed =
+        (uint64_t)(isTiled(tif) ? td->td_tilewidth : td->td_imagewidth) *
+        (uint64_t)sp->pixel_size;
+
+    (void)s;
+    if (rowlen == 0)
+    {
+        return (0); /* already reported */
+    }
+    if ((uint64_t)rowlen != needed)
+    {
+        TIFFErrorExtR(tif, module,
+                      "BitsPerSample %" PRIu16 " and SamplesPerPixel %" PRIu16
+                      " do not match the SGILog data format: a row has "
+                      "%" TIFF_SSIZE_FORMAT " bytes instead of %" PRIu64,
+                      td->td_bitspersample, td->td_samplesperpixel, rowlen,
+                      needed);
+        tif->tif_flags &= ~TIFF_CODERSETUP;
+        return (0);
+    }
+    return (1);
+}
+
+/**
  * @brief Normalise encoded SGILog directory sample metadata before writing.
  * @ingroup libtiff_private_sgilog
  *
@@ -3353,9 +3409,11 @@ int TIFFInitSGILog(TIFF *tif, int scheme)
      */
     tif->tif_fixuptags = LogLuvFixupTags;
     tif->tif_setupdecode = LogLuvSetupDecode;
+    tif->tif_predecode = LogLuvPreCode;
     tif->tif_decodestrip = LogLuvDecodeStrip;
     tif->tif_decodetile = LogLuvDecodeTile;
     tif->tif_setupencode = LogLuvSetupEncode;
+    tif->tif_preencode = LogLuvPreCode;
     tif->tif_encodestrip = LogLuvEncodeStrip;
     tif->tif_encodetile = LogLuvEncodeTile;
     tif->tif_close = LogLuvClose;
