@@ -21,11 +21,18 @@ Format controls modify directory depth/sample format and, for raw words,
 sample count. A failed nested setter fails the format control. The row sizes
 come from those tags, but the callbacks convert pixels of the size of the data
 format, so tags changed later can disagree with it. Every strip and tile is
-checked before it is encoded or decoded, and refused if they do. Setup can
-allocate or replace translation state; repeated setup without release can leak
-old storage. Close normalises encoded directory metadata to signed sixteen-bit
-LogL or Luv triples; if that changes the sample count or depth, it first
-discards ColorMap, TransferFunction and SMin/SMaxSampleValue, whose sizes
+checked before it is encoded or decoded, and refused if they do.
+
+The encoder and the decoder share the conversion callback, so setting up one
+disables the row method of the other. Changing the format repeats a decoder
+setup at once. After TIFFFlush() or TIFFForceStrileArrayWriting() in update
+mode the codec can still be set up for encoding; that setup is dropped, and the
+next strip or tile sets the codec up for the new format.
+
+Setup can allocate or replace translation state; repeated setup without release
+can leak old storage. Close normalises encoded directory metadata to signed
+sixteen-bit LogL or Luv triples; if that changes the sample count or depth, it
+first discards ColorMap, TransferFunction and SMin/SMaxSampleValue, whose sizes
 depend on them. Cleanup restores methods and frees storage without
 normalising metadata or flushing pending payload.
 

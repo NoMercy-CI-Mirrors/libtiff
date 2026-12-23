@@ -181,6 +181,12 @@ struct logLuvState
      */
     int encoder_state;
     /**
+     * @brief Nonzero if the last setup was for encoding, so that tfunc converts
+     * from the application's format. Unlike encoder_state, a later decoder
+     * setup clears it.
+     */
+    int encoding;
+    /**
      * @brief Cached application format, initially UNKNOWN; rejected assignments
      * can remain cached.
      */
@@ -2802,10 +2808,11 @@ static int LogLuvFixupTags(TIFF *tif)
  * Disables ordinary postdecode swapping, validates LogL/LogLuv photometric
  * and allocates translation state through its initialiser. Selects 16-bit
  * luminance, 24-bit raw-packed or 32-bit byte-plane row decoding and the
- * appropriate conversion callback. Raw/encoded-luminance paths use explicit
- * copies; some converter slots remain no-op. Failure can retain allocations
- * and changed methods/postdecode for cleanup. No pixel I/O or caller
- * ownership transfer.
+ * appropriate conversion callback. Disables row encoding, which an earlier
+ * setup can have selected: it would call the conversion for decoding on the
+ * caller's input. Raw/encoded-luminance paths use explicit copies; some
+ * converter slots remain no-op. Failure can retain allocations and changed
+ * methods/postdecode for cleanup. No pixel I/O or caller ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -2819,6 +2826,9 @@ static int LogLuvSetupDecode(TIFF *tif)
     TIFFDirectory *td = &tif->tif_dir;
 
     tif->tif_postdecode = _TIFFNoPostDecode;
+    /* tfunc is shared with the encoder, which must not use the decoder's. */
+    sp->encoding = 0;
+    tif->tif_encoderow = _TIFFNoRowEncode;
     switch (td->td_photometric)
     {
         case PHOTOMETRIC_LOGLUV:
@@ -2897,12 +2907,13 @@ static int LogLuvSetupDecode(TIFF *tif)
  *
  * Initialises LogL/LogLuv translation storage, chooses 16/24/32-bit row
  * coding and supported float/encoded/raw input conversion, then marks
- * encoder_state. Byte display input is not encodable here. Disables the
- * pre-encode byte swab (the write path's tif_postdecode), because the
- * application's buffers are in native byte order and the SGILog codestream
- * is byte-order independent; this also leaves the caller's buffer
- * unmodified. Failure can retain allocation/method changes; diagnoses
- * unsupported format/photometric. No pixel I/O or caller ownership
+ * encoder_state. Disables row decoding, which an earlier setup can have
+ * selected and which needs the other conversion. Byte display input is not
+ * encodable here. Disables the pre-encode byte swab (the write path's
+ * tif_postdecode), because the application's buffers are in native byte order
+ * and the SGILog codestream is byte-order independent; this also leaves the
+ * caller's buffer unmodified. Failure can retain allocation/method changes;
+ * diagnoses unsupported format/photometric. No pixel I/O or caller ownership
  * transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
@@ -2918,6 +2929,9 @@ static int LogLuvSetupEncode(TIFF *tif)
 
     /* User data is native-endian: override the pre-encode byte swabbing. */
     tif->tif_postdecode = _TIFFNoPostDecode;
+    /* tfunc is shared with the decoder, which must not use the encoder's. */
+    sp->encoding = 1;
+    tif->tif_decoderow = _TIFFNoRowDecode;
     switch (td->td_photometric)
     {
         case PHOTOMETRIC_LOGLUV:
@@ -3197,10 +3211,12 @@ static void LogLuvForgetGuess(TIFF *tif, uint32_t tag)
  * additionally setting SamplesPerPixel one. The format is stored only after
  * every nested call succeeds, so the first nested failure returns zero with
  * the previous format still stored, although earlier nested metadata changes
- * remain. Recalculates tile/scanline caches. SGILOGENCODE consumes int and
- * stores it only if it is NODITHER or RANDITHER. Setting BitsPerSample or
- * SampleFormat can also drop a guessed data format, see LogLuvForgetGuess().
- * Other tags delegate. No ownership transfer.
+ * remain. Recalculates tile/scanline caches. If the format changes while the
+ * codec is set up, redoes a decoder setup, or drops an encoder setup for the
+ * next strip or tile to redo. SGILOGENCODE consumes int and stores it only if
+ * it is NODITHER or RANDITHER. Setting BitsPerSample or SampleFormat can also
+ * drop a guessed data format, see LogLuvForgetGuess(). Other tags delegate. No
+ * ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -3289,18 +3305,29 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
             tif->tif_dir.td_scanlinesize = TIFFScanlineSize(tif);
             /*
              * pixel_size, tfunc and tbuf belong to the old data format.
-             * Redo the decoder setup before the next row is decoded.
+             * After a flush in update mode, the codec can still be set up
+             * for encoding.  Drop that setup: the next strip or tile sets
+             * the codec up again, to write or to read.
+             * Redo a decoder setup now, as the next row can be decoded
+             * without starting the strip again.
              * If that fails, drop the setup and invalidate the current
              * strip and tile so the next read retries setup instead of
              * using the half-updated state.
              */
             if (sp->user_datafmt != old_datafmt &&
-                (tif->tif_flags & TIFF_CODERSETUP) && !LogLuvSetupDecode(tif))
+                (tif->tif_flags & TIFF_CODERSETUP))
             {
-                tif->tif_flags &= ~TIFF_CODERSETUP;
-                tif->tif_dir.td_curstrip = NOSTRIP;
-                tif->tif_dir.td_curtile = NOTILE;
-                return (0);
+                if (sp->encoding)
+                {
+                    tif->tif_flags &= ~TIFF_CODERSETUP;
+                }
+                else if (!LogLuvSetupDecode(tif))
+                {
+                    tif->tif_flags &= ~TIFF_CODERSETUP;
+                    tif->tif_dir.td_curstrip = NOSTRIP;
+                    tif->tif_dir.td_curtile = NOTILE;
+                    return (0);
+                }
             }
             return (1);
         case TIFFTAG_SGILOGENCODE:
