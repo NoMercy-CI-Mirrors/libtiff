@@ -486,6 +486,11 @@ Bug fixes:
   also refuses SGILog24 strips written with an explicit size, which were
   stored correctly (:issue:`1270`)
 
+* SGILog: use a TIFFTAG_SGILOGDATAFMT that is changed after TIFFFlush() or
+  TIFFForceStrileArrayWriting() in update mode for the image data written next.
+  That data was stored wrongly without an error, and the caller's buffer was
+  overwritten (:issue:`1272`)
+
 * SGILog: **this changes the data written in two cases.** SGILog24 encoding
   of SGILOGDATAFMT_16BIT data now uses the documented luminance offset 13314
   instead of 3314, and clamps low values instead of wrapping them; files
