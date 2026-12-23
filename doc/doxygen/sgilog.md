@@ -18,9 +18,12 @@ too small is rejected with a diagnostic rather than overrun. Encoding flushes
 can leave partial file data.
 
 Format controls modify directory depth/sample format and, for raw words,
-sample count. A failed nested setter fails the format control. Setup can allocate or
-replace translation state; repeated setup without release can leak old
-storage. Close normalises encoded directory metadata to signed sixteen-bit
+sample count. A failed nested setter fails the format control. The row sizes
+come from those tags, but the callbacks convert pixels of the size of the data
+format, so tags changed later can disagree with it. Every strip and tile is
+checked before it is encoded or decoded, and refused if they do. Setup can
+allocate or replace translation state; repeated setup without release can leak
+old storage. Close normalises encoded directory metadata to signed sixteen-bit
 LogL or Luv triples; if that changes the sample count or depth, it first
 discards ColorMap, TransferFunction and SMin/SMaxSampleValue, whose sizes
 depend on them. Cleanup restores methods and frees storage without

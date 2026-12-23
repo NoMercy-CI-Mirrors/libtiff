@@ -479,6 +479,13 @@ Bug fixes:
 * SGILog: check the result of the tag changes made when setting
   TIFFTAG_SGILOGDATAFMT
 
+* SGILog: refuse to read or write a strip or tile if BitsPerSample and
+  SamplesPerPixel do not give pixels of the size that TIFFTAG_SGILOGDATAFMT
+  needs, as when they are changed after it. The image was stored or decoded
+  wrongly without an error, or read past the end of the caller's buffer. This
+  also refuses SGILog24 strips written with an explicit size, which were
+  stored correctly (:issue:`1270`)
+
 * SGILog: **this changes the data written in two cases.** SGILog24 encoding
   of SGILOGDATAFMT_16BIT data now uses the documented luminance offset 13314
   instead of 3314, and clamps low values instead of wrapping them; files

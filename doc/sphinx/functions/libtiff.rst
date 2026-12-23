@@ -839,6 +839,15 @@ written, and YCbCr images must not be subsampled or use
     for returning 8-bit greyscale data
     (valid only when decoding LogL-encoded data).
 
+  Setting this tag also sets ``BitsPerSample`` and ``SampleFormat``, and for
+  raw data ``SamplesPerPixel``, to describe the client data. If these are
+  changed afterwards so that a pixel has a different size from the one the
+  data format needs, reading and writing strips, tiles and scanlines fail.
+  The tags cannot be corrected once a write has failed in this way, because
+  the image is then being written. To choose a different format, set this tag
+  again before the first write. LogLuv images need ``SamplesPerPixel`` 3,
+  except for raw data, for which this tag sets it to 1.
+
 :c:macro:`TIFFTAG_JPEG2000_PSNR`:
 
   Target peak signal-to-noise ratio, in dB, for lossy JPEG 2000 encoding,

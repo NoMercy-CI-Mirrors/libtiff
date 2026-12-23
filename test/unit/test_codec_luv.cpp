@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -2083,4 +2084,509 @@ TEST_F(Luv, DitheredChromaJustPastTheTableSelectsTheLastBin)
     EXPECT_LT(lastBin, (std::ptrdiff_t)kWidth);
     EXPECT_TRUE(capture.errors().empty())
         << ::testing::PrintToString(capture.errors());
+}
+
+/* ===================================================================== */
+/* The data format decides how many bytes the codec takes for a pixel,   */
+/* while BitsPerSample and SamplesPerPixel decide how long libtiff takes */
+/* a row to be.  Tags changed after TIFFTAG_SGILOGDATAFMT can disagree   */
+/* with it: such images used to be stored or decoded wrongly without an  */
+/* error, or read past the end of the caller's buffer.                   */
+/* ===================================================================== */
+
+namespace
+{
+
+constexpr uint32_t kMixDim = 16;
+constexpr size_t kMixPixels = static_cast<size_t>(kMixDim) * kMixDim;
+constexpr const char *kMixMessage = "do not match the SGILog data format";
+
+struct MixFormat
+{
+    const char *name;
+    uint16_t compression;
+    uint16_t photometric;
+    int datafmt;
+    uint16_t bitsPerSample;   // set by TIFFTAG_SGILOGDATAFMT
+    uint16_t samplesPerPixel; // set by TIFFTAG_SGILOGDATAFMT or the test
+    size_t pixelSize;
+};
+
+const MixFormat kMixFormats[] = {
+    {"LogL float", COMPRESSION_SGILOG, PHOTOMETRIC_LOGL, SGILOGDATAFMT_FLOAT,
+     32, 1, 4},
+    {"LogL 16-bit", COMPRESSION_SGILOG, PHOTOMETRIC_LOGL, SGILOGDATAFMT_16BIT,
+     16, 1, 2},
+    {"LogLuv32 float", COMPRESSION_SGILOG, PHOTOMETRIC_LOGLUV,
+     SGILOGDATAFMT_FLOAT, 32, 3, 12},
+    {"LogLuv32 16-bit", COMPRESSION_SGILOG, PHOTOMETRIC_LOGLUV,
+     SGILOGDATAFMT_16BIT, 16, 3, 6},
+    {"LogLuv32 raw", COMPRESSION_SGILOG, PHOTOMETRIC_LOGLUV, SGILOGDATAFMT_RAW,
+     32, 1, 4},
+    {"LogLuv24 float", COMPRESSION_SGILOG24, PHOTOMETRIC_LOGLUV,
+     SGILOGDATAFMT_FLOAT, 32, 3, 12},
+    {"LogLuv24 16-bit", COMPRESSION_SGILOG24, PHOTOMETRIC_LOGLUV,
+     SGILOGDATAFMT_16BIT, 16, 3, 6},
+    {"LogLuv24 raw", COMPRESSION_SGILOG24, PHOTOMETRIC_LOGLUV,
+     SGILOGDATAFMT_RAW, 32, 1, 4}};
+
+enum class MixAccess
+{
+    strip,
+    tile,
+    wholeTile, // a size of -1: the library takes it from the tags
+    scanline
+};
+constexpr MixAccess kMixAccesses[] = {MixAccess::strip, MixAccess::tile,
+                                      MixAccess::wholeTile,
+                                      MixAccess::scanline};
+
+bool mixTiled(MixAccess access)
+{
+    return access == MixAccess::tile || access == MixAccess::wholeTile;
+}
+
+// Sample tags set after the data format.
+struct MixTags
+{
+    uint16_t bitsPerSample;
+    uint16_t samplesPerPixel;
+    uint16_t sampleFormat;
+};
+
+std::string mixDescribe(const MixFormat &f, const MixTags &tags,
+                        MixAccess access)
+{
+    return std::string(f.name) + ", BitsPerSample " +
+           std::to_string(tags.bitsPerSample) + ", SamplesPerPixel " +
+           std::to_string(tags.samplesPerPixel) + ", SampleFormat " +
+           std::to_string(tags.sampleFormat) + ", access " +
+           std::to_string(static_cast<int>(access));
+}
+
+// Image data in the application's format, exactly as large as it needs, so
+// that AddressSanitizer sees a read past the end.
+std::vector<uint8_t> mixPixels(const MixFormat &f)
+{
+    std::vector<uint8_t> bytes(kMixPixels * f.pixelSize);
+    const auto store = [&bytes](size_t i, auto value)
+    { memcpy(&bytes[i * sizeof(value)], &value, sizeof(value)); };
+    for (size_t i = 0; i < bytes.size() / (f.bitsPerSample / 8U); i++)
+    {
+        if (f.datafmt == SGILOGDATAFMT_FLOAT)
+        {
+            store(i, 0.1F + static_cast<float>(i % 97) / 50.F);
+        }
+        else if (f.datafmt == SGILOGDATAFMT_RAW)
+        {
+            store(i, static_cast<uint32_t>((i * 9973U) & 0xffffffU));
+        }
+        else
+        {
+            store(i, static_cast<int16_t>(8000 + (i % 251) * 20));
+        }
+    }
+    return bytes;
+}
+
+void mixSetFields(TIFF *tif, const MixFormat &f, bool tiled)
+{
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kMixDim), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kMixDim), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL,
+                           f.photometric == PHOTOMETRIC_LOGL ? 1 : 3),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, f.compression), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, f.photometric), 1);
+    if (tiled)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILEWIDTH, kMixDim), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILELENGTH, kMixDim), 1);
+    }
+    else
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kMixDim), 1);
+    }
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, f.datafmt), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGENCODE, SGILOGENCODE_NODITHER),
+              1);
+}
+
+void mixSetTags(TIFF *tif, const MixTags &tags)
+{
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, tags.bitsPerSample), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, tags.samplesPerPixel),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, tags.sampleFormat), 1);
+}
+
+// Write the image; true if every call succeeded.
+bool mixWrite(TIFF *tif, MixAccess access, std::vector<uint8_t> &pixels)
+{
+    const tmsize_t size = static_cast<tmsize_t>(pixels.size());
+    switch (access)
+    {
+        case MixAccess::strip:
+            return TIFFWriteEncodedStrip(tif, 0, pixels.data(), size) == size;
+        case MixAccess::tile:
+            return TIFFWriteEncodedTile(tif, 0, pixels.data(), size) == size;
+        case MixAccess::wholeTile:
+            return TIFFWriteEncodedTile(tif, 0, pixels.data(), -1) == size;
+        case MixAccess::scanline:
+            break;
+    }
+    const std::ptrdiff_t rowSize =
+        static_cast<std::ptrdiff_t>(pixels.size() / kMixDim);
+    bool ok = true;
+    for (uint32_t y = 0; y < kMixDim; y++)
+    {
+        const auto begin = pixels.begin() + rowSize * y;
+        std::vector<uint8_t> row(begin, begin + rowSize);
+        ok = TIFFWriteScanline(tif, row.data(), y, 0) == 1 && ok;
+    }
+    return ok;
+}
+
+// Read into a buffer of the application's size; true if every call
+// succeeded.
+bool mixRead(TIFF *tif, MixAccess access, std::vector<uint8_t> &out)
+{
+    const tmsize_t size = static_cast<tmsize_t>(out.size());
+    switch (access)
+    {
+        case MixAccess::strip:
+            return TIFFReadEncodedStrip(tif, 0, out.data(), size) == size;
+        case MixAccess::tile:
+        case MixAccess::wholeTile:
+            return TIFFReadEncodedTile(tif, 0, out.data(), size) == size;
+        case MixAccess::scanline:
+            break;
+    }
+    // Rows go through a larger buffer: a wrong scanline size is allowed to
+    // fail, not to overflow this test's own buffer.
+    std::vector<uint8_t> row(static_cast<size_t>(kMixDim) * 64);
+    const size_t rowSize = out.size() / kMixDim;
+    bool ok = true;
+    for (uint32_t y = 0; y < kMixDim; y++)
+    {
+        ok = TIFFReadScanline(tif, row.data(), y, 0) == 1 && ok;
+        memcpy(&out[rowSize * y], row.data(), rowSize);
+    }
+    return ok;
+}
+
+// The compressed bytes of the only strip or tile; empty if none was stored.
+std::vector<uint8_t> mixStored(MemoryTiff &mem)
+{
+    std::vector<uint8_t> stored;
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    if (tif == nullptr)
+    {
+        return stored;
+    }
+    const uint64_t size = TIFFGetStrileByteCount(tif, 0);
+    stored.resize(static_cast<size_t>(size));
+    if (size != 0)
+    {
+        const tmsize_t want = static_cast<tmsize_t>(size);
+        const tmsize_t got =
+            TIFFIsTiled(tif) ? TIFFReadRawTile(tif, 0, stored.data(), want)
+                             : TIFFReadRawStrip(tif, 0, stored.data(), want);
+        EXPECT_EQ(got, want);
+    }
+    TIFFClose(tif);
+    return stored;
+}
+
+// Write a file with tags that match the data format.
+void mixWriteReference(MemoryTiff &mem, const MixFormat &f, MixAccess access)
+{
+    ErrorCapture capture;
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NO_FATAL_FAILURE(mixSetFields(tif, f, mixTiled(access)));
+    std::vector<uint8_t> pixels = mixPixels(f);
+    EXPECT_TRUE(mixWrite(tif, access, pixels));
+    TIFFClose(tif);
+    EXPECT_TRUE(capture.errors().empty())
+        << ::testing::PrintToString(capture.errors());
+}
+
+// Every tag combination of interest whose rows are not those of the format.
+std::vector<MixTags> mixMismatches(const MixFormat &f)
+{
+    std::vector<MixTags> result;
+    for (const uint16_t bits : {8, 16, 32})
+    {
+        for (const uint16_t samples : {1, 3})
+        {
+            // LogL accepts only one sample, whatever the size.
+            if (static_cast<size_t>(bits) / 8 * samples != f.pixelSize &&
+                (samples == 1 || f.photometric == PHOTOMETRIC_LOGLUV))
+            {
+                result.push_back({bits, samples, SAMPLEFORMAT_INT});
+            }
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+TEST_F(Luv, WriteRefusesTagsThatDoNotMatchTheDataFormat)
+{
+    for (const MixFormat &f : kMixFormats)
+    {
+        for (const MixTags &tags : mixMismatches(f))
+        {
+            for (const MixAccess access : kMixAccesses)
+            {
+                SCOPED_TRACE(mixDescribe(f, tags, access));
+                MemoryTiff mem;
+                ErrorCapture capture;
+                TIFF *tif = mem.open("w", capture.options());
+                ASSERT_NO_FATAL_FAILURE(mixSetFields(tif, f, mixTiled(access)));
+                ASSERT_NO_FATAL_FAILURE(mixSetTags(tif, tags));
+                std::vector<uint8_t> pixels = mixPixels(f);
+                const std::vector<uint8_t> before = pixels;
+                EXPECT_FALSE(mixWrite(tif, access, pixels));
+                EXPECT_TRUE(capture.errorsContain(kMixMessage))
+                    << ::testing::PrintToString(capture.errors());
+                EXPECT_EQ(pixels, before);
+                TIFFClose(tif);
+                EXPECT_TRUE(mixStored(mem).empty());
+            }
+        }
+    }
+}
+
+TEST_F(Luv, WriteRefusalNamesBothRowSizes)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NO_FATAL_FAILURE(mixSetFields(tif, kMixFormats[0], false));
+    ASSERT_NO_FATAL_FAILURE(mixSetTags(tif, {16, 1, SAMPLEFORMAT_INT}));
+    std::vector<uint8_t> pixels = mixPixels(kMixFormats[0]);
+    EXPECT_FALSE(mixWrite(tif, MixAccess::strip, pixels));
+    ASSERT_EQ(capture.errors().size(), 1U);
+    EXPECT_TRUE(capture.errorsContain(
+        "BitsPerSample 16 and SamplesPerPixel 1 do not match the SGILog data "
+        "format: a row has 32 bytes instead of 64"))
+        << capture.errors()[0];
+    TIFFClose(tif);
+}
+
+/* Tags that describe pixels of the same size as the data format's are only
+ * a different name for them, and must keep working. */
+TEST_F(Luv, TagsOfTheSamePixelSizeAreAccepted)
+{
+    for (const MixFormat &f : kMixFormats)
+    {
+        std::vector<MixTags> same;
+        for (const uint16_t format : {SAMPLEFORMAT_UINT, SAMPLEFORMAT_INT,
+                                      SAMPLEFORMAT_IEEEFP, SAMPLEFORMAT_VOID})
+        {
+            same.push_back({f.bitsPerSample, f.samplesPerPixel, format});
+        }
+        if (f.datafmt == SGILOGDATAFMT_RAW)
+        {
+            same.push_back({8, 4, SAMPLEFORMAT_UINT});
+            same.push_back({16, 2, SAMPLEFORMAT_UINT});
+        }
+        for (const MixAccess access : kMixAccesses)
+        {
+            MemoryTiff reference;
+            ASSERT_NO_FATAL_FAILURE(mixWriteReference(reference, f, access));
+            const std::vector<uint8_t> stored = mixStored(reference);
+            ASSERT_FALSE(stored.empty());
+            for (const MixTags &tags : same)
+            {
+                SCOPED_TRACE(mixDescribe(f, tags, access));
+                MemoryTiff mem;
+                ErrorCapture capture;
+                TIFF *tif = mem.open("w", capture.options());
+                ASSERT_NO_FATAL_FAILURE(mixSetFields(tif, f, mixTiled(access)));
+                ASSERT_NO_FATAL_FAILURE(mixSetTags(tif, tags));
+                std::vector<uint8_t> pixels = mixPixels(f);
+                EXPECT_TRUE(mixWrite(tif, access, pixels));
+                TIFFClose(tif);
+                EXPECT_TRUE(capture.errors().empty())
+                    << ::testing::PrintToString(capture.errors());
+                EXPECT_EQ(mixStored(mem), stored);
+            }
+        }
+    }
+}
+
+TEST_F(Luv, ReadRefusesTagsThatDoNotMatchTheDataFormat)
+{
+    for (const MixFormat &f : kMixFormats)
+    {
+        for (const MixAccess access : kMixAccesses)
+        {
+            MemoryTiff mem;
+            ASSERT_NO_FATAL_FAILURE(mixWriteReference(mem, f, access));
+
+            std::vector<uint8_t> want(kMixPixels * f.pixelSize);
+            {
+                TIFF *tif = mem.open("r");
+                ASSERT_NE(tif, nullptr);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, f.datafmt),
+                          1);
+                ASSERT_TRUE(mixRead(tif, access, want));
+                TIFFClose(tif);
+            }
+
+            for (const MixTags &tags : mixMismatches(f))
+            {
+                SCOPED_TRACE(mixDescribe(f, tags, access));
+                ErrorCapture capture;
+                TIFF *tif = mem.open("r", capture.options());
+                ASSERT_NE(tif, nullptr);
+                ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, f.datafmt),
+                          1);
+                ASSERT_NO_FATAL_FAILURE(mixSetTags(tif, tags));
+                std::vector<uint8_t> out(want.size(), 0xCD);
+                EXPECT_FALSE(mixRead(tif, access, out));
+                EXPECT_TRUE(capture.errorsContain(kMixMessage))
+                    << ::testing::PrintToString(capture.errors());
+
+                /* Correcting the tags is enough to read the image. */
+                ASSERT_NO_FATAL_FAILURE(
+                    mixSetTags(tif, {f.bitsPerSample, f.samplesPerPixel,
+                                     SAMPLEFORMAT_UINT}));
+                EXPECT_TRUE(mixRead(tif, access, out));
+                EXPECT_EQ(out, want);
+                TIFFClose(tif);
+            }
+        }
+    }
+}
+
+/* A malformed file has the same effect as a tag set by the application:
+ * LogLuv data with one sample per pixel is not what SGILOGDATAFMT_FLOAT
+ * expects.  Reading used to succeed and leave part of the buffer as it was. */
+TEST_F(Luv, ReadRefusesAFileWithTooFewSamplesForTheDataFormat)
+{
+    for (const uint16_t compression :
+         {COMPRESSION_SGILOG, COMPRESSION_SGILOG24})
+    {
+        SCOPED_TRACE(compression);
+        RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+        const std::vector<uint8_t> strip(4096, 0x04);
+        const uint64_t data = raw.addData(strip.data(), strip.size());
+        raw.addIfd({
+            raw.entryLong(TIFFTAG_IMAGEWIDTH, {kMixDim}),
+            raw.entryLong(TIFFTAG_IMAGELENGTH, {kMixDim}),
+            raw.entryShort(TIFFTAG_BITSPERSAMPLE, {16}),
+            raw.entryShort(TIFFTAG_COMPRESSION, {compression}),
+            raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_LOGLUV}),
+            raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+            raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+            raw.entryLong(TIFFTAG_ROWSPERSTRIP, {kMixDim}),
+            raw.entryLong(TIFFTAG_STRIPBYTECOUNTS,
+                          {static_cast<uint32_t>(strip.size())}),
+            raw.entryShort(TIFFTAG_SAMPLEFORMAT, {SAMPLEFORMAT_INT}),
+        });
+        MemoryTiff mem;
+        mem.data() = raw.bytes();
+
+        ErrorCapture capture;
+        TIFF *tif = mem.open("r", capture.options());
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_FLOAT),
+                  1);
+        std::vector<uint8_t> out(static_cast<size_t>(TIFFStripSize(tif)), 0xCD);
+        EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(),
+                                       static_cast<tmsize_t>(out.size())),
+                  static_cast<tmsize_t>(-1));
+        EXPECT_TRUE(capture.errorsContain(kMixMessage))
+            << ::testing::PrintToString(capture.errors());
+        EXPECT_EQ(out, std::vector<uint8_t>(out.size(), 0));
+
+        /* The packed codes need only one sample. */
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_RAW),
+                  1);
+        std::vector<uint32_t> codes(kMixPixels);
+        const tmsize_t size = static_cast<tmsize_t>(kMixPixels) * 4;
+        EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, codes.data(), size), size);
+        TIFFClose(tif);
+    }
+}
+
+/* Without TIFFTAG_SGILOGDATAFMT the format is guessed from the tags at the
+ * first write, so tags changed before that always match it. */
+TEST_F(Luv, GuessedDataFormatFollowsTheTags)
+{
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kMixDim), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kMixDim), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kMixDim), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_SGILOG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_LOGL), 1);
+    ASSERT_NO_FATAL_FAILURE(mixSetTags(tif, {16, 1, SAMPLEFORMAT_INT}));
+    ASSERT_NO_FATAL_FAILURE(mixSetTags(tif, {32, 1, SAMPLEFORMAT_IEEEFP}));
+    std::vector<uint8_t> pixels = mixPixels(kMixFormats[0]);
+    EXPECT_TRUE(mixWrite(tif, MixAccess::strip, pixels));
+    TIFFClose(tif);
+    EXPECT_TRUE(capture.errors().empty())
+        << ::testing::PrintToString(capture.errors());
+
+    MemoryTiff reference;
+    ASSERT_NO_FATAL_FAILURE(
+        mixWriteReference(reference, kMixFormats[0], MixAccess::strip));
+    EXPECT_EQ(mixStored(mem), mixStored(reference));
+}
+
+/* TIFFFlush() in update mode lets the tags be changed again, but leaves the
+ * encoder set up for the old ones. */
+TEST_F(Luv, WriteRefusesTagsChangedAfterAFlush)
+{
+    constexpr uint32_t kStrips = 2;
+    constexpr tmsize_t kStripSize = static_cast<tmsize_t>(kMixPixels) * 2;
+    MemoryTiff mem;
+    std::vector<int16_t> flat(kMixPixels, 9000);
+    {
+        TIFF *tif = mem.open("w");
+        ASSERT_NO_FATAL_FAILURE(mixSetFields(tif, kMixFormats[1], false));
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kMixDim * kStrips), 1);
+        for (uint32_t s = 0; s < kStrips; s++)
+        {
+            ASSERT_EQ(TIFFWriteEncodedStrip(tif, s, flat.data(), kStripSize),
+                      kStripSize);
+        }
+        TIFFClose(tif);
+    }
+
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r+", capture.options());
+    ASSERT_NE(tif, nullptr);
+    /* A strip that compresses worse moves, so that the flush writes the
+     * strip arrays. */
+    std::vector<uint8_t> busy = mixPixels(kMixFormats[1]);
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, busy.data(), kStripSize),
+              kStripSize);
+    ASSERT_EQ(TIFFFlush(tif), 1);
+    ASSERT_NO_FATAL_FAILURE(mixSetTags(tif, {32, 1, SAMPLEFORMAT_IEEEFP}));
+    std::vector<uint8_t> pixels = mixPixels(kMixFormats[0]);
+    EXPECT_EQ(TIFFWriteEncodedStrip(tif, 1, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_TRUE(capture.errorsContain(kMixMessage))
+        << ::testing::PrintToString(capture.errors());
+    TIFFClose(tif);
+
+    /* The strip is as it was. */
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    std::vector<int16_t> out(kMixPixels);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 1, out.data(), kStripSize), kStripSize);
+    EXPECT_EQ(out, flat);
+    TIFFClose(r);
 }
