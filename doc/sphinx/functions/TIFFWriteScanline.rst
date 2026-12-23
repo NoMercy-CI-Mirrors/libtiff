@@ -69,6 +69,13 @@ row can be written: the first row not yet written.  A compressed strip
 cannot go back to a row its encoder has already taken, its first row
 included, and such a write fails without changing the strip.
 
+If writing the buffered data to the file fails, in this function,
+:c:func:`TIFFFlushData` or :c:func:`TIFFWriteDirectory`, the rows that were
+buffered are lost.  Later rows of the strip are then refused, whatever the
+compression scheme, until the strip is written again from its first row.  If
+only writing the directory fails, an uncompressed strip can be continued with
+its next row, and a compressed one written again from its first row.
+
 It is not possible to write scanlines to a file that uses a tiled
 organization.  The routine :c:func:`TIFFIsTiled` can be used to
 determine if the file is organized as tiles or strips.

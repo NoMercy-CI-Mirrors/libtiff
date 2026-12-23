@@ -185,6 +185,12 @@ struct logLuvState
      * can remain cached.
      */
     int user_datafmt;
+    /** @brief Nonzero if user_datafmt was guessed from the tags. */
+    int datafmt_guessed;
+    /** @brief BitsPerSample that user_datafmt was guessed from. */
+    uint16_t guessed_bitspersample;
+    /** @brief SampleFormat that user_datafmt was guessed from. */
+    uint16_t guessed_sampleformat;
     /**
      * @brief Cached no-dither/random-dither mode; invalid attempts can remain
      * after rejection.
@@ -2558,6 +2564,9 @@ static int LogL16InitState(TIFF *tif)
     if (sp->user_datafmt == SGILOGDATAFMT_UNKNOWN)
     {
         sp->user_datafmt = LogL16GuessDataFmt(td);
+        sp->datafmt_guessed = 1;
+        sp->guessed_bitspersample = td->td_bitspersample;
+        sp->guessed_sampleformat = td->td_sampleformat;
     }
     switch (sp->user_datafmt)
     {
@@ -2713,6 +2722,9 @@ static int LogLuvInitState(TIFF *tif)
     if (sp->user_datafmt == SGILOGDATAFMT_UNKNOWN)
     {
         sp->user_datafmt = LogLuvGuessDataFmt(td);
+        sp->datafmt_guessed = 1;
+        sp->guessed_bitspersample = td->td_bitspersample;
+        sp->guessed_sampleformat = td->td_sampleformat;
     }
     switch (sp->user_datafmt)
     {
@@ -2993,8 +3005,10 @@ notsupported:
  * lengths), SMinSampleValue and SMaxSampleValue, whose sizes depend on those
  * values, so the directory writer cannot read past them. Direct assignment
  * bypasses the TIFFSetField() checks that would refuse these changes once
- * writing has begun. Does not free state, flush payload, close the handle or
- * return status; no ownership transfer.
+ * writing has begun. If the directory write then fails, its caller restores
+ * SamplesPerPixel, BitsPerSample and SampleFormat, but not the freed tags.
+ * Does not free state, flush payload, close the handle or return status; no
+ * ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -3085,6 +3099,38 @@ static void LogLuvCleanup(TIFF *tif)
 }
 
 /**
+ * @brief Forget a guessed data format after a tag it was guessed from changed.
+ * @ingroup libtiff_private_sgilog
+ *
+ * After a failed directory write the application can change BitsPerSample
+ * and SampleFormat before the encoder is set up again. The next setup then
+ * has to guess again. Does nothing if the application set the format itself,
+ * while the codec is set up, or if the tag has the value the format was
+ * guessed from.
+ *
+ * @param[in,out] tif Non-NULL live SGILog handle; serialise handle
+ * operations.
+ * @param[in] tag TIFFTAG_BITSPERSAMPLE or TIFFTAG_SAMPLEFORMAT, already set.
+ */
+static void LogLuvForgetGuess(TIFF *tif, uint32_t tag)
+{
+    LogLuvState *sp = (LogLuvState *)tif->tif_data;
+    const TIFFDirectory *td = &tif->tif_dir;
+
+    if (!sp->datafmt_guessed || (tif->tif_flags & TIFF_CODERSETUP))
+    {
+        return;
+    }
+    if (tag == TIFFTAG_BITSPERSAMPLE
+            ? td->td_bitspersample != sp->guessed_bitspersample
+            : td->td_sampleformat != sp->guessed_sampleformat)
+    {
+        sp->user_datafmt = SGILOGDATAFMT_UNKNOWN;
+        sp->datafmt_guessed = 0;
+    }
+}
+
+/**
  * @brief Set SGILog user format or dithering and update representation
  * metadata.
  * @ingroup libtiff_private_sgilog
@@ -3096,8 +3142,9 @@ static void LogLuvCleanup(TIFF *tif)
  * every nested call succeeds, so the first nested failure returns zero with
  * the previous format still stored, although earlier nested metadata changes
  * remain. Recalculates tile/scanline caches. SGILOGENCODE consumes int and
- * stores it only if it is NODITHER or RANDITHER. Other tags delegate. No
- * ownership transfer.
+ * stores it only if it is NODITHER or RANDITHER. Setting BitsPerSample or
+ * SampleFormat can also drop a guessed data format, see LogLuvForgetGuess().
+ * Other tags delegate. No ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -3177,6 +3224,7 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 return (0);
             }
             sp->user_datafmt = datafmt;
+            sp->datafmt_guessed = 0;
             /*
              * Must recalculate sizes should bits/sample change.
              */
@@ -3210,6 +3258,14 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 return (0);
             }
             sp->encode_meth = encode_meth;
+            return (1);
+        case TIFFTAG_BITSPERSAMPLE:
+        case TIFFTAG_SAMPLEFORMAT:
+            if (!(*sp->vsetparent)(tif, tag, ap))
+            {
+                return (0);
+            }
+            LogLuvForgetGuess(tif, tag);
             return (1);
         default:
             return (*sp->vsetparent)(tif, tag, ap);

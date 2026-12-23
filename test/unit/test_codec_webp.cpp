@@ -1178,3 +1178,45 @@ TEST_F(Webp, WriteAfterFailedReadOnUpdateHandle)
     EXPECT_EQ(out, pixels);
     TIFFClose(r);
 }
+
+/* The encoder is set up again when a strip is written after a directory write
+ * that failed.  The picture of the strip before must be released:
+ * LeakSanitizer reports it if it is not. */
+TEST_F(Webp, EncoderCanBeSetUpAgainAfterAFailedDirectoryWrite)
+{
+    for (const uint16_t samples : {uint16_t{3}, uint16_t{4}})
+    {
+        for (const int firstLossless : {0, 1})
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << samples << " samples, lossless first "
+                         << firstLossless);
+            MemoryTiff mem;
+            ErrorCapture cap;
+            auto pixels = patternPixels(16, 8, samples);
+            const auto size = static_cast<tmsize_t>(pixels.size());
+            TiffPtr tif = adopt(mem.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(setFields(t, 16, 8, 8, samples));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_WEBP_LOSSLESS, firstLossless), 1);
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, pixels.data(), size), size);
+            ASSERT_EQ(TIFFFlushData(t), 1);
+            mem.failWritesAfter(0);
+            EXPECT_EQ(TIFFWriteDirectory(t), 0);
+            mem.resetFaults();
+
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_WEBP_LOSSLESS, 1), 1);
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, pixels.data(), size), size);
+            ASSERT_EQ(TIFFWriteDirectory(t), 1);
+
+            tif.reset();
+            tif = adopt(mem.open("r", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            std::vector<uint8_t> actual(pixels.size());
+            ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, actual.data(), size),
+                      size);
+            EXPECT_EQ(actual, pixels);
+        }
+    }
+}

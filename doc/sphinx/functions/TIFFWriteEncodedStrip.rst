@@ -39,6 +39,8 @@ The strip number must be valid according to the current settings of the
 ``ImageLength`` and ``RowsPerStrip`` tags.
 An image may be dynamically grown by increasing the value of
 ``ImageLength`` prior to each call to ``TIFFWriteEncodedStrip``.
+A strip that starts past the current ``ImageLength`` is refused. The first
+strip can be written before ``ImageLength`` is set.
 
 Return values
 -------------
@@ -76,6 +78,17 @@ All error messages are directed to the :c:func:`TIFFErrorExtR` routine.
 
   There was not enough space for the arrays that hold strip offsets and
   byte counts.
+
+``Invalid data size %d``:
+
+  *size* is negative.
+
+``Strip %u starts at row %u, past the image length of %u rows``:
+
+  The strip starts past the end of the image: ``ImageLength`` was not
+  increased before the strip was written, or was reduced after the strips
+  were set up. The strip is refused before anything is changed, so a strip
+  that :c:func:`TIFFWriteScanline` is writing can still be continued.
 
 See also
 --------
