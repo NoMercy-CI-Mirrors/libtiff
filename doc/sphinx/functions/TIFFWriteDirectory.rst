@@ -78,9 +78,13 @@ Return values
 Otherwise, 0 is returned if an error was encountered when writing
 the directory contents.
 
-If :c:func:`TIFFWriteDirectory` fails, the directory and the strips or tiles
-that have reached the file are kept. If only writing the directory failed, the
-call can be repeated.
+If :c:func:`TIFFWriteDirectory` fails, the directory remains the current one,
+and it and the strips or tiles that have reached the file are kept. If only
+writing the directory failed, the call can be repeated. If the directory is new,
+the file does not refer to it: the application can also call
+:c:func:`TIFFCreateDirectory` to abandon the image and go on with another. A
+directory that was already in the file can be left damaged, or no longer be
+linked, if rewriting it fails.
 
 If writing the pending image data failed (the first two messages below), the
 rows that were buffered are lost. Repeating the call can then succeed, but

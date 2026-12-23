@@ -2991,9 +2991,14 @@ extern "C"
      * when discarding them is intended. No new TIFF handle is allocated. Setup
      * may allocate and invoke the process-wide tag extender and codec setup,
      * with diagnostics but no reliable status propagation. Clears current/next
-     * directory and image-data offsets and marks the directory unwritten. The
-     * cached directory index, directory maps, and other write state are not
-     * comprehensively reset; this is not equivalent to reopening a handle.
+     * directory and image-data offsets and marks the directory unwritten.
+     * Discards image data not yet written to the file and the state of writing
+     * it, and releases the raw data buffer if the library owns it, so that an
+     * image can be abandoned at any point, including after
+     * TIFFWriteDirectory() has failed. Data already written stays in the
+     * file, unused. An abandoned SubIFD is still to be written: the next
+     * directory takes its place. The cached directory index and directory maps
+     * are not reset; this is not equivalent to reopening a handle.
      *
      * @param[in,out] tif Non-NULL live handle; caller must serialise access.
      * @return Zero unconditionally, including when internal setup reports a
@@ -3241,13 +3246,16 @@ extern "C"
      * Serialises current values, allocates temporary entry/conversion buffers,
      * may load strile arrays, and invokes client I/O and tag/codec/diagnostic
      * callbacks. May overwrite a fitting IFD or relocate it when its recorded
-     * reusable span is too small. Tag data or links can be written before final
-     * IFD completion. Failure can leave partially changed file bytes,
-     * offsets/maps/flags, buffers, and values; there is no rollback or
-     * durability/fsync guarantee. Some array emitters swap borrowed directory
-     * storage in place and do not restore it, including on failure. Internal
-     * strile-fill, map-check, and fresh-default errors are not uniformly
-     * propagated; success does not mean every nested operation was error-free.
+     * reusable span is too small. A new IFD is linked into the file only once
+     * it is complete: if writing it fails, nothing in the file refers to it,
+     * and the same directory can be written again, or abandoned with
+     * TIFFCreateDirectory(). Failure can otherwise leave partially changed file
+     * bytes, maps/flags, buffers, and values, and an existing IFD damaged or
+     * detached; there is no rollback or durability/fsync guarantee. Some array
+     * emitters swap borrowed directory storage in place and do not restore it,
+     * including on failure. Internal strile-fill, map-check, and fresh-default
+     * errors are not uniformly propagated; success does not mean every nested
+     * operation was error-free.
      * If writing buffered image data fails, that data is discarded: a repeated
      * call can succeed and leave the strip or tile empty or incomplete, unless
      * the application writes it again first. If tags have been changed since a
@@ -3308,14 +3316,16 @@ extern "C"
      * Serialises current values, allocates temporary entry/conversion buffers,
      * may load strile arrays, and invokes client I/O and tag/codec/diagnostic
      * callbacks. May overwrite a fitting IFD or relocate it when its recorded
-     * reusable span is too small. Tag data or links can be written before final
-     * IFD completion. Failure can leave partially changed file bytes,
-     * offsets/maps/flags, buffers, and values; there is no rollback or
-     * durability/fsync guarantee. Some array emitters swap borrowed directory
-     * storage in place and do not restore it, including on failure. Internal
-     * strile-fill, map-check, and fresh-default errors are not uniformly
-     * propagated; success does not mean every nested operation was error-free.
-     * See @ref ifd_io. Does not perform the final
+     * reusable span is too small. A new IFD is linked into the file only once
+     * it is complete: if writing it fails, nothing in the file refers to it,
+     * and the same directory can be written again, or abandoned with
+     * TIFFCreateDirectory(). Failure can otherwise leave partially changed file
+     * bytes, maps/flags, buffers, and values, and an existing IFD damaged or
+     * detached; there is no rollback or durability/fsync guarantee. Some array
+     * emitters swap borrowed directory storage in place and do not restore it,
+     * including on failure. Internal strile-fill, map-check, and fresh-default
+     * errors are not uniformly propagated; success does not mean every nested
+     * operation was error-free. See @ref ifd_io. Does not perform the final
      * postencode/encoder-close/raw-buffer teardown of TIFFWriteDirectory().
      * Retains directory arrays/codec context for continued writing, although
      * in-place swapping can change array contents. Attempts strip setup without

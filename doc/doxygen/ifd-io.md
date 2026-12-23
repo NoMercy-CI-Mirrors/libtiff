@@ -161,6 +161,16 @@ link before replacement succeeds, so a failure can leave the chain detached;
 an IFD loop found while locating the predecessor fails before any link is
 patched. Linking and custom-IFD appends fail if the end-of-file seek fails.
 External payload writes can precede the final IFD write. There is no rollback.
+
+A new image IFD is written in this order: external payload, IFD, link; then the
+file position is returned to the end of the file. The
+handle records the link, and expects the SubIFDs of a directory with a SubIFD
+tag, only after these writes have succeeded. If one of them fails, the file has
+no reference to the new IFD, only unused bytes, and the current offset is zero
+again. The directory can then be written again, or abandoned with
+TIFFCreateDirectory(); a pending SubIFD slot is still to be filled. Writing the
+same directory again is subject to the in-place array changes described below.
+
 The caller decides how to handle pending dirty values and recover a failed
 client resource. No general errno contract replaces the documented return and
 diagnostic handling.
