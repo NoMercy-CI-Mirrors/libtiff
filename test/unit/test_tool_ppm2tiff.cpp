@@ -193,7 +193,8 @@ TEST_P(Ppm2TiffConvert, OutputDecodesToThePnmPixels)
     const std::string out =
         std::string("tool_ppm2tiff_") + param.name + ".tiff";
 
-    ToolResult result = runTool("ppm2tiff", {source, out});
+    ToolResult result =
+        runTool("ppm2tiff", tifftest::withoutMissingPackBits({source, out}));
     ASSERT_EQ(result.exitCode, 0) << "ppm2tiff failed; stderr:\n"
                                   << result.errors;
 

@@ -160,7 +160,8 @@ void expectDecodesToRgb(const std::string &path,
 
 void runRaw2TiffOk(const std::vector<std::string> &args)
 {
-    const ToolResult result = runTool("raw2tiff", args);
+    const ToolResult result =
+        runTool("raw2tiff", tifftest::withoutMissingPackBits(args));
     ASSERT_EQ(result.exitCode, 0) << "raw2tiff failed; stderr:\n"
                                   << result.errors;
     EXPECT_FALSE(result.signalled);
@@ -388,7 +389,8 @@ TEST(Raw2TiffConvert, LengthIsInferredFromFileSize)
     const std::string raw = scratch.add("tool_raw2tiff_guess.raw");
     const std::string out = scratch.add("tool_raw2tiff_guess_out.tif");
     writeBytes(raw, greyRamp());
-    const ToolResult result = runTool("raw2tiff", {"-w", "16", raw, out});
+    const ToolResult result = runTool(
+        "raw2tiff", tifftest::withoutMissingPackBits({"-w", "16", raw, out}));
     EXPECT_EQ(result.exitCode, 0) << result.errors;
     EXPECT_TRUE(contains(result.errors, "Height is guessed as 4."))
         << result.errors;

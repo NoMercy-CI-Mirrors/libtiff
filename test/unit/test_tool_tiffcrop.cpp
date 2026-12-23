@@ -406,6 +406,7 @@ TEST(TiffcropPipeline, TiledBilevelCopiesUnchanged)
 TEST(TiffcropConvert, JpegFromRgb)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
 
     const std::string source = imagePath("32bpp-None-jpeg.tiff");
     const std::string out = "tool_tiffcrop_jpeg_32bpp.tiff";

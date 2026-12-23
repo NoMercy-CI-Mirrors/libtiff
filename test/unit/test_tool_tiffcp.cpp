@@ -279,7 +279,8 @@ INSTANTIATE_TEST_SUITE_P(
                       COMPRESSION_SGILOG},
         RoundTripCase{"minisblack-1c-16b.tiff", PixelCheck::Exact, 0, 0},
         RoundTripCase{"minisblack-1c-8b.tiff", PixelCheck::Exact, 0, 0},
-        RoundTripCase{"minisblack-2c-8b-alpha.tiff", PixelCheck::Exact, 0, 0},
+        RoundTripCase{"minisblack-2c-8b-alpha.tiff", PixelCheck::Exact, 0,
+                      COMPRESSION_PACKBITS},
         RoundTripCase{"miniswhite-1c-1b.tiff", PixelCheck::Exact, 0, 0},
         RoundTripCase{"palette-1c-1b.tiff", PixelCheck::Exact, 0, 0},
         RoundTripCase{"palette-1c-4b.tiff", PixelCheck::Exact, 0, 0},
@@ -507,10 +508,12 @@ TEST(TiffcpConvert, JbigFromBilevel)
     (void)std::remove(out.c_str());
 }
 
-/* tiffcp-32bpp-None-jpeg.sh: JPEG-compress an uncompressed image. */
+/* tiffcp-32bpp-None-jpeg.sh: JPEG-compress an RGB image, which despite its
+ * name is PackBits-compressed. */
 TEST(TiffcpConvert, Jpeg32bpp)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const std::string source = imagePath("32bpp-None-jpeg.tiff");
     const std::string out = "tool_tiffcp_jpeg_32bpp.tiff";
 
@@ -1036,6 +1039,11 @@ TEST(TiffcpConvert, YCbCrCopiedUnconverted)
     {
         for (const char *codec : {"none", "lzw"})
         {
+            if (std::string(codec) == "lzw" &&
+                !TIFFIsCODECConfigured(COMPRESSION_LZW))
+            {
+                continue;
+            }
             SCOPED_TRACE(std::to_string(bps) + "-bit -c " + codec);
             const std::string source = "tool_tiffcp_ycc_in.tif";
             const std::string out = "tool_tiffcp_ycc_out.tif";
@@ -1473,6 +1481,8 @@ TEST(TiffcpSplitJoin, ConjoinSplitRejoinPreservesEveryPage)
 TEST(TiffcpPipeline, ThumbnailFromG3)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
+    /* thumbnail always compresses its thumbnails with PackBits. */
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const std::string source = imagePath("miniswhite-1c-1b.tiff");
     const std::string middle = "tool_tiffcp_thumb_in.tif";
     const std::string out = "tool_tiffcp_thumb_out.tif";

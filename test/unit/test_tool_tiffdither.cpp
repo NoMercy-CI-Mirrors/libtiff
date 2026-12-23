@@ -110,7 +110,8 @@ long countSetSamples(const std::string &path)
 /* Run tiffdither and require success. */
 void runDitherOk(const std::vector<std::string> &args)
 {
-    const ToolResult result = runTool("tiffdither", args);
+    const ToolResult result =
+        runTool("tiffdither", tifftest::withoutMissingPackBits(args));
     ASSERT_EQ(result.exitCode, 0) << "tiffdither failed; stderr:\n"
                                   << result.errors;
     EXPECT_FALSE(result.signalled);

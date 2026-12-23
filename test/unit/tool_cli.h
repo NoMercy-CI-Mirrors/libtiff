@@ -112,6 +112,26 @@ inline bool writeTextFile(const std::string &path, const std::string &text)
     return std::fclose(f) == 0 && ok;
 }
 
+/* The command line @p args for a tool that compresses its output with
+ * PackBits by default.  When the build has PackBits they are returned
+ * unchanged, so that the default is tested.  Otherwise "-c none" is put in
+ * front, so that the tool can still write its output; a later -c option in
+ * @p args overrides it. */
+inline std::vector<std::string>
+withoutMissingPackBits(const std::vector<std::string> &args)
+{
+    if (TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
+        return args;
+    }
+    std::vector<std::string> all = {"-c", "none"};
+    for (const std::string &arg : args)
+    {
+        all.push_back(arg);
+    }
+    return all;
+}
+
 namespace internal
 {
 

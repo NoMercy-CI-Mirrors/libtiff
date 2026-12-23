@@ -72,7 +72,8 @@ uint16_t readTag16(const std::string &path, uint32_t tag)
 /* Run tiff2rgba and require success; failures show the captured stderr. */
 void runTiff2RgbaOk(const std::vector<std::string> &args)
 {
-    ToolResult result = runTool("tiff2rgba", args);
+    ToolResult result =
+        runTool("tiff2rgba", tifftest::withoutMissingPackBits(args));
     ASSERT_EQ(result.exitCode, 0) << "tiff2rgba failed; stderr:\n"
                                   << result.errors << "\nstdout:\n"
                                   << result.output;
@@ -102,8 +103,11 @@ TEST_P(Tiff2RgbaConvert, OutputIsTheRgbaRenderingOfTheSource)
     EXPECT_EQ(readTag16(out, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_RGB);
     EXPECT_EQ(readTag16(out, TIFFTAG_BITSPERSAMPLE), 8);
     EXPECT_EQ(readTag16(out, TIFFTAG_SAMPLESPERPIXEL), 4);
-    /* The tool's default output compression (tools/tiff2rgba.c). */
-    EXPECT_EQ(readTag16(out, TIFFTAG_COMPRESSION), COMPRESSION_PACKBITS);
+    /* The tool's default output compression (tools/tiff2rgba.c), or none
+     * when runTiff2RgbaOk() had to replace it. */
+    EXPECT_EQ(readTag16(out, TIFFTAG_COMPRESSION),
+              TIFFIsCODECConfigured(COMPRESSION_PACKBITS) ? COMPRESSION_PACKBITS
+                                                          : COMPRESSION_NONE);
 
     std::string error;
     std::optional<DecodedImage> sourceImage = decodeRGBA(source, 0, &error);
