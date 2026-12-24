@@ -338,8 +338,7 @@ int main(int argc, char *argv[])
     {
         outfilename = argv[optind + 1];
     }
-    outremovable = TIFFToolsOutputRemovable(outfilename, 0);
-    out = TIFFOpen(outfilename, "w");
+    out = TIFFToolsOpenOutput(outfilename, &outremovable);
     if (out == NULL)
     {
         fprintf(stderr, "%s: %s: Cannot open file for output.\n", argv[0],

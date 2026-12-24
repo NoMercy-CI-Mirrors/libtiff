@@ -306,8 +306,7 @@ int main(int argc, char *argv[])
     /*
      * STEP 6: scan image, match input values to table entries
      */
-    outremovable = TIFFToolsOutputRemovable(argv[optind + 1], 0);
-    out = TIFFOpen(argv[optind + 1], "w");
+    out = TIFFToolsOpenOutput(argv[optind + 1], &outremovable);
     if (out == NULL)
     {
         for (i = 0; i < C_LEN * C_LEN * C_LEN; i++)

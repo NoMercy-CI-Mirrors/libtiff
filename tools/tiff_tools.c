@@ -13,6 +13,16 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#if defined(_WIN32) && !defined(__CYGWIN__)
+#include <windows.h>
+#endif
+#ifdef HAVE_IO_H
+#include <io.h>
+#endif
+#ifdef HAVE_UNISTD_H
+#include <unistd.h>
+#endif
+
 int TIFFToolsParseMemoryLimitMiB(const char *arg, tmsize_t *limit)
 {
     char *end = NULL;
@@ -300,7 +310,17 @@ int TIFFToolsOutputRemovable(const char *path, int appending)
     {
         return 0;
     }
+#if defined(_WIN32) && !defined(__CYGWIN__)
+    DWORD attributes = GetFileAttributesA(path);
+    if (attributes != INVALID_FILE_ATTRIBUTES &&
+        (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    {
+        return 0;
+    }
     if (stat(path, &st) != 0)
+#else
+    if (lstat(path, &st) != 0)
+#endif
     {
         return errno == ENOENT;
     }
@@ -309,4 +329,63 @@ int TIFFToolsOutputRemovable(const char *path, int appending)
         return 0;
     }
     return (st.st_mode & S_IFMT) == S_IFREG;
+}
+
+TIFF *TIFFToolsOpenOutput(const char *path, int *removable)
+{
+    if (path == NULL)
+    {
+        *removable = 0;
+        TIFFError("TIFFOpen", "Missing output path");
+        return NULL;
+    }
+
+    *removable = TIFFToolsOutputRemovable(path, 0);
+    if (*removable)
+    {
+        /* Exclusive creation identifies a new file even if writing the TIFF
+         * header fails during TIFFFdOpen(). */
+#ifdef USE_WIN32_FILEIO
+        HANDLE fd = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (fd != INVALID_HANDLE_VALUE)
+        {
+            /* TIFFFdOpen() takes a native handle in this configuration. */
+            TIFF *out = TIFFFdOpen((int)(intptr_t)fd, path, "w");
+            if (out == NULL)
+            {
+                CloseHandle(fd);
+                (void)remove(path);
+            }
+            return out;
+        }
+#else
+        int flags = O_RDWR | O_CREAT | O_EXCL;
+#ifdef O_BINARY
+        flags |= O_BINARY;
+#endif
+#ifdef O_CLOEXEC
+        flags |= O_CLOEXEC;
+#endif
+#ifdef O_NOINHERIT
+        flags |= O_NOINHERIT;
+#endif
+        int fd = open(path, flags, 0666);
+        if (fd >= 0)
+        {
+            TIFF *out = TIFFFdOpen(fd, path, "w");
+            if (out == NULL)
+            {
+                close(fd);
+                (void)remove(path);
+            }
+            return out;
+        }
+#endif
+        *removable = TIFFToolsOutputRemovable(path, 0);
+    }
+
+    /* Existing outputs retain TIFFOpen()'s behaviour, including truncation. */
+    return TIFFOpen(path, "w");
 }

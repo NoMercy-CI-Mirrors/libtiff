@@ -16,6 +16,7 @@
  */
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -224,6 +225,38 @@ TEST(ThumbnailCli, FailedWriteFailsWithoutOutput)
     const std::string out = scratch.add("tool_thumbnail_full_out.tif");
     EXPECT_TRUE(tifftest::reportsFailedWrites("thumbnail",
                                               {imagePath(kBilevel), out}, out));
+}
+
+TEST(ThumbnailCli, FailedThumbnailDirectoryStopsBeforeCopyingOriginal)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
+        GTEST_SKIP() << "PackBits support is not configured";
+    }
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    ScratchFiles scratch;
+    const std::string out = scratch.add("tool_thumbnail_first_ifd_out.tif");
+    const std::vector<std::string> args = {imagePath(kBilevel), out};
+    runThumbnailOk(args);
+    TIFF *tif = TIFFOpen(out.c_str(), "r");
+    ASSERT_NE(tif, nullptr);
+    // The thumbnail's strip fits, but the first directory write cannot fit.
+    const uint64_t stripEnd =
+        TIFFGetStrileOffset(tif, 0) + TIFFGetStrileByteCount(tif, 0);
+    TIFFClose(tif);
+    ASSERT_GT(stripEnd, 8u);
+    ASSERT_EQ(std::remove(out.c_str()), 0);
+
+    const auto result = tifftest::runToolWithFileSizeLimit(
+        "thumbnail", args, static_cast<size_t>(stripEnd));
+    EXPECT_TRUE(failsWith(result, 1, "TIFFWriteDirectory"));
+    // Copying the original would try to append another strip to the file.
+    EXPECT_FALSE(tifftest::contains(result.errors, "TIFFAppendToStrip"))
+        << result.errors;
+    EXPECT_FALSE(tifftest::fileExists(out));
 }
 
 TEST(ThumbnailCli, NonBilevelInputIsReported)

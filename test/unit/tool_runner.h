@@ -346,7 +346,8 @@ inline ToolResult runToolRaw(const char *name,
 /* Whether runToolWithFileSizeLimit() can limit file sizes here. */
 inline constexpr bool canLimitFileSize()
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
+    // Cygwin rejects attempts to lower RLIMIT_FSIZE with EINVAL.
     return false;
 #else
     return true;
@@ -361,7 +362,7 @@ inline ToolResult runToolWithFileSizeLimit(const char *name,
                                            const std::vector<std::string> &args,
                                            size_t limit)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
     (void)name;
     (void)args;
     (void)limit;

@@ -67,10 +67,15 @@ extern "C"
      * that the run creates it, or names a regular file that is not opened
      * for appending (@p appending nonzero).  An existing file that is
      * appended to, and anything that is not a regular file, such as
-     * /dev/null or a FIFO, is never removed.  False when @p path is NULL,
-     * as an operand missing from the command line is.
+     * /dev/null, a FIFO or a symbolic link, is never removed.  False when
+     * @p path is NULL, as an operand missing from the command line is.
      */
     int TIFFToolsOutputRemovable(const char *path, int appending);
+
+    /* Open @p path as a new or truncated TIFF and set @p removable for use
+     * after a later write failure.  Remove an exclusively created file if
+     * libtiff cannot open it, for example if writing the header fails. */
+    TIFF *TIFFToolsOpenOutput(const char *path, int *removable);
 
 #ifdef __cplusplus
 }

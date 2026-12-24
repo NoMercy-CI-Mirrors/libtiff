@@ -1175,8 +1175,9 @@ Bug fixes:
 
 * ppm2tiff, raw2tiff, tiff2bw, tiffdither and tiffmedian: exit with status 1
   when the image cannot be written, for example because the disk is full, and
-  remove the incomplete output file.  They exited with status 0 and left the
-  file behind (:issue:`1281`)
+  remove incomplete regular outputs.  If the initial TIFF header cannot be
+  written, they remove the output only if they created it.  Output symlinks
+  are preserved (:issue:`1281`)
 
 * rgb2ycbcr: fail when the image data cannot be encoded, for example because
   the compression scheme is not configured, instead of writing a file without

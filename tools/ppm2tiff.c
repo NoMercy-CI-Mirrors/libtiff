@@ -459,8 +459,7 @@ int main(int argc, char *argv[])
                 break;
         }
     }
-    outremovable = TIFFToolsOutputRemovable(argv[optind], 0);
-    out = TIFFOpen(argv[optind], "w");
+    out = TIFFToolsOpenOutput(argv[optind], &outremovable);
     if (out == NULL)
     {
         if (close_in)
