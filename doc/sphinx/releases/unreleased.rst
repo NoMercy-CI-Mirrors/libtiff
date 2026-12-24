@@ -129,6 +129,9 @@ Software configuration changes
   CMAKE_MACOSX_BUNDLE is on by default and the tools are built as application
   bundles, and give the frameworks valid bundle identifiers (:issue:`282`)
 
+* cmake: a static libtiff with JPEG XL support can be used from other CMake
+  projects, and a static libjxl can be used
+
 Library changes
 ---------------
 
@@ -359,6 +362,10 @@ Bug fixes:
 
 * PackBits: refuse encoding into a raw data buffer that is too small
 
+* PackBits: do not leak the encoder's state when a scanline cannot be written
+  after a failed directory write, or when an image is abandoned while a strip
+  is being written (:issue:`1258`)
+
 * SGILog/LogLuv encoders: encode NaN float input as zero luminance or neutral
   chroma, as for zero or negative values, instead of converting NaN to an
   integer.  Likewise, the huge chroma that a tiny positive X + 15Y + 3Z gives
@@ -391,6 +398,17 @@ Bug fixes:
 
 * TIFFLinkDirectory(), TIFFWriteCustomDirectory(): fail if seeking to the end of
   the file fails (:issue:`944`)
+
+* TIFFWriteDirectory(): link a new directory into the file only after it has
+  been written, and keep the state of the handle if a write fails.  The
+  directory can then be written again, or abandoned with TIFFCreateDirectory().
+  Before, the next directory could be linked after one that did not exist, or
+  its link could overwrite the file header, which left a file that could not be
+  opened (:issue:`1258`)
+
+* TIFFCreateDirectory(): discard the unwritten data and the write state of the
+  current image, so that tags can be set for the next one and TIFFClose() does
+  not try to write an empty directory (:issue:`1258`)
 
 * TIFFCheckpointDirectory(), TIFFAppendToStrip(): fail if seeking to the end of
   the file fails, without storing a bad strip offset (:issue:`1001`)
@@ -463,6 +481,23 @@ Bug fixes:
 
 * SGILog: check the result of the tag changes made when setting
   TIFFTAG_SGILOGDATAFMT
+
+* SGILog: refuse to read or write a strip or tile if BitsPerSample and
+  SamplesPerPixel do not give pixels of the size that TIFFTAG_SGILOGDATAFMT
+  needs, as when they are changed after it. The image was stored or decoded
+  wrongly without an error, or read past the end of the caller's buffer. This
+  also refuses SGILog24 strips written with an explicit size, which were
+  stored correctly (:issue:`1270`)
+
+* SGILog: use a TIFFTAG_SGILOGDATAFMT that is changed after TIFFFlush() or
+  TIFFForceStrileArrayWriting() in update mode for the image data written next.
+  That data was stored wrongly without an error, and the caller's buffer was
+  overwritten (:issue:`1272`)
+
+* SGILog: allow image data to be both read and written on one handle opened in
+  update mode. Writing after a read failed with "SGILog scanline encoding is
+  not implemented", and reading after a write with "SGILog scanline decoding is
+  not implemented" (:issue:`1273`)
 
 * SGILog: **this changes the data written in two cases.** SGILog24 encoding
   of SGILOGDATAFMT_16BIT data now uses the documented luminance offset 13314
@@ -610,6 +645,16 @@ Bug fixes:
 * PixarLog: allow writing after reading, and reading after writing, on the
   same handle, and stop leaking the zlib decoder state on handles not opened
   read-only (:issue:`987`)
+
+* PixarLog: refuse to read or write a scanline, strip or tile whose size comes
+  from a BitsPerSample that does not match TIFFTAG_PIXARLOGDATAFMT, as when it
+  is changed afterwards. Part of the image was stored or read without an error,
+  or the caller's buffer was overrun. Strips and tiles written with the size
+  that the samples need are still accepted (:issue:`1271`)
+
+* PixarLog: use the current SamplesPerPixel when writing after a
+  :c:func:`TIFFFlush` in update mode, instead of the value from before it
+  (:issue:`1271`)
 
 * WebP: refuse PlanarConfig=Separate when encoding, and check the setup result in
   TWebPPreEncode()

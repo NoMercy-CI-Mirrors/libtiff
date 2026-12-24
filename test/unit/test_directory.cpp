@@ -536,13 +536,12 @@ TEST(CreateDirectory, DiscardsUnwrittenTags)
     EXPECT_EQ(chainDescs(mt), (std::vector<std::string>{"ifd0"}));
 }
 
-TEST(CreateDirectory, AfterWritingStartedReportsAnError)
+TEST(CreateDirectory, AfterWritingStartedAbandonsTheImage)
 {
     /*
-     * Surprise: once writing has started (here, by TIFFWriteCheck), the
-     * write-protection of the image layout survives TIFFCreateDirectory,
-     * whose own setting of the default Compression is then rejected with an
-     * error.
+     * Once writing has started (here, by TIFFWriteCheck), the image layout
+     * is write-protected.  TIFFCreateDirectory ends that along with the
+     * image, so that the next one can be set up (#1258).
      */
     MemoryTiff mt;
     ErrorCapture cap;
@@ -550,31 +549,15 @@ TEST(CreateDirectory, AfterWritingStartedReportsAnError)
     ASSERT_NE(tif, nullptr);
     ASSERT_NO_FATAL_FAILURE(setImage(tif.get(), "discarded"));
     ASSERT_EQ(TIFFWriteCheck(tif.get(), 0, "probe"), 1);
+    EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, kWidth), 0);
     const Mark m = mark(cap);
     EXPECT_EQ(TIFFCreateDirectory(tif.get()), 0);
-    const auto errs = errorsSince(cap, m);
-    ASSERT_EQ(errs.size(), 1u) << joined(errs);
-    EXPECT_TRUE(
-        isDiag(errs[0], "TIFFSetField", {"\"Compression\"", "while writing"}));
-    EXPECT_EQ(warningsSince(cap, m), 0u);
     EXPECT_EQ(desc(tif.get()), "<unset>");
-
-    /*
-     * The handle is left in the "writing" state: the image layout of the
-     * new directory cannot be set (a suspected bug; TIFFWriteDirectory
-     * clears that state, TIFFCreateDirectory does not).
-     */
-    const Mark m2 = mark(cap);
-    EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, kWidth), 0);
-    const auto errs2 = errorsSince(cap, m2);
-    ASSERT_EQ(errs2.size(), 1u) << joined(errs2);
-    EXPECT_TRUE(
-        isDiag(errs2[0], "TIFFSetField", {"\"ImageWidth\"", "while writing"}));
-    /* Tags outside the image layout can still be set. */
-    EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEDESCRIPTION, "ifd0"), 1);
-    EXPECT_EQ(desc(tif.get()), "ifd0");
+    ASSERT_NO_FATAL_FAILURE(writeIfd(tif.get(), kIfds[0]));
     tif.reset();
-    EXPECT_EQ(cap.errors().size(), 2u) << joined(cap.errors());
+    EXPECT_TRUE(errorsSince(cap, m).empty()) << joined(errorsSince(cap, m));
+    EXPECT_EQ(warningsSince(cap, m), 0u);
+    EXPECT_EQ(chainDescs(mt), (std::vector<std::string>{"ifd0"}));
 }
 
 TEST(FreeDirectory, ClearsSetFieldsButNotTheMainDirectoryValues)

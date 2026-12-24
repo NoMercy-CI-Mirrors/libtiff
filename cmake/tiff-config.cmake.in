@@ -44,18 +44,24 @@ if(_tiff_dependencies)
         return()
     endif()
     unset(_tiff_dep_missing)
-    # A static libLerc is C++, so linking it needs the C++ compiler driver.
-    # Without CXX enabled CMake falls back to the C linker and the link
-    # fails on missing C++ runtime symbols; say so here instead.
-    if(LERC_IS_STATIC_ARCHIVE)
+    # A static libLerc or libjxl is C++, so linking it needs the C++
+    # compiler driver.  Without CXX enabled CMake falls back to the C linker
+    # and the link fails on missing C++ runtime symbols; say so here instead.
+    if(LERC_IS_STATIC_ARCHIVE OR JXL_IS_STATIC_ARCHIVE)
         get_property(_tiff_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
         if(NOT "CXX" IN_LIST _tiff_languages)
+            if(LERC_IS_STATIC_ARCHIVE)
+                set(_tiff_cxx_library "libLerc (${LERC_LIBRARY})")
+            else()
+                set(_tiff_cxx_library "libjxl (${JXL_LIBRARY})")
+            endif()
             set(${_tiff_package}_FOUND FALSE)
             string(CONCAT ${_tiff_package}_NOT_FOUND_MESSAGE
-                "this static libtiff uses the static C++ library libLerc "
-                "(${LERC_LIBRARY}), so linking it needs the C++ linker: "
+                "this static libtiff uses the static C++ library "
+                "${_tiff_cxx_library}, so linking it needs the C++ linker: "
                 "enable CXX in project() or with enable_language(CXX) before "
                 "find_package(${_tiff_package})")
+            unset(_tiff_cxx_library)
             unset(_tiff_languages)
             unset(_tiff_dependencies)
             unset(_tiff_package)

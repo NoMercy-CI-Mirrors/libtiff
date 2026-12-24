@@ -11,7 +11,12 @@ so serialise table initialisation and float encoding across handles.
 
 The codec performs its own prediction and byte-order handling. Output format
 controls change directory depth/sample format and recompute cached sizes,
-without propagating every nested setter status. On close, initialised state
+without propagating every nested setter status. The sizes of scanlines, strips
+and tiles come from those tags, but the callbacks convert samples of the size of
+the data format, so a BitsPerSample changed later can disagree with it. A size
+taken from the tags is then refused: every scanline, and a strip or tile of
+exactly the size that the tags give it. Other sizes are the application's own,
+and are used. On close, initialised state
 changes advertised metadata to unsigned eight-bit samples, dropping ColorMap,
 TransferFunction and SMin/SMaxSampleValue when the depth changes. Input and on-disk
 representation are therefore distinct.

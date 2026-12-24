@@ -10,8 +10,10 @@ a successfully loaded on-file IFD. Browse
 
 TIFFCreateDirectory() discards the current values and codec state, installs the
 image schema/defaults, clears current/next/data offsets, and leaves a fresh
-unwritten directory. It does **not** save dirty values first or allocate a new
-TIFF handle. Its cached index and maps are retained; it is not a full handle
+unwritten directory. It also discards image data that has not reached the file
+and the state of writing it, so it can abandon an image at any point, including
+after TIFFWriteDirectory() has failed. It does **not** save dirty values first
+or allocate a new TIFF handle. Its cached index and maps are retained; it is not a full handle
 reset. The directory must later be persisted by the appropriate writer/flush
 operation.
 

@@ -78,9 +78,13 @@ Return values
 Otherwise, 0 is returned if an error was encountered when writing
 the directory contents.
 
-If :c:func:`TIFFWriteDirectory` fails, the directory and the strips or tiles
-that have reached the file are kept. If only writing the directory failed, the
-call can be repeated.
+If :c:func:`TIFFWriteDirectory` fails, the directory remains the current one,
+and it and the strips or tiles that have reached the file are kept. If only
+writing the directory failed, the call can be repeated. If the directory is new,
+the file does not refer to it: the application can also call
+:c:func:`TIFFCreateDirectory` to abandon the image and go on with another. A
+directory that was already in the file can be left damaged, or no longer be
+linked, if rewriting it fails.
 
 If writing the pending image data failed (the first two messages below), the
 rows that were buffered are lost. Repeating the call can then succeed, but
@@ -109,8 +113,9 @@ samples passed by the application, so more image data of the same type can be
 written without setting them again. ``ColorMap``, ``TransferFunction``,
 ``SMinSampleValue`` and ``SMaxSampleValue``, which these codecs remove when they
 change ``BitsPerSample`` or ``SamplesPerPixel``, are not restored. To write
-samples of another type, set ``BitsPerSample`` and ``SampleFormat``, or set
-``PixarLogDataFmt`` or ``SGILogDataFmt``.
+samples of another type, set ``PixarLogDataFmt`` or ``SGILogDataFmt``. If that
+tag was not set before, ``BitsPerSample`` and ``SampleFormat`` can be set
+instead.
 
 If image data is not written again, the earlier strips or tiles are kept, and
 the tags must still describe them. A change that does not affect how they are
