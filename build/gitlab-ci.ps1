@@ -99,6 +99,7 @@ function Initialize-Vcpkg {
             "libdeflate",     # Faster deflate support (optional, requires zlib)
             "libjpeg-turbo",  # JPEG codec
             "openjpeg",       # JPEG 2000 codec
+            "libjxl",         # JPEG XL codec
             "jbigkit",        # JBIG codec
             "liblzma",        # LZMA codec
             "zstd",           # ZSTD codec

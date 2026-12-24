@@ -247,7 +247,7 @@ if(JPEG2000_SUPPORT)
                        PKGCONFIG "libopenjp2 >= 2.5")
 endif()
 if(JXL_SUPPORT)
-  tiff_link_dependency(LINK JXL::JXL CMAKE jxl PKGCONFIG libjxl)
+  tiff_link_dependency(LINK JXL::JXL CMAKE JXL PKGCONFIG libjxl)
 endif()
 if(JBIG_SUPPORT)
   # jbigkit installs no pkg-config module.

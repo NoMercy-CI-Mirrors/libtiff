@@ -129,6 +129,9 @@ Software configuration changes
   CMAKE_MACOSX_BUNDLE is on by default and the tools are built as application
   bundles, and give the frameworks valid bundle identifiers (:issue:`282`)
 
+* cmake: a static libtiff with JPEG XL support can be used from other CMake
+  projects, and a static libjxl can be used
+
 Library changes
 ---------------
 
