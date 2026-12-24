@@ -352,13 +352,13 @@ TIFF *TIFFToolsOpenOutput(const char *path, int *removable)
         if (fd != INVALID_HANDLE_VALUE)
         {
             /* TIFFFdOpen() takes a native handle in this configuration. */
-            TIFF *out = TIFFFdOpen((int)(intptr_t)fd, path, "w");
-            if (out == NULL)
+            TIFF *output_tif = TIFFFdOpen((int)(intptr_t)fd, path, "w");
+            if (output_tif == NULL)
             {
                 CloseHandle(fd);
                 (void)remove(path);
             }
-            return out;
+            return output_tif;
         }
 #else
         int flags = O_RDWR | O_CREAT | O_EXCL;
@@ -374,13 +374,13 @@ TIFF *TIFFToolsOpenOutput(const char *path, int *removable)
         int fd = open(path, flags, 0666);
         if (fd >= 0)
         {
-            TIFF *out = TIFFFdOpen(fd, path, "w");
-            if (out == NULL)
+            TIFF *output_tif = TIFFFdOpen(fd, path, "w");
+            if (output_tif == NULL)
             {
                 close(fd);
                 (void)remove(path);
             }
-            return out;
+            return output_tif;
         }
 #endif
         *removable = TIFFToolsOutputRemovable(path, 0);
