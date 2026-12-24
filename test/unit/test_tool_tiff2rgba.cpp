@@ -429,6 +429,18 @@ TEST(Tiff2RgbaCli, UnwritableOutputFails)
         1, "tool_tiff2rgba_cli_no_such_dir/out.tif"));
 }
 
+TEST(Tiff2RgbaCli, FailedWriteFailsWithoutOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiff2rgba_full_out.tif");
+    EXPECT_TRUE(tifftest::reportsFailedWrites(
+        "tiff2rgba", {"-c", "none", imagePath("rgb-3c-8b.tiff"), out}, out));
+}
+
 /* A numeric option argument that is not a number, has trailing
  * characters, or does not fit its type, is rejected rather than taken as
  * a different value. */

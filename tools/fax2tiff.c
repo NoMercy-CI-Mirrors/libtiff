@@ -259,8 +259,7 @@ int main(int argc, char *argv[])
         return (EXIT_FAILURE);
     }
 
-    outremovable = TIFFToolsOutputRemovable(outname, 0);
-    out = TIFFOpen(outname, "w");
+    out = TIFFToolsOpenOutput(outname, "w", NULL, &outremovable);
     if (out == NULL)
     {
         fprintf(stderr, "%s: Can not create or open %s\n", argv[0], outname);

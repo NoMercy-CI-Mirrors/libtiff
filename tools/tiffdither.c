@@ -360,7 +360,7 @@ int main(int argc, char *argv[])
         TIFFClose(in);
         return (EXIT_FAILURE);
     }
-    out = TIFFToolsOpenOutput(argv[optind + 1], &outremovable);
+    out = TIFFToolsOpenOutput(argv[optind + 1], "w", NULL, &outremovable);
     if (out == NULL)
     {
         TIFFClose(in);

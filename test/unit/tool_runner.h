@@ -5,10 +5,13 @@
  *
  * The output streams are redirected to temporary files rather than pipes,
  * so a tool may write any amount of output on either stream without
- * deadlocking the test.  Standard input is the null device.  The capture
- * files are created in the current working directory (the test program's
- * build directory under CTest), which is writable wherever the tests can
- * run at all, and are removed as soon as they are read.
+ * deadlocking the test.  On POSIX systems standard error is a pipe, which
+ * is read until the tool closes it, so that a limit on the size of files
+ * does not cut short the error messages; a single pipe cannot deadlock
+ * either.  Standard input is the null device.  The capture files are
+ * created in the current working directory (the test program's build
+ * directory under CTest), which is writable wherever the tests can run at
+ * all, and are removed as soon as they are read.
  *
  * TIFFTEST_TOOLS_DIR must be defined by the build as the directory
  * holding the tool executables; toolPath() composes the full path (with
@@ -33,6 +36,7 @@
 #include <process.h>
 #include <windows.h>
 #else
+#include <cerrno>
 #include <csignal>
 #include <fcntl.h>
 #include <sys/resource.h>
@@ -75,11 +79,22 @@ inline std::string toolPath(const char *name)
 namespace internal
 {
 
-/* With raw false, the capture is treated as text: the tools write text
- * to stdout and stderr, which the Windows C runtime expands to CRLF
- * line endings, and the tests assert on the POSIX text, so CRLF is
- * folded back to LF.  Raw capture (runToolRaw) returns the bytes
- * exactly as written, for tools that emit binary output on stdout. */
+/* @p captured with each CRLF folded to LF: the tools write text to stdout
+ * and stderr, which the Windows C runtime expands to CRLF line endings,
+ * and the tests assert on the POSIX text. */
+inline std::string foldLineEndings(std::string captured)
+{
+    std::string::size_type at = 0;
+    while ((at = captured.find("\r\n", at)) != std::string::npos)
+    {
+        captured.erase(at, 1);
+    }
+    return captured;
+}
+
+/* With raw false, the capture is treated as text (foldLineEndings).  Raw
+ * capture (runToolRaw) returns the bytes exactly as written, for tools
+ * that emit binary output on stdout. */
 inline std::string slurpAndRemove(const std::string &path, bool raw = false)
 {
     std::ostringstream text;
@@ -88,16 +103,7 @@ inline std::string slurpAndRemove(const std::string &path, bool raw = false)
         text << in.rdbuf();
     }
     (void)std::remove(path.c_str());
-    std::string captured = text.str();
-    if (!raw)
-    {
-        std::string::size_type at = 0;
-        while ((at = captured.find("\r\n", at)) != std::string::npos)
-        {
-            captured.erase(at, 1);
-        }
-    }
-    return captured;
+    return raw ? text.str() : foldLineEndings(text.str());
 }
 
 /* A fresh name for a capture file in the current working directory. */
@@ -113,6 +119,27 @@ inline std::string captureName(const char *channel)
     name << "tool-" << channel << "-" << pid << "-" << ++counter << ".txt";
     return name.str();
 }
+
+#ifndef _WIN32
+/* Everything that can be read from @p fd until its end. */
+inline std::string readAll(int fd)
+{
+    std::string text;
+    char buffer[4096];
+    for (;;)
+    {
+        const ssize_t got = read(fd, buffer, sizeof(buffer));
+        if (got > 0)
+        {
+            text.append(buffer, static_cast<size_t>(got));
+        }
+        else if (got == 0 || errno != EINTR)
+        {
+            return text;
+        }
+    }
+}
+#endif
 
 } // namespace internal
 
@@ -248,26 +275,24 @@ inline ToolResult runTool(const std::string &exe,
 #else /* POSIX */
 
 /* A @p fileSizeLimit other than 0 is the largest size, in bytes, of any
- * file the tool can write, the captured output streams included. */
+ * file the tool can write, including the file that captures its standard
+ * output, but not its standard error, which is a pipe. */
 inline ToolResult runTool(const std::string &exe,
                           const std::vector<std::string> &args,
                           bool rawStdout = false, size_t fileSizeLimit = 0)
 {
     ToolResult result;
     const std::string outPath = internal::captureName("out");
-    const std::string errPath = internal::captureName("err");
     const int outFd = open(outPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
-    const int errFd = open(errPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
-    if (outFd < 0 || errFd < 0)
+    if (outFd < 0)
     {
-        if (outFd >= 0)
-        {
-            close(outFd);
-        }
-        if (errFd >= 0)
-        {
-            close(errFd);
-        }
+        return result;
+    }
+    int errPipe[2];
+    if (pipe(errPipe) != 0)
+    {
+        close(outFd);
+        (void)std::remove(outPath.c_str());
         return result;
     }
 
@@ -280,7 +305,9 @@ inline ToolResult runTool(const std::string &exe,
             dup2(nullFd, 0);
         }
         dup2(outFd, 1);
-        dup2(errFd, 2);
+        dup2(errPipe[1], 2);
+        close(errPipe[0]);
+        close(errPipe[1]);
         std::vector<char *> argv;
         argv.push_back(const_cast<char *>(exe.c_str()));
         for (const std::string &arg : args)
@@ -305,9 +332,11 @@ inline ToolResult runTool(const std::string &exe,
         _exit(127); /* exec failed */
     }
     close(outFd);
-    close(errFd);
+    close(errPipe[1]);
     if (pid > 0)
     {
+        result.errors =
+            internal::foldLineEndings(internal::readAll(errPipe[0]));
         int status = 0;
         if (waitpid(pid, &status, 0) == pid)
         {
@@ -321,8 +350,8 @@ inline ToolResult runTool(const std::string &exe,
             }
         }
     }
+    close(errPipe[0]);
     result.output = internal::slurpAndRemove(outPath, rawStdout);
-    result.errors = internal::slurpAndRemove(errPath);
     return result;
 }
 
@@ -355,9 +384,10 @@ inline constexpr bool canLimitFileSize()
 }
 
 /* As runTool, but writing more than @p limit bytes (at least 1) to any
- * file fails, as it does when the disk is full.  Where there is no such
- * limit (canLimitFileSize() is false) the tool is not run, and the result
- * is that of a tool that could not be started. */
+ * file fails, as it does when the disk is full.  Standard error is not
+ * limited.  Where there is no such limit (canLimitFileSize() is false) the
+ * tool is not run, and the result is that of a tool that could not be
+ * started. */
 inline ToolResult runToolWithFileSizeLimit(const char *name,
                                            const std::vector<std::string> &args,
                                            size_t limit)

@@ -151,8 +151,7 @@ int main(int argc, char *argv[])
     {
         usage(EXIT_FAILURE);
     }
-    outremovable = TIFFToolsOutputRemovable(argv[argc - 1], 0);
-    out = TIFFOpen(argv[argc - 1], "w");
+    out = TIFFToolsOpenOutput(argv[argc - 1], "w", NULL, &outremovable);
     if (out == NULL)
     {
         return (EXIT_FAILURE);

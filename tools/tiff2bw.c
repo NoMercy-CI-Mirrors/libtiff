@@ -240,7 +240,7 @@ int main(int argc, char *argv[])
     TIFFGetField(in, TIFFTAG_IMAGELENGTH, &h);
     TIFFGetField(in, TIFFTAG_PLANARCONFIG, &config);
 
-    out = TIFFToolsOpenOutput(argv[optind + 1], &outremovable);
+    out = TIFFToolsOpenOutput(argv[optind + 1], "w", NULL, &outremovable);
     if (out == NULL)
     {
         goto tiff2bw_error;

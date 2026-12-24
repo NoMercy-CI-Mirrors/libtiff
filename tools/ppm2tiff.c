@@ -459,7 +459,7 @@ int main(int argc, char *argv[])
                 break;
         }
     }
-    out = TIFFToolsOpenOutput(argv[optind], &outremovable);
+    out = TIFFToolsOpenOutput(argv[optind], "w", NULL, &outremovable);
     if (out == NULL)
     {
         if (close_in)

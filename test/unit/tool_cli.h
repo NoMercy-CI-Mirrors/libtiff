@@ -221,9 +221,11 @@ inline testing::AssertionResult failsWith(const ToolResult &r, int exitCode,
  * @p tool, run with @p args to write @p out, reports a write that fails
  * part way through @p out, as it does when the disk is full.  The tool is
  * run without a limit to find the size of @p out, then with the size of
- * files limited to half of that, and to one byte less than it.  Only the
- * last write reaches the second limit; for many tools TIFFClose() would
- * make that write, and could not report that it failed.  Each limited run
+ * files limited to seven bytes, to half of that size, and to one byte less
+ * than it.  Not even the header of a TIFF file fits in seven bytes, so
+ * the output of a tool that writes one cannot be opened.  Only the last
+ * write reaches the third limit; for many tools TIFFClose() would make
+ * that write, and could not report that it failed.  Each limited run
  * must exit normally with status 1, write something on stderr, and remove
  * @p out unless @p keepsOutput.  Requires canLimitFileSize().
  */
@@ -234,13 +236,15 @@ reportsFailedWrites(const char *tool, const std::vector<std::string> &args,
     const ToolResult full = runTool(tool, args);
     std::error_code ec;
     const std::uintmax_t size = std::filesystem::file_size(out, ec);
-    if (full.exitCode != 0 || ec || size < 2)
+    constexpr std::uintmax_t partOfHeader = 7;
+    if (full.exitCode != 0 || ec || size / 2 <= partOfHeader)
     {
         return testing::AssertionFailure()
-               << "the run without a limit did not write " << out << "\n"
+               << "the run without a limit did not write an image to " << out
+               << "\n"
                << internal::describeRun(full);
     }
-    for (const std::uintmax_t limit : {size / 2, size - 1})
+    for (const std::uintmax_t limit : {partOfHeader, size / 2, size - 1})
     {
         std::filesystem::remove(out, ec);
         const ToolResult r =

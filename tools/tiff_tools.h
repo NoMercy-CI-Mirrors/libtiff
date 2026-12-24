@@ -72,10 +72,17 @@ extern "C"
      */
     int TIFFToolsOutputRemovable(const char *path, int appending);
 
-    /* Open @p path as a new or truncated TIFF and set @p removable for use
-     * after a later write failure.  Remove an exclusively created file if
-     * libtiff cannot open it, for example if writing the header fails. */
-    TIFF *TIFFToolsOpenOutput(const char *path, int *removable);
+    /*
+     * Open the output file @p path as TIFFOpenExt() does with @p mode, which
+     * is "w" or "a" and any flags, and @p opts, which may be NULL.  Set
+     * *removable to whether the run may remove the file if it fails later,
+     * as TIFFToolsOutputRemovable() describes.  Return NULL on error, after
+     * reporting it.  There is then nothing for the caller to remove: a file
+     * that this function created is removed, for example when the header
+     * cannot be written, and one that existed before is kept.
+     */
+    TIFF *TIFFToolsOpenOutput(const char *path, const char *mode,
+                              TIFFOpenOptions *opts, int *removable);
 
 #ifdef __cplusplus
 }

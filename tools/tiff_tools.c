@@ -13,7 +13,8 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#if defined(_WIN32) && !defined(__CYGWIN__)
+/* Cygwin can use the Win32 file functions, but does so only on request. */
+#if defined(USE_WIN32_FILEIO) || (defined(_WIN32) && !defined(__CYGWIN__))
 #include <windows.h>
 #endif
 #ifdef HAVE_IO_H
@@ -331,8 +332,11 @@ int TIFFToolsOutputRemovable(const char *path, int appending)
     return (st.st_mode & S_IFMT) == S_IFREG;
 }
 
-TIFF *TIFFToolsOpenOutput(const char *path, int *removable)
+TIFF *TIFFToolsOpenOutput(const char *path, const char *mode,
+                          TIFFOpenOptions *opts, int *removable)
 {
+    const int appending = mode[0] == 'a';
+
     if (path == NULL)
     {
         *removable = 0;
@@ -340,19 +344,20 @@ TIFF *TIFFToolsOpenOutput(const char *path, int *removable)
         return NULL;
     }
 
-    *removable = TIFFToolsOutputRemovable(path, 0);
+    *removable = TIFFToolsOutputRemovable(path, appending);
     if (*removable)
     {
         /* Exclusive creation identifies a new file even if writing the TIFF
-         * header fails during TIFFFdOpen(). */
+         * header fails during TIFFFdOpenExt(). */
 #ifdef USE_WIN32_FILEIO
         HANDLE fd = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
                                 FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                                 CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
         if (fd != INVALID_HANDLE_VALUE)
         {
-            /* TIFFFdOpen() takes a native handle in this configuration. */
-            TIFF *output_tif = TIFFFdOpen((int)(intptr_t)fd, path, "w");
+            /* TIFFFdOpenExt() takes a native handle in this configuration. */
+            TIFF *output_tif =
+                TIFFFdOpenExt((int)(intptr_t)fd, path, mode, opts);
             if (output_tif == NULL)
             {
                 CloseHandle(fd);
@@ -374,7 +379,7 @@ TIFF *TIFFToolsOpenOutput(const char *path, int *removable)
         int fd = open(path, flags, 0666);
         if (fd >= 0)
         {
-            TIFF *output_tif = TIFFFdOpen(fd, path, "w");
+            TIFF *output_tif = TIFFFdOpenExt(fd, path, mode, opts);
             if (output_tif == NULL)
             {
                 close(fd);
@@ -383,9 +388,10 @@ TIFF *TIFFToolsOpenOutput(const char *path, int *removable)
             return output_tif;
         }
 #endif
-        *removable = TIFFToolsOutputRemovable(path, 0);
+        *removable = TIFFToolsOutputRemovable(path, appending);
     }
 
-    /* Existing outputs retain TIFFOpen()'s behaviour, including truncation. */
-    return TIFFOpen(path, "w");
+    /* Existing outputs are opened, and truncated unless appending, as usual.
+     * This also reports why a new file could not be created. */
+    return TIFFOpenExt(path, mode, opts);
 }

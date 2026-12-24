@@ -462,8 +462,7 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
     TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
-    outremovable = TIFFToolsOutputRemovable(argv[argc - 1], mode[0] == 'a');
-    out = TIFFOpenExt(argv[argc - 1], mode, opts);
+    out = TIFFToolsOpenOutput(argv[argc - 1], mode, opts, &outremovable);
     TIFFOpenOptionsFree(opts);
     if (out == NULL)
     {
