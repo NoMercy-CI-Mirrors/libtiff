@@ -194,42 +194,27 @@ typedef struct
 } TIFFStrileLayout;
 
 /**
- * @brief StripRowCounts has not been checked since it was last changed.
- * @ingroup libtiff_private_fields
- */
-#define STRIPROWCOUNTS_UNCHECKED 0
-/**
- * @brief StripRowCounts is absent, or gives the RowsPerStrip layout.
- * @ingroup libtiff_private_fields
- */
-#define STRIPROWCOUNTS_MATCH 1
-/**
- * @brief StripRowCounts gives strips of other heights than RowsPerStrip.
- * @ingroup libtiff_private_fields
- */
-#define STRIPROWCOUNTS_MISMATCH 2
-
-/**
- * @brief Keep the result of comparing StripRowCounts with the strip layout.
+ * @brief Record what StripRowCounts says about the strip layout.
  * @ingroup libtiff_private_fields
  *
- * The comparison reads every entry of the tag, and is needed before each row
- * or strip is decoded, so its result is kept with the layout that it was made
- * for. It is made again if that layout differs from the current one.
- * TIFFSetField() and TIFFUnsetField() of StripRowCounts reset the result to
- * STRIPROWCOUNTS_UNCHECKED.
+ * The layout that RowsPerStrip gives has strips of one height, but for the
+ * last. Whether StripRowCounts gives the same can be told from these values,
+ * without reading its entries for each row or strip that is decoded. They are
+ * recorded when the tag is set or read, from all of its entries: the tag has
+ * a 16-bit count, so TIFFGetField() cannot give an array of more than 65535,
+ * and TIFFReadDirectory() drops it.
  */
 typedef struct
 {
-    /** @brief STRIPROWCOUNTS_* result; the rest is valid once checked. */
-    int result;
-    /** @brief Image length in rows when checked. */
-    uint32_t imagelength;
-    /** @brief Rows per strip when checked. */
-    uint32_t rowsperstrip;
-    /** @brief Strips in each plane when checked. */
-    uint32_t stripsperimage;
-} TIFFStripRowCountsCheck;
+    /** @brief Number of entries; zero if the tag is absent. */
+    uint32_t count;
+    /** @brief Rows in the first strip. */
+    uint32_t rows;
+    /** @brief Rows in the last strip. */
+    uint32_t lastrows;
+    /** @brief One if all strips but the last have `rows` rows, else zero. */
+    int uniform;
+} TIFFStripRowCounts;
 
 /*
  * Internal format of a TIFF directory entry.
@@ -388,8 +373,8 @@ typedef struct
     uint32_t td_stripsperimage;
     /** @brief Total strile count across all planes; logical array length. */
     uint32_t td_nstrips;
-    /** @brief Kept result of the check of StripRowCounts before decoding. */
-    TIFFStripRowCountsCheck td_striprowcountscheck;
+    /** @brief What StripRowCounts says about the strip layout. */
+    TIFFStripRowCounts td_striprowcounts;
     /**
      * @brief Owned offset array/cache, possibly NULL or partial; use
      * TIFFGetStrileOffset().
@@ -972,6 +957,23 @@ typedef enum
 extern "C"
 {
 #endif
+
+    /**
+     * @brief Record the strip heights that StripRowCounts gives.
+     * @ingroup libtiff_private_fields
+     *
+     * Reads every entry once, so that TIFFStripRowCounts can be compared with
+     * the strip layout for each row or strip. No allocation, I/O or
+     * diagnostics.
+     *
+     * @param[in,out] td Non-NULL directory whose td_striprowcounts is
+     * replaced; caller must serialise access.
+     * @param[in] rows Borrowed array of `count` entries; may be NULL if
+     * `count` is zero.
+     * @param[in] count Number of entries; zero records an absent tag.
+     */
+    extern void _TIFFRecordStripRowCounts(TIFFDirectory *td,
+                                          const uint32_t *rows, uint32_t count);
 
     /**
      * @brief Record the capacity of a strile array that has just been replaced.

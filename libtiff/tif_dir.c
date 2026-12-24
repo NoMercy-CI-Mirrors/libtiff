@@ -1718,11 +1718,6 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 break;
             }
 
-            if (tag == TIFFTAG_STRIPROWCOUNTS)
-            {
-                td->td_striprowcountscheck.result = STRIPROWCOUNTS_UNCHECKED;
-            }
-
             /*
              * Find the existing entry for this custom value.
              */
@@ -1921,6 +1916,10 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                     tif->tif_name, fip->field_name,
                                     fip->field_type, fip->field_writecount,
                                     fip->field_passcount);
+                    if (tag == TIFFTAG_STRIPROWCOUNTS)
+                    {
+                        _TIFFRecordStripRowCounts(td, NULL, 0);
+                    }
                     break;
                 }
 
@@ -2194,6 +2193,13 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 _TIFFfreeExt(tif, old_custom_value);
                 old_custom_value = NULL;
             }
+            /* Only here, as a set that fails keeps the previous value. */
+            if (tag == TIFFTAG_STRIPROWCOUNTS && status &&
+                fip->set_get_field_type == TIFF_SETGET_C16_UINT32)
+            {
+                _TIFFRecordStripRowCounts(td, (const uint32_t *)tv->value,
+                                          tv->value ? (uint32_t)tv->count : 0U);
+            }
         }
     }
     if (status)
@@ -2367,7 +2373,7 @@ int TIFFUnsetField(TIFF *tif, uint32_t tag)
     {
         if (tag == TIFFTAG_STRIPROWCOUNTS)
         {
-            td->td_striprowcountscheck.result = STRIPROWCOUNTS_UNCHECKED;
+            _TIFFRecordStripRowCounts(td, NULL, 0);
         }
         for (int i = 0; i < td->td_customValueCount; i++)
         {
@@ -2943,6 +2949,30 @@ void _TIFFResetTifDirAndInitStrileCounters(TIFFDirectory *td)
     td->td_scanlinesize = 0;        /* initialize to zero */
     td->td_curtile = NOTILE;        /* invalid tile = NOTILE */
     td->td_tilesize = (tmsize_t)-1; /* invalidate tilezize */
+}
+
+void _TIFFRecordStripRowCounts(TIFFDirectory *td, const uint32_t *rows,
+                               uint32_t count)
+{
+    TIFFStripRowCounts *recorded = &td->td_striprowcounts;
+
+    _TIFFmemset(recorded, 0, sizeof(*recorded));
+    if (rows == NULL || count == 0)
+    {
+        return;
+    }
+    recorded->count = count;
+    recorded->rows = rows[0];
+    recorded->lastrows = rows[count - 1];
+    recorded->uniform = 1;
+    for (uint32_t i = 1; i < count - 1; i++)
+    {
+        if (rows[i] != rows[0])
+        {
+            recorded->uniform = 0;
+            break;
+        }
+    }
 }
 
 void _TIFFSetStrileArrayCapacity(TIFFDirectory *td, const uint64_t *other,

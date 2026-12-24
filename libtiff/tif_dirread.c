@@ -10315,6 +10315,16 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover,
             assert(fip->field_passcount == 1);
             if (dp->tdir_count > 0xFFFF)
             {
+                /* The tag is dropped, as its count is 16 bits in the API, but
+                 * the strips can still be checked against it. */
+                if (dp->tdir_tag == TIFFTAG_STRIPROWCOUNTS &&
+                    TIFFReadDirEntryLongArray(tif, dp, &data) ==
+                        TIFFReadDirEntryErrOk)
+                {
+                    _TIFFRecordStripRowCounts(&tif->tif_dir, data,
+                                              (uint32_t)dp->tdir_count);
+                    _TIFFfreeExt(tif, data);
+                }
                 err = TIFFReadDirEntryErrCount;
             }
             else
