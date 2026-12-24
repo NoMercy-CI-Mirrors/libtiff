@@ -129,6 +129,9 @@ Software configuration changes
   CMAKE_MACOSX_BUNDLE is on by default and the tools are built as application
   bundles, and give the frameworks valid bundle identifiers (:issue:`282`)
 
+* cmake: a static libtiff with JPEG XL support can be used from other CMake
+  projects, and a static libjxl can be used
+
 Library changes
 ---------------
 
@@ -490,6 +493,11 @@ Bug fixes:
   TIFFForceStrileArrayWriting() in update mode for the image data written next.
   That data was stored wrongly without an error, and the caller's buffer was
   overwritten (:issue:`1272`)
+
+* SGILog: allow image data to be both read and written on one handle opened in
+  update mode. Writing after a read failed with "SGILog scanline encoding is
+  not implemented", and reading after a write with "SGILog scanline decoding is
+  not implemented" (:issue:`1273`)
 
 * SGILog: **this changes the data written in two cases.** SGILog24 encoding
   of SGILOGDATAFMT_16BIT data now uses the documented luminance offset 13314

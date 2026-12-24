@@ -15,7 +15,10 @@
 #                through Requires.private, by libtiff-4.pc.  This catches
 #                any dependency that the pkg-config file leaves out.  It
 #                needs a platform with static system libraries, such as
-#                Linux with glibc.
+#                Linux with glibc.  If libtiff uses libjxl and there is no
+#                static libjxl, libjxl, its own dependencies and the C and
+#                C++ run-time libraries are linked dynamically, and every
+#                other library still has to be a static archive.
 #
 # PKG_CONFIG and CC select the tools (default pkg-config and cc).  Without
 # pkg-config the test is skipped, except in full-static mode.
@@ -75,6 +78,34 @@ if [ "$mode" = full-static ] &&
     # is a gap in Lerc.pc, not in libtiff-4.pc; add the runtime here.
     echo "Lerc $("$PKG_CONFIG" --modversion Lerc) predates LERC 4.1: adding -lstdc++ -lm"
     libs="$libs -lstdc++ -lm"
+fi
+if [ "$mode" = full-static ]; then
+    # Debian and Ubuntu package libjxl only as a shared library, which
+    # -static cannot link, and some of the libraries that libjxl.pc names,
+    # such as libhwy, likewise.  Instead, link those dynamically, and select
+    # static archives for each of the other libraries, so that a dependency
+    # missing from libtiff-4.pc still fails the link.  libjxl.so uses the
+    # shared C, maths and C++ run-time libraries, so use those as well rather
+    # than add a second, static, copy.  The compiler prints the bare name of
+    # a library it cannot find.
+    case " $libs " in
+        *" -ljxl "*)
+            if [ "$("$CC" -print-file-name=libjxl.a)" = libjxl.a ]; then
+                echo "No static libjxl: linking libjxl and its dependencies dynamically"
+                jxl_libs=$("$PKG_CONFIG" --static --libs-only-l libjxl)
+                mixed_libs="-Wl,-Bstatic"
+                for lib in $libs; do
+                    case " $jxl_libs -lstdc++ -lm " in
+                        *" $lib "*)
+                            lib="-Wl,-Bdynamic $lib -Wl,-Bstatic" ;;
+                    esac
+                    mixed_libs="$mixed_libs $lib"
+                done
+                libs="$mixed_libs -Wl,-Bdynamic"
+                ld_opts=""
+            fi
+            ;;
+    esac
 fi
 if [ "$mode" = shared ]; then
     # Find the shared libtiff at run time without installing it.

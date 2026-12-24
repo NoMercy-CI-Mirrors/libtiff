@@ -188,8 +188,9 @@ conditional declarations are visible. Configured headers describe the current
 build. They are documented through generated copies in which each option the
 build leaves undefined is defined and marked as not defined in this build, so
 that every option keeps its own documentation; the real configured headers
-still control preprocessing. JBIG source contracts are additionally enabled for documentation when
-that optional dependency is absent. The JPEG source view also exposes the
+still control preprocessing. JBIG, JPEG 2000 and JPEG XL source contracts are
+additionally enabled for documentation when those optional dependencies are
+absent. The JPEG source view also exposes the
 IJG 9d compatibility helper through documentation-only version macros. These
 preprocessing choices select source contracts for the reference; they do not
 enable compiled codecs or report the installed dependency version. Review
