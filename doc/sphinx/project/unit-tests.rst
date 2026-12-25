@@ -251,8 +251,8 @@ Tool layout
 
 Command-line tools are being split, one at a time, from a single source
 file into modules which tests can call.  ``tiffsplit`` was the first,
-``tiff2pdf`` the second and ``tiffcp`` the third.  ``tiffsplit`` is laid
-out as follows::
+``tiff2pdf`` the second, ``tiffcp`` the third and ``tiffinfo`` the
+fourth.  ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
         CMakeLists.txt  the tool's CMake build
@@ -275,6 +275,15 @@ tags), ``tags.c`` and ``exif.c`` (copying tags and the EXIF directory),
 in ``main()``, so it is tested through the command line; ``options.c``
 holds most of the option variables, the parsing of ``-c`` arguments and
 ``tiffcp_usage()``.
+
+``tools/tiffinfo/`` has, besides ``main.c``, ``options.c`` and
+``tiffinfo.h``: ``error.c`` (the error handler and the memory limit),
+``data.c`` (reading and printing decoded strips and tiles), ``rawdata.c``
+(the same for the data as stored) and ``info.c`` (printing one directory and
+reading its data).  Its option parsing and its walk of the directories,
+with the EXIF, GPS and SubIFD directories, are inline in ``main()``, so they
+are tested through the command line; ``options.c`` holds the usage function
+and the option variables and exit status.
 
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
@@ -325,7 +334,8 @@ A split tool follows these rules:
     ``deflate``, ``inflate``, ``lzma_``, ``ZSTD_``, ``WebP``, ``Lerc``,
     ``jbg_``, ``opj_``, ``Jxl``).
   - ``main()`` is the only exception.  Names which stay ``static`` are
-    not renamed.
+    not renamed, except one which starts ``TIFF``, such as the readers in
+    ``tools/tiffinfo/``.
 
   To check, list the external symbols of the tool's static library and
   confirm that each has the tool's prefix (macOS shows each name with a
@@ -531,6 +541,11 @@ Every C file of the
 tool but ``main.c`` is read.  The last test is a simple reading of the
 text: it does not see a definition which spans lines or is made by a macro,
 so a new variable is best declared on one line.
+
+The reading is in ``tool_state_scan.h``.  The other tools which have such a
+list are checked in the same way:
+
+- ``tiffinfo``: ``TIFFINFO_STATE`` in ``tiffinfo_internals.h``.
 
 A function which keeps state in function-local statics, or which calls
 ``exit()``, is tested with a GoogleTest `death test

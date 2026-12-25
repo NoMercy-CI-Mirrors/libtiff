@@ -51,49 +51,50 @@ extern "C"
 #endif
 
     /** @brief Error handler which was installed before the tool's. */
-    extern TIFFErrorHandler old_error_handler;
+    extern TIFFErrorHandler tiffinfo_old_error_handler;
 
     /** @brief Exit status of the run; EXIT_FAILURE after any error. */
-    extern int status;
+    extern int tiffinfo_status;
 
     /** @brief Print the image data read (-d, counted). */
-    extern int showdata;
+    extern int tiffinfo_showdata;
 
     /** @brief Read the data as stored rather than decoded (-r). */
-    extern int rawdata;
+    extern int tiffinfo_rawdata;
 
     /** @brief Print raw data as 16-bit words (-w). */
-    extern int showwords;
+    extern int tiffinfo_showwords;
 
     /** @brief Read the image data (-D and -d, counted). */
-    extern int readdata;
+    extern int tiffinfo_readdata;
 
     /** @brief Stop reading at the first error; cleared by -i. */
-    extern int stoponerr;
+    extern int tiffinfo_stoponerr;
 
     /** @brief Largest single allocation in bytes, 0 for no limit (-M). */
-    extern tmsize_t maxMalloc;
+    extern tmsize_t tiffinfo_maxMalloc;
 
     /** @brief Limit of an open file's allocations in bytes, 0 for none (-A). */
-    extern tmsize_t maxCumulatedMalloc;
+    extern tmsize_t tiffinfo_maxCumulatedMalloc;
 
     /** @brief Error handler which records that the run failed. */
-    void PrivateErrorHandler(const char *module, const char *fmt, va_list ap);
+    void tiffinfo_PrivateErrorHandler(const char *module, const char *fmt,
+                                      va_list ap);
 
     /** @brief Report an allocation refused because of the -M limit. */
-    void MemoryLimitExceeded(tmsize_t size);
+    void tiffinfo_MemoryLimitExceeded(tmsize_t size);
 
     /** @brief Print the usage text and exit with code. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void tiffinfo_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
     /** @brief Read, and print if asked, the decoded data of an image. */
-    void TIFFReadData(TIFF *tif);
+    void tiffinfo_TIFFReadData(TIFF *tif);
 
     /** @brief Read, and print if asked, the stored data of an image. */
-    void TIFFReadRawData(TIFF *tif, int bitrev);
+    void tiffinfo_TIFFReadRawData(TIFF *tif, int bitrev);
 
     /** @brief Print the current directory, and read its data if asked. */
-    void tiffinfo(TIFF *tif, uint16_t order, long flags, int is_image);
+    void tiffinfo_tiffinfo(TIFF *tif, uint16_t order, long flags, int is_image);
 
 #ifdef __cplusplus
 }

@@ -83,6 +83,7 @@ check_PROGRAMS += unit_tools unit_tools_common
 check_PROGRAMS += unit_tool_tiffsplit_internals
 check_PROGRAMS += unit_tool_tiff2pdf_internals
 check_PROGRAMS += unit_tool_tiffcp_internals
+check_PROGRAMS += unit_tool_tiffinfo_internals
 endif
 
 # The addtiffo and iptcutil suites drive contrib tools, which are only
@@ -379,7 +380,7 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiffinfo_options.cpp \
 	tool_cli.h tool_runner.h tool_test_images.h \
 	tool_tiff2pdf.h tool_tiff2pdf_jpeg.h tool_tiffcp.h tool_tiffcp_image.h \
-	tool_tiffinfo.h
+	tool_tiffinfo.h tiffinfo_images.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -445,12 +446,31 @@ unit_tool_tiffcp_internals_SOURCES = \
 	test_tool_tiffcp_internals_directory.cpp \
 	test_tool_tiffcp_internals_tags.cpp \
 	test_tool_tiffcp_internals_exif.cpp \
-	tiffcp_internals.h
+	tiffcp_internals.h \
+	tool_state_scan.h
 unit_tool_tiffcp_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffcp \
 	-DTIFFTEST_TIFFCP_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffcp"'
 unit_tool_tiffcp_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/tools/tiffcp/libtool_tiffcp.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffinfo_internals_SOURCES = \
+	test_tool_tiffinfo_internals.cpp \
+	test_tool_tiffinfo_internals_data.cpp \
+	test_tool_tiffinfo_internals_rawdata.cpp \
+	test_tool_tiffinfo_internals_info.cpp \
+	tiffinfo_internals.h \
+	tiffinfo_images.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_tiffinfo_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffinfo \
+	-DTIFFTEST_TIFFINFO_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffinfo"'
+unit_tool_tiffinfo_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffinfo/libtool_tiffinfo.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 

@@ -152,7 +152,7 @@ TEST(TiffinfoArguments, MemoryLimitAcceptsTheFormsOfStrtoull)
 }
 
 /* The last -A wins, as for -M.  The strip arrays of this image need more
- * than 1 MiB in all. */
+ * than 1 MiB in all; -D makes a library which defers loading them do so. */
 TEST(TiffinfoArguments, TheLastCumulatedLimitWins)
 {
     const TempFile file("tiffinfo-args-cumulated.tif");
@@ -164,13 +164,13 @@ TEST(TiffinfoArguments, TheLastCumulatedLimitWins)
         file.path(), layout, std::vector<Bytes>(layout.length, Bytes(1, 0))));
 
     const ToolResult limited =
-        runTiffinfo({"-M", "1", "-A", "0", "-A", "1", file.path()});
+        runTiffinfo({"-M", "1", "-A", "0", "-A", "1", "-D", file.path()});
     EXPECT_EQ(limited.exitCode, 1);
     EXPECT_NE(limited.errors.find("cumulated byte limit"), std::string::npos)
         << limited.errors;
 
     const ToolResult unlimited =
-        runTiffinfo({"-M", "1", "-A", "1", "-A", "0", file.path()});
+        runTiffinfo({"-M", "1", "-A", "1", "-A", "0", "-D", file.path()});
     EXPECT_EQ(unlimited.exitCode, 0) << unlimited.errors;
     EXPECT_EQ(unlimited.errors, "");
 }
@@ -184,7 +184,7 @@ TEST(TiffinfoArguments, OffsetZeroOrNotANumberIsIgnored)
     ASSERT_EQ(all.exitCode, 0) << all.errors;
     ASSERT_NE(all.output.find("=== TIFF directory 1 ==="), std::string::npos);
 
-    /* TODO(maintainer): cite the issue number once filed.  An offset which
+    /* See issue #1327.  An offset which
      * is not a number is read as 0, which means "no -o". */
     for (const char *offset : {"0", "abc", "", "x8"})
     {
@@ -226,7 +226,7 @@ TEST(TiffinfoArguments, OffsetAcceptsTheFormsOfStrtol)
     char octal[24];
     std::snprintf(hex, sizeof(hex), "0x%x", static_cast<unsigned>(second));
     std::snprintf(octal, sizeof(octal), "0%o", static_cast<unsigned>(second));
-    /* TODO(maintainer): cite the issue number once filed.  Text after the
+    /* See issue #1327.  Text after the
      * number is ignored. */
     const std::string trailing = std::to_string(second) + "junk";
     for (const std::string &offset : {std::string(hex), std::string(octal),
@@ -335,7 +335,7 @@ TEST(TiffinfoArguments, CurvesOptionPrintsTheTransferFunction)
                                   "     3: 65535\n"});
 }
 
-/* TODO(maintainer): cite the issue number once filed.  -j ("show JPEG
+/* See issue #1327.  -j ("show JPEG
  * tables") changes nothing: no codec's printing looks at the flags. */
 TEST(TiffinfoArguments, JpegTablesOptionChangesNothingForOldStyleJpeg)
 {

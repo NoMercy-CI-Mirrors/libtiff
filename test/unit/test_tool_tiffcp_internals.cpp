@@ -9,8 +9,6 @@
  * options and its checks of -b are tested only by running the program.
  */
 
-#include <algorithm>
-#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -21,9 +19,11 @@
 #include <gtest/gtest.h>
 
 #include "tiffcp_internals.h"
+#include "tool_state_scan.h"
 
 using tcptest::contains;
 using tcptest::TiffcpState;
+using toolstate::definedVariable;
 
 namespace
 {
@@ -58,57 +58,6 @@ TEST(TiffcpInternalsState, ListedValuesAreTheStartUpValues)
 #undef TIFFCP_CHECK
 }
 
-/* The name of the variable which a line of a module defines, or "".  This
- * reads the layout clang-format gives the tool: a definition at the start of
- * a line, or an indented "static" one, on a single line.  It does not see a
- * definition which spans lines, one made by a macro, or a const table. */
-std::string definedVariable(const std::string &line)
-{
-    const size_t first = line.find_first_not_of(' ');
-    if (first == std::string::npos)
-    {
-        return {};
-    }
-    const std::string text = line.substr(first);
-    if (first != 0 && text.compare(0, 7, "static ") != 0)
-    {
-        return {};
-    }
-    const size_t semicolon = text.find(';');
-    if (semicolon == std::string::npos ||
-        !std::isalpha(static_cast<unsigned char>(text[0])))
-    {
-        return {};
-    }
-    std::string left = text.substr(0, std::min(semicolon, text.find('=')));
-    for (const char *skip : {"typedef ", "extern ", "return ", "goto ",
-                             "static const ", "const struct"})
-    {
-        if (left.compare(0, std::string(skip).size(), skip) == 0)
-        {
-            return {};
-        }
-    }
-    if (left.find('(') != std::string::npos ||
-        left.find(' ') == std::string::npos)
-    {
-        return {};
-    }
-    while (!left.empty() &&
-           (left.back() == ' ' || left.back() == ']' || left.back() == '['))
-    {
-        left.pop_back();
-    }
-    size_t begin = left.size();
-    while (begin > 0 &&
-           (std::isalnum(static_cast<unsigned char>(left[begin - 1])) ||
-            left[begin - 1] == '_'))
-    {
-        begin--;
-    }
-    return left.substr(begin);
-}
-
 TEST(TiffcpInternalsState, TheScanSeesDefinitions)
 {
     EXPECT_EQ(definedVariable("int tiffcp_x = -1;"), "tiffcp_x");
@@ -120,6 +69,9 @@ TEST(TiffcpInternalsState, TheScanSeesDefinitions)
     EXPECT_EQ(definedVariable("    int local = 0;"), "");
     EXPECT_EQ(definedVariable("static int cpExifTag(TIFF *, TIFF *);"), "");
     EXPECT_EQ(definedVariable("typedef void biasFn(void *image);"), "");
+    EXPECT_EQ(definedVariable("static const char *name;"), "name");
+    EXPECT_EQ(definedVariable("static const char *const names[] = {0};"), "");
+    EXPECT_EQ(definedVariable("static const int widths[] = {1, 2};"), "");
 }
 
 /* A variable added to the tool must be added to TIFFCP_STATE, or it would

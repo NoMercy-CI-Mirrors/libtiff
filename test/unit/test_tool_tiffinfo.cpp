@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the tiffinfo command-line tool (tools/tiffinfo.c).
+ * Black-box tests of the tiffinfo command-line tool (tools/tiffinfo/).
  *
  * The tool is run as a child process through tool_runner.h, and the tests
  * pin its exit status, standard output and standard error.  Input files are
@@ -375,22 +375,30 @@ TEST(TiffinfoRobustness, CorruptStripStopsUnlessIgnoreOptionGiven)
     EXPECT_TRUE(hasLine(listing.output, "  Image Width: 4 Image Length: 2"))
         << listing.output;
 
+    /* The library names the strip which it cannot read only when it maps the
+     * file, so the failed reads are counted. */
+    const auto failedReads = [](const std::string &errors)
+    {
+        const std::string what = "got 0 bytes, expected 4.";
+        size_t reads = 0;
+        for (size_t at = errors.find(what); at != std::string::npos;
+             at = errors.find(what, at + 1))
+        {
+            reads++;
+        }
+        return reads;
+    };
+
     /* Reading stops at the first bad strip... */
     const ToolResult stopped = runTiffinfo({"-D", file.path()});
     EXPECT_EQ(stopped.exitCode, 1);
-    EXPECT_NE(stopped.errors.find("strip 0"), std::string::npos)
-        << stopped.errors;
-    EXPECT_EQ(stopped.errors.find("strip 1"), std::string::npos)
-        << stopped.errors;
+    EXPECT_EQ(failedReads(stopped.errors), 1U) << stopped.errors;
     EXPECT_TRUE(hasLine(stopped.output, "  Image Width: 4 Image Length: 2"));
 
     /* ...unless -i asks to continue, which reaches the second strip. */
     const ToolResult continued = runTiffinfo({"-i", "-D", file.path()});
     EXPECT_EQ(continued.exitCode, 1);
-    EXPECT_NE(continued.errors.find("strip 0"), std::string::npos)
-        << continued.errors;
-    EXPECT_NE(continued.errors.find("strip 1"), std::string::npos)
-        << continued.errors;
+    EXPECT_EQ(failedReads(continued.errors), 2U) << continued.errors;
 }
 
 /* ====================================================================
@@ -455,10 +463,13 @@ TEST(TiffinfoCli, CumulatedAllocationLimit)
     ASSERT_NO_FATAL_FAILURE(
         writeGreyFile(input.path(), 1, rows, 1, std::vector<uint8_t>(rows, 7)));
 
-    const auto unrestricted = runTiffinfo({"-M", "1", input.path()});
+    /* -D reads the data, for which the strip arrays are loaded whether or not
+     * the library defers that. */
+    const auto unrestricted = runTiffinfo({"-M", "1", "-D", input.path()});
     ASSERT_EQ(unrestricted.exitCode, 0) << unrestricted.errors;
 
-    const auto limited = runTiffinfo({"-M", "1", "-A", "1", input.path()});
+    const auto limited =
+        runTiffinfo({"-M", "1", "-A", "1", "-D", input.path()});
     EXPECT_EQ(limited.exitCode, 1) << limited.errors;
     EXPECT_NE(limited.errors.find("cumulated byte limit"), std::string::npos)
         << limited.errors;
@@ -466,7 +477,7 @@ TEST(TiffinfoCli, CumulatedAllocationLimit)
     for (const char *budget : {"0", "4"})
     {
         const auto result =
-            runTiffinfo({"-M", "1", "-A", budget, input.path()});
+            runTiffinfo({"-M", "1", "-A", budget, "-D", input.path()});
         EXPECT_EQ(result.exitCode, 0) << result.errors;
     }
 }

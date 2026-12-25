@@ -31,12 +31,12 @@
 #include "tiffinfo.h"
 #include "tiffio.h"
 
-int status = EXIT_SUCCESS; /* exit status */
-int showdata = 0;          /* show data */
-int rawdata = 0;           /* show raw/decoded data */
-int showwords = 0;         /* show data as bytes/words */
-int readdata = 0;          /* read data in file */
-int stoponerr = 1;         /* stop on first read error */
+int tiffinfo_status = EXIT_SUCCESS; /* exit status */
+int tiffinfo_showdata = 0;          /* show data */
+int tiffinfo_rawdata = 0;           /* show raw/decoded data */
+int tiffinfo_showwords = 0;         /* show data as bytes/words */
+int tiffinfo_readdata = 0;          /* read data in file */
+int tiffinfo_stoponerr = 1;         /* stop on first read error */
 
 static const char usage_info[] =
     "Display information about TIFF files\n\n"
@@ -61,7 +61,7 @@ static const char usage_info[] =
     " -<number>	display only directory <number> (the first is 0)\n"
     " -W		warn about unknown tags\n";
 
-void usage(int code)
+void tiffinfo_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 

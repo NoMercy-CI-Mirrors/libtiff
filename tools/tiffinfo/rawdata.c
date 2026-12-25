@@ -60,7 +60,7 @@ static void ShowRawWords(uint16_t *pp, uint32_t n)
     putchar('\n');
 }
 
-static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
+static void tiffinfo_TIFFReadRawDataStriped(TIFF *tif, int bitrev)
 {
     tstrip_t nstrips = TIFFNumberOfStrips(tif);
     const char *what = "Strip";
@@ -84,9 +84,9 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
             if (bytecount > bufsize || buf == NULL)
             {
                 tdata_t newbuf;
-                if (maxMalloc != 0 && bytecount > maxMalloc)
+                if (tiffinfo_maxMalloc != 0 && bytecount > tiffinfo_maxMalloc)
                 {
-                    MemoryLimitExceeded(bytecount);
+                    tiffinfo_MemoryLimitExceeded(bytecount);
                     break;
                 }
                 newbuf = _TIFFrealloc(buf, bytecount);
@@ -96,7 +96,7 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
                             "Cannot allocate buffer to read strip %" PRIu32
                             "\n",
                             s);
-                    status = EXIT_FAILURE;
+                    tiffinfo_status = EXIT_FAILURE;
                     break;
                 }
                 bufsize = bytecount;
@@ -105,13 +105,13 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
             if (TIFFReadRawStrip(tif, s, buf, bytecount) < 0)
             {
                 fprintf(stderr, "Error reading strip %" PRIu32 "\n", s);
-                status = EXIT_FAILURE;
-                if (stoponerr)
+                tiffinfo_status = EXIT_FAILURE;
+                if (tiffinfo_stoponerr)
                 {
                     break;
                 }
             }
-            else if (showdata)
+            else if (tiffinfo_showdata)
             {
                 if (bitrev)
                 {
@@ -122,7 +122,7 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
                 {
                     printf("%s %" PRIu32 ":\n ", what, s);
                 }
-                if (showwords)
+                if (tiffinfo_showwords)
                 {
                     uint32_t wordcount = _TIFFCastUInt64ToUInt32(
                         tif, (uint64_t)bytecount >> 1, "raw word count");
@@ -151,7 +151,7 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
     }
 }
 
-static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
+static void tiffinfo_TIFFReadRawDataTiled(TIFF *tif, int bitrev)
 {
     const char *what = "Tile";
     uint32_t ntiles = TIFFNumberOfTiles(tif);
@@ -175,9 +175,9 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
             if (bytecount > bufsize || buf == NULL)
             {
                 tdata_t newbuf;
-                if (maxMalloc != 0 && bytecount > maxMalloc)
+                if (tiffinfo_maxMalloc != 0 && bytecount > tiffinfo_maxMalloc)
                 {
-                    MemoryLimitExceeded(bytecount);
+                    tiffinfo_MemoryLimitExceeded(bytecount);
                     break;
                 }
                 newbuf = _TIFFrealloc(buf, bytecount);
@@ -186,7 +186,7 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
                     fprintf(stderr,
                             "Cannot allocate buffer to read tile %" PRIu32 "\n",
                             t);
-                    status = EXIT_FAILURE;
+                    tiffinfo_status = EXIT_FAILURE;
                     break;
                 }
                 bufsize = bytecount;
@@ -195,13 +195,13 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
             if (TIFFReadRawTile(tif, t, buf, bytecount) < 0)
             {
                 fprintf(stderr, "Error reading tile %" PRIu32 "\n", t);
-                status = EXIT_FAILURE;
-                if (stoponerr)
+                tiffinfo_status = EXIT_FAILURE;
+                if (tiffinfo_stoponerr)
                 {
                     break;
                 }
             }
-            else if (showdata)
+            else if (tiffinfo_showdata)
             {
                 if (bitrev)
                 {
@@ -212,7 +212,7 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
                 {
                     printf("%s %" PRIu32 ":\n ", what, t);
                 }
-                if (showwords)
+                if (tiffinfo_showwords)
                 {
                     uint32_t wordcount = _TIFFCastUInt64ToUInt32(
                         tif, (uint64_t)bytecount >> 1, "raw word count");
@@ -241,14 +241,14 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
     }
 }
 
-void TIFFReadRawData(TIFF *tif, int bitrev)
+void tiffinfo_TIFFReadRawData(TIFF *tif, int bitrev)
 {
     if (TIFFIsTiled(tif))
     {
-        TIFFReadRawDataTiled(tif, bitrev);
+        tiffinfo_TIFFReadRawDataTiled(tif, bitrev);
     }
     else
     {
-        TIFFReadRawDataStriped(tif, bitrev);
+        tiffinfo_TIFFReadRawDataStriped(tif, bitrev);
     }
 }

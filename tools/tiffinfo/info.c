@@ -30,24 +30,24 @@
 #include "tiffinfo.h"
 #include "tiffio.h"
 
-void tiffinfo(TIFF *tif, uint16_t order, long flags, int is_image)
+void tiffinfo_tiffinfo(TIFF *tif, uint16_t order, long flags, int is_image)
 {
     TIFFPrintDirectory(tif, stdout, flags);
-    if (!readdata || !is_image)
+    if (!tiffinfo_readdata || !is_image)
     {
         return;
     }
-    if (rawdata)
+    if (tiffinfo_rawdata)
     {
         if (order)
         {
             uint16_t o;
             TIFFGetFieldDefaulted(tif, TIFFTAG_FILLORDER, &o);
-            TIFFReadRawData(tif, o != order);
+            tiffinfo_TIFFReadRawData(tif, o != order);
         }
         else
         {
-            TIFFReadRawData(tif, 0);
+            tiffinfo_TIFFReadRawData(tif, 0);
         }
     }
     else
@@ -56,6 +56,6 @@ void tiffinfo(TIFF *tif, uint16_t order, long flags, int is_image)
         {
             TIFFSetField(tif, TIFFTAG_FILLORDER, order);
         }
-        TIFFReadData(tif);
+        tiffinfo_TIFFReadData(tif);
     }
 }

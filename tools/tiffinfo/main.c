@@ -112,10 +112,10 @@ int main(int argc, char *argv[])
                 in_dirnum = more_letters;
                 break;
             case 'd':
-                showdata++;
+                tiffinfo_showdata++;
                 TIFF_FALLTHROUGH;
             case 'D':
-                readdata++;
+                tiffinfo_readdata++;
                 break;
             case 'c':
                 flags |= TIFFPRINT_COLORMAP | TIFFPRINT_CURVES;
@@ -131,29 +131,30 @@ int main(int argc, char *argv[])
                 }
                 else
                 {
-                    usage(EXIT_FAILURE);
+                    tiffinfo_usage(EXIT_FAILURE);
                 }
                 break;
             case 'i':
-                stoponerr = 0;
+                tiffinfo_stoponerr = 0;
                 break;
             case 'A':
-                if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxCumulatedMalloc))
+                if (!TIFFToolsParseMemoryLimitMiB(optarg,
+                                                  &tiffinfo_maxCumulatedMalloc))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffinfo_usage(EXIT_FAILURE);
                 }
                 break;
             case 'M':
-                if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
+                if (!TIFFToolsParseMemoryLimitMiB(optarg, &tiffinfo_maxMalloc))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffinfo_usage(EXIT_FAILURE);
                 }
                 break;
             case 'o':
                 v = strtol(optarg, NULL, 0);
                 if (v < 0)
                 {
-                    usage(EXIT_FAILURE);
+                    tiffinfo_usage(EXIT_FAILURE);
                 }
                 diroff = (unsigned long)v;
                 break;
@@ -163,34 +164,35 @@ int main(int argc, char *argv[])
                 flags |= TIFFPRINT_JPEGQTABLES | TIFFPRINT_JPEGACTABLES;
                 break;
             case 'r':
-                rawdata = 1;
+                tiffinfo_rawdata = 1;
                 break;
             case 's':
                 flags |= TIFFPRINT_STRIPS;
                 break;
             case 'w':
-                showwords = 1;
+                tiffinfo_showwords = 1;
                 break;
             case 'z':
                 chopstrips = 1;
                 break;
             case 'h':
-                usage(EXIT_SUCCESS);
+                tiffinfo_usage(EXIT_SUCCESS);
             case 'W':
                 warn_about_unknown_tags = TRUE;
                 break;
             case '?':
-                usage(EXIT_FAILURE);
+                tiffinfo_usage(EXIT_FAILURE);
             default:
                 break;
         }
     }
     if (optind >= argc)
     {
-        usage(EXIT_FAILURE);
+        tiffinfo_usage(EXIT_FAILURE);
     }
 
-    old_error_handler = TIFFSetErrorHandler(PrivateErrorHandler);
+    tiffinfo_old_error_handler =
+        TIFFSetErrorHandler(tiffinfo_PrivateErrorHandler);
 
     multiplefiles = (argc - optind > 1);
     for (; optind < argc; optind++)
@@ -202,11 +204,12 @@ int main(int argc, char *argv[])
         TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
         if (opts == NULL)
         {
-            status = EXIT_FAILURE;
+            tiffinfo_status = EXIT_FAILURE;
             break;
         }
-        TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
-        TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, maxCumulatedMalloc);
+        TIFFOpenOptionsSetMaxSingleMemAlloc(opts, tiffinfo_maxMalloc);
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts,
+                                               tiffinfo_maxCumulatedMalloc);
         TIFFOpenOptionsSetWarnAboutUnknownTags(opts, warn_about_unknown_tags);
         tif = TIFFOpenExt(argv[optind], chopstrips ? "rC" : "rc", opts);
         TIFFOpenOptionsFree(opts);
@@ -216,7 +219,7 @@ int main(int argc, char *argv[])
             {
                 if (TIFFSetDirectory(tif, (tdir_t)dirnum))
                 {
-                    tiffinfo(tif, order, flags, 1);
+                    tiffinfo_tiffinfo(tif, order, flags, 1);
                 }
                 else
                 {
@@ -224,14 +227,14 @@ int main(int argc, char *argv[])
                             "tiffinfo: %s: Directory %d does not exist or "
                             "cannot be read.\n",
                             argv[optind], dirnum);
-                    status = EXIT_FAILURE;
+                    tiffinfo_status = EXIT_FAILURE;
                 }
             }
             else if (diroff != 0)
             {
                 if (TIFFSetSubDirectory(tif, diroff))
                 {
-                    tiffinfo(tif, order, flags, 1);
+                    tiffinfo_tiffinfo(tif, order, flags, 1);
                 }
                 else
                 {
@@ -239,7 +242,7 @@ int main(int argc, char *argv[])
                             "tiffinfo: %s: Cannot read directory at offset "
                             "%" PRIu64 ".\n",
                             argv[optind], diroff);
-                    status = EXIT_FAILURE;
+                    tiffinfo_status = EXIT_FAILURE;
                 }
             }
             else
@@ -249,14 +252,14 @@ int main(int argc, char *argv[])
                     toff_t offset = 0;
                     tdir_t curdir = TIFFCurrentDirectory(tif);
                     printf("=== TIFF directory %u ===\n", curdir);
-                    tiffinfo(tif, order, flags, 1);
+                    tiffinfo_tiffinfo(tif, order, flags, 1);
                     if (TIFFGetField(tif, TIFFTAG_EXIFIFD, &offset))
                     {
                         printf("--- EXIF directory within directory %u \n",
                                curdir);
                         if (TIFFReadEXIFDirectory(tif, offset))
                         {
-                            tiffinfo(tif, order, flags, 0);
+                            tiffinfo_tiffinfo(tif, order, flags, 0);
                             /*-- Go back to previous directory, (directory is
                              * reloaded from file!) */
                             TIFFSetDirectory(tif, curdir);
@@ -268,7 +271,7 @@ int main(int argc, char *argv[])
                                curdir);
                         if (TIFFReadGPSDirectory(tif, offset))
                         {
-                            tiffinfo(tif, order, flags, 0);
+                            tiffinfo_tiffinfo(tif, order, flags, 0);
                             TIFFSetDirectory(tif, curdir);
                         }
                     }
@@ -287,9 +290,10 @@ int main(int argc, char *argv[])
                         }
                         /* Not _TIFFCheckMalloc(): under the -A budget it
                          * returns a block that only libtiff can free. */
-                        if (maxMalloc != 0 && subIFDoffsets_size > maxMalloc)
+                        if (tiffinfo_maxMalloc != 0 &&
+                            subIFDoffsets_size > tiffinfo_maxMalloc)
                         {
-                            MemoryLimitExceeded(subIFDoffsets_size);
+                            tiffinfo_MemoryLimitExceeded(subIFDoffsets_size);
                         }
                         else
                         {
@@ -318,7 +322,7 @@ int main(int argc, char *argv[])
                                                "at offset 0x%" PRIx64
                                                " (%" PRIu64 "):\n",
                                                s, i, offset, offset);
-                                        tiffinfo(tif, order, flags, 0);
+                                        tiffinfo_tiffinfo(tif, order, flags, 0);
                                         s++;
                                     } while (TIFFReadDirectory(tif));
                                 }
@@ -332,7 +336,7 @@ int main(int argc, char *argv[])
                             fprintf(stderr,
                                     "Error: Could not allocate memory for "
                                     "SubIFDs list. SubIFDs not parsed.\n");
-                            status = EXIT_FAILURE;
+                            tiffinfo_status = EXIT_FAILURE;
                         }
                     }
                     printf("\n");
@@ -341,5 +345,5 @@ int main(int argc, char *argv[])
             TIFFClose(tif);
         }
     }
-    return (status);
+    return (tiffinfo_status);
 }

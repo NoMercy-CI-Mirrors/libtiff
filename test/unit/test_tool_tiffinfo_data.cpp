@@ -20,10 +20,6 @@ using tifftest::ToolResult;
 namespace
 {
 
-/* A compression scheme which no build decodes, so that only the raw data
- * can be read and the bytes of a strip or tile may be anything. */
-constexpr uint16_t kOpaque = 60000;
-
 /* `count` copies of `piece`. */
 std::string repeated(const std::string &piece, size_t count)
 {
@@ -99,7 +95,7 @@ TEST(TiffinfoData, ContiguousStripsIncludingAShortLastOne)
     expectDump({"-D"}, file.path(), "");
     /* -r and -w alone read nothing; with -D the raw data is read, and
      * nothing printed. */
-    /* TODO(maintainer): cite the issue number once filed.  The usage text
+    /* See issue #1327.  The usage text
      * says that -r reads the raw data. */
     expectDump({"-r"}, file.path(), "");
     expectDump({"-r", "-w"}, file.path(), "");
@@ -269,7 +265,7 @@ TEST(TiffinfoData, DecodedRowsWrapAfter24Bytes)
     layout.length = 2;
     ASSERT_NO_FATAL_FAILURE(
         writeImage(exact.path(), layout, {Bytes(48, 0x07)}));
-    /* TODO(maintainer): cite the issue number once filed. */
+    /* See issue #1327. */
     const std::string row = repeated(" 07", 24) + "\n\n";
     expectDump({"-d"}, exact.path(), "Strip 0:\n" + row + row);
 
@@ -308,7 +304,7 @@ TEST(TiffinfoData, RawBytesWrapAfter24)
     ASSERT_NO_FATAL_FAILURE(
         writeImage(exact.path(), layout, {Bytes(24, 0x07)}));
     /* The wrap leaves a line holding only the indent. */
-    /* TODO(maintainer): cite the issue number once filed. */
+    /* See issue #1327. */
     expectDump({"-r", "-d"}, exact.path(),
                "Strip 0:\n " + repeated(" 07", 24) + "\n \n");
 
@@ -333,7 +329,7 @@ TEST(TiffinfoData, RawWordsWrapAfter15)
                    repeated(" 1111", 2) + "\n");
 }
 
-/* TODO(maintainer): cite the issue number once filed.  With -w, the last
+/* See issue #1327.  With -w, the last
  * byte of a strip or tile of odd length is not printed. */
 TEST(TiffinfoData, RawWordsDropAnOddLastByte)
 {

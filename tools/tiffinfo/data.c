@@ -51,15 +51,15 @@ static void ShowStrip(tstrip_t strip, unsigned char *pp, uint32_t nrow,
     }
 }
 
-static void TIFFReadContigStripData(TIFF *tif)
+static void tiffinfo_TIFFReadContigStripData(TIFF *tif)
 {
     unsigned char *buf;
     tsize_t scanline = TIFFScanlineSize(tif);
     tmsize_t stripsize = TIFFStripSize(tif);
 
-    if (maxMalloc != 0 && stripsize > maxMalloc)
+    if (tiffinfo_maxMalloc != 0 && stripsize > tiffinfo_maxMalloc)
     {
-        MemoryLimitExceeded(stripsize);
+        tiffinfo_MemoryLimitExceeded(stripsize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(stripsize);
@@ -83,12 +83,12 @@ static void TIFFReadContigStripData(TIFF *tif)
             }
             if (TIFFReadEncodedStrip(tif, strip, buf, readsize) < 0)
             {
-                if (stoponerr)
+                if (tiffinfo_stoponerr)
                 {
                     break;
                 }
             }
-            else if (showdata)
+            else if (tiffinfo_showdata)
             {
                 ShowStrip(strip, buf, (uint32_t)(readsize / scanline),
                           scanline);
@@ -100,19 +100,19 @@ static void TIFFReadContigStripData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 stripsize);
-        status = EXIT_FAILURE;
+        tiffinfo_status = EXIT_FAILURE;
     }
 }
 
-static void TIFFReadSeparateStripData(TIFF *tif)
+static void tiffinfo_TIFFReadSeparateStripData(TIFF *tif)
 {
     unsigned char *buf;
     tsize_t scanline = TIFFScanlineSize(tif);
     tmsize_t stripsize = TIFFStripSize(tif);
 
-    if (maxMalloc != 0 && stripsize > maxMalloc)
+    if (tiffinfo_maxMalloc != 0 && stripsize > tiffinfo_maxMalloc)
     {
-        MemoryLimitExceeded(stripsize);
+        tiffinfo_MemoryLimitExceeded(stripsize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(stripsize);
@@ -140,12 +140,12 @@ static void TIFFReadSeparateStripData(TIFF *tif)
                 }
                 if (TIFFReadEncodedStrip(tif, strip, buf, readsize) < 0)
                 {
-                    if (stoponerr)
+                    if (tiffinfo_stoponerr)
                     {
                         break;
                     }
                 }
-                else if (showdata)
+                else if (tiffinfo_showdata)
                 {
                     ShowStrip(strip, buf, nrow, scanline);
                 }
@@ -157,7 +157,7 @@ static void TIFFReadSeparateStripData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 stripsize);
-        status = EXIT_FAILURE;
+        tiffinfo_status = EXIT_FAILURE;
     }
 }
 
@@ -187,15 +187,15 @@ static void ShowTile(uint32_t row, uint32_t col, tsample_t sample,
     }
 }
 
-static void TIFFReadContigTileData(TIFF *tif)
+static void tiffinfo_TIFFReadContigTileData(TIFF *tif)
 {
     unsigned char *buf;
     tmsize_t rowsize = TIFFTileRowSize(tif);
     tmsize_t tilesize = TIFFTileSize(tif);
 
-    if (maxMalloc != 0 && tilesize > maxMalloc)
+    if (tiffinfo_maxMalloc != 0 && tilesize > tiffinfo_maxMalloc)
     {
-        MemoryLimitExceeded(tilesize);
+        tiffinfo_MemoryLimitExceeded(tilesize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(tilesize);
@@ -211,7 +211,7 @@ static void TIFFReadContigTileData(TIFF *tif)
         if (rowsize == 0 || th > (size_t)(tilesize / rowsize))
         {
             fprintf(stderr, "Cannot display data: th * rowsize > tilesize\n");
-            status = EXIT_FAILURE;
+            tiffinfo_status = EXIT_FAILURE;
             _TIFFfree(buf);
             return;
         }
@@ -221,12 +221,12 @@ static void TIFFReadContigTileData(TIFF *tif)
             {
                 if (TIFFReadTile(tif, buf, col, row, 0, 0) < 0)
                 {
-                    if (stoponerr)
+                    if (tiffinfo_stoponerr)
                     {
                         break;
                     }
                 }
-                else if (showdata)
+                else if (tiffinfo_showdata)
                 {
                     ShowTile(row, col, (tsample_t)-1, buf, th, rowsize);
                 }
@@ -238,19 +238,19 @@ static void TIFFReadContigTileData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 tilesize);
-        status = EXIT_FAILURE;
+        tiffinfo_status = EXIT_FAILURE;
     }
 }
 
-static void TIFFReadSeparateTileData(TIFF *tif)
+static void tiffinfo_TIFFReadSeparateTileData(TIFF *tif)
 {
     unsigned char *buf;
     tmsize_t rowsize = TIFFTileRowSize(tif);
     tmsize_t tilesize = TIFFTileSize(tif);
 
-    if (maxMalloc != 0 && tilesize > maxMalloc)
+    if (tiffinfo_maxMalloc != 0 && tilesize > tiffinfo_maxMalloc)
     {
-        MemoryLimitExceeded(tilesize);
+        tiffinfo_MemoryLimitExceeded(tilesize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(tilesize);
@@ -268,7 +268,7 @@ static void TIFFReadSeparateTileData(TIFF *tif)
         if (rowsize == 0 || th > (size_t)(tilesize / rowsize))
         {
             fprintf(stderr, "Cannot display data: th * rowsize > tilesize\n");
-            status = EXIT_FAILURE;
+            tiffinfo_status = EXIT_FAILURE;
             _TIFFfree(buf);
             return;
         }
@@ -280,12 +280,12 @@ static void TIFFReadSeparateTileData(TIFF *tif)
                 {
                     if (TIFFReadTile(tif, buf, col, row, 0, s) < 0)
                     {
-                        if (stoponerr)
+                        if (tiffinfo_stoponerr)
                         {
                             break;
                         }
                     }
-                    else if (showdata)
+                    else if (tiffinfo_showdata)
                     {
                         ShowTile(row, col, s, buf, th, rowsize);
                     }
@@ -298,11 +298,11 @@ static void TIFFReadSeparateTileData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 tilesize);
-        status = EXIT_FAILURE;
+        tiffinfo_status = EXIT_FAILURE;
     }
 }
 
-void TIFFReadData(TIFF *tif)
+void tiffinfo_TIFFReadData(TIFF *tif)
 {
     uint16_t config = PLANARCONFIG_CONTIG;
 
@@ -311,22 +311,22 @@ void TIFFReadData(TIFF *tif)
     {
         if (config == PLANARCONFIG_CONTIG)
         {
-            TIFFReadContigTileData(tif);
+            tiffinfo_TIFFReadContigTileData(tif);
         }
         else
         {
-            TIFFReadSeparateTileData(tif);
+            tiffinfo_TIFFReadSeparateTileData(tif);
         }
     }
     else
     {
         if (config == PLANARCONFIG_CONTIG)
         {
-            TIFFReadContigStripData(tif);
+            tiffinfo_TIFFReadContigStripData(tif);
         }
         else
         {
-            TIFFReadSeparateStripData(tif);
+            tiffinfo_TIFFReadSeparateStripData(tif);
         }
     }
 }

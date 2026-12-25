@@ -106,7 +106,8 @@ TEST(TiffinfoReadErrors, ContiguousStripsStopAtTheFirstError)
 
     ToolResult result;
     EXPECT_EQ(failingDump({"-d"}, file.path(), &result), Lines{"Strip 0:"});
-    EXPECT_NE(result.errors.find("Read error on strip 1;"), std::string::npos)
+    /* With mmap the library names the strip, without it the row. */
+    EXPECT_NE(result.errors.find("got 0 bytes, expected 4."), std::string::npos)
         << result.errors;
     EXPECT_EQ(failingDump({"-d", "-i"}, file.path()),
               (Lines{"Strip 0:", "Strip 2:"}));
@@ -162,7 +163,8 @@ TEST(TiffinfoReadErrors, ContiguousTilesGoOnToTheNextRow)
     ToolResult result;
     EXPECT_EQ(failingDump({"-d"}, file.path(), &result),
               (Lines{"Tile (16,0):", "Tile (16,16):"}));
-    EXPECT_NE(result.errors.find("Read error on tile 0;"), std::string::npos)
+    EXPECT_NE(result.errors.find("tile 0; got 0 bytes, expected 32."),
+              std::string::npos)
         << result.errors;
     EXPECT_EQ(failingDump({"-d", "-i"}, file.path()),
               (Lines{"Tile (0,16):", "Tile (16,0):", "Tile (16,16):"}));

@@ -30,27 +30,28 @@
 #include "tiffinfo.h"
 #include "tiffio.h"
 
-TIFFErrorHandler old_error_handler = 0;
+TIFFErrorHandler tiffinfo_old_error_handler = 0;
 /* malloc size limit (in bytes)
  * disabled when set to 0 */
-tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
-tmsize_t maxCumulatedMalloc = 0;
+tmsize_t tiffinfo_maxMalloc = DEFAULT_MAX_MALLOC;
+tmsize_t tiffinfo_maxCumulatedMalloc = 0;
 
-void PrivateErrorHandler(const char *module, const char *fmt, va_list ap)
+void tiffinfo_PrivateErrorHandler(const char *module, const char *fmt,
+                                  va_list ap)
 {
-    if (old_error_handler)
+    if (tiffinfo_old_error_handler)
     {
-        (*old_error_handler)(module, fmt, ap);
+        (*tiffinfo_old_error_handler)(module, fmt, ap);
     }
-    status = EXIT_FAILURE;
+    tiffinfo_status = EXIT_FAILURE;
 }
 
 /* Report a buffer allocation refused because of the -M limit. */
-void MemoryLimitExceeded(tmsize_t size)
+void tiffinfo_MemoryLimitExceeded(tmsize_t size)
 {
     fprintf(stderr,
             "Memory allocation attempt %" TIFF_SSIZE_FORMAT
             " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-            size, maxMalloc);
-    status = EXIT_FAILURE;
+            size, tiffinfo_maxMalloc);
+    tiffinfo_status = EXIT_FAILURE;
 }
