@@ -56,7 +56,7 @@ tools/tiffcmp
 tools/tiffcp/tiffcp
 tools/tiffcrop
 tools/tiffdither
-tools/tiffdump
+tools/tiffdump/tiffdump
 tools/tiffgt
 tools/tiffinfo/tiffinfo
 tools/tiffmedian

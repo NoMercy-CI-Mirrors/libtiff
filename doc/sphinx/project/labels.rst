@@ -272,7 +272,7 @@ Tools
     * - ``tool:tiffdither``
       - tiffdither (dither; tools/tiffdither.c, doc/tools/tiffdither.rst)
     * - ``tool:tiffdump``
-      - tiffdump (dump raw directory; tools/tiffdump.c, doc/tools/tiffdump.rst)
+      - tiffdump (dump raw directory; tools/tiffdump/, doc/tools/tiffdump.rst)
     * - ``tool:tiffgt``
       - tiffgt (OpenGL viewer; tools/tiffgt.c, doc/tools/tiffgt.rst)
     * - ``tool:tiffinfo``
