@@ -67,10 +67,6 @@ add_executable(tiff2bw ../placeholder.h)
 target_sources(tiff2bw PRIVATE tiff2bw.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiff2bw PRIVATE tiff tiff_port)
 
-add_executable(tiff2pdf ../placeholder.h)
-target_sources(tiff2pdf PRIVATE tiff2pdf.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(tiff2pdf PRIVATE tiff tiff_port)
-
 add_executable(tiff2ps ../placeholder.h)
 target_sources(tiff2ps PRIVATE tiff2ps.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiff2ps PRIVATE tiff tiff_port ${CMath_LIBRARIES})
@@ -119,6 +115,7 @@ target_link_libraries(tool_common PUBLIC tiff tiff_port)
 
 # A tool which has been split into modules has a directory of its own, which
 # builds, installs and sets the options of its targets.
+add_subdirectory(tiff2pdf)
 add_subdirectory(tiffsplit)
 
 foreach(target fax2ps
@@ -129,7 +126,6 @@ foreach(target fax2ps
                rgb2ycbcr
                thumbnail
                tiff2bw
-               tiff2pdf
                tiff2ps
                tiff2rgba
                tiffcmp
@@ -167,7 +163,6 @@ set(libtiff_tools
     ppm2tiff
     raw2tiff
     tiff2bw
-    tiff2pdf
     tiff2ps
     tiff2rgba
     tiffcmp
@@ -208,7 +203,6 @@ foreach(target fax2ps
                rgb2ycbcr
                thumbnail
                tiff2bw
-               tiff2pdf
                tiff2ps
                tiff2rgba
                tiffcmp
@@ -242,7 +236,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
                  rgb2ycbcr
                  thumbnail
                  tiff2bw
-                 tiff2pdf
                  tiff2ps
                  tiff2rgba
                  tiffcmp

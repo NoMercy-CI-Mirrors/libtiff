@@ -369,6 +369,7 @@ unit_tools_SOURCES += test_tool_tiffgt.cpp
 endif
 unit_tools_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"' \
+	-DTIFFTEST_TIFF2PDF_DIR='"$(abs_top_builddir)/tools/tiff2pdf"' \
 	-DTIFFTEST_TIFFSPLIT_DIR='"$(abs_top_builddir)/tools/tiffsplit"'
 # 16-bit lossless JPEG: libjpeg-turbo >= 3.0
 if HAVE_JPEGTURBO_LOSSLESS_16

@@ -250,7 +250,8 @@ Tool layout
 ~~~~~~~~~~~
 
 Command-line tools are being split, one at a time, from a single source
-file into modules which tests can call.  ``tiffsplit`` is the first::
+file into modules which tests can call.  ``tiffsplit`` was the first and
+``tiff2pdf`` the second.  ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
         CMakeLists.txt  the tool's CMake build
@@ -261,12 +262,24 @@ file into modules which tests can call.  ``tiffsplit`` is the first::
         filename.c      output file names
         copy.c          copying a directory's tags and image data
 
+``tools/tiff2pdf/`` has, besides ``main.c``, ``options.c`` and
+``tiff2pdf.h``, a module for each part of the conversion.
+
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
 build tree, because a file and a directory cannot both be named
 ``tools/<tool>``.  The installed name and location do not change.  A tool
 without a folder is still a single file, ``tools/<name>.c``, built in
-``tools/``.  A split tool follows these rules:
+``tools/``.
+
+Because of this, an existing build tree which still holds the old
+``tools/<tool>`` executable cannot be reconfigured after a tool is split:
+CMake fails with "Not a directory", and an Autotools build directory
+outside the source tree fails likewise when ``configure`` writes
+``tools/<tool>/Makefile``.  Delete the old
+executable, or use a fresh build directory.
+
+A split tool follows these rules:
 
 - ``main.c`` holds ``main()`` only.  A tool's existing option-parsing and
   usage functions go in ``options.c``, which is part of the library so that
@@ -329,9 +342,11 @@ change in the same commit.  Names which need the tool's prefix are changed
 in a commit of their own, directly after the split, which changes names
 only.  The split is checked as follows:
 
-- ``git diff --color-moved=dimmed-zebra`` shows nothing but moved lines,
+- ``git diff --color-moved=dimmed-zebra
+  --color-moved-ws=allow-indentation-change`` shows nothing but moved lines,
   apart from removed ``static`` keywords, includes, declarations, licence
-  headers and build files.
+  headers, build files and the lines laid out again because ``static`` was
+  removed.
 - The tool's suite of child-process tests passes before and after,
   unchanged.
 - The tool's standard output, standard error, exit status and output
@@ -357,7 +372,10 @@ receive most of its code (``copy`` for ``tiffsplit``).
    modules, and the shared macros and declarations into ``<tool>.h``.
    Give each new file the licence header of the original.  Give the header
    an include guard, ``extern "C"`` and a comment for each declaration.
-#. Remove ``static`` only from what the header declares.
+#. Remove ``static`` only from what the header declares.  This can leave
+   the continuation lines of a definition misaligned, or lines which now
+   fit on one line split, so that the formatting check fails.  Format those
+   definitions again in the split commit, and only those.
 #. Add ``tools/<tool>/CMakeLists.txt``, following
    ``tools/tiffsplit/CMakeLists.txt``:
 
@@ -409,8 +427,15 @@ receive most of its code (``copy`` for ``tiffsplit``).
    commit).
 #. Run these checks:
 
-   - ``git diff --color-moved=dimmed-zebra`` shows a move only;
+   - ``git diff --color-moved=dimmed-zebra
+     --color-moved-ws=allow-indentation-change`` shows a move only, apart
+     from the changes listed above (a rejoined line still shows as
+     changed);
    - the output is identical to the reference output;
+   - no external symbol of ``tool_<tool>`` is also defined by libtiff:
+     compare the output of ``nm`` for the two static libraries (build
+     libtiff with ``-DBUILD_SHARED_LIBS=OFF``), as a function which loses
+     ``static`` could otherwise clash with one in the library;
    - CMake builds in Debug and Release, with the warning options that CI
      uses, and the tests pass;
    - CMake builds with ``-DCMAKE_UNITY_BUILD=ON``, which compiles the

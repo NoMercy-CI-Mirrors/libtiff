@@ -258,7 +258,7 @@ Tools
     * - ``tool:tiff2bw``
       - tiff2bw (to greyscale; tools/tiff2bw.c, doc/tools/tiff2bw.rst)
     * - ``tool:tiff2pdf``
-      - tiff2pdf (TIFF to PDF; tools/tiff2pdf.c, doc/tools/tiff2pdf.rst)
+      - tiff2pdf (TIFF to PDF; tools/tiff2pdf/, doc/tools/tiff2pdf.rst)
     * - ``tool:tiff2ps``
       - tiff2ps (TIFF to PostScript; tools/tiff2ps.c, doc/tools/tiff2ps.rst)
     * - ``tool:tiff2rgba``

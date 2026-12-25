@@ -288,11 +288,13 @@ if(tiff-tools)
   if(tiff_tools_bundle)
     target_compile_definitions(unit_tools PRIVATE
                                TIFFTEST_TOOLS_DIR="$<TARGET_BUNDLE_DIR:tiffcp>/.."
+                               TIFFTEST_TIFF2PDF_DIR="$<TARGET_BUNDLE_DIR:tiff2pdf>/.."
                                TIFFTEST_TIFFSPLIT_DIR="$<TARGET_BUNDLE_DIR:tiffsplit>/.."
                                TIFFTEST_TOOLS_BUNDLE)
   else()
     target_compile_definitions(unit_tools PRIVATE
                                TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcp>"
+                               TIFFTEST_TIFF2PDF_DIR="$<TARGET_FILE_DIR:tiff2pdf>"
                                TIFFTEST_TIFFSPLIT_DIR="$<TARGET_FILE_DIR:tiffsplit>")
   endif()
   # 16-bit lossless JPEG: libjpeg-turbo >= 3.0

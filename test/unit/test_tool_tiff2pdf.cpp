@@ -26,21 +26,26 @@
  */
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "raw_tiff.h"
 #include "tiff_image_compare.h"
 #include "tiffio.h"
 #include "tool_cli.h"
@@ -4969,3 +4974,3134 @@ TEST(Tiff2PdfCli, InvalidNumbersShowUsageAndFail)
             << args[0] << " " << args[1];
     }
 }
+
+/* ------------------------------------------------------------------------
+ * Pins of the options, image classes, colour metadata, page geometry,
+ * document structure and limits, taken before tiff2pdf is split into
+ * modules.  Each test writes its own input, so they describe what the tool
+ * does, including behaviour that looks wrong (marked TODO(maintainer)).
+ * ------------------------------------------------------------------------ */
+
+namespace
+{
+
+/* The layout of a test image.  The samples are a fixed byte pattern. */
+struct Img
+{
+    uint32_t width = 16;
+    uint32_t length = 12;
+    uint16_t bps = 8;
+    uint16_t spp = 1;
+    uint16_t photometric = PHOTOMETRIC_MINISBLACK;
+    uint16_t planar = PLANARCONFIG_CONTIG;
+    uint32_t tileWidth = 0; /* 0 for strips */
+    uint32_t tileLength = 0;
+    uint32_t rowsPerStrip = 0; /* 0 for a single strip */
+    uint16_t compression = COMPRESSION_NONE;
+    bool smooth = false; /* gentle gradients, for lossy compression */
+};
+
+using TagSetup = std::function<void(TIFF *)>;
+
+size_t rowBytes(uint32_t width, uint16_t spp, uint16_t bps)
+{
+    return (static_cast<size_t>(width) * spp * bps + 7) / 8;
+}
+
+/* The contiguous, byte-aligned rows of @p image. */
+std::vector<uint8_t> patternSamples(const Img &image)
+{
+    std::vector<uint8_t> data(rowBytes(image.width, image.spp, image.bps) *
+                              image.length);
+    for (size_t i = 0; i < data.size(); i++)
+    {
+        data[i] = static_cast<uint8_t>(i * 7 + 3);
+    }
+    if (image.smooth)
+    {
+        /* For 8-bit samples only.  Each channel is a gradient of its own,
+         * 20 above the previous one, and stays below 128, so that a changed
+         * sign bit or channel order shows clearly. */
+        for (size_t i = 0; i < data.size(); i++)
+        {
+            const size_t channel = i % image.spp;
+            const size_t pixel = i / image.spp;
+            data[i] = static_cast<uint8_t>(
+                40 + 20 * channel + pixel % image.width + pixel / image.width);
+        }
+    }
+    return data;
+}
+
+/* Write the current directory of @p tif, which must have been opened for
+ * writing.  Separate planes are only supported for 8-bit strips, tiles only
+ * for tile widths that fall on byte boundaries. */
+testing::AssertionResult writeDirectoryImage(TIFF *tif, const Img &image,
+                                             const TagSetup &setup)
+{
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, image.width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, image.length);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, image.bps);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, image.spp);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, image.photometric);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, image.planar);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, image.compression);
+    if (setup)
+    {
+        setup(tif);
+    }
+    const std::vector<uint8_t> data = patternSamples(image);
+    const size_t row = rowBytes(image.width, image.spp, image.bps);
+    bool ok = true;
+    if (image.tileWidth != 0)
+    {
+        TIFFSetField(tif, TIFFTAG_TILEWIDTH, image.tileWidth);
+        TIFFSetField(tif, TIFFTAG_TILELENGTH, image.tileLength);
+        const uint16_t planes =
+            image.planar == PLANARCONFIG_SEPARATE ? image.spp : 1;
+        const uint16_t perTile = static_cast<uint16_t>(image.spp / planes);
+        const size_t tileRow = rowBytes(image.tileWidth, perTile, image.bps);
+        uint32_t index = 0;
+        for (uint16_t plane = 0; plane < planes; plane++)
+        {
+            for (uint32_t ty = 0; ty < image.length; ty += image.tileLength)
+            {
+                for (uint32_t tx = 0; tx < image.width; tx += image.tileWidth)
+                {
+                    std::vector<uint8_t> tile(tileRow * image.tileLength, 0);
+                    for (uint32_t y = 0;
+                         y < image.tileLength && ty + y < image.length; y++)
+                    {
+                        const uint8_t *src = data.data() + (ty + y) * row;
+                        uint8_t *dst = tile.data() + y * tileRow;
+                        if (planes == 1)
+                        {
+                            const size_t x0 =
+                                rowBytes(tx, image.spp, image.bps);
+                            std::copy_n(src + x0, std::min(tileRow, row - x0),
+                                        dst);
+                        }
+                        else
+                        {
+                            for (uint32_t x = 0;
+                                 x < image.tileWidth && tx + x < image.width;
+                                 x++)
+                            {
+                                dst[x] = src[static_cast<size_t>(tx + x) *
+                                                 image.spp +
+                                             plane];
+                            }
+                        }
+                    }
+                    ok = ok && TIFFWriteEncodedTile(
+                                   tif, index++, tile.data(),
+                                   static_cast<tmsize_t>(tile.size())) >= 0;
+                }
+            }
+        }
+    }
+    else
+    {
+        const uint32_t rps =
+            image.rowsPerStrip != 0 ? image.rowsPerStrip : image.length;
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rps);
+        uint32_t index = 0;
+        const uint16_t planes =
+            image.planar == PLANARCONFIG_SEPARATE ? image.spp : 1;
+        for (uint16_t plane = 0; plane < planes; plane++)
+        {
+            for (uint32_t y0 = 0; y0 < image.length; y0 += rps)
+            {
+                const uint32_t rows = std::min(rps, image.length - y0);
+                std::vector<uint8_t> strip;
+                if (planes == 1)
+                {
+                    strip.assign(
+                        data.begin() + static_cast<std::ptrdiff_t>(y0 * row),
+                        data.begin() +
+                            static_cast<std::ptrdiff_t>((y0 + rows) * row));
+                }
+                else
+                {
+                    std::vector<uint8_t> one(
+                        static_cast<size_t>(rows) *
+                        rowBytes(image.width, 1, image.bps));
+                    for (size_t i = 0; i < one.size(); i++)
+                    {
+                        /* Only 8-bit planes hold the samples of the pattern;
+                         * other depths are for images that are refused. */
+                        one[i] = data[(y0 * row + i * image.spp + plane) %
+                                      data.size()];
+                    }
+                    strip = std::move(one);
+                }
+                ok = ok && TIFFWriteEncodedStrip(
+                               tif, index++, strip.data(),
+                               static_cast<tmsize_t>(strip.size())) >= 0;
+            }
+        }
+    }
+    if (!ok)
+    {
+        return testing::AssertionFailure() << "cannot write image data";
+    }
+    return testing::AssertionSuccess();
+}
+
+/* A directory of a multi-page file. */
+struct Page
+{
+    Img image;
+    TagSetup setup;
+};
+
+testing::AssertionResult writePages(const std::string &path,
+                                    const std::vector<Page> &pages)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return testing::AssertionFailure() << "cannot create " << path;
+    }
+    testing::AssertionResult result = testing::AssertionSuccess();
+    for (const Page &page : pages)
+    {
+        result = writeDirectoryImage(tif, page.image, page.setup);
+        if (result && TIFFWriteDirectory(tif) != 1)
+        {
+            result = testing::AssertionFailure() << "cannot write directory";
+        }
+        if (!result)
+        {
+            break;
+        }
+    }
+    TIFFClose(tif);
+    return result;
+}
+
+testing::AssertionResult writeImage(const std::string &path, const Img &image,
+                                    const TagSetup &setup = TagSetup())
+{
+    return writePages(path, {{image, setup}});
+}
+
+/* One tiff2pdf run: the result and the PDF it left, if any. */
+struct Conversion
+{
+    ToolResult result;
+    std::string pdf;
+};
+
+/* Run tiff2pdf with @p options on @p input, writing to a scratch PDF. */
+Conversion convert(tifftest::ScratchFiles &scratch, const std::string &prefix,
+                   const std::vector<std::string> &options,
+                   const std::string &input)
+{
+    const std::string out = scratch.add(prefix + ".pdf");
+    std::vector<std::string> args = options;
+    args.emplace_back("-o");
+    args.push_back(out);
+    args.push_back(input);
+    Conversion conversion;
+    conversion.result = runTool("tiff2pdf", args);
+    conversion.pdf = slurpFile(out);
+    return conversion;
+}
+
+/* Write @p image and convert it, expecting success. */
+Conversion convertImage(tifftest::ScratchFiles &scratch,
+                        const std::string &prefix, const Img &image,
+                        const std::vector<std::string> &options,
+                        const TagSetup &setup = TagSetup())
+{
+    const std::string in = scratch.add(prefix + ".tiff");
+    const testing::AssertionResult written = writeImage(in, image, setup);
+    EXPECT_TRUE(written);
+    Conversion conversion = convert(scratch, prefix, options, in);
+    EXPECT_FALSE(conversion.result.signalled) << conversion.result.errors;
+    return conversion;
+}
+
+/* Every text following @p key in @p pdf up to the next newline. */
+std::vector<std::string> pdfValues(const std::string &pdf,
+                                   const std::string &key)
+{
+    std::vector<std::string> values;
+    for (size_t at = pdf.find(key); at != std::string::npos;
+         at = pdf.find(key, at + 1))
+    {
+        const size_t begin = at + key.size();
+        values.push_back(pdf.substr(begin, pdf.find('\n', begin) - begin));
+    }
+    return values;
+}
+
+std::string pdfValue(const std::string &pdf, const std::string &key)
+{
+    const std::vector<std::string> values = pdfValues(pdf, key);
+    return values.empty() ? std::string("(absent)") : values.front();
+}
+
+/* The MediaBox of each page. */
+std::vector<std::string> mediaBoxes(const std::string &pdf)
+{
+    return pdfValues(pdf, "/MediaBox ");
+}
+
+/* The /ColorSpace of the first image XObject, with runs of white space
+ * collapsed to one space. */
+std::string colorSpaceOf(const std::string &pdf)
+{
+    const size_t at = pdf.find("/ColorSpace ");
+    if (at == std::string::npos)
+    {
+        return "(absent)";
+    }
+    size_t end = pdf.find(" >>\nstream", at);
+    for (const char *next : {"/Interpolate", "/Decode [", "/Filter"})
+    {
+        end = std::min(end, pdf.find(next, at));
+    }
+    std::string text;
+    for (size_t i = at + 12; i < end && i < pdf.size(); i++)
+    {
+        if (std::isspace(static_cast<unsigned char>(pdf[i])))
+        {
+            if (!text.empty() && text.back() != ' ')
+            {
+                text += ' ';
+            }
+        }
+        else
+        {
+            text += pdf[i];
+        }
+    }
+    while (!text.empty() && text.back() == ' ')
+    {
+        text.pop_back();
+    }
+    return text;
+}
+
+/* The data of the stream whose dictionary contains @p marker, or of the
+ * stream of the object after it, without the trailing newline. */
+std::string streamAfter(const std::string &pdf, const std::string &marker)
+{
+    size_t at = pdf.find(marker);
+    if (at == std::string::npos)
+    {
+        return "(absent)";
+    }
+    at = pdf.find("stream\n", at);
+    const size_t end = pdf.find("\nendstream", at);
+    if (at == std::string::npos || end == std::string::npos)
+    {
+        return "(absent)";
+    }
+    return pdf.substr(at + 7, end - at - 7);
+}
+
+/* The uncompressed data of every image XObject. */
+std::vector<std::string> imageData(const std::string &pdf)
+{
+    std::vector<std::string> data = imageStreams(pdf);
+    for (std::string &stream : data)
+    {
+        if (!stream.empty() && stream.back() == '\n')
+        {
+            stream.pop_back();
+        }
+    }
+    return data;
+}
+
+std::string asString(const std::vector<uint8_t> &bytes)
+{
+    return std::string(bytes.begin(), bytes.end());
+}
+
+/* -------------------------- image classes --------------------------- */
+
+/* What the tool does to the samples of an image when it decodes it. */
+enum class Convert
+{
+    None,
+    DropAlpha,       /* the first three samples */
+    AddInverseAlpha, /* each colour plus 255 - alpha, modulo 256 */
+    FlipLabSigns     /* a* and b* from signed to offset binary */
+};
+
+std::vector<uint8_t> converted(const std::vector<uint8_t> &data,
+                               Convert conversion)
+{
+    if (conversion == Convert::None)
+    {
+        return data;
+    }
+    const size_t in = conversion == Convert::FlipLabSigns ? 3 : 4;
+    std::vector<uint8_t> out(data.size() / in * 3);
+    for (size_t p = 0; p < data.size() / in; p++)
+    {
+        for (size_t c = 0; c < 3; c++)
+        {
+            uint8_t value = data[p * in + c];
+            if (conversion == Convert::AddInverseAlpha)
+            {
+                value = static_cast<uint8_t>(value + 255 - data[p * in + 3]);
+            }
+            else if (conversion == Convert::FlipLabSigns && c != 0)
+            {
+                value = static_cast<uint8_t>(value ^ 0x80);
+            }
+            out[p * 3 + c] = value;
+        }
+    }
+    return out;
+}
+
+/* A palette whose entry i is (i, 255 - i, 3i), stored as 16-bit values
+ * (scaled by 257) or as 8-bit ones. */
+void setColorMap(TIFF *tif, uint16_t bps, uint16_t scale)
+{
+    const size_t count = static_cast<size_t>(1) << bps;
+    std::vector<uint16_t> r(count);
+    std::vector<uint16_t> g(count);
+    std::vector<uint16_t> b(count);
+    for (size_t i = 0; i < count; i++)
+    {
+        r[i] = static_cast<uint16_t>((i & 0xff) * scale);
+        g[i] = static_cast<uint16_t>((255 - (i & 0xff)) * scale);
+        b[i] = static_cast<uint16_t>(((i * 3) & 0xff) * scale);
+    }
+    TIFFSetField(tif, TIFFTAG_COLORMAP, r.data(), g.data(), b.data());
+}
+
+std::string paletteTable(uint16_t bps)
+{
+    std::string table;
+    for (size_t i = 0; i < (static_cast<size_t>(1) << bps); i++)
+    {
+        table += static_cast<char>(i & 0xff);
+        table += static_cast<char>(255 - (i & 0xff));
+        table += static_cast<char>((i * 3) & 0xff);
+    }
+    return table;
+}
+
+/* One row of the image-class matrix. */
+struct ImageClass
+{
+    std::string name;
+    Img image;
+    uint16_t extraSample; /* 0xffff for no ExtraSamples tag */
+    const char *colorSpace;
+    Convert conversion;
+    const char *decode;    /* "" for no /Decode array */
+    const char *warning;   /* "" for a quiet run */
+    const char *jpegError; /* "" if -j succeeds */
+    int colorTransform;    /* of the -j output */
+    int bitsPerComponent;
+};
+
+void PrintTo(const ImageClass &image, std::ostream *os) { *os << image.name; }
+
+constexpr uint16_t kNoExtra = 0xffff;
+
+ImageClass imageClass(const std::string &name, uint16_t photometric,
+                      uint16_t bps, uint16_t spp, const char *colorSpace)
+{
+    Img image;
+    image.photometric = photometric;
+    image.bps = bps;
+    image.spp = spp;
+    return {name, image, kNoExtra, colorSpace, Convert::None,
+            "",   "",    "",       1,          bps};
+}
+
+const char *const kD50Lab127 =
+    "[/Lab << /WhitePoint [0.9643 1.0000 0.8251] /Range [-127 127 -127 127] "
+    ">>]";
+const char *const kD50LabIcc =
+    "[/Lab << /WhitePoint [0.9643 1.0000 0.8251] /Range [0 255 0 255] >>]";
+const char *const kD50LabItu =
+    "[/Lab << /WhitePoint [0.9643 1.0000 0.8251] /Range [-85 85 -75 124] >>]";
+
+std::vector<ImageClass> imageClasses()
+{
+    std::vector<ImageClass> classes;
+    auto add = [&classes](const ImageClass &c) { classes.push_back(c); };
+
+    ImageClass c = imageClass("BilevelMinIsWhite", PHOTOMETRIC_MINISWHITE, 1, 1,
+                              "/DeviceGray");
+    add(c);
+    c = imageClass("BilevelMinIsBlack", PHOTOMETRIC_MINISBLACK, 1, 1,
+                   "/DeviceGray");
+    add(c);
+    c = imageClass("Grey2", PHOTOMETRIC_MINISBLACK, 2, 1, "/DeviceGray");
+    c.jpegError = "BitsPerSample 2 not allowed for JPEG";
+    add(c);
+    c = imageClass("Grey4", PHOTOMETRIC_MINISBLACK, 4, 1, "/DeviceGray");
+    c.jpegError = "BitsPerSample 4 not allowed for JPEG";
+    add(c);
+    c = imageClass("Grey8", PHOTOMETRIC_MINISBLACK, 8, 1, "/DeviceGray");
+    add(c);
+    c = imageClass("Grey8MinIsWhite", PHOTOMETRIC_MINISWHITE, 8, 1,
+                   "/DeviceGray");
+    c.decode = "/Decode [ 1 0 ]";
+    add(c);
+    c = imageClass("Palette4", PHOTOMETRIC_PALETTE, 4, 1,
+                   "[ /Indexed /DeviceRGB 15 7 0 R ]");
+    /* TODO(maintainer): cite the issue number once filed.  A 4-bit palette
+     * is not expanded to RGB for -j, which then fails. */
+    c.jpegError = "sample_count * component_count > t2p->tiff_datasize";
+    add(c);
+    c = imageClass("Palette8", PHOTOMETRIC_PALETTE, 8, 1,
+                   "[ /Indexed /DeviceRGB 255 7 0 R ]");
+    add(c);
+    c = imageClass("Rgb", PHOTOMETRIC_RGB, 8, 3, "/DeviceRGB");
+    add(c);
+    /* TODO(maintainer): cite the issue number once filed.  Premultiplied
+     * (associated) colours should be composited over white by adding
+     * 255 - alpha, but the alpha is dropped instead, and the addition is
+     * applied to unassociated colours, where it overflows. */
+    c = imageClass("RgbaAssociated", PHOTOMETRIC_RGB, 8, 4, "/DeviceRGB");
+    c.extraSample = EXTRASAMPLE_ASSOCALPHA;
+    c.conversion = Convert::DropAlpha;
+    /* TODO(maintainer): cite the issue number once filed.  The converted
+     * data is encoded as four samples, which libjpeg refuses. */
+    c.jpegError = "Bogus input colorspace";
+    add(c);
+    c = imageClass("RgbaUnassociated", PHOTOMETRIC_RGB, 8, 4, "/DeviceRGB");
+    c.extraSample = EXTRASAMPLE_UNASSALPHA;
+    c.conversion = Convert::AddInverseAlpha;
+    c.jpegError = "Bogus input colorspace";
+    add(c);
+    /* TODO(maintainer): cite the issue number once filed.  All four samples
+     * are written as the data of a three-component DeviceRGB image. */
+    c = imageClass("RgbaUnspecified", PHOTOMETRIC_RGB, 8, 4, "/DeviceRGB");
+    c.extraSample = EXTRASAMPLE_UNSPECIFIED;
+    c.warning = "assuming RGBA";
+    c.jpegError = "Error writing encoded strip";
+    add(c);
+    c = imageClass("RgbFourSamples", PHOTOMETRIC_RGB, 8, 4, "/DeviceCMYK");
+    c.decode = "/Decode [ 1 0 1 0 1 0 1 0 ]";
+    c.warning = "assuming inverse CMYK";
+    c.colorTransform = 0;
+    add(c);
+    c = imageClass("Cmyk", PHOTOMETRIC_SEPARATED, 8, 4, "/DeviceCMYK");
+    c.colorTransform = 0;
+    add(c);
+    c = imageClass("CieLab", PHOTOMETRIC_CIELAB, 8, 3, kD50Lab127);
+    c.conversion = Convert::FlipLabSigns;
+    add(c);
+    c = imageClass("IccLab", PHOTOMETRIC_ICCLAB, 8, 3, kD50LabIcc);
+    add(c);
+    c = imageClass("ItuLab", PHOTOMETRIC_ITULAB, 8, 3, kD50LabItu);
+    c.conversion = Convert::FlipLabSigns;
+    add(c);
+    c = imageClass("RgbSeparate", PHOTOMETRIC_RGB, 8, 3, "/DeviceRGB");
+    c.image.planar = PLANARCONFIG_SEPARATE;
+    add(c);
+    c = imageClass("CmykSeparate", PHOTOMETRIC_SEPARATED, 8, 4, "/DeviceCMYK");
+    c.image.planar = PLANARCONFIG_SEPARATE;
+    c.colorTransform = 0;
+    add(c);
+    /* TODO(maintainer): cite the issue number once filed.  Separate planes
+     * are only interleaved: the Lab sign conversion and the alpha removal
+     * are replaced rather than combined with the interleaving. */
+    c = imageClass("CieLabSeparate", PHOTOMETRIC_CIELAB, 8, 3, kD50Lab127);
+    c.image.planar = PLANARCONFIG_SEPARATE;
+    add(c);
+    c = imageClass("RgbaSeparate", PHOTOMETRIC_RGB, 8, 4, "/DeviceRGB");
+    c.image.planar = PLANARCONFIG_SEPARATE;
+    c.extraSample = EXTRASAMPLE_ASSOCALPHA;
+    add(c);
+    return classes;
+}
+
+enum class Mode
+{
+    Plain,
+    Uncompressed, /* -d -n */
+    Jpeg,         /* -j */
+    Zip           /* -z */
+};
+
+class Tiff2PdfImageClass
+    : public testing::TestWithParam<std::tuple<ImageClass, Mode>>
+{
+};
+
+/* Check the bilevel Group 4 stream by decoding it again. */
+testing::AssertionResult g4Holds(tifftest::ScratchFiles &scratch,
+                                 const std::string &prefix,
+                                 const std::string &stream, const Img &image,
+                                 const std::vector<uint8_t> &expected)
+{
+    const std::string path = scratch.add(prefix + "-g4.tiff");
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return testing::AssertionFailure() << "cannot create " << path;
+    }
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, image.width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, image.length);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, image.photometric);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, image.length);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_CCITTFAX4);
+    std::string raw = stream;
+    const bool written =
+        TIFFWriteRawStrip(tif, 0, raw.data(),
+                          static_cast<tmsize_t>(raw.size())) >= 0;
+    TIFFClose(tif);
+    if (!written)
+    {
+        return testing::AssertionFailure() << "cannot write " << path;
+    }
+    tif = TIFFOpen(path.c_str(), "r");
+    if (tif == nullptr)
+    {
+        return testing::AssertionFailure() << "cannot open " << path;
+    }
+    std::vector<uint8_t> actual(expected.size());
+    const tmsize_t read = TIFFReadEncodedStrip(
+        tif, 0, actual.data(), static_cast<tmsize_t>(actual.size()));
+    TIFFClose(tif);
+    if (read != static_cast<tmsize_t>(actual.size()))
+    {
+        return testing::AssertionFailure() << "cannot decode the stream";
+    }
+    /* The bits past the image width are not defined. */
+    const size_t row = rowBytes(image.width, 1, 1);
+    for (size_t i = 0; i < actual.size(); i++)
+    {
+        const uint32_t tail = image.width % 8;
+        const unsigned mask = (i % row == row - 1 && tail != 0)
+                                  ? (0xffU << (8 - tail)) & 0xffU
+                                  : 0xffU;
+        if ((actual[i] & mask) != (expected[i] & mask))
+        {
+            return testing::AssertionFailure() << "byte " << i << " differs";
+        }
+    }
+    return testing::AssertionSuccess();
+}
+
+/* The frame header of a JPEG stream. */
+struct JpegFrame
+{
+    uint32_t width;
+    uint32_t height;
+    uint16_t precision;
+    uint16_t components;
+    uint16_t horizontal; /* sampling factors of the first component */
+    uint16_t vertical;
+};
+
+std::optional<JpegFrame> jpegFrame(const std::string &stream)
+{
+    const auto byte = [&stream](size_t i)
+    { return static_cast<unsigned>(static_cast<unsigned char>(stream[i])); };
+    for (size_t i = 2; i + 11 < stream.size() && byte(i) == 0xff;)
+    {
+        const unsigned marker = byte(i + 1);
+        if (marker == 0xc0 || marker == 0xc1)
+        {
+            return JpegFrame{byte(i + 7) << 8 | byte(i + 8),
+                             byte(i + 5) << 8 | byte(i + 6),
+                             static_cast<uint16_t>(byte(i + 4)),
+                             static_cast<uint16_t>(byte(i + 9)),
+                             static_cast<uint16_t>(byte(i + 11) >> 4),
+                             static_cast<uint16_t>(byte(i + 11) & 0x0f)};
+        }
+        if (marker == 0xda)
+        {
+            break;
+        }
+        i += 2 + (byte(i + 2) << 8 | byte(i + 3));
+    }
+    return std::nullopt;
+}
+
+/* The samples of the JPEG stream @p stream, with frame header @p frame, as
+ * a DCTDecode filter gives them: three components are converted from YCbCr,
+ * the others are not transformed.  The stream is read back as the one strip
+ * of a TIFF written to @p path. */
+std::optional<std::string> decodeJpegStream(const std::string &path,
+                                            const std::string &stream,
+                                            const JpegFrame &frame)
+{
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    if (tif == nullptr)
+    {
+        return std::nullopt;
+    }
+    const bool ycbcr = frame.components == 3;
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, frame.width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, frame.height);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, frame.components);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC,
+                 ycbcr                   ? PHOTOMETRIC_YCBCR
+                 : frame.components == 4 ? PHOTOMETRIC_SEPARATED
+                                         : PHOTOMETRIC_MINISBLACK);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, frame.height);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JPEG);
+    if (ycbcr)
+    {
+        TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, frame.horizontal,
+                     frame.vertical);
+    }
+    std::string raw = stream;
+    const bool written =
+        TIFFWriteRawStrip(tif, 0, raw.data(),
+                          static_cast<tmsize_t>(raw.size())) >= 0;
+    TIFFClose(tif);
+    tif = written ? TIFFOpen(path.c_str(), "r") : nullptr;
+    if (tif == nullptr)
+    {
+        return std::nullopt;
+    }
+    if (ycbcr)
+    {
+        TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
+    }
+    std::string samples(static_cast<size_t>(frame.width) * frame.height *
+                            frame.components,
+                        '\0');
+    const tmsize_t read = TIFFReadEncodedStrip(
+        tif, 0, samples.data(), static_cast<tmsize_t>(samples.size()));
+    TIFFClose(tif);
+    if (read != static_cast<tmsize_t>(samples.size()))
+    {
+        return std::nullopt;
+    }
+    return samples;
+}
+
+/* The largest difference between two bytes of @p a and @p b, or 256 if their
+ * sizes differ. */
+int largestDifference(const std::string &a, const std::string &b)
+{
+    if (a.size() != b.size())
+    {
+        return 256;
+    }
+    int largest = 0;
+    for (size_t i = 0; i < a.size(); i++)
+    {
+        const int difference =
+            static_cast<int>(static_cast<unsigned char>(a[i])) -
+            static_cast<int>(static_cast<unsigned char>(b[i]));
+        largest = std::max(largest, std::abs(difference));
+    }
+    return largest;
+}
+
+TEST_P(Tiff2PdfImageClass, ConvertsWithItsColorSpaceAndSamples)
+{
+    const ImageClass &c = std::get<0>(GetParam());
+    const Mode mode = std::get<1>(GetParam());
+    if (c.image.bps == 1)
+    {
+        SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT");
+    }
+    if (mode == Mode::Jpeg)
+    {
+        SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    }
+    if (mode == Mode::Zip)
+    {
+        SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
+    }
+    const bool bilevel = c.image.bps == 1;
+    std::vector<std::string> options;
+    if (mode == Mode::Uncompressed)
+    {
+        options = {"-d", "-n"};
+    }
+    else if (mode == Mode::Jpeg)
+    {
+        options = {"-j"};
+        if (c.image.planar == PLANARCONFIG_SEPARATE)
+        {
+            /* Separate planes give one grey stream of interleaved samples
+             * (below), which only the best quality keeps close enough to
+             * tell their order. */
+            options.insert(options.end(), {"-q", "100"});
+        }
+    }
+    else if (mode == Mode::Zip)
+    {
+        options = {"-z"};
+    }
+
+    tifftest::ScratchFiles scratch;
+    Img image = c.image;
+    /* JPEG is lossy, so its input is smooth; -j refuses the other depths. */
+    image.smooth = mode == Mode::Jpeg && image.bps == 8;
+    const TagSetup setup = [&c](TIFF *tif)
+    {
+        if (c.image.photometric == PHOTOMETRIC_PALETTE)
+        {
+            setColorMap(tif, c.image.bps, 257);
+        }
+        if (c.extraSample != kNoExtra)
+        {
+            const uint16_t extra = c.extraSample;
+            TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, &extra);
+        }
+    };
+    const Conversion out = convertImage(
+        scratch, "tool_tiff2pdf_class_" + c.name, image, options, setup);
+
+    if (mode == Mode::Jpeg && !bilevel && c.jpegError[0] != '\0')
+    {
+        EXPECT_EQ(out.result.exitCode, 1) << out.result.errors;
+        EXPECT_TRUE(tifftest::contains(out.result.errors, c.jpegError))
+            << out.result.errors;
+        return;
+    }
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    if (c.warning[0] == '\0')
+    {
+        EXPECT_EQ(out.result.errors, "");
+    }
+    else
+    {
+        EXPECT_TRUE(tifftest::contains(out.result.errors, c.warning))
+            << out.result.errors;
+    }
+    if (mode == Mode::Jpeg && c.image.photometric == PHOTOMETRIC_PALETTE)
+    {
+        /* The palette is expanded to RGB. */
+        EXPECT_EQ(colorSpaceOf(out.pdf), "/DeviceRGB");
+    }
+    else
+    {
+        EXPECT_EQ(colorSpaceOf(out.pdf), c.colorSpace);
+    }
+    if (c.decode[0] == '\0')
+    {
+        EXPECT_FALSE(tifftest::contains(out.pdf, "/Decode ["));
+    }
+    else
+    {
+        EXPECT_TRUE(tifftest::contains(out.pdf, c.decode));
+    }
+
+    EXPECT_EQ(pdfValue(out.pdf, "\n/Width "), std::to_string(image.width));
+    EXPECT_EQ(pdfValue(out.pdf, "\n/Height "), std::to_string(image.length));
+    EXPECT_EQ(pdfValue(out.pdf, "\n/BitsPerComponent "),
+              std::to_string(c.bitsPerComponent));
+
+    const std::vector<std::string> streams = imageData(out.pdf);
+    ASSERT_EQ(streams.size(), 1u);
+    const std::string expected =
+        asString(converted(patternSamples(image), c.conversion));
+    if (bilevel)
+    {
+        /* Bilevel images are always written as Group 4, whatever the
+         * compression options say. */
+        EXPECT_TRUE(tifftest::contains(out.pdf, "/Filter /CCITTFaxDecode "));
+        EXPECT_EQ(tifftest::contains(out.pdf, "/BlackIs1 true"),
+                  c.image.photometric == PHOTOMETRIC_MINISBLACK);
+        EXPECT_TRUE(g4Holds(scratch, "tool_tiff2pdf_class_" + c.name,
+                            streams[0], c.image, patternSamples(c.image)));
+    }
+    else if (mode == Mode::Jpeg)
+    {
+        EXPECT_TRUE(tifftest::contains(out.pdf, "/Filter /DCTDecode "));
+        EXPECT_EQ(pdfValue(out.pdf, "/DecodeParms << /ColorTransform "),
+                  std::to_string(c.colorTransform) + " >>");
+        std::string samples = expected;
+        if (image.photometric == PHOTOMETRIC_PALETTE)
+        {
+            const std::string table = paletteTable(image.bps);
+            samples.clear();
+            for (const char index : expected)
+            {
+                samples += table.substr(
+                    size_t{3} * static_cast<unsigned char>(index), 3);
+            }
+        }
+        /* TODO(maintainer): cite the issue number once filed.  With separate
+         * planes the JPEG stream has one component, and holds as many of
+         * the interleaved samples as one plane does.  The rest are lost,
+         * the colour space still has three or four components, and the run
+         * succeeds. */
+        if (image.planar == PLANARCONFIG_SEPARATE)
+        {
+            samples.resize(static_cast<size_t>(image.width) * image.length);
+        }
+        const std::optional<JpegFrame> frame = jpegFrame(streams[0]);
+        ASSERT_TRUE(frame.has_value());
+        EXPECT_EQ(frame->width, image.width);
+        EXPECT_EQ(frame->height, image.length);
+        EXPECT_EQ(frame->precision, c.bitsPerComponent);
+        EXPECT_EQ(frame->components,
+                  samples.size() / image.width / image.length);
+        const std::optional<std::string> decoded = decodeJpegStream(
+            scratch.add("tool_tiff2pdf_class_" + c.name + "-j.tiff"),
+            streams[0], *frame);
+        ASSERT_TRUE(decoded.has_value());
+        /* The default quality, with the chroma of YCbCr halved in both
+         * directions (and the best quality for separate planes), moves a sample
+         * of these gradients by at most 6 here, and JPEG libraries differ.  A
+         * swapped channel is 20 steps out, and an unconverted sign 128. */
+        EXPECT_LE(largestDifference(*decoded, samples), 10);
+    }
+    else if (mode == Mode::Zip)
+    {
+        EXPECT_EQ(out.pdf.rfind("%PDF-1.2", 0), 0u);
+        EXPECT_TRUE(tifftest::contains(out.pdf, "/Filter /FlateDecode "));
+        const std::string wrapper =
+            scratch.add("tool_tiff2pdf_class_" + c.name + "-w.tiff");
+        const std::optional<std::string> inflated = inflatePdfStream(
+            wrapper, streams[0], static_cast<uint32_t>(expected.size()));
+        ASSERT_TRUE(inflated.has_value());
+        EXPECT_EQ(*inflated, expected);
+    }
+    else
+    {
+        EXPECT_FALSE(tifftest::contains(out.pdf, "/Filter"));
+        EXPECT_EQ(streams[0], expected);
+    }
+    if (c.image.photometric == PHOTOMETRIC_PALETTE && mode != Mode::Jpeg)
+    {
+        EXPECT_EQ(streamAfter(out.pdf, "7 0 obj"), paletteTable(c.image.bps));
+    }
+}
+
+std::string imageClassTestName(
+    const testing::TestParamInfo<std::tuple<ImageClass, Mode>> &info)
+{
+    static const char *const modes[] = {"Plain", "Uncompressed", "Jpeg", "Zip"};
+    return std::get<0>(info.param).name + "_" +
+           modes[static_cast<int>(std::get<1>(info.param))];
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Classes, Tiff2PdfImageClass,
+    testing::Combine(testing::ValuesIn(imageClasses()),
+                     testing::Values(Mode::Plain, Mode::Uncompressed,
+                                     Mode::Jpeg, Mode::Zip)),
+    imageClassTestName);
+
+/* A palette with 8-bit values is used unscaled, with a warning naming the
+ * input file. */
+TEST(Tiff2PdfImageKind, EightBitColorMapIsAssumed)
+{
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.photometric = PHOTOMETRIC_PALETTE;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_cm8", image, {},
+                     [](TIFF *tif) { setColorMap(tif, 8, 1); });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_TRUE(tifftest::contains(
+        out.result.errors,
+        "tool_tiff2pdf_cm8.tiff: Warning, Assuming 8-bit colormap"))
+        << out.result.errors;
+    EXPECT_EQ(streamAfter(out.pdf, "7 0 obj"), paletteTable(8));
+}
+
+/* An RGB image with one sample per pixel is palette colour if Indexed is
+ * set. */
+TEST(Tiff2PdfImageKind, IndexedRgbIsPaletteColor)
+{
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.photometric = PHOTOMETRIC_RGB;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_indexed", image, {},
+                     [](TIFF *tif)
+                     {
+                         TIFFSetField(tif, TIFFTAG_INDEXED, 1);
+                         setColorMap(tif, 8, 257);
+                     });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(colorSpaceOf(out.pdf), "[ /Indexed /DeviceRGB 255 7 0 R ]");
+    EXPECT_EQ(streamAfter(out.pdf, "7 0 obj"), paletteTable(8));
+}
+
+/* YCbCr with one sample per pixel is treated as greyscale.  libtiff only
+ * opens such a file with separate planes. */
+TEST(Tiff2PdfImageKind, OneSampleYcbcrIsGrey)
+{
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.photometric = PHOTOMETRIC_YCBCR;
+    image.planar = PLANARCONFIG_SEPARATE;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_ycc1", image, {"-n", "-d"});
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(colorSpaceOf(out.pdf), "/DeviceGray");
+}
+
+/* -------------------------- colour metadata -------------------------- */
+
+/* The numbers in a PDF array such as "[0.9505 1.0000 1.0891] ". */
+std::vector<double> pdfNumbers(const std::string &text)
+{
+    std::istringstream in(text);
+    std::vector<double> numbers;
+    std::string word;
+    while (in >> word)
+    {
+        const size_t begin = word.find_first_not_of('[');
+        const size_t end = word.find_last_not_of(']');
+        if (begin == std::string::npos || end == std::string::npos ||
+            begin > end)
+        {
+            continue;
+        }
+        numbers.push_back(
+            std::strtod(word.substr(begin, end - begin + 1).c_str(), nullptr));
+    }
+    return numbers;
+}
+
+testing::AssertionResult near4(const std::vector<double> &actual,
+                               const std::vector<double> &expected)
+{
+    if (actual.size() != expected.size())
+    {
+        return testing::AssertionFailure()
+               << actual.size() << " numbers instead of " << expected.size();
+    }
+    for (size_t i = 0; i < actual.size(); i++)
+    {
+        if (std::abs(actual[i] - expected[i]) > 0.0002)
+        {
+            return testing::AssertionFailure()
+                   << "number " << i << " is " << actual[i] << ", not "
+                   << expected[i];
+        }
+    }
+    return testing::AssertionSuccess();
+}
+
+const float kD65[2] = {0.3127F, 0.3290F};
+const float kSrgbPrimaries[6] = {0.64F, 0.33F, 0.30F, 0.60F, 0.15F, 0.06F};
+
+Img rgbImage()
+{
+    Img image;
+    image.photometric = PHOTOMETRIC_RGB;
+    image.spp = 3;
+    return image;
+}
+
+TEST(Tiff2PdfColour, WhitePointMakesGreyCalGray)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_calgray", Img(), {}, [](TIFF *tif)
+                     { TIFFSetField(tif, TIFFTAG_WHITEPOINT, kD65); });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(out.result.errors, "");
+    EXPECT_EQ(colorSpaceOf(out.pdf).rfind("[/CalGray << /WhitePoint [", 0), 0u)
+        << colorSpaceOf(out.pdf);
+    EXPECT_TRUE(near4(pdfNumbers(pdfValue(out.pdf, "/WhitePoint ")),
+                      {0.9505, 1.0, 1.0891}));
+    EXPECT_EQ(pdfValue(out.pdf, "/Gamma "), "2.2 ");
+}
+
+TEST(Tiff2PdfColour, ChromaticitiesMakeRgbCalRgb)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out = convertImage(
+        scratch, "tool_tiff2pdf_calrgb", rgbImage(), {},
+        [](TIFF *tif)
+        {
+            TIFFSetField(tif, TIFFTAG_WHITEPOINT, kD65);
+            TIFFSetField(tif, TIFFTAG_PRIMARYCHROMATICITIES, kSrgbPrimaries);
+        });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(out.result.errors, "");
+    EXPECT_EQ(colorSpaceOf(out.pdf).rfind("[/CalRGB << /WhitePoint [", 0), 0u)
+        << colorSpaceOf(out.pdf);
+    EXPECT_TRUE(near4(pdfNumbers(pdfValue(out.pdf, "/WhitePoint ")),
+                      {0.9505, 1.0, 1.0891}));
+    EXPECT_TRUE(near4(pdfNumbers(pdfValue(out.pdf, "/Matrix ")),
+                      {0.4124, 0.2126, 0.0193, 0.3576, 0.7152, 0.1192, 0.1805,
+                       0.0722, 0.9505}));
+    EXPECT_EQ(pdfValue(out.pdf, "/Gamma "), "[2.2 2.2 2.2] ");
+}
+
+/* TODO(maintainer): cite the issue number once filed.  With only one of the
+ * WhitePoint and PrimaryChromaticities tags the other is taken as zero, and
+ * the CalRGB numbers are divisions by zero.
+ *
+ * Disabled because such a division by zero in floating point is undefined
+ * behaviour, which CI's sanitizer job traps.  To reproduce it, run
+ * "tiff2pdf -o out.pdf in.tif" on an RGB file with a WhitePoint tag and no
+ * PrimaryChromaticities: without a sanitizer the tool exits 0 and writes
+ * "nan" in the CalRGB /Matrix.  Re-enable this test, with the expectation
+ * corrected, when the tool is fixed. */
+TEST(Tiff2PdfColour, DISABLED_WhitePointAloneOnRgbIsNotANumber)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out = convertImage(
+        scratch, "tool_tiff2pdf_wponly", rgbImage(), {},
+        [](TIFF *tif) { TIFFSetField(tif, TIFFTAG_WHITEPOINT, kD65); });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_TRUE(tifftest::contains(pdfValue(out.pdf, "/Matrix "), "nan"))
+        << pdfValue(out.pdf, "/Matrix ");
+}
+
+/* WhitePoint also sets the white point of Lab images. */
+TEST(Tiff2PdfColour, WhitePointOfLab)
+{
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.photometric = PHOTOMETRIC_ICCLAB;
+    image.spp = 3;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_labwp", image, {}, [](TIFF *tif)
+                     { TIFFSetField(tif, TIFFTAG_WHITEPOINT, kD65); });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_TRUE(near4(pdfNumbers(pdfValue(out.pdf, "/WhitePoint ")),
+                      {0.9505, 1.0, 1.0891}));
+}
+
+/* A transfer curve of 1 << bps entries, different for each @p seed. */
+std::vector<uint16_t> transferCurve(uint16_t bps, unsigned seed)
+{
+    std::vector<uint16_t> curve(static_cast<size_t>(1) << bps);
+    for (size_t i = 0; i < curve.size(); i++)
+    {
+        curve[i] = static_cast<uint16_t>(i * 257 + seed);
+    }
+    return curve;
+}
+
+/* The curve as tiff2pdf writes it: in the byte order of the host, although
+ * PDF samples of more than 8 bits are big-endian.
+ * TODO(maintainer): cite the issue number once filed. */
+std::string curveBytes(const std::vector<uint16_t> &curve)
+{
+    return std::string(reinterpret_cast<const char *>(curve.data()),
+                       curve.size() * sizeof(uint16_t));
+}
+
+TEST(Tiff2PdfColour, OneTransferCurve)
+{
+    tifftest::ScratchFiles scratch;
+    const std::vector<uint16_t> curve = transferCurve(8, 1);
+    const Conversion out = convertImage(
+        scratch, "tool_tiff2pdf_tf1", Img(), {}, [&curve](TIFF *tif)
+        { TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, curve.data()); });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(out.result.errors, "");
+    EXPECT_EQ(out.pdf.rfind("%PDF-1.2", 0), 0u);
+    EXPECT_EQ(pdfValue(out.pdf, "/TR "), "8 0 R  >> ");
+    EXPECT_EQ(pdfValue(out.pdf, "/ExtGState <<"), "/GS1 7 0 R >> ");
+    EXPECT_EQ(pdfValue(out.pdf, "/FunctionType "), "0 ");
+    EXPECT_EQ(pdfValue(out.pdf, "/Size ["), "256] ");
+    EXPECT_EQ(pdfValue(out.pdf, "/BitsPerSample "), "16 ");
+    EXPECT_EQ(streamAfter(out.pdf, "8 0 obj"), curveBytes(curve));
+    const std::vector<std::string> placements = pagePlacements(out.pdf);
+    ASSERT_EQ(placements.size(), 1u);
+    EXPECT_EQ(placements[0].rfind("q /GS1 gs  ", 0), 0u) << placements[0];
+}
+
+/* The size of the function follows BitsPerSample. */
+TEST(Tiff2PdfColour, FourBitTransferCurve)
+{
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.bps = 4;
+    const std::vector<uint16_t> curve = transferCurve(4, 2);
+    const Conversion out = convertImage(
+        scratch, "tool_tiff2pdf_tf4", image, {}, [&curve](TIFF *tif)
+        { TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, curve.data()); });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(pdfValue(out.pdf, "/Size ["), "16] ");
+    EXPECT_EQ(streamAfter(out.pdf, "8 0 obj"), curveBytes(curve));
+}
+
+TEST(Tiff2PdfColour, ThreeTransferCurves)
+{
+    tifftest::ScratchFiles scratch;
+    const std::vector<uint16_t> r = transferCurve(8, 1);
+    const std::vector<uint16_t> g = transferCurve(8, 2);
+    const std::vector<uint16_t> b = transferCurve(8, 3);
+    Img image = rgbImage();
+    image.tileWidth = 16;
+    image.tileLength = 16;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_tf3", image, {},
+                     [&](TIFF *tif)
+                     {
+                         TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, r.data(),
+                                      g.data(), b.data());
+                     });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(out.pdf.rfind("%PDF-1.2", 0), 0u);
+    EXPECT_EQ(pdfValue(out.pdf, "/TR "),
+              "[ 8 0 R 9 0 R 10 0 R /Identity ]  >> ");
+    EXPECT_EQ(streamAfter(out.pdf, "8 0 obj"), curveBytes(r));
+    EXPECT_EQ(streamAfter(out.pdf, "9 0 obj"), curveBytes(g));
+    EXPECT_EQ(streamAfter(out.pdf, "10 0 obj"), curveBytes(b));
+    const std::vector<std::string> placements = pagePlacements(out.pdf);
+    ASSERT_EQ(placements.size(), 1u);
+    EXPECT_EQ(placements[0].rfind("q /GS1 gs  ", 0), 0u) << placements[0];
+}
+
+/* All pages must have the same number of curves. */
+TEST(Tiff2PdfColour, DifferentTransferFunctionsBetweenPagesFail)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_tfmix.tiff");
+    const std::vector<uint16_t> curve = transferCurve(8, 1);
+    ASSERT_TRUE(writePages(
+        in, {{Img(), [&curve](TIFF *tif)
+              { TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, curve.data()); }},
+             {Img(), TagSetup()}}));
+    const Conversion out = convert(scratch, "tool_tiff2pdf_tfmix", {}, in);
+    EXPECT_EQ(out.result.exitCode, 1);
+    EXPECT_TRUE(tifftest::contains(out.result.errors,
+                                   "Different transfer function on page 1"))
+        << out.result.errors;
+}
+
+/* An ICC profile becomes an ICCBased colour space with the device space as
+ * the alternative, in a stream object holding the profile. */
+void checkIcc(const std::string &name, const Img &image,
+              const std::string &alternate)
+{
+    tifftest::ScratchFiles scratch;
+    std::vector<uint8_t> profile(131);
+    for (size_t i = 0; i < profile.size(); i++)
+    {
+        profile[i] = static_cast<uint8_t>(i * 3 + 1);
+    }
+    const Conversion out = convertImage(
+        scratch, "tool_tiff2pdf_icc_" + name, image, {},
+        [&profile](TIFF *tif)
+        {
+            TIFFSetField(tif, TIFFTAG_ICCPROFILE,
+                         static_cast<uint32_t>(profile.size()), profile.data());
+        });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(out.pdf.rfind("%PDF-1.3", 0), 0u);
+    EXPECT_EQ(colorSpaceOf(out.pdf), "[/ICCBased 7 0 R]");
+    EXPECT_EQ(pdfValue(out.pdf, "/N "), std::to_string(image.spp) + " ");
+    EXPECT_EQ(pdfValue(out.pdf, "/Alternate "), alternate + " ");
+    EXPECT_EQ(streamAfter(out.pdf, "/Alternate "), asString(profile));
+}
+
+TEST(Tiff2PdfColour, IccProfileOnGrey)
+{
+    checkIcc("grey", Img(), "/DeviceGray");
+}
+
+TEST(Tiff2PdfColour, IccProfileOnRgb)
+{
+    checkIcc("rgb", rgbImage(), "/DeviceRGB");
+}
+
+TEST(Tiff2PdfColour, IccProfileOnCmyk)
+{
+    Img image;
+    image.photometric = PHOTOMETRIC_SEPARATED;
+    image.spp = 4;
+    checkIcc("cmyk", image, "/DeviceCMYK");
+}
+
+/* -------------------------- page geometry --------------------------- */
+
+/* A 40x20 image at 100 dpi, which is 28.8 x 14.4 points, on letter paper,
+ * with every Orientation. */
+struct Placement
+{
+    uint16_t orientation;
+    const char *mediaBox;
+    const char *cm;     /* without -F */
+    const char *fillCm; /* with -F */
+};
+
+void PrintTo(const Placement &placement, std::ostream *os)
+{
+    *os << placement.orientation;
+}
+
+/* TODO(maintainer): cite the issue number once filed.  With Orientation 5
+ * to 8 the page is turned but the image is centred on the unturned page: it
+ * is off centre, and with -F partly off the page. */
+const Placement kPlacements[] = {
+    {1, "[0.0000 0.0000 612.0000 792.0000] ",
+     "28.8000 0.0000 0.0000 14.4000 291.6000 388.8000",
+     "612.0000 0.0000 0.0000 306.0000 0.0000 243.0000"},
+    {2, "[0.0000 0.0000 612.0000 792.0000] ",
+     "-28.8000 0.0000 0.0000 14.4000 320.4000 388.8000",
+     "-612.0000 0.0000 0.0000 306.0000 612.0000 243.0000"},
+    {3, "[0.0000 0.0000 612.0000 792.0000] ",
+     "-28.8000 0.0000 0.0000 -14.4000 320.4000 403.2000",
+     "-612.0000 0.0000 0.0000 -306.0000 612.0000 549.0000"},
+    {4, "[0.0000 0.0000 612.0000 792.0000] ",
+     "28.8000 0.0000 0.0000 -14.4000 291.6000 403.2000",
+     "612.0000 0.0000 0.0000 -306.0000 0.0000 549.0000"},
+    {5, "[0.0000 0.0000 792.0000 612.0000] ",
+     "0.0000 -28.8000 -14.4000 0.0000 306.0000 417.6000",
+     "0.0000 -612.0000 -306.0000 0.0000 306.0000 855.0000"},
+    {6, "[0.0000 0.0000 792.0000 612.0000] ",
+     "0.0000 -28.8000 14.4000 0.0000 291.6000 417.6000",
+     "0.0000 -612.0000 306.0000 0.0000 0.0000 855.0000"},
+    {7, "[0.0000 0.0000 792.0000 612.0000] ",
+     "0.0000 28.8000 14.4000 0.0000 291.6000 388.8000",
+     "0.0000 612.0000 306.0000 0.0000 0.0000 243.0000"},
+    {8, "[0.0000 0.0000 792.0000 612.0000] ",
+     "0.0000 28.8000 -14.4000 0.0000 306.0000 388.8000",
+     "0.0000 612.0000 -306.0000 0.0000 306.0000 243.0000"},
+};
+
+class Tiff2PdfOrientationGeometry : public testing::TestWithParam<Placement>
+{
+};
+
+std::vector<std::string> orientedOutput(tifftest::ScratchFiles &scratch,
+                                        const std::string &prefix,
+                                        const Img &image, uint16_t orientation,
+                                        const std::vector<std::string> &options)
+{
+    const Conversion out =
+        convertImage(scratch, prefix, image, options,
+                     [orientation](TIFF *tif)
+                     {
+                         TIFFSetField(tif, TIFFTAG_ORIENTATION, orientation);
+                         TIFFSetField(tif, TIFFTAG_XRESOLUTION, 100.0);
+                         TIFFSetField(tif, TIFFTAG_YRESOLUTION, 100.0);
+                     });
+    EXPECT_EQ(out.result.exitCode, 0) << out.result.errors;
+    std::vector<std::string> lines = mediaBoxes(out.pdf);
+    for (const std::string &line : pagePlacements(out.pdf))
+    {
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+TEST_P(Tiff2PdfOrientationGeometry, MatrixOfAnUntiledImage)
+{
+    const Placement &p = GetParam();
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.width = 40;
+    image.length = 20;
+    const std::string prefix =
+        "tool_tiff2pdf_geo_" + std::to_string(p.orientation);
+    for (const bool fill : {false, true})
+    {
+        std::vector<std::string> options = {"-p", "letter"};
+        if (fill)
+        {
+            options.emplace_back("-F");
+        }
+        const std::vector<std::string> lines =
+            orientedOutput(scratch, prefix, image, p.orientation, options);
+        const std::vector<std::string> expected = {
+            p.mediaBox,
+            std::string("q  ") + (fill ? p.fillCm : p.cm) + " cm /Im1 Do Q"};
+        EXPECT_EQ(lines, expected) << (fill ? "-F" : "");
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Orientations, Tiff2PdfOrientationGeometry, testing::ValuesIn(kPlacements),
+    [](const testing::TestParamInfo<Placement> &info)
+    { return "Orientation" + std::to_string(info.param.orientation); });
+
+/* A 40x24 image in 32x16 tiles, on its own page: two columns of which the
+ * right one is 8 wide, two rows of which the bottom one is 8 long. */
+struct TiledPlacement
+{
+    uint16_t orientation;
+    const char *lines[5]; /* the MediaBox and the four tiles */
+};
+
+void PrintTo(const TiledPlacement &placement, std::ostream *os)
+{
+    *os << placement.orientation;
+}
+
+const TiledPlacement kTiledPlacements[] = {
+    {1,
+     {"[0.0000 0.0000 28.8000 17.2800] ",
+      "q  23.0400 0.0000 0.0000 11.5200 0.0000 5.7600 cm /Im1_1 Do Q",
+      "q  5.7600 0.0000 0.0000 11.5200 23.0400 5.7600 cm /Im1_2 Do Q",
+      "q  23.0400 0.0000 0.0000 5.7600 0.0000 0.0000 cm /Im1_3 Do Q",
+      "q  5.7600 0.0000 0.0000 5.7600 23.0400 0.0000 cm /Im1_4 Do Q"}},
+    {2,
+     {"[0.0000 0.0000 28.8000 17.2800] ",
+      "q  -23.0400 0.0000 0.0000 11.5200 28.8000 5.7600 cm /Im1_1 Do Q",
+      "q  -5.7600 0.0000 0.0000 11.5200 5.7600 5.7600 cm /Im1_2 Do Q",
+      "q  -23.0400 0.0000 0.0000 5.7600 28.8000 0.0000 cm /Im1_3 Do Q",
+      "q  -5.7600 0.0000 0.0000 5.7600 5.7600 0.0000 cm /Im1_4 Do Q"}},
+    {3,
+     {"[0.0000 0.0000 28.8000 17.2800] ",
+      "q  -23.0400 0.0000 0.0000 -11.5200 28.8000 11.5200 cm /Im1_1 Do Q",
+      "q  -5.7600 0.0000 0.0000 -11.5200 5.7600 11.5200 cm /Im1_2 Do Q",
+      "q  -23.0400 0.0000 0.0000 -5.7600 28.8000 17.2800 cm /Im1_3 Do Q",
+      "q  -5.7600 0.0000 0.0000 -5.7600 5.7600 17.2800 cm /Im1_4 Do Q"}},
+    {4,
+     {"[0.0000 0.0000 28.8000 17.2800] ",
+      "q  23.0400 0.0000 0.0000 -11.5200 0.0000 11.5200 cm /Im1_1 Do Q",
+      "q  5.7600 0.0000 0.0000 -11.5200 23.0400 11.5200 cm /Im1_2 Do Q",
+      "q  23.0400 0.0000 0.0000 -5.7600 0.0000 17.2800 cm /Im1_3 Do Q",
+      "q  5.7600 0.0000 0.0000 -5.7600 23.0400 17.2800 cm /Im1_4 Do Q"}},
+    {5,
+     {"[0.0000 0.0000 17.2800 28.8000] ",
+      "q  0.0000 -23.0400 -11.5200 0.0000 11.5200 28.8000 cm /Im1_1 Do Q",
+      "q  0.0000 -5.7600 -11.5200 0.0000 11.5200 5.7600 cm /Im1_2 Do Q",
+      "q  0.0000 -23.0400 -5.7600 0.0000 17.2800 28.8000 cm /Im1_3 Do Q",
+      "q  0.0000 -5.7600 -5.7600 0.0000 17.2800 5.7600 cm /Im1_4 Do Q"}},
+    {6,
+     {"[0.0000 0.0000 17.2800 28.8000] ",
+      "q  0.0000 -23.0400 11.5200 0.0000 5.7600 28.8000 cm /Im1_1 Do Q",
+      "q  0.0000 -5.7600 11.5200 0.0000 5.7600 5.7600 cm /Im1_2 Do Q",
+      "q  0.0000 -23.0400 5.7600 0.0000 0.0000 28.8000 cm /Im1_3 Do Q",
+      "q  0.0000 -5.7600 5.7600 0.0000 0.0000 5.7600 cm /Im1_4 Do Q"}},
+    {7,
+     {"[0.0000 0.0000 17.2800 28.8000] ",
+      "q  0.0000 23.0400 11.5200 0.0000 5.7600 0.0000 cm /Im1_1 Do Q",
+      "q  0.0000 5.7600 11.5200 0.0000 5.7600 23.0400 cm /Im1_2 Do Q",
+      "q  0.0000 23.0400 5.7600 0.0000 0.0000 0.0000 cm /Im1_3 Do Q",
+      "q  0.0000 5.7600 5.7600 0.0000 0.0000 23.0400 cm /Im1_4 Do Q"}},
+    {8,
+     {"[0.0000 0.0000 17.2800 28.8000] ",
+      "q  0.0000 23.0400 -11.5200 0.0000 11.5200 0.0000 cm /Im1_1 Do Q",
+      "q  0.0000 5.7600 -11.5200 0.0000 11.5200 23.0400 cm /Im1_2 Do Q",
+      "q  0.0000 23.0400 -5.7600 0.0000 17.2800 0.0000 cm /Im1_3 Do Q",
+      "q  0.0000 5.7600 -5.7600 0.0000 17.2800 23.0400 cm /Im1_4 Do Q"}},
+};
+
+class Tiff2PdfOrientationTiles : public testing::TestWithParam<TiledPlacement>
+{
+};
+
+TEST_P(Tiff2PdfOrientationTiles, MatrixOfEveryTile)
+{
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.width = 40;
+    image.length = 24;
+    image.tileWidth = 32;
+    image.tileLength = 16;
+    EXPECT_EQ(orientedOutput(scratch,
+                             "tool_tiff2pdf_geot_" +
+                                 std::to_string(GetParam().orientation),
+                             image, GetParam().orientation, {}),
+              std::vector<std::string>(std::begin(GetParam().lines),
+                                       std::end(GetParam().lines)));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Orientations, Tiff2PdfOrientationTiles, testing::ValuesIn(kTiledPlacements),
+    [](const testing::TestParamInfo<TiledPlacement> &info)
+    { return "Orientation" + std::to_string(info.param.orientation); });
+
+/* The resolution tags of a 100x50 image (no tag for a zero), the options,
+ * and the page size they give. */
+struct Resolution
+{
+    const char *name;
+    uint16_t unit; /* 0 for no ResolutionUnit tag */
+    float xres;
+    float yres;
+    std::array<const char *, 6> options; /* unused elements are null */
+    const char *mediaBox;
+};
+
+void PrintTo(const Resolution &r, std::ostream *os) { *os << r.name; }
+
+const Resolution kResolutions[] = {
+    {"Inch", RESUNIT_INCH, 100, 50, {}, "[0.0000 0.0000 72.0000 72.0000] "},
+    /* ResolutionUnit defaults to inches */
+    {"NoUnitTag", 0, 100, 50, {}, "[0.0000 0.0000 72.0000 72.0000] "},
+    {"Centimetre",
+     RESUNIT_CENTIMETER,
+     100,
+     100,
+     {},
+     "[0.0000 0.0000 28.3465 14.1732] "},
+    /* TODO(maintainer): cite the issue number once filed.  Without a unit
+     * the resolution gives the page size in points, not in inches, so 100
+     * pixels at a resolution of 100 are 1 point wide. */
+    {"None", RESUNIT_NONE, 100, 50, {}, "[0.0000 0.0000 1.0000 1.0000] "},
+    {"NoneCentimetres",
+     RESUNIT_NONE,
+     100,
+     50,
+     {"-u", "m"},
+     "[0.0000 0.0000 0.3937 0.3937] "},
+    {"InchCentimetres",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-u", "m"},
+     "[0.0000 0.0000 72.0000 72.0000] "},
+    {"NoResolution",
+     RESUNIT_INCH,
+     0,
+     0,
+     {},
+     "[0.0000 0.0000 24.0000 12.0000] "},
+    {"XAndYDefault",
+     RESUNIT_INCH,
+     0,
+     0,
+     {"-x", "200", "-y", "100"},
+     "[0.0000 0.0000 36.0000 36.0000] "},
+    {"DefaultsDoNotOverrideTags",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-x", "200", "-y", "200"},
+     "[0.0000 0.0000 72.0000 72.0000] "},
+    {"OverrideWithRo",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-r", "o", "-x", "200", "-y", "100"},
+     "[0.0000 0.0000 36.0000 36.0000] "},
+    {"ResolutionDefaultWithRd",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-r", "d", "-x", "200", "-y", "100"},
+     "[0.0000 0.0000 72.0000 72.0000] "},
+    {"NoneNoResolution",
+     RESUNIT_NONE,
+     0,
+     0,
+     {},
+     "[0.0000 0.0000 0.3333 0.1667] "},
+    {"NoneDefaults",
+     RESUNIT_NONE,
+     0,
+     0,
+     {"-x", "2", "-y", "1"},
+     "[0.0000 0.0000 50.0000 50.0000] "},
+    {"InchDefaults",
+     RESUNIT_INCH,
+     0,
+     0,
+     {"-u", "i", "-x", "100", "-y", "50"},
+     "[0.0000 0.0000 72.0000 72.0000] "},
+    /* TODO(maintainer): cite the issue number once filed.  -u i does not
+     * undo an earlier -u m. */
+    {"InchAfterCentimetres",
+     RESUNIT_NONE,
+     100,
+     50,
+     {"-u", "m", "-u", "i"},
+     "[0.0000 0.0000 0.3937 0.3937] "},
+    /* -x and -y are converted from the unit of an earlier -u only */
+    {"CentimetreDefaults",
+     RESUNIT_INCH,
+     0,
+     0,
+     {"-u", "m", "-x", "100", "-y", "50"},
+     "[0.0000 0.0000 182.8800 182.8800] "},
+    /* TODO(maintainer): cite the issue number once filed.  -u applies only
+     * to the numbers given after it. */
+    {"CentimetresAfterDefaults",
+     RESUNIT_INCH,
+     0,
+     0,
+     {"-x", "100", "-y", "50", "-u", "m"},
+     "[0.0000 0.0000 72.0000 72.0000] "},
+    {"Width",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-w", "2"},
+     "[0.0000 0.0000 144.0000 792.0000] "},
+    {"Length",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-l", "3"},
+     "[0.0000 0.0000 612.0000 216.0000] "},
+    {"WidthAndLengthCentimetres",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-u", "m", "-w", "2.54", "-l", "5.08"},
+     "[0.0000 0.0000 72.0000 144.0000] "},
+    {"WidthBeforeCentimetres",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-w", "2", "-u", "m"},
+     "[0.0000 0.0000 144.0000 792.0000] "},
+    {"PaperAfterWidth",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-w", "2", "-p", "a4"},
+     "[0.0000 0.0000 595.0000 842.0000] "},
+    {"WidthAfterPaper",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-p", "a4", "-w", "2"},
+     "[0.0000 0.0000 144.0000 842.0000] "},
+    /* TODO(maintainer): cite the issue number once filed.  A width of zero
+     * is accepted, and gives a page of no width. */
+    {"ZeroWidth",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-w", "0"},
+     "[0.0000 0.0000 0.0000 792.0000] "},
+    /* TODO(maintainer): cite the issue number once filed.  Negative sizes
+     * are accepted. */
+    {"NegativeWidth",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-w", "-1"},
+     "[0.0000 0.0000 -72.0000 792.0000] "},
+    {"FillPage",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-F"},
+     "[0.0000 0.0000 612.0000 306.0000] "},
+    {"FillTallerPage",
+     RESUNIT_INCH,
+     100,
+     50,
+     {"-F", "-w", "20", "-l", "1"},
+     "[0.0000 0.0000 1440.0000 72.0000] "},
+};
+
+std::vector<std::string> optionList(const std::array<const char *, 6> &options)
+{
+    std::vector<std::string> list;
+    for (const char *option : options)
+    {
+        if (option != nullptr)
+        {
+            list.emplace_back(option);
+        }
+    }
+    return list;
+}
+
+class Tiff2PdfResolution : public testing::TestWithParam<Resolution>
+{
+};
+
+TEST_P(Tiff2PdfResolution, PageSize)
+{
+    const Resolution &r = GetParam();
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.width = 100;
+    image.length = 50;
+    const Conversion out =
+        convertImage(scratch, std::string("tool_tiff2pdf_res_") + r.name, image,
+                     optionList(r.options),
+                     [&r](TIFF *tif)
+                     {
+                         if (r.unit != 0)
+                         {
+                             TIFFSetField(tif, TIFFTAG_RESOLUTIONUNIT, r.unit);
+                         }
+                         if (r.xres > 0)
+                         {
+                             TIFFSetField(tif, TIFFTAG_XRESOLUTION,
+                                          static_cast<double>(r.xres));
+                             TIFFSetField(tif, TIFFTAG_YRESOLUTION,
+                                          static_cast<double>(r.yres));
+                         }
+                     });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(mediaBoxes(out.pdf), std::vector<std::string>{r.mediaBox});
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, Tiff2PdfResolution,
+                         testing::ValuesIn(kResolutions),
+                         [](const testing::TestParamInfo<Resolution> &info)
+                         { return std::string(info.param.name); });
+
+/* Every name tiff2pdf_match_paper_size() knows, with the size in points. */
+struct Paper
+{
+    const char *name;
+    int width;
+    int length;
+};
+
+/* TODO(maintainer): cite the issue number once filed.  C1 has the size of
+ * C2; ISO 269 C1 is 1837 x 2599 points. */
+const Paper kPapers[] = {
+    {"LETTER", 612, 792},    {"A4", 595, 842},        {"LEGAL", 612, 1008},
+    {"EXECUTIVE", 522, 756}, {"LEDGER", 792, 1224},   {"TABLOID", 792, 1224},
+    {"A", 612, 792},         {"B", 792, 1224},        {"C", 1224, 1584},
+    {"D", 1584, 2448},       {"E", 2448, 3168},       {"F", 2016, 2880},
+    {"G", 792, 6480},        {"H", 2016, 10296},      {"J", 2448, 12672},
+    {"K", 2880, 10296},      {"A10", 74, 105},        {"A9", 105, 147},
+    {"A8", 147, 210},        {"A7", 210, 298},        {"A6", 298, 420},
+    {"A5", 420, 595},        {"A3", 842, 1191},       {"A2", 1191, 1684},
+    {"A1", 1684, 2384},      {"A0", 2384, 3370},      {"2A0", 3370, 4768},
+    {"4A0", 4768, 6741},     {"2A", 3370, 4768},      {"4A", 4768, 6741},
+    {"B10", 88, 125},        {"B9", 125, 176},        {"B8", 176, 249},
+    {"B7", 249, 354},        {"B6", 354, 499},        {"B5", 499, 709},
+    {"B4", 709, 1001},       {"B3", 1001, 1417},      {"B2", 1417, 2004},
+    {"B1", 2004, 2835},      {"B0", 2835, 4008},      {"JISB10", 91, 128},
+    {"JISB9", 128, 181},     {"JISB8", 181, 258},     {"JISB7", 258, 363},
+    {"JISB6", 363, 516},     {"JISB5", 516, 729},     {"JISB4", 729, 1032},
+    {"JISB3", 1032, 1460},   {"JISB2", 1460, 2064},   {"JISB1", 2064, 2920},
+    {"JISB0", 2920, 4127},   {"C10", 79, 113},        {"C9", 113, 162},
+    {"C8", 162, 230},        {"C7", 230, 323},        {"C6", 323, 459},
+    {"C5", 459, 649},        {"C4", 649, 918},        {"C3", 918, 1298},
+    {"C2", 1298, 1837},      {"C1", 1298, 1837},      {"C0", 2599, 3677},
+    {"RA2", 1219, 1729},     {"RA1", 1729, 2438},     {"RA0", 2438, 3458},
+    {"SRA4", 638, 907},      {"SRA3", 907, 1276},     {"SRA2", 1276, 1814},
+    {"SRA1", 1814, 2551},    {"SRA0", 2551, 3628},    {"A3EXTRA", 914, 1262},
+    {"A4EXTRA", 667, 914},   {"STATEMENT", 396, 612}, {"FOLIO", 612, 936},
+    {"QUARTO", 609, 780},
+};
+
+TEST(Tiff2PdfOptions, PaperSizes)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_paper.tiff");
+    ASSERT_TRUE(writeImage(in, Img()));
+    for (const Paper &paper : kPapers)
+    {
+        SCOPED_TRACE(paper.name);
+        const Conversion out =
+            convert(scratch, "tool_tiff2pdf_paper", {"-p", paper.name}, in);
+        ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+        char box[64];
+        (void)std::snprintf(box, sizeof(box),
+                            "[0.0000 0.0000 %d.0000 %d.0000] ", paper.width,
+                            paper.length);
+        EXPECT_EQ(mediaBoxes(out.pdf), std::vector<std::string>{box});
+    }
+}
+
+TEST(Tiff2PdfOptions, PaperSizeNameIsNotCaseSensitive)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out = convertImage(scratch, "tool_tiff2pdf_papercase",
+                                        Img(), {"-p", "jIsB5"});
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(mediaBoxes(out.pdf),
+              std::vector<std::string>{"[0.0000 0.0000 516.0000 729.0000] "});
+}
+
+/* ------------------------------ options ------------------------------ */
+
+TEST(Tiff2PdfOptions, StdoutOutputMatchesTheOutputFile)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_stdout.tiff");
+    ASSERT_TRUE(writeImage(in, rgbImage()));
+    /* The date is fixed, so the outputs can be compared byte for byte. */
+    const std::vector<std::string> args = {"-e", "20200102030405"};
+    const Conversion file = convert(scratch, "tool_tiff2pdf_stdout", args, in);
+    ASSERT_EQ(file.result.exitCode, 0) << file.result.errors;
+    std::vector<std::string> piped = args;
+    piped.push_back(in);
+    const ToolResult result = runToolRaw("tiff2pdf", piped);
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    std::string expected = file.pdf;
+#ifdef _WIN32
+    /* TODO(maintainer): cite the issue number once filed.  Nothing in the
+     * tool sets binary mode on standard output, so from reading the code,
+     * text mode is expected to expand each LF of the PDF and leave its
+     * cross-reference offsets wrong.  Not yet verified on Windows. */
+    for (size_t at = expected.find('\n'); at != std::string::npos;
+         at = expected.find('\n', at + 2))
+    {
+        expected.insert(at, 1, '\r');
+    }
+#endif
+    EXPECT_EQ(result.output, expected);
+}
+
+/* As Tiff2PdfCli.FailedWriteFails, but writing to standard output.  With
+ * all but the last byte written, only the final flush fails. */
+TEST(Tiff2PdfOptions, FailedWriteToStandardOutputFails)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    const std::vector<std::string> args = {imagePath("minisblack-1c-8b.tiff")};
+    const ToolResult full = runToolRaw("tiff2pdf", args);
+    ASSERT_EQ(full.exitCode, 0) << full.errors;
+    ASSERT_GT(full.output.size(), 2000u);
+    const ToolResult result = tifftest::runToolWithFileSizeLimit(
+        "tiff2pdf", args, full.output.size() - 1);
+    EXPECT_FALSE(result.signalled) << result.errors;
+    EXPECT_EQ(result.exitCode, 1) << result.errors;
+    EXPECT_TRUE(
+        tifftest::contains(result.errors, "Error writing output PDF file -"))
+        << result.errors;
+}
+
+TEST(Tiff2PdfOptions, JpegWithoutTheCodecIsIgnoredWithAWarning)
+{
+    if (TIFFIsCODECConfigured(COMPRESSION_JPEG))
+    {
+        GTEST_SKIP() << "JPEG support is configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_nojpeg", Img(), {"-j"});
+    EXPECT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_TRUE(tifftest::contains(out.result.errors,
+                                   "JPEG support in libtiff required for JPEG "
+                                   "compression, ignoring option"))
+        << out.result.errors;
+}
+
+TEST(Tiff2PdfOptions, ZipWithoutTheCodecIsIgnoredWithAWarning)
+{
+    if (TIFFIsCODECConfigured(COMPRESSION_ADOBE_DEFLATE))
+    {
+        GTEST_SKIP() << "Zip support is configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_nozip", Img(), {"-z"});
+    EXPECT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_TRUE(tifftest::contains(out.result.errors,
+                                   "Zip support in libtiff required for Zip "
+                                   "compression, ignoring option"))
+        << out.result.errors;
+}
+
+/* Convert @p in with a fixed date and @p options, returning the PDF. */
+std::string fixedDatePdf(tifftest::ScratchFiles &scratch,
+                         const std::string &prefix, const std::string &in,
+                         std::vector<std::string> options)
+{
+    options.emplace_back("-e");
+    options.emplace_back("20200102030405");
+    const Conversion out = convert(scratch, prefix, options, in);
+    EXPECT_EQ(out.result.exitCode, 0) << out.result.errors;
+    return out.pdf;
+}
+
+TEST(Tiff2PdfOptions, JpegQuality)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_jq.tiff");
+    Img image;
+    image.width = 64;
+    image.length = 64;
+    ASSERT_TRUE(writeImage(in, image));
+    const std::string prefix = "tool_tiff2pdf_jq";
+    const std::string standard = fixedDatePdf(scratch, prefix, in, {"-j"});
+    const std::string low =
+        fixedDatePdf(scratch, prefix, in, {"-j", "-q", "10"});
+    const std::string high =
+        fixedDatePdf(scratch, prefix, in, {"-j", "-q", "95"});
+    EXPECT_LT(low.size(), standard.size());
+    EXPECT_GT(high.size(), standard.size());
+    /* Out of range values select the default quality, silently. */
+    for (const char *value : {"0", "101", "65535"})
+    {
+        SCOPED_TRACE(value);
+        EXPECT_EQ(fixedDatePdf(scratch, prefix, in, {"-j", "-q", value}),
+                  standard);
+    }
+}
+
+TEST(Tiff2PdfOptions, ZipQuality)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_zq.tiff");
+    Img image;
+    image.width = 64;
+    image.length = 64;
+    ASSERT_TRUE(writeImage(in, image));
+    const std::string prefix = "tool_tiff2pdf_zq";
+    const std::string standard = fixedDatePdf(scratch, prefix, in, {"-z"});
+    /* TODO(maintainer): cite the issue number once filed.  The zlib level
+     * in the hundreds is cleared before it is used, so no value of -q
+     * changes the output.  Levels over 9 and predictors 2 to 9 are dropped
+     * silently. */
+    for (const char *value : {"100", "900", "5", "1600"})
+    {
+        SCOPED_TRACE(value);
+        const Conversion out = convert(
+            scratch, prefix, {"-z", "-q", value, "-e", "20200102030405"}, in);
+        ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+        EXPECT_EQ(out.result.errors, "");
+        EXPECT_EQ(out.pdf, standard);
+    }
+}
+
+/* A predictor is not implemented for re-encoded data. */
+TEST(Tiff2PdfOptions, ZipPredictorIsNotImplemented)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
+    const std::vector<std::pair<const char *, const char *>> cases = {
+        {"1", "0"}, {"12", "0"}, {"912", "900"}};
+    for (const auto &[value, assumed] : cases)
+    {
+        SCOPED_TRACE(value);
+        tifftest::ScratchFiles scratch;
+        const Conversion out = convertImage(scratch, "tool_tiff2pdf_zp", Img(),
+                                            {"-z", "-q", value});
+        ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+        EXPECT_TRUE(tifftest::contains(
+            out.result.errors,
+            std::string("PNG Group predictor differencing not implemented, "
+                        "assuming compression quality ") +
+                assumed + "."))
+            << out.result.errors;
+        EXPECT_FALSE(tifftest::contains(out.pdf, "/Predictor"));
+    }
+}
+
+TEST(Tiff2PdfOptions, QualityWithoutCompressionIsIgnored)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_qnone", Img(), {"-q", "50"});
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(out.result.errors, "");
+    EXPECT_FALSE(tifftest::contains(out.pdf, "/Filter"));
+}
+
+/* Deflate data in one strip is passed through, with its predictor, unless
+ * -n is given; -d does not stop that. */
+TEST(Tiff2PdfOptions, DeflatePassThrough)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
+    for (const int fillOrder : {FILLORDER_MSB2LSB, FILLORDER_LSB2MSB})
+    {
+        SCOPED_TRACE(fillOrder);
+        tifftest::ScratchFiles scratch;
+        const std::string in = scratch.add("tool_tiff2pdf_dpt.tiff");
+        Img image;
+        image.compression = COMPRESSION_ADOBE_DEFLATE;
+        ASSERT_TRUE(writeImage(in, image,
+                               [fillOrder](TIFF *tif)
+                               {
+                                   TIFFSetField(tif, TIFFTAG_PREDICTOR, 2);
+                                   TIFFSetField(tif, TIFFTAG_FILLORDER,
+                                                fillOrder);
+                               }));
+        std::string stored = readRawStrile(in, 0);
+        if (fillOrder == FILLORDER_LSB2MSB)
+        {
+            TIFFReverseBits(reinterpret_cast<uint8_t *>(stored.data()),
+                            static_cast<tmsize_t>(stored.size()));
+        }
+        for (const std::vector<std::string> &options :
+             {std::vector<std::string>{}, std::vector<std::string>{"-d"}})
+        {
+            const Conversion out =
+                convert(scratch, "tool_tiff2pdf_dpt", options, in);
+            ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+            EXPECT_EQ(out.pdf.rfind("%PDF-1.2", 0), 0u);
+            EXPECT_EQ(pdfValue(out.pdf, "/DecodeParms << /Predictor "),
+                      "2 /Columns 16 /Colors 1 /BitsPerComponent 8>>");
+            EXPECT_EQ(imageData(out.pdf), std::vector<std::string>{stored});
+        }
+        const Conversion decoded =
+            convert(scratch, "tool_tiff2pdf_dpt", {"-n"}, in);
+        ASSERT_EQ(decoded.result.exitCode, 0) << decoded.result.errors;
+        EXPECT_FALSE(tifftest::contains(decoded.pdf, "/Filter"));
+        EXPECT_EQ(imageData(decoded.pdf),
+                  std::vector<std::string>{asString(patternSamples(image))});
+    }
+}
+
+TEST(Tiff2PdfOptions, Group4PassThrough)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT");
+    for (const int fillOrder : {FILLORDER_MSB2LSB, FILLORDER_LSB2MSB})
+    {
+        SCOPED_TRACE(fillOrder);
+        tifftest::ScratchFiles scratch;
+        const std::string in = scratch.add("tool_tiff2pdf_g4.tiff");
+        Img image;
+        image.width = 64;
+        image.length = 16;
+        image.bps = 1;
+        image.photometric = PHOTOMETRIC_MINISWHITE;
+        image.compression = COMPRESSION_CCITTFAX4;
+        ASSERT_TRUE(
+            writeImage(in, image, [fillOrder](TIFF *tif)
+                       { TIFFSetField(tif, TIFFTAG_FILLORDER, fillOrder); }));
+        std::string stored = readRawStrile(in, 0);
+        if (fillOrder == FILLORDER_LSB2MSB)
+        {
+            TIFFReverseBits(reinterpret_cast<uint8_t *>(stored.data()),
+                            static_cast<tmsize_t>(stored.size()));
+        }
+        const Conversion out = convert(scratch, "tool_tiff2pdf_g4", {"-d"}, in);
+        ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+        EXPECT_EQ(imageData(out.pdf), std::vector<std::string>{stored});
+    }
+}
+
+/* -i adds a Decode array to colour and grey images, cancels the one of
+ * min-is-white grey images, and toggles BlackIs1 of bilevel ones. */
+TEST(Tiff2PdfOptions, Invert)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion grey =
+        convertImage(scratch, "tool_tiff2pdf_inv_g", Img(), {"-i"});
+    EXPECT_EQ(pdfValue(grey.pdf, "/Decode "), "[ 1 0 ]");
+    const Conversion rgb =
+        convertImage(scratch, "tool_tiff2pdf_inv_rgb", rgbImage(), {"-i"});
+    EXPECT_EQ(pdfValue(rgb.pdf, "/Decode "), "[ 1 0 1 0 1 0 ]");
+    Img white;
+    white.photometric = PHOTOMETRIC_MINISWHITE;
+    const Conversion negative =
+        convertImage(scratch, "tool_tiff2pdf_inv_w", white, {"-i"});
+    EXPECT_FALSE(tifftest::contains(negative.pdf, "/Decode ["));
+    /* The samples are not inverted. */
+    EXPECT_EQ(imageData(negative.pdf),
+              std::vector<std::string>{asString(patternSamples(white))});
+}
+
+TEST(Tiff2PdfOptions, InvertBilevel)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT");
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.bps = 1;
+    image.photometric = PHOTOMETRIC_MINISWHITE;
+    const Conversion white =
+        convertImage(scratch, "tool_tiff2pdf_inv_1w", image, {"-i"});
+    EXPECT_TRUE(tifftest::contains(white.pdf, "/BlackIs1 true"));
+    image.photometric = PHOTOMETRIC_MINISBLACK;
+    const Conversion black =
+        convertImage(scratch, "tool_tiff2pdf_inv_1b", image, {"-i"});
+    EXPECT_FALSE(tifftest::contains(black.pdf, "/BlackIs1 true"));
+    EXPECT_FALSE(tifftest::contains(black.pdf, "/Decode ["));
+}
+
+TEST(Tiff2PdfOptions, FitWindowAndInterpolate)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion plain =
+        convertImage(scratch, "tool_tiff2pdf_fb0", Img(), {});
+    EXPECT_FALSE(tifftest::contains(plain.pdf, "/ViewerPreferences"));
+    EXPECT_FALSE(tifftest::contains(plain.pdf, "/Interpolate"));
+    const Conversion set =
+        convertImage(scratch, "tool_tiff2pdf_fb1", Img(), {"-f", "-b"});
+    ASSERT_EQ(set.result.exitCode, 0) << set.result.errors;
+    EXPECT_TRUE(
+        tifftest::contains(set.pdf, "/ViewerPreferences <</FitWindow true>>"));
+    EXPECT_TRUE(tifftest::contains(set.pdf, "\n/Interpolate true"));
+}
+
+/* -u and -r look at the first letter only, and any other value is taken as
+ * the default, silently.
+ * TODO(maintainer): cite the issue number once filed. */
+TEST(Tiff2PdfOptions, UnknownUnitAndResolutionModeAreIgnored)
+{
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.width = 100;
+    image.length = 50;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_ur", image,
+                     {"-u", "furlong", "-r", "x", "-x", "100", "-y", "100"});
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(out.result.errors, "");
+    EXPECT_EQ(mediaBoxes(out.pdf),
+              std::vector<std::string>{"[0.0000 0.0000 72.0000 36.0000] "});
+}
+
+/* TODO(maintainer): cite the issue number once filed.  An invalid -m value
+ * prints the usage text but, unlike the other options, the conversion goes
+ * on and succeeds. */
+TEST(Tiff2PdfOptions, InvalidMemoryLimitShowsUsageAndContinues)
+{
+    for (const char *value : {"abc", "-1", "1x"})
+    {
+        SCOPED_TRACE(value);
+        tifftest::ScratchFiles scratch;
+        const Conversion out =
+            convertImage(scratch, "tool_tiff2pdf_badm", Img(), {"-m", value});
+        EXPECT_EQ(out.result.exitCode, 0);
+        EXPECT_TRUE(tifftest::contains(out.result.errors, kCliUsage))
+            << out.result.errors;
+        EXPECT_EQ(out.pdf.rfind("%PDF-", 0), 0u);
+        EXPECT_TRUE(tifftest::contains(out.pdf, "%%EOF"));
+    }
+}
+
+/* ------------------------ document information ----------------------- */
+
+/* Set the tags tiff2pdf takes document information from. */
+void setDocumentTags(TIFF *tif)
+{
+    TIFFSetField(tif, TIFFTAG_SOFTWARE, "tag software");
+    TIFFSetField(tif, TIFFTAG_ARTIST, "tag artist");
+    TIFFSetField(tif, TIFFTAG_COPYRIGHT, "tag copyright");
+    TIFFSetField(tif, TIFFTAG_DOCUMENTNAME, "tag name");
+    TIFFSetField(tif, TIFFTAG_IMAGEDESCRIPTION, "tag description");
+    TIFFSetField(tif, TIFFTAG_DATETIME, "2001:02:03 04:05:06");
+}
+
+const char *const kInfoKeys[] = {"/Creator ", "/Author ", "/Title ",
+                                 "/Subject ", "/Keywords "};
+
+std::vector<std::string> infoValues(const std::string &pdf)
+{
+    std::vector<std::string> values;
+    for (const char *key : kInfoKeys)
+    {
+        values.push_back(pdfValue(pdf, key));
+    }
+    return values;
+}
+
+TEST(Tiff2PdfDocInfo, TagsAreUsedWithoutOptions)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_tags", Img(), {}, setDocumentTags);
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(infoValues(out.pdf),
+              (std::vector<std::string>{"(tag software)", "(tag artist)",
+                                        "(tag name)", "(tag description)",
+                                        "(absent)"}));
+    EXPECT_EQ(pdfValue(out.pdf, "/CreationDate "), "(D:20010203040506)");
+    EXPECT_EQ(pdfValue(out.pdf, "/ModDate "), "(D:20010203040506)");
+    EXPECT_EQ(pdfValue(out.pdf, "/Producer "),
+              "(libtiff / tiff2pdf - " + std::to_string(TIFFLIB_VERSION) + ")");
+}
+
+TEST(Tiff2PdfDocInfo, CopyrightIsTheAuthorWithoutArtist)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out = convertImage(
+        scratch, "tool_tiff2pdf_copyright", Img(), {}, [](TIFF *tif)
+        { TIFFSetField(tif, TIFFTAG_COPYRIGHT, "tag copyright"); });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(infoValues(out.pdf),
+              (std::vector<std::string>{"(absent)", "(tag copyright)",
+                                        "(absent)", "(absent)", "(absent)"}));
+}
+
+TEST(Tiff2PdfDocInfo, OptionsOverrideTags)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_over", Img(),
+                     {"-c", "creator", "-a", "author", "-t", "title", "-s",
+                      "subject", "-k", "key words", "-e", "19990807060504"},
+                     setDocumentTags);
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(infoValues(out.pdf),
+              (std::vector<std::string>{"(creator)", "(author)", "(title)",
+                                        "(subject)", "(key words)"}));
+    EXPECT_EQ(pdfValue(out.pdf, "/CreationDate "), "(D:19990807060504)");
+}
+
+/* An empty value leaves the field out, except for -e, which then takes the
+ * DateTime tag.
+ * TODO(maintainer): cite the issue number once filed.  The documentation
+ * says an empty -e leaves the date out too. */
+TEST(Tiff2PdfDocInfo, EmptyValuesSuppressFields)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out = convertImage(
+        scratch, "tool_tiff2pdf_empty", Img(),
+        {"-c", "", "-a", "", "-t", "", "-s", "", "-k", "", "-e", ""},
+        setDocumentTags);
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(infoValues(out.pdf), (std::vector<std::string>(5, "(absent)")));
+    EXPECT_EQ(pdfValue(out.pdf, "/CreationDate "), "(D:20010203040506)");
+}
+
+TEST(Tiff2PdfDocInfo, OptionStringsAreEscaped)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_esc", Img(),
+                     {"-c", "a(b)c", "-a", "d\\e", "-t", "f\x7fg", "-s", "h\ti",
+                      "-k", "k(\\)\x7f"});
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(pdfValue(out.pdf, "/Creator "), "(a\\(b\\)c)");
+    EXPECT_EQ(pdfValue(out.pdf, "/Author "), "(d\\\\e)");
+    EXPECT_EQ(pdfValue(out.pdf, "/Title "), "(f\\177g)");
+    EXPECT_EQ(pdfValue(out.pdf, "/Subject "), "(h\\011i)");
+    EXPECT_EQ(pdfValue(out.pdf, "/Keywords "), "(k\\(\\\\\\)\\177)");
+}
+
+/* Bytes above 0x7E come from the tags: the command line of Windows would
+ * convert them. */
+TEST(Tiff2PdfDocInfo, TagStringsAreEscaped)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out = convertImage(
+        scratch, "tool_tiff2pdf_tagesc", Img(), {},
+        [](TIFF *tif)
+        {
+            TIFFSetField(tif, TIFFTAG_DOCUMENTNAME, "caf\xe9 (x)");
+            TIFFSetField(tif, TIFFTAG_IMAGEDESCRIPTION, "a\\b\nc\xff");
+        });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(pdfValue(out.pdf, "/Title "), "(caf\\351 \\(x\\))");
+    EXPECT_EQ(pdfValue(out.pdf, "/Subject "), "(a\\\\b\\012c\\377)");
+}
+
+TEST(Tiff2PdfDocInfo, LongStringsAreTruncated)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string text(600, 'k');
+    const Conversion out = convertImage(scratch, "tool_tiff2pdf_long", Img(),
+                                        {"-k", text, "-t", text});
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    const std::string expected = "(" + std::string(511, 'k') + ")";
+    EXPECT_EQ(pdfValue(out.pdf, "/Keywords "), expected);
+    EXPECT_EQ(pdfValue(out.pdf, "/Title "), expected);
+}
+
+/* -e is copied as it is, up to 14 characters, without being checked.
+ * TODO(maintainer): cite the issue number once filed.  "not a date" is
+ * written as a date. */
+TEST(Tiff2PdfDocInfo, DateOption)
+{
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"20200102030405", "(D:20200102030405)"},
+        {"2020", "(D:2020)"},
+        {"not a date", "(D:not a date)"},
+        {"20200102030405+01'00'", "(D:20200102030405)"}};
+    for (const auto &[value, expected] : cases)
+    {
+        SCOPED_TRACE(value);
+        tifftest::ScratchFiles scratch;
+        const Conversion out =
+            convertImage(scratch, "tool_tiff2pdf_date", Img(), {"-e", value},
+                         setDocumentTags);
+        ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+        EXPECT_EQ(pdfValue(out.pdf, "/CreationDate "), expected);
+    }
+}
+
+testing::AssertionResult isPdfDate(const std::string &value)
+{
+    if (value.size() != 18 || value.rfind("(D:2", 0) != 0 ||
+        value.back() != ')' ||
+        !std::all_of(value.begin() + 3, value.end() - 1,
+                     [](char c) { return c >= '0' && c <= '9'; }))
+    {
+        return testing::AssertionFailure() << value << " is not a date";
+    }
+    return testing::AssertionSuccess();
+}
+
+/* Without -e, a DateTime tag, or with one that is too short, the current
+ * time is used. */
+TEST(Tiff2PdfDocInfo, CurrentTimeWithoutAUsableDateTime)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion none =
+        convertImage(scratch, "tool_tiff2pdf_nodate", Img(), {});
+    ASSERT_EQ(none.result.exitCode, 0) << none.result.errors;
+    EXPECT_TRUE(isPdfDate(pdfValue(none.pdf, "/CreationDate ")));
+    const Conversion shortDate = convertImage(
+        scratch, "tool_tiff2pdf_shortdate", Img(), {},
+        [](TIFF *tif) { TIFFSetField(tif, TIFFTAG_DATETIME, "2001:02:03"); });
+    ASSERT_EQ(shortDate.result.exitCode, 0) << shortDate.result.errors;
+    EXPECT_TRUE(isPdfDate(pdfValue(shortDate.pdf, "/CreationDate ")));
+}
+
+/* TODO(maintainer): cite the issue number once filed.  A DateTime of 19 or
+ * more characters is cut into fields without being checked. */
+TEST(Tiff2PdfDocInfo, MalformedDateTimeIsCopied)
+{
+    tifftest::ScratchFiles scratch;
+    const Conversion out = convertImage(
+        scratch, "tool_tiff2pdf_baddate", Img(), {}, [](TIFF *tif)
+        { TIFFSetField(tif, TIFFTAG_DATETIME, "abcdefghijklmnopqrstuvw"); });
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(pdfValue(out.pdf, "/CreationDate "), "(D:abcdfgijlmoprs)");
+}
+
+/* ----------------------------- structure ----------------------------- */
+
+TEST(Tiff2PdfStructure, StripsAreJoined)
+{
+    for (const uint32_t rows : {1u, 5u, 12u})
+    {
+        SCOPED_TRACE(rows);
+        tifftest::ScratchFiles scratch;
+        Img image = rgbImage();
+        image.rowsPerStrip = rows;
+        const Conversion out =
+            convertImage(scratch, "tool_tiff2pdf_strips", image, {});
+        ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+        EXPECT_EQ(imageData(out.pdf),
+                  std::vector<std::string>{asString(patternSamples(image))});
+    }
+}
+
+/* The part of @p data, of @p bytes bytes per pixel, covered by the tile of
+ * @p image at (@p x0, @p y0) cropped to the image. */
+std::string cropTile(const std::string &data, const Img &image, size_t bytes,
+                     uint32_t x0, uint32_t y0)
+{
+    std::string tile;
+    const uint32_t width = std::min(image.tileWidth, image.width - x0);
+    const uint32_t length = std::min(image.tileLength, image.length - y0);
+    for (uint32_t y = 0; y < length; y++)
+    {
+        tile += data.substr((static_cast<size_t>(y0 + y) * image.width + x0) *
+                                bytes,
+                            width * bytes);
+    }
+    return tile;
+}
+
+/* A 40x24 image in 32x16 tiles. */
+Img tiledImage(uint16_t photometric, uint16_t spp)
+{
+    Img image;
+    image.width = 40;
+    image.length = 24;
+    image.tileWidth = 32;
+    image.tileLength = 16;
+    image.photometric = photometric;
+    image.spp = spp;
+    return image;
+}
+
+void associatedAlpha(TIFF *tif)
+{
+    const uint16_t extra = EXTRASAMPLE_ASSOCALPHA;
+    TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, &extra);
+}
+
+void unassociatedAlpha(TIFF *tif)
+{
+    const uint16_t extra = EXTRASAMPLE_UNASSALPHA;
+    TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, &extra);
+}
+
+struct TiledClass
+{
+    const char *name;
+    uint16_t photometric;
+    uint16_t spp;
+    Convert conversion;
+};
+
+void PrintTo(const TiledClass &c, std::ostream *os) { *os << c.name; }
+
+class Tiff2PdfTiledClass : public testing::TestWithParam<TiledClass>
+{
+};
+
+/* Tiles, of which the right and bottom ones are cropped to the image. */
+TEST_P(Tiff2PdfTiledClass, TilesHoldTheirPartOfTheImage)
+{
+    const TiledClass &c = GetParam();
+    tifftest::ScratchFiles scratch;
+    const Img image = tiledImage(c.photometric, c.spp);
+    const Conversion out =
+        convertImage(scratch, std::string("tool_tiff2pdf_tiled_") + c.name,
+                     image, {"-d", "-n"});
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(out.result.errors, "");
+    const std::string data =
+        asString(converted(patternSamples(image), c.conversion));
+    const size_t bytes = data.size() / image.width / image.length;
+    EXPECT_EQ(imageData(out.pdf),
+              (std::vector<std::string>{cropTile(data, image, bytes, 0, 0),
+                                        cropTile(data, image, bytes, 32, 0),
+                                        cropTile(data, image, bytes, 0, 16),
+                                        cropTile(data, image, bytes, 32, 16)}));
+    EXPECT_EQ(pdfValues(out.pdf, "/Width "),
+              (std::vector<std::string>{"32", "8", "32", "8"}));
+    EXPECT_EQ(pdfValues(out.pdf, "/Height "),
+              (std::vector<std::string>{"16", "16", "8", "8"}));
+}
+
+const TiledClass kTiledClasses[] = {
+    {"Grey", PHOTOMETRIC_MINISBLACK, 1, Convert::None},
+    {"Rgb", PHOTOMETRIC_RGB, 3, Convert::None},
+    {"Cmyk", PHOTOMETRIC_SEPARATED, 4, Convert::None},
+    {"CieLab", PHOTOMETRIC_CIELAB, 3, Convert::FlipLabSigns},
+};
+
+INSTANTIATE_TEST_SUITE_P(Classes, Tiff2PdfTiledClass,
+                         testing::ValuesIn(kTiledClasses),
+                         [](const testing::TestParamInfo<TiledClass> &info)
+                         { return std::string(info.param.name); });
+
+TEST(Tiff2PdfStructure, BilevelTiles)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT");
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.width = 80;
+    image.length = 24;
+    image.bps = 1;
+    image.photometric = PHOTOMETRIC_MINISWHITE;
+    image.tileWidth = 64;
+    image.tileLength = 16;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_tiled_g4", image, {"-b", "-i"});
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    const std::vector<std::string> streams = imageData(out.pdf);
+    ASSERT_EQ(streams.size(), 4u);
+    EXPECT_EQ(pdfValues(out.pdf, "/Interpolate ").size(), 4u);
+    /* -i inverts every tile: min-is-white has no BlackIs1 without it. */
+    EXPECT_EQ(pdfValues(out.pdf, "/BlackIs1 true").size(), 4u);
+    const std::vector<uint8_t> data = patternSamples(image);
+    const uint32_t xs[] = {0, 64, 0, 64};
+    const uint32_t ys[] = {0, 0, 16, 16};
+    for (size_t t = 0; t < 4; t++)
+    {
+        SCOPED_TRACE(t);
+        Img tile = image;
+        tile.width = t % 2 == 0 ? 64 : 16;
+        tile.length = t < 2 ? 16 : 8;
+        std::vector<uint8_t> expected;
+        for (uint32_t y = 0; y < tile.length; y++)
+        {
+            const uint8_t *row =
+                data.data() + static_cast<size_t>(ys[t] + y) * 10 + xs[t] / 8;
+            expected.insert(expected.end(), row, row + tile.width / 8);
+        }
+        EXPECT_TRUE(g4Holds(scratch, "tool_tiff2pdf_tiled_g4", streams[t], tile,
+                            expected));
+    }
+}
+
+/* Deflate tiles are passed through whole, but not the cropped edge ones. */
+TEST(Tiff2PdfStructure, DeflateEdgeTilesAreReencoded)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_tiled_dz.tiff");
+    Img image = tiledImage(PHOTOMETRIC_MINISBLACK, 1);
+    image.compression = COMPRESSION_ADOBE_DEFLATE;
+    ASSERT_TRUE(writeImage(in, image));
+    const Conversion out =
+        convert(scratch, "tool_tiff2pdf_tiled_dz", {"-b", "-i"}, in);
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    const std::vector<std::string> streams = imageData(out.pdf);
+    ASSERT_EQ(streams.size(), 4u);
+    EXPECT_EQ(streams[0], readRawStrile(in, 0));
+    const std::string data = asString(patternSamples(image));
+    const std::pair<uint32_t, uint32_t> origins[] = {
+        {32, 0}, {0, 16}, {32, 16}};
+    for (size_t t = 1; t < 4; t++)
+    {
+        SCOPED_TRACE(t);
+        const std::string expected = cropTile(
+            data, image, 1, origins[t - 1].first, origins[t - 1].second);
+        const std::optional<std::string> inflated = inflatePdfStream(
+            scratch.add("tool_tiff2pdf_tiled_dz-w.tiff"), streams[t],
+            static_cast<uint32_t>(expected.size()));
+        ASSERT_TRUE(inflated.has_value());
+        EXPECT_EQ(*inflated, expected);
+    }
+    EXPECT_EQ(pdfValues(out.pdf, "/Decode [").size(), 4u);
+    EXPECT_EQ(pdfValues(out.pdf, "/Interpolate ").size(), 4u);
+}
+
+/* Whole Group 4 tiles are passed through. */
+TEST(Tiff2PdfStructure, Group4TilesArePassedThrough)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT");
+    for (const int fillOrder : {FILLORDER_MSB2LSB, FILLORDER_LSB2MSB})
+    {
+        SCOPED_TRACE(fillOrder);
+        tifftest::ScratchFiles scratch;
+        const std::string in = scratch.add("tool_tiff2pdf_g4tiles.tiff");
+        Img image;
+        image.width = 128;
+        image.length = 32;
+        image.bps = 1;
+        image.tileWidth = 64;
+        image.tileLength = 16;
+        image.compression = COMPRESSION_CCITTFAX4;
+        ASSERT_TRUE(
+            writeImage(in, image, [fillOrder](TIFF *tif)
+                       { TIFFSetField(tif, TIFFTAG_FILLORDER, fillOrder); }));
+        std::vector<std::string> stored;
+        for (uint32_t t = 0; t < 4; t++)
+        {
+            stored.push_back(readRawStrile(in, t));
+            if (fillOrder == FILLORDER_LSB2MSB)
+            {
+                TIFFReverseBits(
+                    reinterpret_cast<uint8_t *>(stored.back().data()),
+                    static_cast<tmsize_t>(stored.back().size()));
+            }
+        }
+        const Conversion out =
+            convert(scratch, "tool_tiff2pdf_g4tiles", {}, in);
+        ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+        EXPECT_EQ(imageData(out.pdf), stored);
+    }
+}
+
+/* TODO(maintainer): cite the issue number once filed.  Tiles of separate
+ * planes are interleaved, but only as many bytes are written as one plane
+ * holds, and the run succeeds. */
+TEST(Tiff2PdfStructure, SeparatePlaneTilesAreTruncated)
+{
+    tifftest::ScratchFiles scratch;
+    Img image = tiledImage(PHOTOMETRIC_RGB, 3);
+    image.planar = PLANARCONFIG_SEPARATE;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_tiled_sep", image, {});
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(out.result.errors, "");
+    const std::vector<std::string> streams = imageData(out.pdf);
+    ASSERT_EQ(streams.size(), 4u);
+    const std::string data = asString(patternSamples(image));
+    EXPECT_EQ(streams[0], cropTile(data, image, 3, 0, 0).substr(0, 32 * 16));
+    EXPECT_EQ(streams[1].size(), 8u * 16u);
+    EXPECT_EQ(streams[2].size(), 32u * 8u);
+    EXPECT_EQ(streams[3].size(), 8u * 8u);
+}
+
+/* TODO(maintainer): cite the issue number once filed.  Tiled RGBA images
+ * cannot be converted: the output still has four samples per pixel after the
+ * alpha has been removed from the data. */
+TEST(Tiff2PdfStructure, TiledRgbaFails)
+{
+    for (void (*alpha)(TIFF *) : {associatedAlpha, unassociatedAlpha})
+    {
+        tifftest::ScratchFiles scratch;
+        const Conversion out =
+            convertImage(scratch, "tool_tiff2pdf_tiled_rgba",
+                         tiledImage(PHOTOMETRIC_RGB, 4), {}, alpha);
+        EXPECT_EQ(out.result.exitCode, 1) << out.result.errors;
+        EXPECT_TRUE(tifftest::contains(out.result.errors,
+                                       "Size mismatch input 1536, output 2048"))
+            << out.result.errors;
+    }
+}
+
+/* The palette is shared by the tiles; -j cannot expand it for tiles.
+ * TODO(maintainer): cite the issue number once filed. */
+TEST(Tiff2PdfStructure, PaletteTiles)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_tiled_pal.tiff");
+    const Img image = tiledImage(PHOTOMETRIC_PALETTE, 1);
+    ASSERT_TRUE(
+        writeImage(in, image, [](TIFF *tif) { setColorMap(tif, 8, 257); }));
+    const Conversion out = convert(scratch, "tool_tiff2pdf_tiled_pal", {}, in);
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    const std::string data = asString(patternSamples(image));
+    EXPECT_EQ(imageData(out.pdf),
+              (std::vector<std::string>{cropTile(data, image, 1, 0, 0),
+                                        cropTile(data, image, 1, 32, 0),
+                                        cropTile(data, image, 1, 0, 16),
+                                        cropTile(data, image, 1, 32, 16)}));
+    /* One lookup table, object 7, which every tile refers to. */
+    EXPECT_EQ(pdfValues(out.pdf, "/ColorSpace "),
+              std::vector<std::string>(4, "[ /Indexed /DeviceRGB "));
+    EXPECT_EQ(pdfValues(out.pdf, "\n255 "),
+              std::vector<std::string>(4, "7 0 R ]"));
+    EXPECT_EQ(streamAfter(out.pdf, "7 0 obj"), paletteTable(8));
+    EXPECT_TRUE(tifftest::contains(out.pdf, "/ImageI "));
+    if (TIFFIsCODECConfigured(COMPRESSION_JPEG))
+    {
+        const Conversion jpeg =
+            convert(scratch, "tool_tiff2pdf_tiled_pal", {"-j"}, in);
+        EXPECT_EQ(jpeg.result.exitCode, 1);
+        EXPECT_TRUE(
+            tifftest::contains(jpeg.result.errors, "Size mismatch input"))
+            << jpeg.result.errors;
+    }
+}
+
+/* One page of @p width pixels at 72 dpi, so that its page is as wide in
+ * points, with @p tags. */
+Page widthPage(uint32_t width, const TagSetup &tags = TagSetup())
+{
+    Img image;
+    image.width = width;
+    return {image, [tags](TIFF *tif)
+            {
+                TIFFSetField(tif, TIFFTAG_XRESOLUTION, 72.0);
+                TIFFSetField(tif, TIFFTAG_YRESOLUTION, 72.0);
+                if (tags)
+                {
+                    tags(tif);
+                }
+            }};
+}
+
+/* The widths of the pages of the PDF of @p pages, in order. */
+std::vector<int> pageWidths(const std::vector<Page> &pages)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_pages.tiff");
+    EXPECT_TRUE(writePages(in, pages));
+    const Conversion out = convert(scratch, "tool_tiff2pdf_pages", {}, in);
+    EXPECT_EQ(out.result.exitCode, 0) << out.result.errors;
+    std::vector<int> widths;
+    for (const std::string &box : mediaBoxes(out.pdf))
+    {
+        const std::vector<double> numbers = pdfNumbers(box);
+        widths.push_back(numbers.size() == 4 ? static_cast<int>(numbers[2])
+                                             : -1);
+    }
+    EXPECT_EQ(pdfValue(out.pdf, "/Count "),
+              std::to_string(widths.size()) + " ");
+    return widths;
+}
+
+TagSetup pageNumber(uint16_t page, uint16_t total)
+{
+    return [page, total](TIFF *tif)
+    { TIFFSetField(tif, TIFFTAG_PAGENUMBER, page, total); };
+}
+
+TagSetup subfileType(uint32_t type)
+{
+    return [type](TIFF *tif) { TIFFSetField(tif, TIFFTAG_SUBFILETYPE, type); };
+}
+
+TEST(Tiff2PdfStructure, PagesFollowTheDirectories)
+{
+    EXPECT_EQ(pageWidths({widthPage(10), widthPage(20), widthPage(30)}),
+              (std::vector<int>{10, 20, 30}));
+}
+
+TEST(Tiff2PdfStructure, PagesAreSortedByPageNumber)
+{
+    EXPECT_EQ(pageWidths({widthPage(10, pageNumber(2, 3)),
+                          widthPage(20, pageNumber(0, 3)),
+                          widthPage(30, pageNumber(1, 3))}),
+              (std::vector<int>{20, 30, 10}));
+    /* equal numbers keep the order of the file */
+    EXPECT_EQ(pageWidths({widthPage(10, pageNumber(1, 0)),
+                          widthPage(20, pageNumber(1, 0)),
+                          widthPage(30, pageNumber(0, 0))}),
+              (std::vector<int>{30, 10, 20}));
+    /* a page number beyond the total is replaced by the total */
+    EXPECT_EQ(pageWidths({widthPage(10, pageNumber(9, 1)),
+                          widthPage(20, pageNumber(2, 3)),
+                          widthPage(30, pageNumber(0, 3))}),
+              (std::vector<int>{30, 10, 20}));
+}
+
+TEST(Tiff2PdfStructure, SubfileTypeSelectsThePages)
+{
+    EXPECT_EQ(
+        pageWidths(
+            {widthPage(10, subfileType(0)),
+             widthPage(20, subfileType(FILETYPE_REDUCEDIMAGE)),
+             widthPage(30, subfileType(FILETYPE_PAGE | FILETYPE_REDUCEDIMAGE)),
+             widthPage(40, subfileType(FILETYPE_MASK)), widthPage(50)}),
+        (std::vector<int>{10, 30, 50}));
+    /* PageNumber makes a page of a reduced image */
+    EXPECT_EQ(pageWidths({widthPage(10, pageNumber(0, 2)),
+                          widthPage(20,
+                                    [](TIFF *tif)
+                                    {
+                                        TIFFSetField(tif, TIFFTAG_PAGENUMBER, 1,
+                                                     2);
+                                        TIFFSetField(tif, TIFFTAG_SUBFILETYPE,
+                                                     FILETYPE_REDUCEDIMAGE);
+                                    })}),
+              (std::vector<int>{10, 20}));
+}
+
+/* A SubIFD is not a page, whatever it holds. */
+TEST(Tiff2PdfStructure, SubIfdsAreNotPages)
+{
+    for (const uint32_t type : {static_cast<uint32_t>(FILETYPE_PAGE),
+                                static_cast<uint32_t>(FILETYPE_REDUCEDIMAGE)})
+    {
+        SCOPED_TRACE(type);
+        const uint64_t offset = 0;
+        EXPECT_EQ(
+            pageWidths(
+                {widthPage(10, [&offset](TIFF *tif)
+                           { TIFFSetField(tif, TIFFTAG_SUBIFD, 1, &offset); }),
+                 widthPage(20, subfileType(type)), widthPage(30)}),
+            (std::vector<int>{10, 30}));
+    }
+}
+
+/* TODO(maintainer): cite the issue number once filed.  A file with no page
+ * gives a PDF with no page, and success. */
+TEST(Tiff2PdfStructure, NoPageAtAll)
+{
+    EXPECT_EQ(pageWidths({widthPage(10, subfileType(FILETYPE_REDUCEDIMAGE))}),
+              std::vector<int>{});
+}
+
+/* Each page has its own colour space, tiles and palette. */
+TEST(Tiff2PdfStructure, MixedPages)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiff2pdf_mixed.tiff");
+    const Img tiled = tiledImage(PHOTOMETRIC_RGB, 3);
+    Img palette;
+    palette.photometric = PHOTOMETRIC_PALETTE;
+    ASSERT_TRUE(
+        writePages(in, {{tiled, TagSetup()},
+                        {palette, [](TIFF *tif) { setColorMap(tif, 8, 257); }},
+                        {Img(), TagSetup()}}));
+    const Conversion out = convert(scratch, "tool_tiff2pdf_mixed", {}, in);
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(out.result.errors, "");
+    EXPECT_EQ(pdfValue(out.pdf, "/Count "), "3 ");
+    const std::string rgb = asString(patternSamples(tiled));
+    EXPECT_EQ(imageData(out.pdf),
+              (std::vector<std::string>{cropTile(rgb, tiled, 3, 0, 0),
+                                        cropTile(rgb, tiled, 3, 32, 0),
+                                        cropTile(rgb, tiled, 3, 0, 16),
+                                        cropTile(rgb, tiled, 3, 32, 16),
+                                        asString(patternSamples(palette)),
+                                        asString(patternSamples(Img()))}));
+    std::vector<std::string> spaces(4, "/DeviceRGB ");
+    spaces.emplace_back("[ /Indexed /DeviceRGB ");
+    spaces.emplace_back("/DeviceGray ");
+    EXPECT_EQ(pdfValues(out.pdf, "/ColorSpace "), spaces);
+    const std::vector<std::string> lookups = pdfValues(out.pdf, "\n255 ");
+    ASSERT_EQ(lookups.size(), 1u);
+    const std::string table = lookups[0].substr(0, lookups[0].find(' '));
+    EXPECT_EQ(streamAfter(out.pdf, "\n" + table + " 0 obj"), paletteTable(8));
+}
+
+/* JPEG strips whose restart interval does not fit in 16 bits, here 512 x 129
+ * blocks, are re-encoded. */
+TEST(Tiff2PdfStructure, JpegStripsTooLargeToJoinAreReencoded)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    tifftest::ScratchFiles scratch;
+    Img image;
+    image.width = 4096;
+    image.length = 1040;
+    image.rowsPerStrip = 1032;
+    image.compression = COMPRESSION_JPEG;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_bigstrips", image, {});
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_TRUE(tifftest::contains(
+        out.result.errors,
+        "the restart interval or image height is not representable, "
+        "re-encoding it"))
+        << out.result.errors;
+    EXPECT_FALSE(tifftest::contains(out.pdf, "/Filter"));
+    ASSERT_EQ(imageData(out.pdf).size(), 1u);
+    EXPECT_EQ(imageData(out.pdf)[0].size(), 4096u * 1040u);
+}
+
+/* ------------------------- limits and bad input ---------------------- */
+
+/* The page image needs 1100000 bytes, the tile 1081600. */
+TEST(Tiff2PdfLimits, ImageOverTheMemoryLimitFails)
+{
+    for (const bool tiled : {false, true})
+    {
+        SCOPED_TRACE(tiled);
+        tifftest::ScratchFiles scratch;
+        Img image;
+        image.width = 1100;
+        image.length = 1000;
+        if (tiled)
+        {
+            image.width = image.length = 1040;
+            image.tileWidth = image.tileLength = 1040;
+        }
+        const std::string size = tiled ? "1081600" : "1100000";
+        const std::string in = scratch.add("tool_tiff2pdf_limit.tiff");
+        ASSERT_TRUE(writeImage(in, image));
+        const Conversion out =
+            convert(scratch, "tool_tiff2pdf_limit", {"-m", "1"}, in);
+        EXPECT_EQ(out.result.exitCode, 1);
+        EXPECT_TRUE(tifftest::contains(
+            out.result.errors,
+            "Allocation of " + size +
+                " bytes is forbidden. Limit is 1048576. Use -m option to "
+                "change limit"))
+            << out.result.errors;
+        for (const char *limit : {"0", "2"})
+        {
+            SCOPED_TRACE(limit);
+            const Conversion ok =
+                convert(scratch, "tool_tiff2pdf_limit", {"-m", limit}, in);
+            EXPECT_EQ(ok.result.exitCode, 0) << ok.result.errors;
+        }
+    }
+}
+
+/* An image of a class tiff2pdf does not support fails with a diagnostic
+ * naming the reason. */
+struct Unsupported
+{
+    const char *name;
+    uint16_t photometric;
+    uint16_t bps;
+    uint16_t spp;
+    uint16_t planar;
+    void (*tags)(TIFF *);
+    const char *message;
+};
+
+void PrintTo(const Unsupported &u, std::ostream *os) { *os << u.name; }
+
+void paletteTags(TIFF *tif) { setColorMap(tif, 8, 257); }
+
+void indexedTags(TIFF *tif)
+{
+    TIFFSetField(tif, TIFFTAG_INDEXED, 1);
+    setColorMap(tif, 8, 257);
+}
+
+constexpr Unsupported kUnsupported[] = {
+    {"SixteenBits", PHOTOMETRIC_MINISBLACK, 16, 1, PLANARCONFIG_CONTIG, nullptr,
+     "with 16 bits per sample"},
+    {"FiveSamples", PHOTOMETRIC_RGB, 8, 5, PLANARCONFIG_CONTIG, nullptr,
+     "with 5 samples per pixel"},
+    {"FloatSamples", PHOTOMETRIC_MINISBLACK, 8, 1, PLANARCONFIG_CONTIG,
+     [](TIFF *tif)
+     { TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_IEEEFP); },
+     "with sample format 3"},
+    {"SeparateFourBits", PHOTOMETRIC_RGB, 4, 3, PLANARCONFIG_SEPARATE, nullptr,
+     "with separated planar configuration and 4 bits per sample"},
+    {"RgbTwoSamples", PHOTOMETRIC_RGB, 8, 2, PLANARCONFIG_CONTIG, nullptr,
+     "with 2 samples per pixel"},
+    {"FourBitAssociatedAlpha", PHOTOMETRIC_RGB, 4, 4, PLANARCONFIG_CONTIG,
+     associatedAlpha, "No support for BitsPerSample=4 for RGBA"},
+    {"FourBitUnassociatedAlpha", PHOTOMETRIC_RGB, 4, 4, PLANARCONFIG_CONTIG,
+     unassociatedAlpha, "No support for BitsPerSample=4 for RGBA"},
+    {"PaletteThreeSamples", PHOTOMETRIC_PALETTE, 8, 3, PLANARCONFIG_CONTIG,
+     paletteTags, "with not one sample per pixel"},
+    {"InkSet", PHOTOMETRIC_SEPARATED, 8, 4, PLANARCONFIG_CONTIG,
+     [](TIFF *tif) { TIFFSetField(tif, TIFFTAG_INKSET, INKSET_MULTIINK); },
+     "because its inkset is not CMYK"},
+    {"SeparatedThreeSamples", PHOTOMETRIC_SEPARATED, 8, 3, PLANARCONFIG_CONTIG,
+     nullptr, "because it has 3 samples per pixel"},
+    /* TODO(maintainer): cite the issue number once filed.  An indexed CMYK
+     * image can never be converted: a ColorMap holds three curves, and
+     * four are asked for. */
+    {"IndexedCmyk", PHOTOMETRIC_SEPARATED, 8, 1, PLANARCONFIG_CONTIG,
+     indexedTags, "Error getting 4 components from color map"},
+    {"IndexedCmykFourSamples", PHOTOMETRIC_SEPARATED, 8, 4, PLANARCONFIG_CONTIG,
+     indexedTags, "No support for palettized CMYK image"},
+    {"CieLabOneSample", PHOTOMETRIC_CIELAB, 8, 1, PLANARCONFIG_CONTIG, nullptr,
+     "Unsupported samplesperpixel = 1 for CIELAB"},
+    {"CieLabFourBits", PHOTOMETRIC_CIELAB, 4, 3, PLANARCONFIG_CONTIG, nullptr,
+     "Invalid bitspersample = 4 for CIELAB"},
+    {"ItuLabOneSample", PHOTOMETRIC_ITULAB, 8, 1, PLANARCONFIG_CONTIG, nullptr,
+     "Unsupported samplesperpixel = 1 for ITULAB"},
+    {"ItuLabFourBits", PHOTOMETRIC_ITULAB, 4, 3, PLANARCONFIG_CONTIG, nullptr,
+     "Invalid bitspersample = 4 for ITULAB"},
+};
+
+class Tiff2PdfUnsupported : public testing::TestWithParam<Unsupported>
+{
+};
+
+TEST_P(Tiff2PdfUnsupported, FailsWithItsDiagnostic)
+{
+    const Unsupported &u = GetParam();
+    tifftest::ScratchFiles scratch;
+    const std::string prefix = std::string("tool_tiff2pdf_bad_") + u.name;
+    Img image;
+    image.photometric = u.photometric;
+    image.bps = u.bps;
+    image.spp = u.spp;
+    image.planar = u.planar;
+    const Conversion out =
+        convertImage(scratch, prefix, image, {},
+                     u.tags != nullptr ? TagSetup(u.tags) : TagSetup());
+    EXPECT_EQ(out.result.exitCode, 1) << out.result.errors;
+    EXPECT_TRUE(tifftest::contains(out.result.errors, u.message))
+        << out.result.errors;
+    EXPECT_TRUE(tifftest::contains(
+        out.result.errors, "An error occurred creating output PDF file"))
+        << out.result.errors;
+}
+
+INSTANTIATE_TEST_SUITE_P(Classes, Tiff2PdfUnsupported,
+                         testing::ValuesIn(kUnsupported),
+                         [](const testing::TestParamInfo<Unsupported> &info)
+                         { return std::string(info.param.name); });
+
+/* JPEG data in separate planes is refused. */
+TEST(Tiff2PdfBadInput, SeparateJpegPlanesFail)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+    tifftest::ScratchFiles scratch;
+    Img image = rgbImage();
+    image.planar = PLANARCONFIG_SEPARATE;
+    image.compression = COMPRESSION_JPEG;
+    const Conversion out =
+        convertImage(scratch, "tool_tiff2pdf_sepjpeg", image, {});
+    EXPECT_EQ(out.result.exitCode, 1);
+    EXPECT_TRUE(tifftest::contains(
+        out.result.errors,
+        "with JPEG compression and separated planar configuration"))
+        << out.result.errors;
+}
+
+/* A hand-built image of 16x12 8-bit samples, for what libtiff would not
+ * write.  The strip data follow the IFD, so that they can be cut short. */
+struct RawImage
+{
+    uint32_t width = 16;
+    uint32_t length = 12;
+    uint16_t compression = COMPRESSION_NONE;
+    uint16_t photometric = PHOTOMETRIC_MINISBLACK;
+    bool hasPhotometric = true;
+    bool twoStrips = false;
+    uint32_t byteCount = 16 * 12; /* of the only or the last strip */
+    size_t stored = 16 * 12;      /* data bytes in the file */
+    uint16_t bps = 8;
+    uint16_t oldSubfileType = 0; /* 0 for no SubfileType tag */
+};
+
+std::vector<uint8_t> rawImageBytes(const RawImage &image)
+{
+    using tifftest::RawTiff;
+    const std::vector<uint8_t> data(image.stored, 0x5a);
+    uint32_t offset = 0;
+    /* The first pass finds where the data will be. */
+    for (;;)
+    {
+        RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+        std::vector<RawTiff::Entry> entries = {
+            raw.entryLong(TIFFTAG_IMAGEWIDTH, {image.width}),
+            raw.entryLong(TIFFTAG_IMAGELENGTH, {image.length}),
+            raw.entryShort(TIFFTAG_BITSPERSAMPLE, {image.bps}),
+            raw.entryShort(TIFFTAG_COMPRESSION, {image.compression}),
+            raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1})};
+        if (image.twoStrips)
+        {
+            entries.push_back(
+                raw.entryLong(TIFFTAG_STRIPOFFSETS, {offset, offset + 96}));
+            entries.push_back(raw.entryLong(TIFFTAG_ROWSPERSTRIP, {6}));
+            entries.push_back(
+                raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {96, image.byteCount}));
+        }
+        else
+        {
+            entries.push_back(raw.entryLong(TIFFTAG_STRIPOFFSETS, {offset}));
+            entries.push_back(raw.entryLong(TIFFTAG_ROWSPERSTRIP, {12}));
+            entries.push_back(
+                raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {image.byteCount}));
+        }
+        if (image.hasPhotometric)
+        {
+            entries.push_back(
+                raw.entryShort(TIFFTAG_PHOTOMETRIC, {image.photometric}));
+        }
+        if (image.oldSubfileType != 0)
+        {
+            entries.push_back(
+                raw.entryShort(TIFFTAG_OSUBFILETYPE, {image.oldSubfileType}));
+        }
+        raw.addIfd(std::move(entries));
+        const auto end = static_cast<uint32_t>(raw.bytes().size());
+        if (offset == end)
+        {
+            raw.addData(data.data(), data.size());
+            return raw.bytes();
+        }
+        offset = end;
+    }
+}
+
+Conversion convertRaw(tifftest::ScratchFiles &scratch,
+                      const std::string &prefix, const RawImage &image,
+                      const std::vector<std::string> &options = {})
+{
+    const std::string in = scratch.add(prefix + ".tiff");
+    const std::vector<uint8_t> bytes = rawImageBytes(image);
+    std::ofstream file(in, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(bytes.data()),
+               static_cast<std::streamsize>(bytes.size()));
+    EXPECT_TRUE(file.good()) << in;
+    file.close();
+    Conversion out = convert(scratch, prefix, options, in);
+    EXPECT_FALSE(out.result.signalled) << out.result.errors;
+    return out;
+}
+
+/* What only a hand-built file can show, with the diagnostic.  libtiff
+ * itself refuses the empty images, so tiff2pdf's own checks of the width and
+ * length are not reached. */
+struct BadFile
+{
+    const char *name;
+    uint32_t width;
+    uint32_t length;
+    uint16_t compression;
+    uint16_t photometric;
+    bool hasPhotometric;
+    const char *message;
+};
+
+void PrintTo(const BadFile &bad, std::ostream *os) { *os << bad.name; }
+
+const BadFile kBadFiles[] = {
+    {"ZeroWidth", 0, 12, COMPRESSION_NONE, PHOTOMETRIC_MINISBLACK, true,
+     "Cannot handle zero scanline size"},
+    {"ZeroLength", 16, 0, COMPRESSION_NONE, PHOTOMETRIC_MINISBLACK, true,
+     "Cannot handle zero number of strips"},
+    {"LogL", 16, 12, COMPRESSION_NONE, PHOTOMETRIC_LOGL, true,
+     "with photometric interpretation LogL/LogLuv"},
+    {"UnknownPhotometric", 16, 12, COMPRESSION_NONE, 9999, true,
+     "with photometric interpretation 9999"},
+    {"NoPhotometric", 16, 12, COMPRESSION_NONE, 0, false,
+     "with no photometric interpretation tag"},
+    {"UnknownCompression", 16, 12, 65000, PHOTOMETRIC_MINISBLACK, true,
+     "with compression type 65000:  not configured"},
+};
+
+class Tiff2PdfBadFile : public testing::TestWithParam<BadFile>
+{
+};
+
+TEST_P(Tiff2PdfBadFile, FailsWithItsDiagnostic)
+{
+    const BadFile &bad = GetParam();
+    RawImage image;
+    image.width = bad.width;
+    image.length = bad.length;
+    image.compression = bad.compression;
+    image.photometric = bad.photometric;
+    image.hasPhotometric = bad.hasPhotometric;
+    tifftest::ScratchFiles scratch;
+    const Conversion out = convertRaw(
+        scratch, std::string("tool_tiff2pdf_raw_") + bad.name, image);
+    EXPECT_EQ(out.result.exitCode, 1) << out.result.errors;
+    EXPECT_TRUE(tifftest::contains(out.result.errors, bad.message))
+        << out.result.errors;
+}
+
+INSTANTIATE_TEST_SUITE_P(Files, Tiff2PdfBadFile, testing::ValuesIn(kBadFiles),
+                         [](const testing::TestParamInfo<BadFile> &info)
+                         { return std::string(info.param.name); });
+
+/* libtiff ignores the old SubfileType tag, so a reduced image marked only
+ * with it is a page; tiff2pdf's own test of the tag is not reached. */
+TEST(Tiff2PdfBadInput, OldSubfileTypeIsIgnored)
+{
+    RawImage image;
+    image.oldSubfileType = OFILETYPE_REDUCEDIMAGE;
+    tifftest::ScratchFiles scratch;
+    const Conversion out =
+        convertRaw(scratch, "tool_tiff2pdf_oldsubfile", image);
+    ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+    EXPECT_EQ(pdfValue(out.pdf, "/Count "), "1 ");
+}
+
+/* libtiff replaces the byte count of a single uncompressed strip when it is
+ * zero or too small. */
+TEST(Tiff2PdfBadInput, ByteCountOfASingleStripIsRepaired)
+{
+    for (const uint32_t count : {0u, 50u})
+    {
+        SCOPED_TRACE(count);
+        RawImage image;
+        image.byteCount = count;
+        tifftest::ScratchFiles scratch;
+        const Conversion out =
+            convertRaw(scratch, "tool_tiff2pdf_bytecount", image);
+        ASSERT_EQ(out.result.exitCode, 0) << out.result.errors;
+        EXPECT_TRUE(
+            tifftest::contains(out.result.errors, "Bogus \"StripByteCounts\""))
+            << out.result.errors;
+        EXPECT_EQ(imageData(out.pdf),
+                  std::vector<std::string>{std::string(16 * 12, 0x5a)});
+    }
+}
+
+TEST(Tiff2PdfBadInput, EmptyStripFails)
+{
+    RawImage image;
+    image.twoStrips = true;
+    image.byteCount = 0;
+    tifftest::ScratchFiles scratch;
+    const Conversion out =
+        convertRaw(scratch, "tool_tiff2pdf_emptystrip", image);
+    EXPECT_EQ(out.result.exitCode, 1) << out.result.errors;
+    EXPECT_TRUE(tifftest::contains(out.result.errors,
+                                   "Invalid strip byte count 0, strip 1"))
+        << out.result.errors;
+}
+
+TEST(Tiff2PdfBadInput, TruncatedStripFails)
+{
+    for (const bool twoStrips : {false, true})
+    {
+        SCOPED_TRACE(twoStrips);
+        RawImage image;
+        image.twoStrips = twoStrips;
+        image.byteCount = twoStrips ? 96 : 16 * 12;
+        image.stored = 100;
+        tifftest::ScratchFiles scratch;
+        const Conversion out =
+            convertRaw(scratch, "tool_tiff2pdf_truncated", image);
+        EXPECT_EQ(out.result.exitCode, 1) << out.result.errors;
+        EXPECT_TRUE(
+            tifftest::contains(out.result.errors, "Error on decoding strip"))
+            << out.result.errors;
+    }
+}
+
+/* TODO(maintainer): cite the issue number once filed.  A strip which is
+ * passed through and cannot be read is reported, but the run succeeds and
+ * leaves a PDF with an empty image. */
+TEST(Tiff2PdfBadInput, TruncatedPassThroughStripSucceeds)
+{
+    struct Codec
+    {
+        const char *name;
+        uint16_t compression;
+    };
+    int tried = 0;
+    for (const Codec &codec : {Codec{"Deflate", COMPRESSION_ADOBE_DEFLATE},
+                               Codec{"CCITT", COMPRESSION_CCITTFAX4}})
+    {
+        if (!TIFFIsCODECConfigured(codec.compression))
+        {
+            continue;
+        }
+        tried++;
+        SCOPED_TRACE(codec.name);
+        RawImage image;
+        image.compression = codec.compression;
+        image.bps = codec.compression == COMPRESSION_CCITTFAX4 ? 1 : 8;
+        image.stored = 100;
+        tifftest::ScratchFiles scratch;
+        const Conversion out =
+            convertRaw(scratch, "tool_tiff2pdf_truncpass", image);
+        EXPECT_EQ(out.result.exitCode, 0) << out.result.errors;
+        EXPECT_TRUE(
+            tifftest::contains(out.result.errors, "TIFFReadRawStrip() failed"))
+            << out.result.errors;
+        EXPECT_EQ(imageData(out.pdf), std::vector<std::string>{""});
+    }
+    if (tried == 0)
+    {
+        GTEST_SKIP() << "no codec that is passed through is configured";
+    }
+}
+} // namespace

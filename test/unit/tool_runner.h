@@ -65,13 +65,18 @@ struct ToolResult
  * except for the tools which are built in a directory of their own. */
 inline std::string toolDir(const char *name)
 {
+    (void)name; /* unused without the definitions below */
+#ifdef TIFFTEST_TIFF2PDF_DIR
+    if (std::string(name) == "tiff2pdf")
+    {
+        return TIFFTEST_TIFF2PDF_DIR;
+    }
+#endif
 #ifdef TIFFTEST_TIFFSPLIT_DIR
     if (std::string(name) == "tiffsplit")
     {
         return TIFFTEST_TIFFSPLIT_DIR;
     }
-#else
-    (void)name;
 #endif
     return TIFFTEST_TOOLS_DIR;
 }
