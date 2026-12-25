@@ -58,7 +58,7 @@ tools/tiffcrop
 tools/tiffdither
 tools/tiffdump
 tools/tiffgt
-tools/tiffinfo
+tools/tiffinfo/tiffinfo
 tools/tiffmedian
 tools/tiffset
 tools/tiffsplit/tiffsplit

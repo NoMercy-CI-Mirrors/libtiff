@@ -335,12 +335,16 @@ A split tool follows these rules:
 
   In an Autotools build the library is
   ``tools/<tool>/.libs/libtool_<tool>.a``.
-- File-scope variables stay with their main user, and are declared
-  ``extern`` in the private header.  There are two exceptions.  The three
-  ``t2p_jpeg_*_marker`` arrays of ``tiff2pdf`` are in ``jpeg.c``, but it is
-  ``image.c`` and ``read.c`` which use them.  Most of the option
-  variables of ``tiffcp`` are grouped in ``options.c``, rather than each
-  with its main user; the rest follow the rule.
+- A file-scope variable stays with its main user, and one which other files
+  use is declared ``extern`` in the private header.  Variables which
+  ``main()`` sets, or which several modules use, may instead be grouped in
+  ``options.c``: ``tiffcp`` and ``tiffinfo`` do this with most of their
+  option variables.  ``tiffcp`` keeps the others with their users;
+  ``tiffinfo`` keeps its exit status in ``options.c`` too, but its memory
+  limits and saved error handler in ``error.c``.  ``tiffsplit`` keeps each
+  variable with its user.  The three ``t2p_jpeg_*_marker`` arrays of
+  ``tiff2pdf`` are in ``jpeg.c``, but it is ``image.c`` and ``read.c`` which
+  use them.
 - The module list follows how the tool's functions already group.  No
   common layout is imposed beyond ``main.c``, ``options.c`` and the private
   header.
@@ -435,7 +439,7 @@ receive most of its code (``copy`` for ``tiffsplit``).
    ``split_tool_dirs`` in ``test/unit/Makefile.am``, and to the tools
    which ``test_tool_runner.cpp`` checks.  CMake takes
    ``TIFFTEST_TOOLS_DIR``, the directory of the other tools, from the
-   ``tiffinfo`` target, so before ``tiffinfo`` is split, take it from
+   ``tiffcrop`` target, so before ``tiffcrop`` is split, take it from
    another tool which has not been.  Change the tool's ``.gitignore``
    entry to ``tools/<tool>/<tool>``.
 #. Update whatever names the old file: the ``tool:<tool>`` row in

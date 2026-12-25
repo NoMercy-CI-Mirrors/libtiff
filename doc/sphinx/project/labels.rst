@@ -276,7 +276,7 @@ Tools
     * - ``tool:tiffgt``
       - tiffgt (OpenGL viewer; tools/tiffgt.c, doc/tools/tiffgt.rst)
     * - ``tool:tiffinfo``
-      - tiffinfo (print info; tools/tiffinfo.c, doc/tools/tiffinfo.rst)
+      - tiffinfo (print info; tools/tiffinfo/, doc/tools/tiffinfo.rst)
     * - ``tool:tiffmedian``
       - tiffmedian (median-cut quantise; tools/tiffmedian.c, doc/tools/tiffmedian.rst)
     * - ``tool:tiffset``

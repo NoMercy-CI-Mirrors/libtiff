@@ -94,7 +94,7 @@ The image is built by `build/oss-scanner`, with three CMake trees in
   `cmake-build-oss-scanner/asan/tools/` (`tiffcp`, `tiff2pdf` and
   `tiffsplit` are in `tools/<tool>/` there) to reproduce a problem on a
   crafted file, for example
-  `cmake-build-oss-scanner/asan/tools/tiffinfo -D -j -c -r -s -w file.tif`,
+  `cmake-build-oss-scanner/asan/tools/tiffinfo/tiffinfo -D -j -c -r -s -w file.tif`,
   `cmake-build-oss-scanner/asan/tools/tiffcp/tiffcp file.tif out.tif`, or
   `cmake-build-oss-scanner/asan/tools/tiff2rgba file.tif out.tif`.
   Unsigned wrap-around is not checked and leaks are not detected in this

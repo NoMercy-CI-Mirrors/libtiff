@@ -91,10 +91,6 @@ add_executable(tiffdump ../placeholder.h)
 target_sources(tiffdump PRIVATE tiffdump.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiffdump PRIVATE tiff tiff_port)
 
-add_executable(tiffinfo ../placeholder.h)
-target_sources(tiffinfo PRIVATE tiffinfo.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(tiffinfo PRIVATE tiff tiff_port)
-
 add_executable(tiffmedian ../placeholder.h)
 target_sources(tiffmedian PRIVATE tiffmedian.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiffmedian PRIVATE tiff tiff_port)
@@ -113,6 +109,7 @@ target_link_libraries(tool_common PUBLIC tiff tiff_port)
 # builds, installs and sets the options of its targets.
 add_subdirectory(tiff2pdf)
 add_subdirectory(tiffcp)
+add_subdirectory(tiffinfo)
 add_subdirectory(tiffsplit)
 
 foreach(target fax2ps
@@ -128,7 +125,6 @@ foreach(target fax2ps
                tiffcmp
                tiffcrop
                tiffdither
-               tiffinfo
                tiffmedian
                tiffset)
   target_sources(${target} PRIVATE ${TIFF_TOOLS_COMMON_SOURCES})
@@ -165,7 +161,6 @@ set(libtiff_tools
     tiffcrop
     tiffdither
     tiffdump
-    tiffinfo
     tiffmedian
     tiffset
 )
@@ -204,7 +199,6 @@ foreach(target fax2ps
                tiffcrop
                tiffdither
                tiffdump
-               tiffinfo
                tiffmedian
                tiffset
                tool_common)
@@ -236,7 +230,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
                  tiffcrop
                  tiffdither
                  tiffdump
-                 tiffinfo
                  tiffmedian
                  tiffset)
     target_link_options(${target} PUBLIC "-Wl,--shared-memory")
