@@ -210,6 +210,33 @@ if(CXX_SUPPORT)
   tiff_public_test(stream)
   target_link_libraries(unit_stream PRIVATE tiffxx)
 endif()
+
+# tiff_tool_internals_test(<tool>) builds unit_tool_<tool>_internals from
+# test_tool_<tool>_internals.cpp, for the in-process tests of a tool which
+# has been split into modules: it links the library tool_<tool> (see
+# tools/<tool>/CMakeLists.txt).  Each tool has a program of its own, which
+# links only that tool's library.  Registered under the "unit" label.
+function(tiff_tool_internals_test tool)
+  set(name unit_tool_${tool}_internals)
+  add_executable(${name} test_tool_${tool}_internals.cpp)
+  # As above: GTest::gtest comes through GTest::gtest_main.
+  target_link_libraries(${name} PRIVATE
+                        tool_${tool} tiff_test_support tiff tiff_port
+                        GTest::gtest_main)
+  target_compile_features(${name} PRIVATE cxx_std_20)
+  target_compile_options(${name} PRIVATE ${tiff_unit_warnings})
+  set_target_properties(${name} PROPERTIES
+                        CXX_STANDARD 20
+                        CXX_STANDARD_REQUIRED ON
+                        UNITY_BUILD OFF)
+  add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES LABELS unit)
+  if(tiff_test_path_env)
+    set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT
+                 "${tiff_test_path_env}")
+  endif()
+endfunction()
+
 # The tool subprocess suites drive the command-line tools as child
 # processes, so they need the tools to be built.  They link nothing but
 # the public library, so they are built into one program, unit_tools, to
@@ -223,6 +250,9 @@ if(tiff-tools)
   target_include_directories(unit_tools_common PRIVATE
                              ${CMAKE_CURRENT_SOURCE_DIR}/../../tools)
   tiff_target_compile_as_cxx(unit_tools_common)
+
+  # In-process tests of the tools which have been split into modules.
+  tiff_tool_internals_test(tiffsplit)
 
   set(tiff_tool_suites
       tiffcp tiffdump tiffinfo tiffsplit tiff2rgba tiff2bw tiffcrop tiff2ps

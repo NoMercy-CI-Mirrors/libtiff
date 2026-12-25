@@ -30,35 +30,35 @@
 
 /* malloc size limit (in bytes)
  * disabled when set to 0 */
-tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
+tmsize_t tiffsplit_maxMalloc = DEFAULT_MAX_MALLOC;
 
 /**
  * This custom malloc function enforce a maximum allocation size
  */
-void *limitMalloc(tmsize_t s)
+void *tiffsplit_limitMalloc(tmsize_t s)
 {
     /* tmsize_t is signed and _TIFFmalloc() converts s to size_t. Therefore
      * check for negative s. */
-    if (maxMalloc && ((s > maxMalloc) || (s < 0)))
+    if (tiffsplit_maxMalloc && ((s > tiffsplit_maxMalloc) || (s < 0)))
     {
         fprintf(stderr,
                 "MemoryLimitError: allocation of %" TIFF_SSIZE_FORMAT
                 " bytes is forbidden. Limit is %" TIFF_SSIZE_FORMAT ".\n",
-                s, maxMalloc);
+                s, tiffsplit_maxMalloc);
         fprintf(stderr, "                  use -M option to change limit.\n");
         return NULL;
     }
     return _TIFFmalloc(s);
 }
 
-void *limitRealloc(void *buf, tmsize_t s)
+void *tiffsplit_limitRealloc(void *buf, tmsize_t s)
 {
-    if (maxMalloc && ((s > maxMalloc) || (s < 0)))
+    if (tiffsplit_maxMalloc && ((s > tiffsplit_maxMalloc) || (s < 0)))
     {
         fprintf(stderr,
                 "MemoryLimitError: re-allocation of %" TIFF_SSIZE_FORMAT
                 " bytes is forbidden. Limit is %" TIFF_SSIZE_FORMAT ".\n",
-                s, maxMalloc);
+                s, tiffsplit_maxMalloc);
         fprintf(stderr, "                  use -M option to change limit.\n");
         if (buf != NULL)
         {

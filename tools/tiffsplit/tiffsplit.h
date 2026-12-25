@@ -32,10 +32,10 @@
 
 #include "tiffio.h"
 
-/** @brief Size in bytes of #fname, the output file name buffer. */
+/** @brief Size in bytes of #tiffsplit_fname, the output file name buffer. */
 #define PATH_LENGTH 8192
 
-/** @brief Initial value of #maxMalloc, in bytes (256 MiB). */
+/** @brief Initial value of #tiffsplit_maxMalloc, in bytes (256 MiB). */
 #define DEFAULT_MAX_MALLOC (256 * 1024 * 1024)
 
 /** @brief Number of the last output file made from one prefix. */
@@ -53,20 +53,20 @@ extern "C"
      * passes it to TIFFOpenOptionsSetMaxSingleMemAlloc().  Defined in
      * alloc.c.
      */
-    extern tmsize_t maxMalloc;
+    extern tmsize_t tiffsplit_maxMalloc;
 
     /**
      * @brief Output file name, without the ".tif" suffix.
      *
-     * Before the first call to newfilename() it holds the prefix from the
-     * command line, or an empty string for the default prefix.
-     * newfilename() then maintains the name of the current output file in
-     * it.  Defined in filename.c.
+     * Before the first call to tiffsplit_newfilename() it holds the prefix from
+     * the command line, or an empty string for the default prefix.
+     * tiffsplit_newfilename() then maintains the name of the current output
+     * file in it.  Defined in filename.c.
      */
-    extern char fname[PATH_LENGTH];
+    extern char tiffsplit_fname[PATH_LENGTH];
 
     /**
-     * @brief Allocate memory, subject to the #maxMalloc limit.
+     * @brief Allocate memory, subject to the #tiffsplit_maxMalloc limit.
      *
      * If the limit is enabled and @p s is negative or larger than it, a
      * diagnostic is written to standard error and nothing is allocated.
@@ -75,10 +75,10 @@ extern "C"
      * @return The new block, to be released with _TIFFfree(), or NULL if
      *         the request is over the limit or the allocation fails.
      */
-    void *limitMalloc(tmsize_t s);
+    void *tiffsplit_limitMalloc(tmsize_t s);
 
     /**
-     * @brief Resize a block, subject to the #maxMalloc limit.
+     * @brief Resize a block, subject to the #tiffsplit_maxMalloc limit.
      *
      * If the limit is enabled and @p s is negative or larger than it, a
      * diagnostic is written to standard error and @p buf is freed.  If the
@@ -90,22 +90,23 @@ extern "C"
      * @return The resized block, or NULL if the request is over the limit
      *         or the reallocation fails.
      */
-    void *limitRealloc(void *buf, tmsize_t s);
+    void *tiffsplit_limitRealloc(void *buf, tmsize_t s);
 
     /**
-     * @brief Set #fname to the name of the next output file.
+     * @brief Set #tiffsplit_fname to the name of the next output file.
      *
      * A seven-digit sequence number, starting at 0000001, follows the
-     * prefix.  The prefix is the one found in #fname on the first call,
-     * or "x" if #fname was empty.  After #MAXFILES files, the default
-     * prefix advances from "x" to "y" and then "z"; once "z" is used up,
-     * or as soon as a given prefix is, a diagnostic is written to standard
+     * prefix.  The prefix is the one found in #tiffsplit_fname on the first
+     * call, or "x" if #tiffsplit_fname was empty.  After #MAXFILES files, the
+     * default prefix advances from "x" to "y" and then "z"; once "z" is used
+     * up, or as soon as a given prefix is, a diagnostic is written to standard
      * error and the program exits with EXIT_FAILURE.
      *
      * The position in the sequence is kept between calls and cannot be
-     * reset.  A given prefix must leave room in #fname for the number.
+     * reset.  A given prefix must leave room in #tiffsplit_fname for the
+     * number.
      */
-    void newfilename(void);
+    void tiffsplit_newfilename(void);
 
     /**
      * @brief Copy the current directory of @p in to @p out.
@@ -121,7 +122,7 @@ extern "C"
      *         cannot be allocated, or reading or writing the image data
      *         fails.
      */
-    int tiffcp(TIFF *in, TIFF *out);
+    int tiffsplit_tiffcp(TIFF *in, TIFF *out);
 
 #ifdef __cplusplus
 }

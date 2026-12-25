@@ -79,6 +79,8 @@ endif
 # the public library, so they are built into one program, unit_tools.
 if TIFF_TOOLS
 check_PROGRAMS += unit_tools unit_tools_common
+# In-process tests of the tools which have been split into modules.
+check_PROGRAMS += unit_tool_tiffsplit_internals
 endif
 
 # The addtiffo and iptcutil suites drive contrib tools, which are only
@@ -380,6 +382,18 @@ unit_tools_common_SOURCES = test_tools_common.cpp tools_common.c
 unit_tools_common_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/tools
 unit_tools_common_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+# The in-process tests of a tool which has been split into modules link its
+# convenience library libtool_<tool>.la (tools/<tool>/, built before test/ in the
+# top-level SUBDIRS).  Each tool has a program of its own, which links only
+# that tool's library.
+unit_tool_tiffsplit_internals_SOURCES = test_tool_tiffsplit_internals.cpp
+unit_tool_tiffsplit_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffsplit
+unit_tool_tiffsplit_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffsplit/libtool_tiffsplit.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
 
 unit_tool_addtiffo_SOURCES = test_tool_addtiffo.cpp tool_runner.h
 unit_tool_addtiffo_CPPFLAGS = $(AM_CPPFLAGS) \

@@ -59,7 +59,7 @@ int main(int argc, char *argv[])
             case 'h':
                 usage(EXIT_SUCCESS);
             case 'M':
-                if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
+                if (!TIFFToolsParseMemoryLimitMiB(optarg, &tiffsplit_maxMalloc))
                 {
                     usage(EXIT_FAILURE);
                 }
@@ -77,7 +77,7 @@ int main(int argc, char *argv[])
         usage(EXIT_FAILURE);
     }
 
-    if (c > 1 && strlen(argv[optind + 1]) > sizeof(fname) - 8)
+    if (c > 1 && strlen(argv[optind + 1]) > sizeof(tiffsplit_fname) - 8)
     {
         fprintf(stderr, "tiffsplit: filename too long\n");
         return EXIT_FAILURE;
@@ -85,8 +85,8 @@ int main(int argc, char *argv[])
 
     if (c > 1)
     {
-        strncpy(fname, argv[optind + 1], sizeof(fname));
-        fname[sizeof(fname) - 1] = '\0';
+        strncpy(tiffsplit_fname, argv[optind + 1], sizeof(tiffsplit_fname));
+        tiffsplit_fname[sizeof(tiffsplit_fname) - 1] = '\0';
     }
 
     TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
@@ -94,7 +94,7 @@ int main(int argc, char *argv[])
     {
         return EXIT_FAILURE;
     }
-    TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
+    TIFFOpenOptionsSetMaxSingleMemAlloc(opts, tiffsplit_maxMalloc);
     in = TIFFOpenExt(argv[optind], "r", opts);
     if (in == NULL)
     {
@@ -108,10 +108,10 @@ int main(int argc, char *argv[])
         size_t path_len;
         char *path = NULL;
 
-        newfilename();
+        tiffsplit_newfilename();
 
-        path_len = strlen(fname) + sizeof(TIFF_SUFFIX);
-        path = (char *)limitMalloc((tmsize_t)path_len);
+        path_len = strlen(tiffsplit_fname) + sizeof(TIFF_SUFFIX);
+        path = (char *)tiffsplit_limitMalloc((tmsize_t)path_len);
         if (!path)
         {
             fprintf(stderr,
@@ -122,7 +122,7 @@ int main(int argc, char *argv[])
             TIFFOpenOptionsFree(opts);
             return (EXIT_FAILURE);
         }
-        strncpy(path, fname, path_len);
+        strncpy(path, tiffsplit_fname, path_len);
         path[path_len - 1] = '\0';
         strncat(path, TIFF_SUFFIX, path_len - strlen(path) - 1);
         out = TIFFOpenExt(path, TIFFIsBigEndian(in) ? "wb" : "wl", opts);
@@ -138,7 +138,7 @@ int main(int argc, char *argv[])
         }
         printf("%s\n", path);
         _TIFFfree(path);
-        if (!tiffcp(in, out))
+        if (!tiffsplit_tiffcp(in, out))
         {
             TIFFClose(in);
             TIFFClose(out);

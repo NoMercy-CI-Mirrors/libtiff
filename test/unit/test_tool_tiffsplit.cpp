@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the tiffsplit command-line tool (tools/tiffsplit.c),
+ * Black-box tests of the tiffsplit command-line tool (tools/tiffsplit/),
  * run as a child process through tool_runner.h.
  *
  * The tests characterise the current behaviour: the exit status, the
@@ -17,7 +17,8 @@
  * not match the tool, which has a seven-digit decimal counter and a -M
  * option; the tests pin what the tool does.  Crossing a counter boundary
  * (x -> y on the default prefix) needs 9999999 output files and is not
- * affordable as a test.
+ * affordable as a test here; test_tool_tiffsplit_internals.cpp does it in
+ * process.
  */
 
 #include <algorithm>
@@ -51,7 +52,7 @@ bool contains(const std::string &text, const std::string &phrase)
 
 /* The name tiffsplit generates for the n-th output file (1-based): the
  * prefix, a seven-digit zero-padded decimal number, and ".tif" (see
- * newfilename() in tools/tiffsplit.c). */
+ * tiffsplit_newfilename() in tools/tiffsplit/filename.c). */
 std::string splitName(const std::string &prefix, unsigned n)
 {
     char number[16];
@@ -661,8 +662,8 @@ TEST_F(TiffSplit, SplitCopiesKnownTagsAndPixelsPerPage)
         /* Surprise: Copyright is not in the CopyField list, although
          * Artist, Software, DateTime and the other descriptive strings
          * are, so the copyright notice is silently dropped from every
-         * output file (tools/tiffsplit.c tiffcp(); the manual's BUGS
-         * section does warn that only "known tags" are copied). */
+         * output file (tools/tiffsplit/copy.c tiffsplit_tiffcp(); the manual's
+         * BUGS section does warn that only "known tags" are copied). */
         EXPECT_EQ(TIFFGetField(r, TIFFTAG_COPYRIGHT, &stringv), 0);
 
         /* The pixel data is identical to the source page. */
@@ -676,7 +677,8 @@ TEST_F(TiffSplit, DefaultPrefixIsXWithSevenDigitDecimalSuffix)
     /* The documentation (doc/tools/tiffsplit.rst) describes a base-26
      * letter suffix, xaaa.tif .. xzzz.tif; the tool actually generates a
      * seven-digit decimal counter per prefix letter: x0000001.tif,
-     * x0000002.tif, ... (newfilename() in tools/tiffsplit.c). */
+     * x0000002.tif, ... (tiffsplit_newfilename() in
+     * tools/tiffsplit/filename.c). */
     const std::string input = regFile("tsplit-defprefix-in.tif");
     regPrefix("x00000");
 
@@ -806,7 +808,7 @@ TEST_F(TiffSplit, TiledPageIsCopiedWithTileTagsAndData)
     EXPECT_EQ(result.output, splitName(prefix, 1) + "\n");
 
     /* The output is tiled with the tile tags copied and every tile's
-     * data identical (cpTiles() in tools/tiffsplit.c). */
+     * data identical (cpTiles() in tools/tiffsplit/copy.c). */
     TIFF *out = TIFFOpen(splitName(prefix, 1).c_str(), "r");
     ASSERT_NE(out, nullptr);
     EXPECT_NE(TIFFIsTiled(out), 0);
@@ -836,8 +838,8 @@ TEST_F(TiffSplit, OverlongPrefixIsRejected)
         writeSimplePage(w, 4, 3, pagePixels(0, 4, 3), COMPRESSION_NONE));
     TIFFClose(w);
 
-    /* The prefix buffer is char fname[8192], and a prefix longer than
-     * sizeof(fname) - 8 = 8184 is rejected up front, leaving room for
+    /* The prefix buffer is char tiffsplit_fname[8192], and a prefix longer than
+     * sizeof(tiffsplit_fname) - 8 = 8184 is rejected up front, leaving room for
      * the seven digits and the terminator. */
     const ToolResult rejected =
         runTool("tiffsplit", {input, std::string(8185, 'p')});
@@ -991,8 +993,8 @@ TEST_F(TiffSplit, MemoryLimitBlocksOversizedStripAllocation)
 }
 
 /*
- * Every tag in tiffcp()'s CopyField list that needs no particular codec:
- * one striped page with separate planes, one palette page and one tiled
+ * Every tag in tiffsplit_tiffcp()'s CopyField list that needs no particular
+ * codec: one striped page with separate planes, one palette page and one tiled
  * page.  The codec-specific tags have tests of their own below.  Note that
  * ICCProfile is not in the list (see UnlistedTagsAreDropped).
  */
@@ -1186,8 +1188,8 @@ TEST_F(TiffSplit, FaxCodecTagsSurvive)
     expectSameValue<uint32_t>(in, out, TIFFTAG_GROUP3OPTIONS);
     expectSameValue<uint32_t>(in, out, TIFFTAG_BADFAXLINES);
     expectSameValue<uint32_t>(in, out, TIFFTAG_CONSECUTIVEBADFAXLINES);
-    /* Looks wrong: CleanFaxData is a uint16_t tag, but tiffcp() copies it
-     * through a uint32_t variable.  On a little-endian host the value
+    /* Looks wrong: CleanFaxData is a uint16_t tag, but tiffsplit_tiffcp()
+     * copies it through a uint32_t variable.  On a little-endian host the value
      * lands in the right half; on a big-endian host it would not, so the
      * value is only checked on little-endian hosts.
      * TODO(maintainer): cite the issue number once filed. */

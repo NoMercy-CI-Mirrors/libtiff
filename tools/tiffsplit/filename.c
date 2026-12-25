@@ -30,9 +30,9 @@
 
 #include "tiffsplit.h"
 
-char fname[PATH_LENGTH];
+char tiffsplit_fname[PATH_LENGTH];
 
-void newfilename(void)
+void tiffsplit_newfilename(void)
 {
     static int first = 1;
     static unsigned int fnum;
@@ -41,27 +41,27 @@ void newfilename(void)
 
     if (first)
     {
-        if (fname[0])
+        if (tiffsplit_fname[0])
         {
-            fpnt = fname + strlen(fname);
+            fpnt = tiffsplit_fname + strlen(tiffsplit_fname);
             defname = 0;
         }
         else
         {
-            fname[0] = 'x';
-            fpnt = fname + 1;
+            tiffsplit_fname[0] = 'x';
+            fpnt = tiffsplit_fname + 1;
             defname = 1;
         }
         first = 0;
     }
     if (fnum == MAXFILES)
     {
-        if (!defname || fname[0] == 'z')
+        if (!defname || tiffsplit_fname[0] == 'z')
         {
             fprintf(stderr, "tiffsplit: too many files.\n");
             exit(EXIT_FAILURE);
         }
-        fname[0]++;
+        tiffsplit_fname[0]++;
         fnum = 0;
     }
     fnum++;

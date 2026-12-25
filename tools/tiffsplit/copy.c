@@ -44,7 +44,7 @@
 static int cpStrips(TIFF *, TIFF *);
 static int cpTiles(TIFF *, TIFF *);
 
-int tiffcp(TIFF *in, TIFF *out)
+int tiffsplit_tiffcp(TIFF *in, TIFF *out)
 {
     uint16_t bitspersample, samplesperpixel, compression, shortv, *shortav;
     uint32_t w, l;
@@ -127,7 +127,7 @@ int tiffcp(TIFF *in, TIFF *out)
 static int cpStrips(TIFF *in, TIFF *out)
 {
     tmsize_t bufsize = TIFFStripSize(in);
-    unsigned char *buf = (unsigned char *)limitMalloc(bufsize);
+    unsigned char *buf = (unsigned char *)tiffsplit_limitMalloc(bufsize);
     if (buf)
     {
         tstrip_t s, ns = TIFFNumberOfStrips(in);
@@ -143,8 +143,8 @@ static int cpStrips(TIFF *in, TIFF *out)
         {
             if (bytecounts[s] > (uint64_t)bufsize)
             {
-                buf =
-                    (unsigned char *)limitRealloc(buf, (tmsize_t)bytecounts[s]);
+                buf = (unsigned char *)tiffsplit_limitRealloc(
+                    buf, (tmsize_t)bytecounts[s]);
                 if (!buf)
                 {
                     fprintf(stderr,
@@ -178,7 +178,7 @@ static int cpStrips(TIFF *in, TIFF *out)
 static int cpTiles(TIFF *in, TIFF *out)
 {
     tmsize_t bufsize = TIFFTileSize(in);
-    unsigned char *buf = (unsigned char *)limitMalloc(bufsize);
+    unsigned char *buf = (unsigned char *)tiffsplit_limitMalloc(bufsize);
 
     if (buf)
     {
@@ -195,8 +195,8 @@ static int cpTiles(TIFF *in, TIFF *out)
         {
             if (bytecounts[t] > (uint64_t)bufsize)
             {
-                buf =
-                    (unsigned char *)limitRealloc(buf, (tmsize_t)bytecounts[t]);
+                buf = (unsigned char *)tiffsplit_limitRealloc(
+                    buf, (tmsize_t)bytecounts[t]);
                 if (!buf)
                 {
                     fprintf(stderr,

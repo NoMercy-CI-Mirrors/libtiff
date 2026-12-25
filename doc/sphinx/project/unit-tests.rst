@@ -14,15 +14,17 @@ LibTIFF's test suite is written in C++ with `GoogleTest
 whole of the automated test suite: the earlier shell-script and plain-C
 regression tests under ``test/`` have been converted into these suites,
 and ``test/`` itself now only distributes the test images and reference
-files they read.  There are three kinds of test:
+files they read.  There are four kinds of test:
 
 - *black-box* tests, which use only the public API declared in
   ``tiffio.h`` and link the regular library, and pin the form and
   behaviour of the exported interface;
 - *white-box* tests, which exercise library internals directly, including
-  functions which are not part of the public API; and
+  functions which are not part of the public API;
 - *tool* tests, which run the command-line tools as child processes and
-  check their output and exit status (see `Command-line tool tests`_).
+  check their output and exit status (see `Command-line tool tests`_); and
+- *in-process tool* tests, which call the functions of a split tool's
+  modules directly (see `In-process tool tests`_).
 
 The unit tests are optional for local builds.  They require a system
 installation of GoogleTest; they are skipped automatically when it is not
@@ -277,6 +279,38 @@ without a folder is still a single file, ``tools/<name>.c``, built in
 - ``static`` is removed only from functions and variables which another
   file or a test needs; anything used only inside its own file stays
   ``static``.
+- Every function and variable of the tool which has external linkage is
+  named with a prefix which belongs to that tool, so that its library
+  cannot clash with libtiff, with a codec library, with the C library or
+  with another tool's library in a static link or in one test program.
+  This follows existing practice: the library's public names start
+  ``TIFF``, its internal, unexported names start ``_TIFF`` (see
+  `Promoting static functions`_), the code shared by the tools
+  (``tools/tiff_tools.h``) starts ``TIFFTools``, and the functions of
+  ``tiff2pdf`` start ``t2p_``.
+
+  - The prefix is the tool's existing one where its code already has one
+    (``t2p_`` for ``tiff2pdf``; ``tiff2pdf_``, and ``t2p`` followed by a
+    capital, as in ``tiff2pdf_match_paper_size`` and ``t2pWriteFile``,
+    are accepted as they are).  Otherwise it is ``<tool>_``, added in
+    front of the old name unchanged (``newfilename`` becomes
+    ``tiffsplit_newfilename``).
+  - No name of a tool's function or variable starts ``TIFF`` or ``_TIFF``
+    (the library's), ``TIFFTools`` (the shared tool code), or with the
+    prefix of a library which the tools link (``jpeg_``, ``png_``,
+    ``deflate``, ``inflate``, ``lzma_``, ``ZSTD_``, ``WebP``, ``Lerc``,
+    ``jbg_``, ``opj_``, ``Jxl``).
+  - ``main()`` is the only exception.  Names which stay ``static`` are
+    not renamed.
+
+  To check, list the external symbols of the tool's static library and
+  confirm that each has the tool's prefix (macOS shows each name with a
+  further leading underscore)::
+
+      nm -g --defined-only <build>/tools/<tool>/libtool_<tool>.a
+
+  In an Autotools build the library is
+  ``tools/<tool>/.libs/libtool_<tool>.a``.
 - File-scope variables stay with their main user, and are declared
   ``extern`` in the private header.
 - The module list follows how the tool's functions already group.  No
@@ -291,7 +325,9 @@ without a folder is still a single file, ``tools/<name>.c``, built in
   tool's library links.
 
 A split only moves code: function names, bodies and behaviour do not
-change in the same commit.  It is checked as follows:
+change in the same commit.  Names which need the tool's prefix are changed
+in a commit of their own, directly after the split, which changes names
+only.  The split is checked as follows:
 
 - ``git diff --color-moved=dimmed-zebra`` shows nothing but moved lines,
   apart from removed ``static`` keywords, includes, declarations, licence
@@ -385,6 +421,61 @@ receive most of its code (``copy`` for ``tiffsplit``).
    - clang-tidy reports nothing, in Debug and Release;
    - death tests, if the tool's tests have any, are compiled only where
      ``GTEST_HAS_DEATH_TEST`` is defined.
+
+#. In the next commit, directly after the move, give the tool's prefix to
+   every external name which lacks it, as described under `Tool layout`_,
+   and check the result with ``nm``.  Change names only.  Rename by reading
+   each use, as a local variable or a parameter may have the same name, and
+   update the comments, documentation and tests which give the old name.
+
+In-process tool tests
+~~~~~~~~~~~~~~~~~~~~~
+
+A split tool also has tests which call the functions of its modules
+directly, in ``test/unit/test_tool_<tool>_internals.cpp``.  They link the
+library ``tool_<tool>`` (``libtool_<tool>.la``) and include the private
+header, ``<tool>.h``.  Unlike the command-line suites, each tool's
+internals suite is a program of its own, ``unit_tool_<tool>_internals``,
+which links only that tool's library.  To add one:
+
+- in ``test/unit/CMakeLists.txt``, call
+  ``tiff_tool_internals_test(<tool>)`` next to the existing calls, inside
+  the ``tiff-tools`` block;
+- in ``test/unit/Makefile.am``, add ``unit_tool_<tool>_internals`` to
+  ``check_PROGRAMS`` inside ``if TIFF_TOOLS``, with ``_SOURCES``,
+  ``_CPPFLAGS`` and ``_LDADD`` lines like those of
+  ``unit_tool_tiffsplit_internals``.
+
+``main()`` is not in the library, so it remains tested only by the
+command-line suite.  A test which changes a file-scope variable of the
+tool must restore it.
+
+A function which keeps state in function-local statics, or which calls
+``exit()``, is tested with a GoogleTest `death test
+<https://google.github.io/googletest/advanced.html#death-tests>`_.  Each
+scenario is a function which checks the results itself and always ends
+with ``exit()``, with a distinct status when a check fails, and the test
+runs it with ``EXPECT_EXIT``; see the ``tiffsplit_newfilename()`` tests in
+``test_tool_tiffsplit_internals.cpp``.  A scenario which expects the code
+under test to exit must also prove that it reached the intended call, since
+an earlier exit can give the same status and message: write a marker to
+standard error just before that call, and require the marker followed by the
+message in the ``EXPECT_EXIT`` pattern.  The scenario runs in a child
+process, so it starts with the state of the parent, provided no test
+calls the function outside a death test.  Put these tests in a suite
+whose name ends in ``DeathTest``, which GoogleTest runs first.  On Windows
+the child runs the program again instead of forking, so a scenario must
+set up all the state it needs.  The scenario must call ``exit()`` rather
+than return, because GoogleTest ends a child which returns without
+running the exit handlers, and its coverage data is then lost.
+
+Put death tests, and the functions which only they use, inside
+``#ifdef GTEST_HAS_DEATH_TEST``: some platforms, such as iOS, have no death
+tests, and the functions would then be unused.
+
+On macOS, ``leaks --atExit`` stops responding when the program forks, so
+exclude the death tests from a leak check with
+``--gtest_filter=-*DeathTest.*``.
 
 Command-line tool tests
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -537,6 +628,10 @@ to the ``coverage/`` directory in the build directory.  The target prints
 the line coverage of each top-level directory, using
 ``build/coverage-summary.py``, followed by the text summary.  The text
 output shows line coverage only.
+
+After a source file has been split or removed, delete its old ``.gcno`` and
+``.gcda`` files from the build directory, or use a fresh one, as ``gcovr``
+fails on them.
 
 Autotools
 ~~~~~~~~~
