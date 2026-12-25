@@ -381,9 +381,12 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiffinfo_args.cpp test_tool_tiffinfo_data.cpp \
 	test_tool_tiffinfo_directories.cpp test_tool_tiffinfo_errors.cpp \
 	test_tool_tiffinfo_options.cpp \
+	test_tool_tiffset_args.cpp test_tool_tiffset_inputs.cpp \
+	test_tool_tiffset_types.cpp \
 	tool_cli.h tool_runner.h tool_test_images.h \
 	tool_tiff2pdf.h tool_tiff2pdf_jpeg.h tool_tiffcp.h tool_tiffcp_image.h \
-	tool_tiffdump.h tiffdump_format.h tool_tiffinfo.h tiffinfo_images.h
+	tool_tiffdump.h tiffdump_format.h tool_tiffinfo.h tiffinfo_images.h \
+	tool_tiffset.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -396,6 +399,7 @@ split_tool_dirs = \
 	tiffcp=$(abs_top_builddir)/tools/tiffcp | \
 	tiffdump=$(abs_top_builddir)/tools/tiffdump | \
 	tiffinfo=$(abs_top_builddir)/tools/tiffinfo | \
+	tiffset=$(abs_top_builddir)/tools/tiffset | \
 	tiffsplit=$(abs_top_builddir)/tools/tiffsplit
 unit_tools_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"' \

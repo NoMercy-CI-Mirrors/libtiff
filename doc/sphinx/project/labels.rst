@@ -280,7 +280,7 @@ Tools
     * - ``tool:tiffmedian``
       - tiffmedian (median-cut quantise; tools/tiffmedian.c, doc/tools/tiffmedian.rst)
     * - ``tool:tiffset``
-      - tiffset (set tags; tools/tiffset.c, doc/tools/tiffset.rst)
+      - tiffset (set tags; tools/tiffset/, doc/tools/tiffset.rst)
     * - ``tool:tiffsplit``
       - tiffsplit (split multi-page; tools/tiffsplit/, doc/tools/tiffsplit.rst)
     * - ``tool:common``

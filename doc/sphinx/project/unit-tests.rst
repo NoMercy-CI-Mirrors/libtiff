@@ -362,7 +362,8 @@ A split tool follows these rules:
   with their users.  ``tiffinfo`` keeps its exit status there too, but its
   memory limits and saved error handler in ``error.c``.  ``tiffdump`` has
   all its variables there, including those which only one module and
-  ``main()`` use.  ``tiffsplit`` keeps each variable with its user.  The three ``t2p_jpeg_*_marker`` arrays of
+  ``main()`` use.  ``tiffset`` and ``tiffsplit`` keep each variable with its
+  user.  The three ``t2p_jpeg_*_marker`` arrays of
   ``tiff2pdf`` are in ``jpeg.c``, but it is ``image.c`` and ``read.c`` which
   use them.
 - The module list follows how the tool's functions already group.  No

@@ -1856,6 +1856,7 @@ AC_CONFIG_FILES([Makefile \
 		 tools/tiffcp/Makefile \
 		 tools/tiffdump/Makefile \
 		 tools/tiffinfo/Makefile \
+		 tools/tiffset/Makefile \
 		 tools/tiffsplit/Makefile])
 AC_OUTPUT
 

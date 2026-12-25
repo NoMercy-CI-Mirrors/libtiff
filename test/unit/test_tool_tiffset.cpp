@@ -798,8 +798,8 @@ TEST_F(TiffSet, SetTransferFunctionRgbWrongCountFails)
     EXPECT_TRUE(curve(rgb, TIFFTAG_TRANSFERFUNCTION, 0).empty());
 }
 
-/* No test passes 65536 values: the command line would be too long for
- * Windows. */
+/* The count is refused before the values are read.  All 65536 are passed by
+ * TiffsetCurves.SixteenBitImage, where the command line can hold them. */
 TEST_F(TiffSet, SetTransferFunction16BitWrongCountFails)
 {
     const std::string gray16 = copyImage("minisblack-1c-16b.tiff");

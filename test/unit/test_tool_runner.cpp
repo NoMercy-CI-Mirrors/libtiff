@@ -55,7 +55,7 @@ TEST(ToolRunnerSplitToolDir, EmptyTableAndEmptyEntries)
 TEST(ToolRunnerSplitToolDir, SplitToolsHaveADirectoryOfTheirOwn)
 {
     for (const char *tool :
-         {"tiff2pdf", "tiffcp", "tiffdump", "tiffinfo", "tiffsplit"})
+         {"tiff2pdf", "tiffcp", "tiffdump", "tiffinfo", "tiffset", "tiffsplit"})
     {
         EXPECT_NE(tifftest::toolDir(tool), std::string(TIFFTEST_TOOLS_DIR))
             << tool;
