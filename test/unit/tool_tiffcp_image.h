@@ -214,6 +214,54 @@ inline void writeImage(const std::string &path, const Image &img,
     writePixels(tif.get(), img, missingStrile);
 }
 
+/* Point strip or tile @p strile of the first directory of the classic TIFF
+ * file @p path, smaller than 64 KiB, past its end.  A strile which
+ * writeImage() left out has offset and byte count 0, and a build without
+ * mmap reads it, when uncompressed, from the start of the file. */
+inline void pointPastEnd(const std::string &path, size_t strile)
+{
+    std::string file = readFile(path);
+    ASSERT_GE(file.size(), 8U) << path;
+    ASSERT_LT(file.size(), 0xFFFFU) << path;
+    const bool little = file[0] == 'I';
+    const auto value = [&file, little](size_t at, size_t width)
+    {
+        uint32_t result = 0;
+        for (size_t i = 0; i < width; i++)
+        {
+            const size_t byte = little ? width - 1 - i : i;
+            result = (result << 8) | static_cast<uint8_t>(file.at(at + byte));
+        }
+        return result;
+    };
+    const size_t directory = value(4, 4);
+    const uint32_t entries = value(directory, 2);
+    for (uint32_t i = 0; i < entries; i++)
+    {
+        const size_t entry = directory + 2 + size_t{12} * i;
+        const uint32_t tag = value(entry, 2);
+        if (tag != TIFFTAG_STRIPOFFSETS && tag != TIFFTAG_TILEOFFSETS)
+        {
+            continue;
+        }
+        const size_t width = value(entry + 2, 2) == TIFF_SHORT ? 2 : 4;
+        const size_t count = value(entry + 4, 4);
+        ASSERT_LT(strile, count) << path;
+        const size_t array =
+            count * width <= 4 ? entry + 8 : value(entry + 8, 4);
+        /* 0xFFFF fits a SHORT, and reads the same in either width. */
+        for (size_t b = 0; b < width; b++)
+        {
+            const size_t byte = little ? b : width - 1 - b;
+            file.at(array + strile * width + byte) =
+                static_cast<char>(b < 2 ? 0xFF : 0);
+        }
+        ASSERT_TRUE(tifftest::writeTextFile(path, file)) << path;
+        return;
+    }
+    FAIL() << "no strip or tile offsets in " << path;
+}
+
 /* The samples of one directory, row by row and pixel by pixel. */
 struct Pixels
 {

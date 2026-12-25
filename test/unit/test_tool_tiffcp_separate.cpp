@@ -27,9 +27,9 @@ namespace
  * regression tests for tiffcp's separate-planar buffer paths, which
  * assumed bytes-per-sample == 1 and silently corrupted 16-bit
  * separate-planar images:
- *  - readSeparateStripsIntoBuffer()  (strips -> tiles)
- *  - writeBufferToSeparateStrips()   (tiles -> strips)
- *  - writeBufferToSeparateTiles()    (tiles -> differently sized tiles)
+ *  - tiffcp_readSeparateStripsIntoBuffer()  (strips -> tiles)
+ *  - tiffcp_writeBufferToSeparateStrips()   (tiles -> strips)
+ *  - tiffcp_writeBufferToSeparateTiles()    (tiles -> differently sized tiles)
  * 8-bit cells are controls that passed before and after the fix.  With
  * SamplesPerPixel == 1 the separate and contiguous layouts are identical
  * and rows are copied whole, so sub-byte and 12-bit single-sample images
@@ -281,7 +281,7 @@ class TiffcpMultibyteSeparate : public testing::Test
 
 TEST_F(TiffcpMultibyteSeparate, SixteenBitStripsToTiles)
 {
-    /* readSeparateStripsIntoBuffer(): corrupt before the fix. */
+    /* tiffcp_readSeparateStripsIntoBuffer(): corrupt before the fix. */
     const std::string in = "tool_tiffcp_ms16_strips.tif";
     writeAndCheck(in, false, 16);
     msRunCell({"-c", "none", "-t", "-w", "32", "-l", "32"}, in,
@@ -291,7 +291,7 @@ TEST_F(TiffcpMultibyteSeparate, SixteenBitStripsToTiles)
 
 TEST_F(TiffcpMultibyteSeparate, SixteenBitTilesToStrips)
 {
-    /* writeBufferToSeparateStrips(): corrupt before the fix. */
+    /* tiffcp_writeBufferToSeparateStrips(): corrupt before the fix. */
     const std::string in = "tool_tiffcp_ms16_tiles.tif";
     writeAndCheck(in, true, 16);
     msRunCell({"-c", "none", "-s"}, in, "tool_tiffcp_ms16_out_strips.tif");
@@ -300,7 +300,7 @@ TEST_F(TiffcpMultibyteSeparate, SixteenBitTilesToStrips)
 
 TEST_F(TiffcpMultibyteSeparate, SixteenBitTilesToResizedTiles)
 {
-    /* writeBufferToSeparateTiles(): corrupt before the fix. */
+    /* tiffcp_writeBufferToSeparateTiles(): corrupt before the fix. */
     const std::string in = "tool_tiffcp_ms16_tiles2.tif";
     writeAndCheck(in, true, 16);
     msRunCell({"-c", "none", "-t", "-w", "16", "-l", "16"}, in,

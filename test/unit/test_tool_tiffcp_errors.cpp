@@ -18,6 +18,7 @@
 #include "tool_tiffcp_image.h"
 
 using tiffcptool::Image;
+using tiffcptool::pointPastEnd;
 using tiffcptool::runTiffcp;
 using tiffcptool::writeImage;
 using tifftest::failsWith;
@@ -103,6 +104,7 @@ TEST(TiffcpErrors, LaterInputFailureRemovesTheOutput)
     const std::string out = scratch.add("tool_tiffcp_error_later_out.tif");
     ASSERT_NO_FATAL_FAILURE(writeImage(in, Image()));
     ASSERT_NO_FATAL_FAILURE(writeImage(bad, Image(), 1));
+    ASSERT_NO_FATAL_FAILURE(pointPastEnd(bad, 1));
     EXPECT_TRUE(
         failsWith(runTiffcp({in, bad, out}), 1, bad + ": Error, can't read"));
     EXPECT_FALSE(fileExists(out));

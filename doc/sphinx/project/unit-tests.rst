@@ -274,7 +274,7 @@ tags), ``tags.c`` and ``exif.c`` (copying tags and the EXIF directory),
 (reading and writing whole images in memory).  Its option parsing is inline
 in ``main()``, so it is tested through the command line; ``options.c``
 holds most of the option variables, the parsing of ``-c`` arguments and
-``usage()``.
+``tiffcp_usage()``.
 
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
@@ -517,6 +517,18 @@ also called directly.
 ``main()`` is not in the library, so it remains tested only by the
 command-line suite.  A test which changes a file-scope variable of the
 tool must restore it.
+
+A tool with many such variables lists them once, each with its start-up
+value, and a fixture sets them all before and after every test; see
+``TIFFCP_STATE`` in ``tiffcp_internals.h``.  Tests in
+``test_tool_tiffcp_internals.cpp`` compare the list with the values at
+start-up, with the ``extern`` declarations of ``tiffcp.h`` and with the
+variables defined in the module files, which they read from the source
+tree (and are skipped where it is absent, as on an iOS device).
+Every C file of the
+tool but ``main.c`` is read.  The last test is a simple reading of the
+text: it does not see a definition which spans lines or is made by a macro,
+so a new variable is best declared on one line.
 
 A function which keeps state in function-local statics, or which calls
 ``exit()``, is tested with a GoogleTest `death test

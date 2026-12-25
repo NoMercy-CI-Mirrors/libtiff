@@ -82,6 +82,7 @@ check_PROGRAMS += unit_tools unit_tools_common
 # In-process tests of the tools which have been split into modules.
 check_PROGRAMS += unit_tool_tiffsplit_internals
 check_PROGRAMS += unit_tool_tiff2pdf_internals
+check_PROGRAMS += unit_tool_tiffcp_internals
 endif
 
 # The addtiffo and iptcutil suites drive contrib tools, which are only
@@ -422,6 +423,24 @@ unit_tool_tiff2pdf_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiff2pdf
 unit_tool_tiff2pdf_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/tools/tiff2pdf/libtool_tiff2pdf.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffcp_internals_SOURCES = \
+	test_tool_tiffcp_internals.cpp \
+	test_tool_tiffcp_internals_input.cpp \
+	test_tool_tiffcp_internals_copy.cpp \
+	test_tool_tiffcp_internals_buffer.cpp \
+	test_tool_tiffcp_internals_directory.cpp \
+	test_tool_tiffcp_internals_tags.cpp \
+	test_tool_tiffcp_internals_exif.cpp \
+	tiffcp_internals.h
+unit_tool_tiffcp_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffcp \
+	-DTIFFTEST_TIFFCP_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffcp"'
+unit_tool_tiffcp_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffcp/libtool_tiffcp.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 

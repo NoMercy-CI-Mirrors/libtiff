@@ -44,7 +44,7 @@
 #include "tiffcp.h"
 #include "tiffio.h"
 
-TIFF *bias = NULL;
+TIFF *tiffcp_bias = NULL;
 
 /*
  * Contig -> contig by scanline for rows/strip change.
@@ -55,7 +55,7 @@ DECLAREcpFunc(cpContig2ContigByRow)
     tdata_t buf;
     uint32_t row;
 
-    buf = limitMalloc(scanlinesize);
+    buf = tiffcp_limitMalloc(scanlinesize);
     if (!buf)
     {
         return 0;
@@ -65,7 +65,7 @@ DECLAREcpFunc(cpContig2ContigByRow)
     (void)spp;
     for (row = 0; row < imagelength; row++)
     {
-        if (TIFFReadScanline(in, buf, row, 0) < 0 && !ignore)
+        if (TIFFReadScanline(in, buf, row, 0) < 0 && !tiffcp_ignore)
         {
             TIFFError(TIFFFileName(in), "Error, can't read scanline %" PRIu32,
                       row);
@@ -124,12 +124,12 @@ DECLAREcpFunc(cpBiasedContig2Contig)
 {
     if (spp == 1)
     {
-        tsize_t biasSize = TIFFScanlineSize(bias);
+        tsize_t biasSize = TIFFScanlineSize(tiffcp_bias);
         tsize_t bufSize = TIFFScanlineSize(in);
         tdata_t buf, biasBuf;
         uint32_t biasWidth = 0, biasLength = 0;
-        TIFFGetField(bias, TIFFTAG_IMAGEWIDTH, &biasWidth);
-        TIFFGetField(bias, TIFFTAG_IMAGELENGTH, &biasLength);
+        TIFFGetField(tiffcp_bias, TIFFTAG_IMAGEWIDTH, &biasWidth);
+        TIFFGetField(tiffcp_bias, TIFFTAG_IMAGELENGTH, &biasLength);
         if (biasSize == bufSize && imagelength == biasLength &&
             imagewidth == biasWidth)
         {
@@ -140,21 +140,22 @@ DECLAREcpFunc(cpBiasedContig2Contig)
             if (subtractLine)
             {
                 uint32_t row;
-                buf = limitMalloc(bufSize);
-                biasBuf = limitMalloc(bufSize);
+                buf = tiffcp_limitMalloc(bufSize);
+                biasBuf = tiffcp_limitMalloc(bufSize);
                 if (!buf || !biasBuf)
                 {
                     goto bad;
                 }
                 for (row = 0; row < imagelength; row++)
                 {
-                    if (TIFFReadScanline(in, buf, row, 0) < 0 && !ignore)
+                    if (TIFFReadScanline(in, buf, row, 0) < 0 && !tiffcp_ignore)
                     {
                         TIFFError(TIFFFileName(in),
                                   "Error, can't read scanline %" PRIu32, row);
                         goto bad;
                     }
-                    if (TIFFReadScanline(bias, biasBuf, row, 0) < 0 && !ignore)
+                    if (TIFFReadScanline(tiffcp_bias, biasBuf, row, 0) < 0 &&
+                        !tiffcp_ignore)
                     {
                         TIFFError(TIFFFileName(in),
                                   "Error, can't read biased scanline %" PRIu32,
@@ -172,7 +173,8 @@ DECLAREcpFunc(cpBiasedContig2Contig)
 
                 _TIFFfree(buf);
                 _TIFFfree(biasBuf);
-                TIFFSetDirectory(bias, TIFFCurrentDirectory(bias)); /* rewind */
+                TIFFSetDirectory(tiffcp_bias, TIFFCurrentDirectory(
+                                                  tiffcp_bias)); /* rewind */
                 return 1;
             bad:
                 if (buf)
@@ -196,7 +198,7 @@ DECLAREcpFunc(cpBiasedContig2Contig)
         TIFFError(TIFFFileName(in),
                   "Bias image %s,%" PRIu32
                   "\nis not the same size as %s,%" PRIu32 "\n",
-                  TIFFFileName(bias), TIFFCurrentDirectory(bias),
+                  TIFFFileName(tiffcp_bias), TIFFCurrentDirectory(tiffcp_bias),
                   TIFFFileName(in), TIFFCurrentDirectory(in));
         return 0;
     }
@@ -215,7 +217,7 @@ DECLAREcpFunc(cpBiasedContig2Contig)
 DECLAREcpFunc(cpDecodedStrips)
 {
     tsize_t stripsize = TIFFStripSize(in);
-    tdata_t buf = limitMalloc(stripsize);
+    tdata_t buf = tiffcp_limitMalloc(stripsize);
 
     (void)imagewidth;
     (void)spp;
@@ -226,10 +228,10 @@ DECLAREcpFunc(cpDecodedStrips)
         _TIFFmemset(buf, 0, stripsize);
         for (s = 0; s < ns && row < imagelength; s++)
         {
-            tsize_t cc = (row + rowsperstrip > imagelength)
+            tsize_t cc = (row + tiffcp_rowsperstrip > imagelength)
                              ? TIFFVStripSize(in, imagelength - row)
                              : stripsize;
-            if (TIFFReadEncodedStrip(in, s, buf, cc) < 0 && !ignore)
+            if (TIFFReadEncodedStrip(in, s, buf, cc) < 0 && !tiffcp_ignore)
             {
                 TIFFError(TIFFFileName(in), "Error, can't read strip %" PRIu32,
                           s);
@@ -241,7 +243,7 @@ DECLAREcpFunc(cpDecodedStrips)
                           "Error, can't write strip %" PRIu32, s);
                 goto bad;
             }
-            row += rowsperstrip;
+            row += tiffcp_rowsperstrip;
         }
         _TIFFfree(buf);
         return 1;
@@ -272,7 +274,7 @@ DECLAREcpFunc(cpSeparate2SeparateByRow)
     tsample_t s;
 
     (void)imagewidth;
-    buf = limitMalloc(scanlinesize);
+    buf = tiffcp_limitMalloc(scanlinesize);
     if (!buf)
     {
         return 0;
@@ -282,7 +284,7 @@ DECLAREcpFunc(cpSeparate2SeparateByRow)
     {
         for (row = 0; row < imagelength; row++)
         {
-            if (TIFFReadScanline(in, buf, row, s) < 0 && !ignore)
+            if (TIFFReadScanline(in, buf, row, s) < 0 && !tiffcp_ignore)
             {
                 TIFFError(TIFFFileName(in),
                           "Error, can't read scanline %" PRIu32, row);
@@ -327,8 +329,8 @@ DECLAREcpFunc(cpContig2SeparateByRow)
         return 0;
     }
 
-    inbuf = limitMalloc(scanlinesizein);
-    outbuf = limitMalloc(scanlinesizeout);
+    inbuf = tiffcp_limitMalloc(scanlinesizein);
+    outbuf = tiffcp_limitMalloc(scanlinesizeout);
     if (!inbuf || !outbuf)
     {
         goto bad;
@@ -340,7 +342,7 @@ DECLAREcpFunc(cpContig2SeparateByRow)
     {
         for (row = 0; row < imagelength; row++)
         {
-            if (TIFFReadScanline(in, inbuf, row, 0) < 0 && !ignore)
+            if (TIFFReadScanline(in, inbuf, row, 0) < 0 && !tiffcp_ignore)
             {
                 TIFFError(TIFFFileName(in),
                           "Error, can't read scanline %" PRIu32, row);
@@ -406,8 +408,8 @@ DECLAREcpFunc(cpSeparate2ContigByRow)
         return 0;
     }
 
-    inbuf = limitMalloc(scanlinesizein);
-    outbuf = limitMalloc(scanlinesizeout);
+    inbuf = tiffcp_limitMalloc(scanlinesizein);
+    outbuf = tiffcp_limitMalloc(scanlinesizeout);
     if (!inbuf || !outbuf)
     {
         goto bad;
@@ -419,7 +421,7 @@ DECLAREcpFunc(cpSeparate2ContigByRow)
         /* merge channels */
         for (s = 0; s < spp; s++)
         {
-            if (TIFFReadScanline(in, inbuf, row, s) < 0 && !ignore)
+            if (TIFFReadScanline(in, inbuf, row, s) < 0 && !tiffcp_ignore)
             {
                 TIFFError(TIFFFileName(in),
                           "Error, can't read scanline %" PRIu32, row);
@@ -466,8 +468,9 @@ bad:
  */
 DECLAREcpFunc(cpContigStrips2ContigTiles)
 {
-    return cpImage(in, out, readContigStripsIntoBuffer,
-                   writeBufferToContigTiles, imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readContigStripsIntoBuffer,
+                          tiffcp_writeBufferToContigTiles, imagelength,
+                          imagewidth, spp);
 }
 
 /*
@@ -475,8 +478,9 @@ DECLAREcpFunc(cpContigStrips2ContigTiles)
  */
 DECLAREcpFunc(cpContigStrips2SeparateTiles)
 {
-    return cpImage(in, out, readContigStripsIntoBuffer,
-                   writeBufferToSeparateTiles, imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readContigStripsIntoBuffer,
+                          tiffcp_writeBufferToSeparateTiles, imagelength,
+                          imagewidth, spp);
 }
 
 /*
@@ -484,8 +488,9 @@ DECLAREcpFunc(cpContigStrips2SeparateTiles)
  */
 DECLAREcpFunc(cpSeparateStrips2ContigTiles)
 {
-    return cpImage(in, out, readSeparateStripsIntoBuffer,
-                   writeBufferToContigTiles, imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readSeparateStripsIntoBuffer,
+                          tiffcp_writeBufferToContigTiles, imagelength,
+                          imagewidth, spp);
 }
 
 /*
@@ -493,8 +498,9 @@ DECLAREcpFunc(cpSeparateStrips2ContigTiles)
  */
 DECLAREcpFunc(cpSeparateStrips2SeparateTiles)
 {
-    return cpImage(in, out, readSeparateStripsIntoBuffer,
-                   writeBufferToSeparateTiles, imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readSeparateStripsIntoBuffer,
+                          tiffcp_writeBufferToSeparateTiles, imagelength,
+                          imagewidth, spp);
 }
 
 /*
@@ -502,8 +508,9 @@ DECLAREcpFunc(cpSeparateStrips2SeparateTiles)
  */
 DECLAREcpFunc(cpContigTiles2ContigTiles)
 {
-    return cpImage(in, out, readContigTilesIntoBuffer, writeBufferToContigTiles,
-                   imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readContigTilesIntoBuffer,
+                          tiffcp_writeBufferToContigTiles, imagelength,
+                          imagewidth, spp);
 }
 
 /*
@@ -511,8 +518,9 @@ DECLAREcpFunc(cpContigTiles2ContigTiles)
  */
 DECLAREcpFunc(cpContigTiles2SeparateTiles)
 {
-    return cpImage(in, out, readContigTilesIntoBuffer,
-                   writeBufferToSeparateTiles, imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readContigTilesIntoBuffer,
+                          tiffcp_writeBufferToSeparateTiles, imagelength,
+                          imagewidth, spp);
 }
 
 /*
@@ -520,8 +528,9 @@ DECLAREcpFunc(cpContigTiles2SeparateTiles)
  */
 DECLAREcpFunc(cpSeparateTiles2ContigTiles)
 {
-    return cpImage(in, out, readSeparateTilesIntoBuffer,
-                   writeBufferToContigTiles, imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readSeparateTilesIntoBuffer,
+                          tiffcp_writeBufferToContigTiles, imagelength,
+                          imagewidth, spp);
 }
 
 /*
@@ -529,8 +538,9 @@ DECLAREcpFunc(cpSeparateTiles2ContigTiles)
  */
 DECLAREcpFunc(cpSeparateTiles2SeparateTiles)
 {
-    return cpImage(in, out, readSeparateTilesIntoBuffer,
-                   writeBufferToSeparateTiles, imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readSeparateTilesIntoBuffer,
+                          tiffcp_writeBufferToSeparateTiles, imagelength,
+                          imagewidth, spp);
 }
 
 /*
@@ -538,8 +548,9 @@ DECLAREcpFunc(cpSeparateTiles2SeparateTiles)
  */
 DECLAREcpFunc(cpContigTiles2ContigStrips)
 {
-    return cpImage(in, out, readContigTilesIntoBuffer,
-                   writeBufferToContigStrips, imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readContigTilesIntoBuffer,
+                          tiffcp_writeBufferToContigStrips, imagelength,
+                          imagewidth, spp);
 }
 
 /*
@@ -547,8 +558,9 @@ DECLAREcpFunc(cpContigTiles2ContigStrips)
  */
 DECLAREcpFunc(cpContigTiles2SeparateStrips)
 {
-    return cpImage(in, out, readContigTilesIntoBuffer,
-                   writeBufferToSeparateStrips, imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readContigTilesIntoBuffer,
+                          tiffcp_writeBufferToSeparateStrips, imagelength,
+                          imagewidth, spp);
 }
 
 /*
@@ -556,8 +568,9 @@ DECLAREcpFunc(cpContigTiles2SeparateStrips)
  */
 DECLAREcpFunc(cpSeparateTiles2ContigStrips)
 {
-    return cpImage(in, out, readSeparateTilesIntoBuffer,
-                   writeBufferToContigStrips, imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readSeparateTilesIntoBuffer,
+                          tiffcp_writeBufferToContigStrips, imagelength,
+                          imagewidth, spp);
 }
 
 /*
@@ -565,22 +578,23 @@ DECLAREcpFunc(cpSeparateTiles2ContigStrips)
  */
 DECLAREcpFunc(cpSeparateTiles2SeparateStrips)
 {
-    return cpImage(in, out, readSeparateTilesIntoBuffer,
-                   writeBufferToSeparateStrips, imagelength, imagewidth, spp);
+    return tiffcp_cpImage(in, out, tiffcp_readSeparateTilesIntoBuffer,
+                          tiffcp_writeBufferToSeparateStrips, imagelength,
+                          imagewidth, spp);
 }
 
 /*
  * Select the appropriate copy function to use.
  */
-copyFunc pickCopyFunc(TIFF *in, TIFF *out, uint16_t bitspersample,
-                      uint16_t samplesperpixel)
+copyFunc tiffcp_pickCopyFunc(TIFF *in, TIFF *out, uint16_t bitspersample,
+                             uint16_t samplesperpixel)
 {
     uint16_t shortv;
     uint32_t w, l, tw, tl;
     int bychunk;
 
     (void)TIFFGetFieldDefaulted(in, TIFFTAG_PLANARCONFIG, &shortv);
-    if (shortv != config && bitspersample != 8 && samplesperpixel > 1)
+    if (shortv != tiffcp_config && bitspersample != 8 && samplesperpixel > 1)
     {
         fprintf(stderr,
                 "%s: Cannot handle different planar configuration w/ "
@@ -595,11 +609,11 @@ copyFunc pickCopyFunc(TIFF *in, TIFF *out, uint16_t bitspersample,
         uint32_t irps = (uint32_t)-1L;
         TIFFGetField(in, TIFFTAG_ROWSPERSTRIP, &irps);
         /* if biased, force decoded copying to allow image subtraction */
-        bychunk = !bias && (rowsperstrip == irps);
+        bychunk = !tiffcp_bias && (tiffcp_rowsperstrip == irps);
     }
     else
     { /* either in or out is tiled */
-        if (bias)
+        if (tiffcp_bias)
         {
             fprintf(stderr,
                     "%s: Cannot handle tiled configuration w/bias image\n",
@@ -616,20 +630,21 @@ copyFunc pickCopyFunc(TIFF *in, TIFF *out, uint16_t bitspersample,
             {
                 tl = l;
             }
-            bychunk = (tw == tilewidth && tl == tilelength);
+            bychunk = (tw == tiffcp_tilewidth && tl == tiffcp_tilelength);
         }
         else
         { /* out's not, so in must be tiled */
             TIFFGetField(in, TIFFTAG_TILEWIDTH, &tw);
             TIFFGetField(in, TIFFTAG_TILELENGTH, &tl);
-            bychunk = (tw == w && tl == rowsperstrip);
+            bychunk = (tw == w && tl == tiffcp_rowsperstrip);
         }
     }
 #define T 1
 #define F 0
 #define pack(a, b, c, d, e)                                                    \
     ((long)(((a) << 11) | ((b) << 3) | ((c) << 2) | ((d) << 1) | (e)))
-    switch (pack(shortv, config, TIFFIsTiled(in), TIFFIsTiled(out), bychunk))
+    switch (
+        pack(shortv, tiffcp_config, TIFFIsTiled(in), TIFFIsTiled(out), bychunk))
     {
         /* Strips -> Tiles */
         case pack(PLANARCONFIG_CONTIG, PLANARCONFIG_CONTIG, F, T, F):
@@ -672,7 +687,7 @@ copyFunc pickCopyFunc(TIFF *in, TIFF *out, uint16_t bitspersample,
             return cpSeparateTiles2SeparateStrips;
         /* Strips -> Strips */
         case pack(PLANARCONFIG_CONTIG, PLANARCONFIG_CONTIG, F, F, F):
-            return bias ? cpBiasedContig2Contig : cpContig2ContigByRow;
+            return tiffcp_bias ? cpBiasedContig2Contig : cpContig2ContigByRow;
         case pack(PLANARCONFIG_CONTIG, PLANARCONFIG_CONTIG, F, F, T):
             return cpDecodedStrips;
         case pack(PLANARCONFIG_CONTIG, PLANARCONFIG_SEPARATE, F, F, F):

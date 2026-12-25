@@ -77,20 +77,20 @@ int main(int argc, char *argv[])
         switch (c)
         {
             case 'm':
-                if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
+                if (!TIFFToolsParseMemoryLimitMiB(optarg, &tiffcp_maxMalloc))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
                 break;
             case ',':
                 if (optarg[0] != '=')
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
-                comma = optarg[1];
+                tiffcp_comma = optarg[1];
                 break;
             case 'b': /* this file is bias image subtracted from others */
-                if (bias)
+                if (tiffcp_bias)
                 {
                     fputs("Only 1 bias image may be specified\n", stderr);
                     exit(EXIT_FAILURE);
@@ -98,18 +98,19 @@ int main(int argc, char *argv[])
                 {
                     uint16_t samples = (uint16_t)-1;
                     char **biasFn = &optarg;
-                    bias = openSrcImage(biasFn);
-                    if (!bias)
+                    tiffcp_bias = tiffcp_openSrcImage(biasFn);
+                    if (!tiffcp_bias)
                     {
                         exit(EXIT_FAILURE);
                     }
-                    if (TIFFIsTiled(bias))
+                    if (TIFFIsTiled(tiffcp_bias))
                     {
                         fputs("Bias image must be organized in strips\n",
                               stderr);
                         exit(EXIT_FAILURE);
                     }
-                    TIFFGetField(bias, TIFFTAG_SAMPLESPERPIXEL, &samples);
+                    TIFFGetField(tiffcp_bias, TIFFTAG_SAMPLESPERPIXEL,
+                                 &samples);
                     if (samples != 1)
                     {
                         fputs("Bias image must be monochrome\n", stderr);
@@ -121,9 +122,9 @@ int main(int argc, char *argv[])
                 mode[0] = 'a';
                 break;
             case 'c': /* compression scheme */
-                if (!processCompressOptions(optarg))
+                if (!tiffcp_processCompressOptions(optarg))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
                 break;
             case 'f': /* fill order */
@@ -137,24 +138,24 @@ int main(int argc, char *argv[])
                 }
                 else
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
                 break;
             case 'i': /* ignore errors */
-                ignore = TRUE;
+                tiffcp_ignore = TRUE;
                 break;
             case 'l': /* tile length */
-                outtiled = TRUE;
+                tiffcp_outtiled = TRUE;
                 if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX,
                                           &deftilelength))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
                 break;
             case 'o': /* initial directory offset */
-                if (!ParseOffset(optarg, &diroff))
+                if (!tiffcp_ParseOffset(optarg, &diroff))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
                 break;
             case 'p': /* planar configuration */
@@ -168,27 +169,27 @@ int main(int argc, char *argv[])
                 }
                 else
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
                 break;
             case 'r': /* rows/strip */
                 if (!TIFFToolsParseRowsPerStrip(optarg, &defrowsperstrip))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
                 break;
             case 's': /* generate stripped output */
-                outtiled = FALSE;
+                tiffcp_outtiled = FALSE;
                 break;
             case 't': /* generate tiled output */
-                outtiled = TRUE;
+                tiffcp_outtiled = TRUE;
                 break;
             case 'w': /* tile width */
-                outtiled = TRUE;
+                tiffcp_outtiled = TRUE;
                 if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX,
                                           &deftilewidth))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
                 break;
             case 'B':
@@ -227,26 +228,26 @@ int main(int argc, char *argv[])
                 }
                 break;
             case 'x':
-                pageInSeq = 1;
+                tiffcp_pageInSeq = 1;
                 break;
             case 'h':
-                usage(EXIT_SUCCESS);
+                tiffcp_usage(EXIT_SUCCESS);
             case '?':
-                usage(EXIT_FAILURE);
+                tiffcp_usage(EXIT_FAILURE);
             default:
                 break;
         }
     }
     if (argc - optind < 2)
     {
-        usage(EXIT_FAILURE);
+        tiffcp_usage(EXIT_FAILURE);
     }
     TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
     if (opts == NULL)
     {
         return EXIT_FAILURE;
     }
-    TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
+    TIFFOpenOptionsSetMaxSingleMemAlloc(opts, tiffcp_maxMalloc);
     out = TIFFToolsOpenOutput(argv[argc - 1], mode, opts, &outremovable);
     TIFFOpenOptionsFree(opts);
     if (out == NULL)
@@ -255,15 +256,15 @@ int main(int argc, char *argv[])
     }
     if ((argc - optind) == 2)
     {
-        pageNum = -1;
+        tiffcp_pageNum = -1;
     }
     for (; optind < argc - 1; optind++)
     {
         char *imageCursor = argv[optind];
-        in = openSrcImage(&imageCursor);
+        in = tiffcp_openSrcImage(&imageCursor);
         if (in == NULL)
         {
-            AbandonOutput(out, argv[argc - 1], outremovable);
+            tiffcp_AbandonOutput(out, argv[argc - 1], outremovable);
             return (EXIT_FAILURE);
         }
         if (diroff != 0 && !TIFFSetSubDirectory(in, diroff))
@@ -271,29 +272,29 @@ int main(int argc, char *argv[])
             TIFFError(TIFFFileName(in),
                       "Error, setting subdirectory at %" PRIu64, diroff);
             TIFFClose(in);
-            AbandonOutput(out, argv[argc - 1], outremovable);
+            tiffcp_AbandonOutput(out, argv[argc - 1], outremovable);
             return (EXIT_FAILURE);
         }
         for (;;)
         {
-            config = defconfig;
-            compression = defcompression;
-            predictor = defpredictor;
-            preset = defpreset;
-            fillorder = deffillorder;
-            rowsperstrip = defrowsperstrip;
-            tilewidth = deftilewidth;
-            tilelength = deftilelength;
-            g3opts = defg3opts;
-            if (!tiffcp(in, out) || !cpWriteDirectory(in, out))
+            tiffcp_config = defconfig;
+            tiffcp_compression = tiffcp_defcompression;
+            tiffcp_predictor = tiffcp_defpredictor;
+            tiffcp_preset = tiffcp_defpreset;
+            tiffcp_fillorder = deffillorder;
+            tiffcp_rowsperstrip = defrowsperstrip;
+            tiffcp_tilewidth = deftilewidth;
+            tiffcp_tilelength = deftilelength;
+            tiffcp_g3opts = tiffcp_defg3opts;
+            if (!tiffcp_tiffcp(in, out) || !tiffcp_cpWriteDirectory(in, out))
             {
                 TIFFClose(in);
-                AbandonOutput(out, argv[argc - 1], outremovable);
+                tiffcp_AbandonOutput(out, argv[argc - 1], outremovable);
                 return (EXIT_FAILURE);
             }
             if (imageCursor)
             { /* seek next image directory */
-                if (!nextSrcImage(in, &imageCursor))
+                if (!tiffcp_nextSrcImage(in, &imageCursor))
                 {
                     break;
                 }

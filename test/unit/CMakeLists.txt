@@ -261,6 +261,16 @@ if(tiff-tools)
                            test_tool_tiff2pdf_internals_read.cpp
                            test_tool_tiff2pdf_internals_image.cpp
                            test_tool_tiff2pdf_internals_failure.cpp)
+  tiff_tool_internals_test(tiffcp
+                           test_tool_tiffcp_internals_input.cpp
+                           test_tool_tiffcp_internals_copy.cpp
+                           test_tool_tiffcp_internals_buffer.cpp
+                           test_tool_tiffcp_internals_directory.cpp
+                           test_tool_tiffcp_internals_tags.cpp
+                           test_tool_tiffcp_internals_exif.cpp)
+  # The test of the reset of the tool's variables reads its sources.
+  target_compile_definitions(unit_tool_tiffcp_internals PRIVATE
+      TIFFTEST_TIFFCP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiffcp")
 
   set(tiff_tool_suites
       tiffcp tiffdump tiffinfo tiffsplit tiff2rgba tiff2bw tiffcrop tiff2ps

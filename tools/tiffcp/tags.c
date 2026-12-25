@@ -42,7 +42,8 @@
 #include "tiffcp.h"
 #include "tiffio.h"
 
-void cpTag(TIFF *in, TIFF *out, uint16_t tag, uint16_t count, TIFFDataType type)
+void tiffcp_cpTag(TIFF *in, TIFF *out, uint16_t tag, uint16_t count,
+                  TIFFDataType type)
 {
     switch (type)
     {
@@ -127,10 +128,10 @@ void cpTag(TIFF *in, TIFF *out, uint16_t tag, uint16_t count, TIFFDataType type)
 
 /*
  * Copy the tags describing YCbCr samples that are copied without colour
- * conversion.  tiffcp() only copies such samples when they are not
+ * conversion.  tiffcp_tiffcp() only copies such samples when they are not
  * subsampled.
  */
-void cpYCbCrTags(TIFF *in, TIFF *out)
+void tiffcp_cpYCbCrTags(TIFF *in, TIFF *out)
 {
     float *coefficients = NULL;
     float *refBW = NULL;

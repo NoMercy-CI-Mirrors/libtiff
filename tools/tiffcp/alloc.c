@@ -46,19 +46,19 @@
 
 /* malloc size limit (in bytes)
  * disabled when set to 0 */
-tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
+tmsize_t tiffcp_maxMalloc = DEFAULT_MAX_MALLOC;
 
 /**
  * This custom malloc function enforce a maximum allocation size
  */
-void *limitMalloc(tmsize_t s)
+void *tiffcp_limitMalloc(tmsize_t s)
 {
-    if (s < 0 || (maxMalloc && (s > maxMalloc)))
+    if (s < 0 || (tiffcp_maxMalloc && (s > tiffcp_maxMalloc)))
     {
         fprintf(stderr,
                 "MemoryLimitError: allocation of %" TIFF_SSIZE_FORMAT
                 " bytes is forbidden. Limit is %" TIFF_SSIZE_FORMAT ".\n",
-                s, maxMalloc);
+                s, tiffcp_maxMalloc);
         fprintf(stderr, "                  use -m option to change limit.\n");
         return NULL;
     }

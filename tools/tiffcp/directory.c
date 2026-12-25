@@ -49,14 +49,14 @@
 #include "tiffiop.h"
 
 static uint16_t orientation;
-int pageNum = 0;
-int pageInSeq = 0;
+int tiffcp_pageNum = 0;
+int tiffcp_pageInSeq = 0;
 
 /*
  * Close the output of a failed run, and remove it, rather than leave a
  * partial file behind, when TIFFToolsOutputRemovable() allowed that.
  */
-void AbandonOutput(TIFF *out, const char *name, int removable)
+void tiffcp_AbandonOutput(TIFF *out, const char *name, int removable)
 {
     TIFFClose(out);
     if (removable)
@@ -72,7 +72,7 @@ void AbandonOutput(TIFF *out, const char *name, int removable)
  * with a warning instead of failing the copy, which would reject files
  * that tiffcp without EXIF support copies successfully.
  */
-int cpWriteDirectory(TIFF *in, TIFF *out)
+int tiffcp_cpWriteDirectory(TIFF *in, TIFF *out)
 {
     uint64_t exifoffset = 0;
     uint64_t indiroffset = 0;
@@ -102,7 +102,8 @@ int cpWriteDirectory(TIFF *in, TIFF *out)
 
         for (tag_index = 0; tag_index < tag_count; ++tag_index)
         {
-            if (cpExifTagCopyable(in, TIFFGetTagListEntry(in, tag_index), TRUE))
+            if (tiffcp_cpExifTagCopyable(in, TIFFGetTagListEntry(in, tag_index),
+                                         TRUE))
             {
                 copyable++;
             }
@@ -129,7 +130,7 @@ int cpWriteDirectory(TIFF *in, TIFF *out)
     }
 
     /* Reserve an entry for the final EXIF IFD offset so that the
-     * directory rewrite in cpExif() overwrites the directory in place
+     * directory rewrite in tiffcp_cpExif() overwrites the directory in place
      * instead of orphaning it and appending the rewritten directory at
      * the end of the file. */
     if (!TIFFSetField(out, TIFFTAG_EXIFIFD, (uint64_t)0))
@@ -141,7 +142,7 @@ int cpWriteDirectory(TIFF *in, TIFF *out)
     {
         return FALSE;
     }
-    if (!cpExif(in, out, TIFFCurrentDirectory(out)))
+    if (!tiffcp_cpExif(in, out, TIFFCurrentDirectory(out)))
     {
         return FALSE;
     }
@@ -220,7 +221,7 @@ static int CheckCodecConfigured(TIFF *tif, uint16_t scheme)
 
 /* PODD */
 
-int tiffcp(TIFF *in, TIFF *out)
+int tiffcp_tiffcp(TIFF *in, TIFF *out)
 {
     uint16_t bitspersample = 1, samplesperpixel = 1;
     uint16_t input_compression, input_photometric = PHOTOMETRIC_MINISBLACK;
@@ -236,15 +237,15 @@ int tiffcp(TIFF *in, TIFF *out)
     /* TransferFunction, copied below, needs ExtraSamples to know whether
      * one or three curves are expected. */
     CopyTag(TIFFTAG_EXTRASAMPLES, (uint16_t)-1, TIFF_SHORT);
-    if (compression != (uint16_t)-1)
+    if (tiffcp_compression != (uint16_t)-1)
     {
-        TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
+        TIFFSetField(out, TIFFTAG_COMPRESSION, tiffcp_compression);
     }
     else
     {
-        CopyField(TIFFTAG_COMPRESSION, compression);
+        CopyField(TIFFTAG_COMPRESSION, tiffcp_compression);
     }
-    if (!CheckCodecConfigured(out, compression))
+    if (!CheckCodecConfigured(out, tiffcp_compression))
     {
         return FALSE;
     }
@@ -278,10 +279,10 @@ int tiffcp(TIFF *in, TIFF *out)
         /* The YCbCr samples are copied unchanged, and stay YCbCr */
         ycbcr_samples = TRUE;
     }
-    if (compression == COMPRESSION_JPEG)
+    if (tiffcp_compression == COMPRESSION_JPEG)
     {
         /* Only JPEG input is converted to RGB, when reading it */
-        if (ycbcr_samples && jpeg_photometric == PHOTOMETRIC_RGB)
+        if (ycbcr_samples && tiffcp_jpeg_photometric == PHOTOMETRIC_RGB)
         {
             fprintf(stderr,
                     "tiffcp: %s: Can't convert YCbCr image to RGB for JPEG "
@@ -290,14 +291,14 @@ int tiffcp(TIFF *in, TIFF *out)
             return FALSE;
         }
         /* RGB samples, including YCbCr converted to RGB when reading, are
-         * compressed as jpeg_photometric.  16-bit (lossless) JPEG has no
+         * compressed as tiffcp_jpeg_photometric.  16-bit (lossless) JPEG has no
          * colour conversion. */
         if ((input_photometric == PHOTOMETRIC_RGB ||
              (input_photometric == PHOTOMETRIC_YCBCR && !ycbcr_samples)) &&
             bitspersample != 16)
         {
-            TIFFSetField(out, TIFFTAG_PHOTOMETRIC, jpeg_photometric);
-            if (jpeg_photometric == PHOTOMETRIC_YCBCR)
+            TIFFSetField(out, TIFFTAG_PHOTOMETRIC, tiffcp_jpeg_photometric);
+            if (tiffcp_jpeg_photometric == PHOTOMETRIC_YCBCR)
             {
                 uint16_t subsamplinghor = 2, subsamplingver = 2;
                 if (input_compression == COMPRESSION_JPEG &&
@@ -321,12 +322,12 @@ int tiffcp(TIFF *in, TIFF *out)
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, input_photometric);
             if (ycbcr_samples)
             {
-                cpYCbCrTags(in, out);
+                tiffcp_cpYCbCrTags(in, out);
             }
         }
     }
-    else if (compression == COMPRESSION_SGILOG ||
-             compression == COMPRESSION_SGILOG24)
+    else if (tiffcp_compression == COMPRESSION_SGILOG ||
+             tiffcp_compression == COMPRESSION_SGILOG24)
     {
         TIFFSetField(out, TIFFTAG_PHOTOMETRIC,
                      samplesperpixel == 1 ? PHOTOMETRIC_LOGL
@@ -344,13 +345,13 @@ int tiffcp(TIFF *in, TIFF *out)
             CopyTag(TIFFTAG_PHOTOMETRIC, 1, TIFF_SHORT);
             if (ycbcr_samples)
             {
-                cpYCbCrTags(in, out);
+                tiffcp_cpYCbCrTags(in, out);
             }
         }
     }
-    if (fillorder != 0)
+    if (tiffcp_fillorder != 0)
     {
-        TIFFSetField(out, TIFFTAG_FILLORDER, fillorder);
+        TIFFSetField(out, TIFFTAG_FILLORDER, tiffcp_fillorder);
     }
     else
     {
@@ -366,11 +367,11 @@ int tiffcp(TIFF *in, TIFF *out)
      * the command line arguments (-tiles, -strips) and the
      * structure of the input image.
      */
-    if (outtiled == -1)
+    if (tiffcp_outtiled == -1)
     {
-        outtiled = TIFFIsTiled(in);
+        tiffcp_outtiled = TIFFIsTiled(in);
     }
-    if (outtiled)
+    if (tiffcp_outtiled)
     {
         /*
          * Setup output file's tile width&height.  If either
@@ -378,17 +379,17 @@ int tiffcp(TIFF *in, TIFF *out)
          * input image or, if nothing is defined, use the
          * library default.
          */
-        if (tilewidth == (uint32_t)-1)
+        if (tiffcp_tilewidth == (uint32_t)-1)
         {
-            TIFFGetField(in, TIFFTAG_TILEWIDTH, &tilewidth);
+            TIFFGetField(in, TIFFTAG_TILEWIDTH, &tiffcp_tilewidth);
         }
-        if (tilelength == (uint32_t)-1)
+        if (tiffcp_tilelength == (uint32_t)-1)
         {
-            TIFFGetField(in, TIFFTAG_TILELENGTH, &tilelength);
+            TIFFGetField(in, TIFFTAG_TILELENGTH, &tiffcp_tilelength);
         }
-        TIFFDefaultTileSize(out, &tilewidth, &tilelength);
-        TIFFSetField(out, TIFFTAG_TILEWIDTH, tilewidth);
-        TIFFSetField(out, TIFFTAG_TILELENGTH, tilelength);
+        TIFFDefaultTileSize(out, &tiffcp_tilewidth, &tiffcp_tilelength);
+        TIFFSetField(out, TIFFTAG_TILEWIDTH, tiffcp_tilewidth);
+        TIFFSetField(out, TIFFTAG_TILELENGTH, tiffcp_tilelength);
     }
     else
     {
@@ -397,30 +398,32 @@ int tiffcp(TIFF *in, TIFF *out)
          * value from the input image or, if nothing is defined,
          * use the library default.
          */
-        if (rowsperstrip == (uint32_t)0)
+        if (tiffcp_rowsperstrip == (uint32_t)0)
         {
-            if (!TIFFGetField(in, TIFFTAG_ROWSPERSTRIP, &rowsperstrip))
+            if (!TIFFGetField(in, TIFFTAG_ROWSPERSTRIP, &tiffcp_rowsperstrip))
             {
-                rowsperstrip = TIFFDefaultStripSize(out, rowsperstrip);
+                tiffcp_rowsperstrip =
+                    TIFFDefaultStripSize(out, tiffcp_rowsperstrip);
             }
-            if (rowsperstrip > length && rowsperstrip != (uint32_t)-1)
+            if (tiffcp_rowsperstrip > length &&
+                tiffcp_rowsperstrip != (uint32_t)-1)
             {
-                rowsperstrip = length;
+                tiffcp_rowsperstrip = length;
             }
         }
-        else if (rowsperstrip == (uint32_t)-1)
+        else if (tiffcp_rowsperstrip == (uint32_t)-1)
         {
-            rowsperstrip = length;
+            tiffcp_rowsperstrip = length;
         }
-        TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, rowsperstrip);
+        TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, tiffcp_rowsperstrip);
     }
-    if (config != (uint16_t)-1)
+    if (tiffcp_config != (uint16_t)-1)
     {
-        TIFFSetField(out, TIFFTAG_PLANARCONFIG, config);
+        TIFFSetField(out, TIFFTAG_PLANARCONFIG, tiffcp_config);
     }
     else
     {
-        CopyField(TIFFTAG_PLANARCONFIG, config);
+        CopyField(TIFFTAG_PLANARCONFIG, tiffcp_config);
     }
     if (samplesperpixel <= 4)
     {
@@ -428,10 +431,10 @@ int tiffcp(TIFF *in, TIFF *out)
     }
     CopyTag(TIFFTAG_COLORMAP, 4, TIFF_SHORT);
     /* SMinSampleValue & SMaxSampleValue */
-    switch (compression)
+    switch (tiffcp_compression)
     {
         case COMPRESSION_JPEG:
-            TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
+            TIFFSetField(out, TIFFTAG_JPEGQUALITY, tiffcp_quality);
             /* For 3 sample images, the input data provided to libtiff is
              * RGB, not YCbCr subsampled, unless YCbCr samples are copied
              * unconverted.  16-bit (lossless) JPEG keeps the input
@@ -448,33 +451,38 @@ int tiffcp(TIFF *in, TIFF *out)
             CopyTag(TIFFTAG_FAXDCS, 1, TIFF_ASCII);
             break;
         case COMPRESSION_LERC:
-            if (max_z_error > 0 &&
-                TIFFSetField(out, TIFFTAG_LERC_MAXZERROR, max_z_error) != 1)
+            if (tiffcp_max_z_error > 0 &&
+                TIFFSetField(out, TIFFTAG_LERC_MAXZERROR, tiffcp_max_z_error) !=
+                    1)
             {
                 return FALSE;
             }
-            if (lerc_version != -1 &&
-                TIFFSetField(out, TIFFTAG_LERC_VERSION, lerc_version) != 1)
+            if (tiffcp_lerc_version != -1 &&
+                TIFFSetField(out, TIFFTAG_LERC_VERSION, tiffcp_lerc_version) !=
+                    1)
             {
                 return FALSE;
             }
-            if (subcodec != -1 &&
-                TIFFSetField(out, TIFFTAG_LERC_ADD_COMPRESSION, subcodec) != 1)
+            if (tiffcp_subcodec != -1 &&
+                TIFFSetField(out, TIFFTAG_LERC_ADD_COMPRESSION,
+                             tiffcp_subcodec) != 1)
             {
                 return FALSE;
             }
-            if (preset != -1)
+            if (tiffcp_preset != -1)
             {
-                switch (subcodec)
+                switch (tiffcp_subcodec)
                 {
                     case LERC_ADD_COMPRESSION_DEFLATE:
-                        if (TIFFSetField(out, TIFFTAG_ZIPQUALITY, preset) != 1)
+                        if (TIFFSetField(out, TIFFTAG_ZIPQUALITY,
+                                         tiffcp_preset) != 1)
                         {
                             return FALSE;
                         }
                         break;
                     case LERC_ADD_COMPRESSION_ZSTD:
-                        if (TIFFSetField(out, TIFFTAG_ZSTD_LEVEL, preset) != 1)
+                        if (TIFFSetField(out, TIFFTAG_ZSTD_LEVEL,
+                                         tiffcp_preset) != 1)
                         {
                             return FALSE;
                         }
@@ -489,9 +497,9 @@ int tiffcp(TIFF *in, TIFF *out)
         case COMPRESSION_DEFLATE:
         case COMPRESSION_LZMA:
         case COMPRESSION_ZSTD:
-            if (predictor != (uint16_t)-1)
+            if (tiffcp_predictor != (uint16_t)-1)
             {
-                TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                TIFFSetField(out, TIFFTAG_PREDICTOR, tiffcp_predictor);
             }
             else if (input_compression == COMPRESSION_LZW ||
                      input_compression == COMPRESSION_ADOBE_DEFLATE ||
@@ -499,30 +507,31 @@ int tiffcp(TIFF *in, TIFF *out)
                      input_compression == COMPRESSION_LZMA ||
                      input_compression == COMPRESSION_ZSTD)
             {
-                CopyField(TIFFTAG_PREDICTOR, predictor);
+                CopyField(TIFFTAG_PREDICTOR, tiffcp_predictor);
             }
-            if (compression == COMPRESSION_ADOBE_DEFLATE ||
-                compression == COMPRESSION_DEFLATE)
+            if (tiffcp_compression == COMPRESSION_ADOBE_DEFLATE ||
+                tiffcp_compression == COMPRESSION_DEFLATE)
             {
-                if (subcodec != -1 &&
-                    TIFFSetField(out, TIFFTAG_DEFLATE_SUBCODEC, subcodec) != 1)
+                if (tiffcp_subcodec != -1 &&
+                    TIFFSetField(out, TIFFTAG_DEFLATE_SUBCODEC,
+                                 tiffcp_subcodec) != 1)
                 {
                     return FALSE;
                 }
             }
-            if (preset != -1)
+            if (tiffcp_preset != -1)
             {
-                switch (compression)
+                switch (tiffcp_compression)
                 {
                     case COMPRESSION_ADOBE_DEFLATE:
                     case COMPRESSION_DEFLATE:
-                        TIFFSetField(out, TIFFTAG_ZIPQUALITY, preset);
+                        TIFFSetField(out, TIFFTAG_ZIPQUALITY, tiffcp_preset);
                         break;
                     case COMPRESSION_LZMA:
-                        TIFFSetField(out, TIFFTAG_LZMAPRESET, preset);
+                        TIFFSetField(out, TIFFTAG_LZMAPRESET, tiffcp_preset);
                         break;
                     case COMPRESSION_ZSTD:
-                        TIFFSetField(out, TIFFTAG_ZSTD_LEVEL, preset);
+                        TIFFSetField(out, TIFFTAG_ZSTD_LEVEL, tiffcp_preset);
                         break;
                     default:
                         break;
@@ -530,61 +539,64 @@ int tiffcp(TIFF *in, TIFF *out)
             }
             break;
         case COMPRESSION_JP2000:
-            if (jpeg2000_psnr > 0 &&
-                TIFFSetField(out, TIFFTAG_JPEG2000_PSNR, jpeg2000_psnr) != 1)
+            if (tiffcp_jpeg2000_psnr > 0 &&
+                TIFFSetField(out, TIFFTAG_JPEG2000_PSNR,
+                             tiffcp_jpeg2000_psnr) != 1)
             {
                 return FALSE;
             }
-            if (jpeg2000_ratio > 0 &&
-                TIFFSetField(out, TIFFTAG_JPEG2000_RATIO, jpeg2000_ratio) != 1)
+            if (tiffcp_jpeg2000_ratio > 0 &&
+                TIFFSetField(out, TIFFTAG_JPEG2000_RATIO,
+                             tiffcp_jpeg2000_ratio) != 1)
             {
                 return FALSE;
             }
             break;
         case COMPRESSION_JXL_DNG_1_7:
-            if (jxl_effort > 0 &&
-                TIFFSetField(out, TIFFTAG_JXL_EFFORT, jxl_effort) != 1)
+            if (tiffcp_jxl_effort > 0 &&
+                TIFFSetField(out, TIFFTAG_JXL_EFFORT, tiffcp_jxl_effort) != 1)
             {
                 return FALSE;
             }
-            if (jxl_distance >= 0 &&
+            if (tiffcp_jxl_distance >= 0 &&
                 (TIFFSetField(out, TIFFTAG_JXL_LOSSYNESS, JXL_LOSSY) != 1 ||
-                 TIFFSetField(out, TIFFTAG_JXL_DISTANCE, jxl_distance) != 1))
+                 TIFFSetField(out, TIFFTAG_JXL_DISTANCE, tiffcp_jxl_distance) !=
+                     1))
             {
                 return FALSE;
             }
-            if (jxl_alpha_distance >= 0 &&
+            if (tiffcp_jxl_alpha_distance >= 0 &&
                 (TIFFSetField(out, TIFFTAG_JXL_LOSSYNESS, JXL_LOSSY) != 1 ||
                  TIFFSetField(out, TIFFTAG_JXL_ALPHA_DISTANCE,
-                              jxl_alpha_distance) != 1))
+                              tiffcp_jxl_alpha_distance) != 1))
             {
                 return FALSE;
             }
             break;
         case COMPRESSION_WEBP:
-            if (preset != -1)
+            if (tiffcp_preset != -1)
             {
-                if (preset == 100)
+                if (tiffcp_preset == 100)
                 {
                     TIFFSetField(out, TIFFTAG_WEBP_LOSSLESS, TRUE);
                 }
                 else
                 {
-                    TIFFSetField(out, TIFFTAG_WEBP_LEVEL, preset);
+                    TIFFSetField(out, TIFFTAG_WEBP_LEVEL, tiffcp_preset);
                 }
             }
             break;
         case COMPRESSION_CCITTFAX3:
         case COMPRESSION_CCITTFAX4:
-            if (compression == COMPRESSION_CCITTFAX3)
+            if (tiffcp_compression == COMPRESSION_CCITTFAX3)
             {
-                if (g3opts != (uint32_t)-1)
+                if (tiffcp_g3opts != (uint32_t)-1)
                 {
-                    TIFFSetField(out, TIFFTAG_GROUP3OPTIONS, g3opts);
+                    TIFFSetField(out, TIFFTAG_GROUP3OPTIONS, tiffcp_g3opts);
                 }
                 else if (input_compression == COMPRESSION_CCITTFAX3)
                 {
-                    CopyField(TIFFTAG_GROUP3OPTIONS, g3opts);
+                    CopyField(TIFFTAG_GROUP3OPTIONS, tiffcp_g3opts);
                 }
             }
             else if (input_compression == COMPRESSION_CCITTFAX4)
@@ -649,9 +661,9 @@ int tiffcp(TIFF *in, TIFF *out)
     {
         unsigned short pg0, pg1;
 
-        if (pageInSeq == 1)
+        if (tiffcp_pageInSeq == 1)
         {
-            if (pageNum < 0) /* only one input file */
+            if (tiffcp_pageNum < 0) /* only one input file */
             {
                 if (TIFFGetField(in, TIFFTAG_PAGENUMBER, &pg0, &pg1))
                 {
@@ -660,20 +672,20 @@ int tiffcp(TIFF *in, TIFF *out)
             }
             else
             {
-                TIFFSetField(out, TIFFTAG_PAGENUMBER, pageNum++, 0);
+                TIFFSetField(out, TIFFTAG_PAGENUMBER, tiffcp_pageNum++, 0);
             }
         }
         else
         {
             if (TIFFGetField(in, TIFFTAG_PAGENUMBER, &pg0, &pg1))
             {
-                if (pageNum < 0) /* only one input file */
+                if (tiffcp_pageNum < 0) /* only one input file */
                 {
                     TIFFSetField(out, TIFFTAG_PAGENUMBER, pg0, pg1);
                 }
                 else
                 {
-                    TIFFSetField(out, TIFFTAG_PAGENUMBER, pageNum++, 0);
+                    TIFFSetField(out, TIFFTAG_PAGENUMBER, tiffcp_pageNum++, 0);
                 }
             }
         }
@@ -684,6 +696,6 @@ int tiffcp(TIFF *in, TIFF *out)
         CopyTag(p->tag, p->count, p->type);
     }
 
-    cf = pickCopyFunc(in, out, bitspersample, samplesperpixel);
+    cf = tiffcp_pickCopyFunc(in, out, bitspersample, samplesperpixel);
     return (cf ? (*cf)(in, out, length, width, samplesperpixel) : FALSE);
 }

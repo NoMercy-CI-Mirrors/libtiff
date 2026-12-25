@@ -49,32 +49,32 @@
 #include "tiffcp.h"
 #include "tiffio.h"
 
-int outtiled = -1;
-uint32_t tilewidth;
-uint32_t tilelength;
+int tiffcp_outtiled = -1;
+uint32_t tiffcp_tilewidth;
+uint32_t tiffcp_tilelength;
 
-uint16_t config;
-uint16_t compression;
-double max_z_error = 0.0;
-double jpeg2000_psnr = 0.0;  /* JPEG 2000 target PSNR, 0 for none */
-double jpeg2000_ratio = 0.0; /* JPEG 2000 target ratio, 0 for none */
-int lerc_version = -1;
-uint16_t predictor;
-int preset;
-uint16_t fillorder;
-uint32_t rowsperstrip;
-uint32_t g3opts;
-int ignore = FALSE; /* if true, ignore read errors */
-uint32_t defg3opts = (uint32_t)-1;
-int quality = 75; /* JPEG quality */
-int jpeg_photometric = PHOTOMETRIC_YCBCR;
-uint16_t defcompression = (uint16_t)-1;
-uint16_t defpredictor = (uint16_t)-1;
-int defpreset = -1;
-int subcodec = -1;
-int jxl_effort = -1;
-double jxl_distance = -1;
-double jxl_alpha_distance = -1;
+uint16_t tiffcp_config;
+uint16_t tiffcp_compression;
+double tiffcp_max_z_error = 0.0;
+double tiffcp_jpeg2000_psnr = 0.0;  /* JPEG 2000 target PSNR, 0 for none */
+double tiffcp_jpeg2000_ratio = 0.0; /* JPEG 2000 target ratio, 0 for none */
+int tiffcp_lerc_version = -1;
+uint16_t tiffcp_predictor;
+int tiffcp_preset;
+uint16_t tiffcp_fillorder;
+uint32_t tiffcp_rowsperstrip;
+uint32_t tiffcp_g3opts;
+int tiffcp_ignore = FALSE; /* if true, ignore read errors */
+uint32_t tiffcp_defg3opts = (uint32_t)-1;
+int tiffcp_quality = 75; /* JPEG quality */
+int tiffcp_jpeg_photometric = PHOTOMETRIC_YCBCR;
+uint16_t tiffcp_defcompression = (uint16_t)-1;
+uint16_t tiffcp_defpredictor = (uint16_t)-1;
+int tiffcp_defpreset = -1;
+int tiffcp_subcodec = -1;
+int tiffcp_jxl_effort = -1;
+double tiffcp_jxl_distance = -1;
+double tiffcp_jxl_alpha_distance = -1;
 
 static void processZIPOptions(char *cp)
 {
@@ -87,29 +87,30 @@ static void processZIPOptions(char *cp)
             if (isdigit((int)*cp))
             {
                 if (!TIFFToolsParseSuboptUInt16(cp, 0, UINT16_MAX,
-                                                &defpredictor))
+                                                &tiffcp_defpredictor))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else if (*cp == 'p')
             {
                 if (!TIFFToolsParseSuboptInt(++cp, INT_MIN, INT_MAX,
-                                             &defpreset))
+                                             &tiffcp_defpreset))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else if (*cp == 's')
             {
-                if (!TIFFToolsParseSuboptInt(++cp, INT_MIN, INT_MAX, &subcodec))
+                if (!TIFFToolsParseSuboptInt(++cp, INT_MIN, INT_MAX,
+                                             &tiffcp_subcodec))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else
             {
-                usage(EXIT_FAILURE);
+                tiffcp_usage(EXIT_FAILURE);
             }
         } while ((cp = strchr(cp, ':')));
     }
@@ -125,37 +126,40 @@ static void processLERCOptions(char *cp)
             cp++;
             if (isdigit((int)*cp))
             {
-                if (!TIFFToolsParseSuboptDouble(cp, 0, DBL_MAX, &max_z_error))
+                if (!TIFFToolsParseSuboptDouble(cp, 0, DBL_MAX,
+                                                &tiffcp_max_z_error))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else if (*cp == 's')
             {
-                if (!TIFFToolsParseSuboptInt(++cp, INT_MIN, INT_MAX, &subcodec))
+                if (!TIFFToolsParseSuboptInt(++cp, INT_MIN, INT_MAX,
+                                             &tiffcp_subcodec))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else if (*cp == 'p')
             {
                 if (!TIFFToolsParseSuboptInt(++cp, INT_MIN, INT_MAX,
-                                             &defpreset))
+                                             &tiffcp_defpreset))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else if (*cp == 'v')
             {
                 /* The codec validates the version; -1 means "not given". */
-                if (!TIFFToolsParseSuboptInt(++cp, 0, INT_MAX, &lerc_version))
+                if (!TIFFToolsParseSuboptInt(++cp, 0, INT_MAX,
+                                             &tiffcp_lerc_version))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else
             {
-                usage(EXIT_FAILURE);
+                tiffcp_usage(EXIT_FAILURE);
             }
         } while ((cp = strchr(cp, ':')));
     }
@@ -180,7 +184,7 @@ static void processJPEG2000Options(char *cp)
                 if (!TIFFToolsParseSuboptDouble(++cp, 0, 1000, &psnr) ||
                     (psnr > 0 && psnr < 0.01))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else if (*cp == 'r')
@@ -188,12 +192,12 @@ static void processJPEG2000Options(char *cp)
                 if (!TIFFToolsParseSuboptDouble(++cp, 0, 1e9, &ratio) ||
                     (ratio > 0 && ratio <= 1))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else
             {
-                usage(EXIT_FAILURE);
+                tiffcp_usage(EXIT_FAILURE);
             }
         } while ((cp = strchr(cp, ':')));
     }
@@ -202,10 +206,10 @@ static void processJPEG2000Options(char *cp)
         fprintf(stderr,
                 "tiffcp: JPEG 2000 PSNR and ratio targets cannot both be "
                 "set\n");
-        usage(EXIT_FAILURE);
+        tiffcp_usage(EXIT_FAILURE);
     }
-    jpeg2000_psnr = psnr;
-    jpeg2000_ratio = ratio;
+    tiffcp_jpeg2000_psnr = psnr;
+    tiffcp_jpeg2000_ratio = ratio;
 }
 
 static void processJXLOptions(char *cp)
@@ -218,29 +222,30 @@ static void processJXLOptions(char *cp)
             cp++;
             if (*cp == 'e')
             {
-                if (!TIFFToolsParseSuboptInt(++cp, 1, 9, &jxl_effort))
+                if (!TIFFToolsParseSuboptInt(++cp, 1, 9, &tiffcp_jxl_effort))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else if (*cp == 'd')
             {
-                if (!TIFFToolsParseSuboptDouble(++cp, 0, 15, &jxl_distance))
+                if (!TIFFToolsParseSuboptDouble(++cp, 0, 15,
+                                                &tiffcp_jxl_distance))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else if (*cp == 'a')
             {
                 if (!TIFFToolsParseSuboptDouble(++cp, 0, 15,
-                                                &jxl_alpha_distance))
+                                                &tiffcp_jxl_alpha_distance))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else
             {
-                usage(EXIT_FAILURE);
+                tiffcp_usage(EXIT_FAILURE);
             }
         } while ((cp = strchr(cp, ':')));
     }
@@ -251,70 +256,71 @@ static void processG3Options(char *cp)
     cp = strchr(cp, ':');
     if (cp)
     {
-        if (defg3opts == (uint32_t)-1)
+        if (tiffcp_defg3opts == (uint32_t)-1)
         {
-            defg3opts = 0;
+            tiffcp_defg3opts = 0;
         }
         do
         {
             cp++;
             if (strneq(cp, "1d", 2))
             {
-                defg3opts &= ~(uint32_t)GROUP3OPT_2DENCODING;
+                tiffcp_defg3opts &= ~(uint32_t)GROUP3OPT_2DENCODING;
             }
             else if (strneq(cp, "2d", 2))
             {
-                defg3opts |= GROUP3OPT_2DENCODING;
+                tiffcp_defg3opts |= GROUP3OPT_2DENCODING;
             }
             else if (strneq(cp, "fill", 4))
             {
-                defg3opts |= GROUP3OPT_FILLBITS;
+                tiffcp_defg3opts |= GROUP3OPT_FILLBITS;
             }
             else
             {
-                usage(EXIT_FAILURE);
+                tiffcp_usage(EXIT_FAILURE);
             }
         } while ((cp = strchr(cp, ':')));
     }
 }
 
-int processCompressOptions(char *opt)
+int tiffcp_processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
     {
-        defcompression = COMPRESSION_NONE;
+        tiffcp_defcompression = COMPRESSION_NONE;
     }
     else if (streq(opt, "packbits"))
     {
-        defcompression = COMPRESSION_PACKBITS;
+        tiffcp_defcompression = COMPRESSION_PACKBITS;
     }
     /* Before "jpeg", which matches any option with that prefix. */
     else if (strneq(opt, "jpeg2000", 8) && (opt[8] == '\0' || opt[8] == ':'))
     {
         processJPEG2000Options(opt);
-        defcompression = COMPRESSION_JP2000;
+        tiffcp_defcompression = COMPRESSION_JP2000;
     }
     else if (strneq(opt, "jpeg", 4))
     {
         char *cp = strchr(opt, ':');
 
-        defcompression = COMPRESSION_JPEG;
+        tiffcp_defcompression = COMPRESSION_JPEG;
         while (cp)
         {
             if (isdigit((int)cp[1]))
             {
-                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX, &quality))
+                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX,
+                                             &tiffcp_quality))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcp_usage(EXIT_FAILURE);
                 }
             }
             else if (cp[1] == 'r')
             {
-                jpeg_photometric = PHOTOMETRIC_RGB;
+                tiffcp_jpeg_photometric = PHOTOMETRIC_RGB;
             }
             else
             {
-                usage(EXIT_FAILURE);
+                tiffcp_usage(EXIT_FAILURE);
             }
 
             cp = strchr(cp + 1, ':');
@@ -323,59 +329,59 @@ int processCompressOptions(char *opt)
     else if (strneq(opt, "jxl", 3))
     {
         processJXLOptions(opt);
-        defcompression = COMPRESSION_JXL_DNG_1_7;
+        tiffcp_defcompression = COMPRESSION_JXL_DNG_1_7;
     }
     else if (strneq(opt, "g3", 2))
     {
         processG3Options(opt);
-        defcompression = COMPRESSION_CCITTFAX3;
+        tiffcp_defcompression = COMPRESSION_CCITTFAX3;
     }
     else if (streq(opt, "g4"))
     {
-        defcompression = COMPRESSION_CCITTFAX4;
+        tiffcp_defcompression = COMPRESSION_CCITTFAX4;
     }
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp &&
-            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &defpredictor))
+        if (cp && !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX,
+                                              &tiffcp_defpredictor))
         {
-            usage(EXIT_FAILURE);
+            tiffcp_usage(EXIT_FAILURE);
         }
-        defcompression = COMPRESSION_LZW;
+        tiffcp_defcompression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         processZIPOptions(opt);
-        defcompression = COMPRESSION_ADOBE_DEFLATE;
+        tiffcp_defcompression = COMPRESSION_ADOBE_DEFLATE;
     }
     else if (strneq(opt, "lerc", 4))
     {
         processLERCOptions(opt);
-        defcompression = COMPRESSION_LERC;
+        tiffcp_defcompression = COMPRESSION_LERC;
     }
     else if (strneq(opt, "lzma", 4))
     {
         processZIPOptions(opt);
-        defcompression = COMPRESSION_LZMA;
+        tiffcp_defcompression = COMPRESSION_LZMA;
     }
     else if (strneq(opt, "zstd", 4))
     {
         processZIPOptions(opt);
-        defcompression = COMPRESSION_ZSTD;
+        tiffcp_defcompression = COMPRESSION_ZSTD;
     }
     else if (strneq(opt, "webp", 4))
     {
         processZIPOptions(opt);
-        defcompression = COMPRESSION_WEBP;
+        tiffcp_defcompression = COMPRESSION_WEBP;
     }
     else if (strneq(opt, "jbig", 4))
     {
-        defcompression = COMPRESSION_JBIG;
+        tiffcp_defcompression = COMPRESSION_JBIG;
     }
     else if (strneq(opt, "sgilog", 6))
     {
-        defcompression = COMPRESSION_SGILOG;
+        tiffcp_defcompression = COMPRESSION_SGILOG;
     }
     else
     {
@@ -530,7 +536,7 @@ static const char usage_info2[] =
     "example: tiffcp -b esp.tif,1 esp.tif,0 test.tif\n"
     "    subtract 2nd image in esp.tif from 1st yielding result test.tif\n";
 
-void usage(int code)
+void tiffcp_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 

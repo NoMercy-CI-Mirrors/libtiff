@@ -1,7 +1,7 @@
 /*
  * Black-box tests of the tiffcp command-line tool: the choice of copy
- * routine (pickCopyFunc) and what each routine does with good input, a bias
- * image, unreadable input, a failing output and a low memory limit.
+ * routine (tiffcp_pickCopyFunc) and what each routine does with good input, a
+ * bias image, unreadable input, a failing output and a low memory limit.
  */
 
 #include <cstdint>
@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include "tif_config.h"
 #include "tiffio.h"
 #include "tool_cli.h"
 #include "tool_runner.h"
@@ -20,6 +21,7 @@
 
 using tiffcptool::Image;
 using tiffcptool::Pixels;
+using tiffcptool::pointPastEnd;
 using tiffcptool::readImage;
 using tiffcptool::runTiffcp;
 using tiffcptool::samplesAre;
@@ -84,7 +86,7 @@ struct Route
     uint16_t inPlanar;
     bool outTiled;
     uint16_t outPlanar;
-    /* Whether the output has the chunks of the input: pickCopyFunc's
+    /* Whether the output has the chunks of the input: tiffcp_pickCopyFunc's
      * "bychunk". */
     bool sameChunks;
 };
@@ -180,7 +182,7 @@ std::string refusal(const Route &route, const Depth &depth, bool bias)
             }
             return depth.bps == 1 ? "No support for biasing 1 bit pixels" : "";
         }
-        /* TODO(maintainer): cite the issue number once filed.  A single
+        /* See issue #1323.  A single
          * sample has one layout, yet 16, 32 and 1 bit images cannot change
          * the PlanarConfiguration tag from strips to strips. */
         if (crossed && depth.bps != 8)
@@ -275,7 +277,7 @@ TEST_P(TiffcpRoutine, CopiesOrRefusesEveryDepth)
             ASSERT_NO_FATAL_FAILURE(readImage(outPath, got));
             EXPECT_EQ(got.layout.tiled, route.outTiled);
             EXPECT_EQ(got.layout.planar, route.outPlanar);
-            /* TODO(maintainer): cite the issue number once filed.  -b is
+            /* See issue #1323.  -b is
              * ignored, without a diagnostic, unless both the input and the
              * output are contiguous. */
             const bool subtracted = variant.bias &&
@@ -426,7 +428,7 @@ TEST(TiffcpBias, UnsuitableBiasImagesAreRefused)
     EXPECT_FALSE(fileExists(out));
 }
 
-/* TODO(maintainer): cite the issue number once filed.  SamplesPerPixel
+/* See issue #1323.  SamplesPerPixel
  * defaults to 1, but a bias image without the tag is not "monochrome". */
 TEST(TiffcpBias, BiasWithoutSamplesPerPixelIsRefused)
 {
@@ -527,6 +529,29 @@ std::vector<Unreadable> unreadableCases()
     };
 }
 
+/* Whether the pixel is in the chunk which pointPastEnd() makes unreadable:
+ * the second tile, or the second strip.
+ *
+ * The function is kept out of line for Visual C++.  Inlined into the loops
+ * of the test below, the Release build of Visual Studio 2022 (compiler
+ * 19.44) takes column 16 of row 20 of a tiled image to be in the tile of
+ * rows 0 to 15, and the test then expects 0 there; out of line, and with
+ * Visual Studio 2026, the answer is right. */
+#if defined(_MSC_VER) && !defined(__clang__)
+#define TIFFCP_TEST_NOINLINE __declspec(noinline)
+#else
+#define TIFFCP_TEST_NOINLINE
+#endif
+
+TIFFCP_TEST_NOINLINE bool inUnreadableChunk(bool tiled, uint32_t x, uint32_t y)
+{
+    if (tiled)
+    {
+        return y < 16 && x >= 16 && x < 32;
+    }
+    return y >= 8 && y < 16;
+}
+
 TEST(TiffcpIgnore, UnreadableStripOrTileStopsTheCopyWithoutDashI)
 {
     ScratchFiles scratch;
@@ -542,6 +567,13 @@ TEST(TiffcpIgnore, UnreadableStripOrTileStopsTheCopyWithoutDashI)
         ASSERT_NO_FATAL_FAILURE(writeImage(in, img, 1));
         std::vector<std::string> args = c.options;
         args.insert(args.end(), {in, out});
+#if defined(HAVE_MMAP) || defined(USE_WIN32_FILEIO)
+        /* As writeImage() leaves it, with offset and byte count 0, the
+         * strile is refused where the library maps the file. */
+        EXPECT_TRUE(failsWith(runTiffcp(args), 1, c.diagnostic));
+        EXPECT_FALSE(fileExists(out));
+#endif
+        ASSERT_NO_FATAL_FAILURE(pointPastEnd(in, 1));
         EXPECT_TRUE(failsWith(runTiffcp(args), 1, c.diagnostic));
         EXPECT_FALSE(fileExists(out));
 
@@ -553,22 +585,24 @@ TEST(TiffcpIgnore, UnreadableStripOrTileStopsTheCopyWithoutDashI)
          * chunk belongs to the first sample only. */
         Pixels got;
         ASSERT_NO_FATAL_FAILURE(readImage(out, got));
-        const bool tiled = c.inTiled;
-        const bool separate = c.inPlanar == PLANARCONFIG_SEPARATE;
         for (uint32_t y = 0; y < img.length; y++)
         {
             for (uint32_t x = 0; x < img.width; x++)
             {
-                const bool unread =
-                    tiled ? y < 16 && x >= 16 && x < 32 : y >= 8 && y < 16;
                 for (uint32_t sample = 0; sample < img.spp; sample++)
                 {
+                    const bool unread =
+                        inUnreadableChunk(c.inTiled, x, y) &&
+                        (c.inPlanar != PLANARCONFIG_SEPARATE || sample == 0);
                     const uint32_t want =
-                        unread && (!separate || sample == 0)
-                            ? 0U
-                            : tiffcptool::sampleValue(x, y, sample, img.bps);
+                        unread ? 0U
+                               : tiffcptool::sampleValue(x, y, sample, img.bps);
                     ASSERT_EQ(got.at(x, y, sample), want)
-                        << sample << " at " << x << "," << y;
+                        << "sample " << sample << " at column " << x << ", row "
+                        << y << (unread ? ", in" : ", outside")
+                        << " the unreadable chunk; " << img.bps
+                        << " bits, output " << got.layout.width << " by "
+                        << got.layout.length;
                 }
             }
         }
@@ -592,7 +626,7 @@ TEST(TiffcpIgnore, UnreadableScanlinesWithABiasImage)
     EXPECT_TRUE(failsWith(runTiffcp({"-b", bias, bad, out}), 1,
                           bad + ": Error, can't read scanline 8"));
     EXPECT_FALSE(fileExists(out));
-    /* TODO(maintainer): cite the issue number once filed.  The diagnostic
+    /* See issue #1323.  The diagnostic
      * for the bias image names the input. */
     EXPECT_TRUE(failsWith(runTiffcp({"-b", badBias, in, out}), 1,
                           in + ": Error, can't read biased scanline 8"));
@@ -796,7 +830,7 @@ TEST(TiffcpMemoryLimit, ImageAndTileBuffersAreLimited)
 {
     ScratchFiles scratch;
     const std::string large = scratch.add("tool_tiffcp_limit_large_in.tif");
-    const std::string small = scratch.add("tool_tiffcp_limit_small_in.tif");
+    const std::string smallIn = scratch.add("tool_tiffcp_limit_small_in.tif");
     const std::string out = scratch.add("tool_tiffcp_limit_large_out.tif");
     Image img;
     img.width = 1024;
@@ -815,9 +849,9 @@ TEST(TiffcpMemoryLimit, ImageAndTileBuffersAreLimited)
         SCOPED_TRACE(planar);
         img.planar = planar;
         img.spp = 3;
-        ASSERT_NO_FATAL_FAILURE(writeImage(small, img));
+        ASSERT_NO_FATAL_FAILURE(writeImage(smallIn, img));
         const ToolResult r = runTiffcp(
-            {"-m", "1", "-t", "-w", "2048", "-l", "1024", small, out});
+            {"-m", "1", "-t", "-w", "2048", "-l", "1024", smallIn, out});
         /* The tile has 1 sample per pixel when the planes are separate. */
         EXPECT_TRUE(failsWith(r, 1,
                               planar == PLANARCONFIG_CONTIG
@@ -850,7 +884,7 @@ TEST(TiffcpMemoryLimit, InputTileBufferIsLimited)
     EXPECT_TRUE(samplesAre(got, img));
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A tiled image with
+/* See issue #1323.  A tiled image with
  * separate planes whose tiles are wider than the image (all samples of a
  * tile row together) cannot be copied. */
 TEST(TiffcpRoutineLimits, SeparateTilesWiderThanTheImageAreRefused)

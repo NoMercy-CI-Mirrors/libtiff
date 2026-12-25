@@ -54,7 +54,7 @@ static char *cpEncodeByteString(const uint8_t *, uint32_t);
  * point the EXIFIFD field of output directory outdir, which has just been
  * written with a reserved EXIFIFD entry, at the copy.
  */
-int cpExif(TIFF *in, TIFF *out, tdir_t outdir)
+int tiffcp_cpExif(TIFF *in, TIFF *out, tdir_t outdir)
 {
     uint64_t out_exif_offset = 0;
     int tag_count = 0;
@@ -73,7 +73,7 @@ int cpExif(TIFF *in, TIFF *out, tdir_t outdir)
     {
         uint32_t tag = TIFFGetTagListEntry(in, tag_index);
 
-        if (cpExifTagCopyable(in, tag, FALSE) && cpExifTag(in, out, tag))
+        if (tiffcp_cpExifTagCopyable(in, tag, FALSE) && cpExifTag(in, out, tag))
         {
             copied++;
         }
@@ -152,7 +152,7 @@ static char *cpEncodeByteString(const uint8_t *raw_data, uint32_t value_count)
         }
     }
 
-    encoded = (char *)limitMalloc(encoded_size);
+    encoded = (char *)tiffcp_limitMalloc(encoded_size);
     if (encoded == NULL)
     {
         return NULL;
@@ -296,7 +296,7 @@ static int cpIsExifTableTag(uint32_t tag)
  * link, would be copied as a stale file offset.  Tags that are not in
  * libtiff's EXIF field table cannot be written to the output directory.
  */
-int cpExifTagCopyable(TIFF *in, uint32_t tag, int warn)
+int tiffcp_cpExifTagCopyable(TIFF *in, uint32_t tag, int warn)
 {
     const TIFFField *fip = TIFFFieldWithTag(in, tag);
     TIFFDataType type;
@@ -345,8 +345,8 @@ int cpExifTagCopyable(TIFF *in, uint32_t tag, int warn)
 }
 
 /*
- * Copy one EXIF tag accepted by cpExifTagCopyable() from the input to the
- * output EXIF directory.  Returns 1 if the tag was copied and 0 if it was
+ * Copy one EXIF tag accepted by tiffcp_cpExifTagCopyable() from the input to
+ * the output EXIF directory.  Returns 1 if the tag was copied and 0 if it was
  * skipped with a warning.
  */
 static int cpExifTag(TIFF *in, TIFF *out, uint32_t tag)
@@ -531,7 +531,8 @@ static int cpExifTag(TIFF *in, TIFF *out, uint32_t tag)
                 case TIFF_IFD:
                 case TIFF_IFD8:
                 default:
-                    /* excluded by cpExifTagCopyable() or handled above */
+                    /* excluded by tiffcp_cpExifTagCopyable() or handled above
+                     */
                     break;
             }
         }

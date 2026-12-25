@@ -112,8 +112,8 @@ static void cpSeparateBufToContigBuf(uint8_t *out, uint8_t *in, uint32_t rows,
     }
 }
 
-int cpImage(TIFF *in, TIFF *out, readFunc fin, writeFunc fout,
-            uint32_t imagelength, uint32_t imagewidth, tsample_t spp)
+int tiffcp_cpImage(TIFF *in, TIFF *out, readFunc fin, writeFunc fout,
+                   uint32_t imagelength, uint32_t imagewidth, tsample_t spp)
 {
     int status = 0;
     tdata_t buf = NULL;
@@ -127,7 +127,7 @@ int cpImage(TIFF *in, TIFF *out, readFunc fin, writeFunc fout,
         {
             return 0;
         }
-        buf = limitMalloc(bytes);
+        buf = tiffcp_limitMalloc(bytes);
         if (buf)
         {
             if ((*fin)(in, (uint8_t *)buf, imagelength, imagewidth, spp))
@@ -152,7 +152,7 @@ int cpImage(TIFF *in, TIFF *out, readFunc fin, writeFunc fout,
     return status;
 }
 
-DECLAREreadFunc(readContigStripsIntoBuffer)
+DECLAREreadFunc(tiffcp_readContigStripsIntoBuffer)
 {
     tsize_t scanlinesize = TIFFScanlineSize(in);
     uint8_t *bufp = buf;
@@ -162,7 +162,7 @@ DECLAREreadFunc(readContigStripsIntoBuffer)
     (void)spp;
     for (row = 0; row < imagelength; row++)
     {
-        if (TIFFReadScanline(in, (tdata_t)bufp, row, 0) < 0 && !ignore)
+        if (TIFFReadScanline(in, (tdata_t)bufp, row, 0) < 0 && !tiffcp_ignore)
         {
             TIFFError(TIFFFileName(in), "Error, can't read scanline %" PRIu32,
                       row);
@@ -174,7 +174,7 @@ DECLAREreadFunc(readContigStripsIntoBuffer)
     return 1;
 }
 
-DECLAREreadFunc(readSeparateStripsIntoBuffer)
+DECLAREreadFunc(tiffcp_readSeparateStripsIntoBuffer)
 {
     int status = 1;
     tsize_t scanlinesize = TIFFScanlineSize(in);
@@ -206,7 +206,7 @@ DECLAREreadFunc(readSeparateStripsIntoBuffer)
     }
     bytes_per_sample = bps / 8;
 
-    scanline = limitMalloc(scanlinesize);
+    scanline = tiffcp_limitMalloc(scanlinesize);
     if (!scanline)
     {
         return 0;
@@ -227,7 +227,8 @@ DECLAREreadFunc(readSeparateStripsIntoBuffer)
                 tsize_t n = scanlinesize;
                 uint8_t *sbuf = (uint8_t *)scanline;
 
-                if (TIFFReadScanline(in, scanline, row, s) < 0 && !ignore)
+                if (TIFFReadScanline(in, scanline, row, s) < 0 &&
+                    !tiffcp_ignore)
                 {
                     TIFFError(TIFFFileName(in),
                               "Error, can't read scanline %" PRIu32, row);
@@ -281,7 +282,7 @@ static uint32_t _TIFFCastSSizeToUInt32(tmsize_t val, const char *module)
     return (uint32_t)val;
 }
 
-DECLAREreadFunc(readContigTilesIntoBuffer)
+DECLAREreadFunc(tiffcp_readContigTilesIntoBuffer)
 {
     int status = 1;
     tsize_t tilesize = TIFFTileSize(in);
@@ -296,7 +297,7 @@ DECLAREreadFunc(readContigTilesIntoBuffer)
     uint32_t row;
 
     (void)spp;
-    tilebuf = limitMalloc(tilesize);
+    tilebuf = tiffcp_limitMalloc(tilesize);
     if (tilebuf == 0)
     {
         return 0;
@@ -318,7 +319,7 @@ DECLAREreadFunc(readContigTilesIntoBuffer)
 
         for (col = 0; col < imagewidth && colb < imagew; col += tw)
         {
-            if (TIFFReadTile(in, tilebuf, col, row, 0, 0) < 0 && !ignore)
+            if (TIFFReadTile(in, tilebuf, col, row, 0, 0) < 0 && !tiffcp_ignore)
             {
                 TIFFError(TIFFFileName(in),
                           "Error, can't read tile at %" PRIu32 " %" PRIu32, col,
@@ -361,7 +362,7 @@ done:
     return status;
 }
 
-DECLAREreadFunc(readSeparateTilesIntoBuffer)
+DECLAREreadFunc(tiffcp_readSeparateTilesIntoBuffer)
 {
     int status = 1;
     uint32_t imagew = _TIFFCastSSizeToUInt32(TIFFRasterScanlineSize(in),
@@ -400,7 +401,7 @@ DECLAREreadFunc(readSeparateTilesIntoBuffer)
     }
 
     iskew = (int64_t)imagew - (int64_t)tilew_spp;
-    tilebuf = limitMalloc(tilesize);
+    tilebuf = tiffcp_limitMalloc(tilesize);
     if (tilebuf == 0)
     {
         return 0;
@@ -464,7 +465,8 @@ DECLAREreadFunc(readSeparateTilesIntoBuffer)
             }
             for (s = 0; s < spp; s++)
             {
-                if (TIFFReadTile(in, tilebuf, col, row, 0, s) < 0 && !ignore)
+                if (TIFFReadTile(in, tilebuf, col, row, 0, s) < 0 &&
+                    !tiffcp_ignore)
                 {
                     TIFFError(TIFFFileName(in),
                               "Error, can't read tile at %" PRIu32 " %" PRIu32
@@ -545,18 +547,20 @@ done:
     return status;
 }
 
-DECLAREwriteFunc(writeBufferToContigStrips)
+DECLAREwriteFunc(tiffcp_writeBufferToContigStrips)
 {
     uint32_t row;
     tstrip_t strip = 0;
 
     (void)imagewidth;
     (void)spp;
-    (void)TIFFGetFieldDefaulted(out, TIFFTAG_ROWSPERSTRIP, &rowsperstrip);
-    for (row = 0; row < imagelength; row += rowsperstrip)
+    (void)TIFFGetFieldDefaulted(out, TIFFTAG_ROWSPERSTRIP,
+                                &tiffcp_rowsperstrip);
+    for (row = 0; row < imagelength; row += tiffcp_rowsperstrip)
     {
-        uint32_t nrows = (row + rowsperstrip > imagelength) ? imagelength - row
-                                                            : rowsperstrip;
+        uint32_t nrows = (row + tiffcp_rowsperstrip > imagelength)
+                             ? imagelength - row
+                             : tiffcp_rowsperstrip;
         tsize_t stripsize = TIFFVStripSize(out, nrows);
         if (TIFFWriteEncodedStrip(out, strip++, buf, stripsize) < 0)
         {
@@ -569,7 +573,7 @@ DECLAREwriteFunc(writeBufferToContigStrips)
     return 1;
 }
 
-DECLAREwriteFunc(writeBufferToSeparateStrips)
+DECLAREwriteFunc(tiffcp_writeBufferToSeparateStrips)
 {
     tmsize_t rowsize;
     uint64_t rowsize64;
@@ -579,13 +583,14 @@ DECLAREwriteFunc(writeBufferToSeparateStrips)
     tsample_t s;
     uint16_t bps = 0, bytes_per_sample;
 
-    obuf = limitMalloc(stripsize);
+    obuf = tiffcp_limitMalloc(stripsize);
     if (obuf == NULL)
     {
         return (0);
     }
     _TIFFmemset(obuf, 0, stripsize);
-    (void)TIFFGetFieldDefaulted(out, TIFFTAG_ROWSPERSTRIP, &rowsperstrip);
+    (void)TIFFGetFieldDefaulted(out, TIFFTAG_ROWSPERSTRIP,
+                                &tiffcp_rowsperstrip);
     (void)TIFFGetField(out, TIFFTAG_BITSPERSAMPLE, &bps);
     if (bps == 0)
     {
@@ -619,11 +624,11 @@ DECLAREwriteFunc(writeBufferToSeparateStrips)
     for (s = 0; s < spp; s++)
     {
         uint32_t row;
-        for (row = 0; row < imagelength; row += rowsperstrip)
+        for (row = 0; row < imagelength; row += tiffcp_rowsperstrip)
         {
-            uint32_t nrows = (row + rowsperstrip > imagelength)
+            uint32_t nrows = (row + tiffcp_rowsperstrip > imagelength)
                                  ? imagelength - row
-                                 : rowsperstrip;
+                                 : tiffcp_rowsperstrip;
             stripsize = TIFFVStripSize(out, nrows);
 
             {
@@ -668,7 +673,7 @@ DECLAREwriteFunc(writeBufferToSeparateStrips)
     return 1;
 }
 
-DECLAREwriteFunc(writeBufferToContigTiles)
+DECLAREwriteFunc(tiffcp_writeBufferToContigTiles)
 {
     uint32_t imagew = _TIFFCastSSizeToUInt32(TIFFScanlineSize(out),
                                              "writeBufferToContigTiles");
@@ -683,7 +688,7 @@ DECLAREwriteFunc(writeBufferToContigTiles)
 
     (void)spp;
 
-    obuf = limitMalloc(TIFFTileSize(out));
+    obuf = tiffcp_limitMalloc(TIFFTileSize(out));
     if (obuf == NULL)
     {
         return 0;
@@ -696,7 +701,7 @@ DECLAREwriteFunc(writeBufferToContigTiles)
         _TIFFfree(obuf);
         return 0;
     }
-    for (row = 0; row < imagelength; row += tilelength)
+    for (row = 0; row < imagelength; row += tiffcp_tilelength)
     {
         uint32_t nrow = (row + tl > imagelength) ? imagelength - row : tl;
         uint32_t colb = 0;
@@ -750,7 +755,7 @@ DECLAREwriteFunc(writeBufferToContigTiles)
     return 1;
 }
 
-DECLAREwriteFunc(writeBufferToSeparateTiles)
+DECLAREwriteFunc(tiffcp_writeBufferToSeparateTiles)
 {
     uint32_t imagew = _TIFFCastSSizeToUInt32(TIFFScanlineSize(out),
                                              "writeBufferToSeparateTiles");
@@ -774,7 +779,7 @@ DECLAREwriteFunc(writeBufferToSeparateTiles)
         return 0;
     }
     iskew = (int64_t)iimagew - (int64_t)tilew_spp64;
-    obuf = limitMalloc(TIFFTileSize(out));
+    obuf = tiffcp_limitMalloc(TIFFTileSize(out));
     if (obuf == NULL)
     {
         return 0;
@@ -866,8 +871,8 @@ DECLAREwriteFunc(writeBufferToSeparateTiles)
                 else
                 {
                     cpContigBufToSeparateBuf(
-                        (uint8_t *)obuf, bufp + input_offset, nrow, tilewidth,
-                        0, iskew, spp, bytes_per_sample);
+                        (uint8_t *)obuf, bufp + input_offset, nrow,
+                        tiffcp_tilewidth, 0, iskew, spp, bytes_per_sample);
                 }
                 if (TIFFWriteTile(out, obuf, col, row, 0, s) < 0)
                 {

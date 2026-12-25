@@ -90,7 +90,7 @@
             TIFFSetField(out, tag, v1, v2, v3, v4);                            \
     } while (0)
 
-#define CopyTag(tag, count, type) cpTag(in, out, tag, count, type)
+#define CopyTag(tag, count, type) tiffcp_cpTag(in, out, tag, count, type)
 
 typedef int (*copyFunc)(TIFF *in, TIFF *out, uint32_t l, uint32_t w,
                         uint16_t samplesperpixel);
@@ -118,176 +118,177 @@ extern "C"
 #endif
 
     /** @brief Largest single allocation in bytes, 0 for no limit (-m). */
-    extern tmsize_t maxMalloc;
+    extern tmsize_t tiffcp_maxMalloc;
 
     /** @brief Write tiles (1) or strips (0); -1 to follow the input. */
-    extern int outtiled;
+    extern int tiffcp_outtiled;
 
     /** @brief Tile width of the output, (uint32_t)-1 if not given. */
-    extern uint32_t tilewidth;
+    extern uint32_t tiffcp_tilewidth;
 
     /** @brief Tile length of the output, (uint32_t)-1 if not given. */
-    extern uint32_t tilelength;
+    extern uint32_t tiffcp_tilelength;
 
     /** @brief Planar configuration of the output. */
-    extern uint16_t config;
+    extern uint16_t tiffcp_config;
 
     /** @brief Compression scheme of the output. */
-    extern uint16_t compression;
+    extern uint16_t tiffcp_compression;
 
     /** @brief LERC maximum error. */
-    extern double max_z_error;
+    extern double tiffcp_max_z_error;
 
     /** @brief JPEG 2000 target PSNR, 0 for none. */
-    extern double jpeg2000_psnr;
+    extern double tiffcp_jpeg2000_psnr;
 
     /** @brief JPEG 2000 target compression ratio, 0 for none. */
-    extern double jpeg2000_ratio;
+    extern double tiffcp_jpeg2000_ratio;
 
     /** @brief Lerc2 version, -1 if not given. */
-    extern int lerc_version;
+    extern int tiffcp_lerc_version;
 
     /** @brief Predictor of the output. */
-    extern uint16_t predictor;
+    extern uint16_t tiffcp_predictor;
 
     /** @brief Compression level, -1 if not given. */
-    extern int preset;
+    extern int tiffcp_preset;
 
     /** @brief Fill order of the output, 0 to copy the input's. */
-    extern uint16_t fillorder;
+    extern uint16_t tiffcp_fillorder;
 
     /** @brief Rows per strip of the output, 0 if not given. */
-    extern uint32_t rowsperstrip;
+    extern uint32_t tiffcp_rowsperstrip;
 
     /** @brief Group 3 options of the output. */
-    extern uint32_t g3opts;
+    extern uint32_t tiffcp_g3opts;
 
     /** @brief Ignore read errors (-i). */
-    extern int ignore;
+    extern int tiffcp_ignore;
 
     /** @brief Group 3 options given by -c, (uint32_t)-1 if none. */
-    extern uint32_t defg3opts;
+    extern uint32_t tiffcp_defg3opts;
 
     /** @brief JPEG quality. */
-    extern int quality;
+    extern int tiffcp_quality;
 
     /** @brief Photometric interpretation of JPEG output. */
-    extern int jpeg_photometric;
+    extern int tiffcp_jpeg_photometric;
 
     /** @brief Compression given by -c, (uint16_t)-1 if none. */
-    extern uint16_t defcompression;
+    extern uint16_t tiffcp_defcompression;
 
     /** @brief Predictor given by -c, (uint16_t)-1 if none. */
-    extern uint16_t defpredictor;
+    extern uint16_t tiffcp_defpredictor;
 
     /** @brief Compression level given by -c, -1 if none. */
-    extern int defpreset;
+    extern int tiffcp_defpreset;
 
     /** @brief Deflate or LERC subcodec, -1 if not given. */
-    extern int subcodec;
+    extern int tiffcp_subcodec;
 
     /** @brief JPEG XL effort, -1 if not given. */
-    extern int jxl_effort;
+    extern int tiffcp_jxl_effort;
 
     /** @brief JPEG XL distance, -1 if not given. */
-    extern double jxl_distance;
+    extern double tiffcp_jxl_distance;
 
     /** @brief JPEG XL alpha distance, -1 if not given. */
-    extern double jxl_alpha_distance;
+    extern double tiffcp_jxl_alpha_distance;
 
     /** @brief Separator of image numbers in an input name (-,). */
-    extern char comma;
+    extern char tiffcp_comma;
 
     /** @brief Bias image to subtract from the inputs, or NULL (-b). */
-    extern TIFF *bias;
+    extern TIFF *tiffcp_bias;
 
     /** @brief Next page number to write; -1 with a single input. */
-    extern int pageNum;
+    extern int tiffcp_pageNum;
 
     /** @brief Number the output pages in sequence (-x). */
-    extern int pageInSeq;
+    extern int tiffcp_pageInSeq;
 
     /** @brief Allocate, refusing sizes over the limit. */
-    void *limitMalloc(tmsize_t s);
+    void *tiffcp_limitMalloc(tmsize_t s);
 
     /**
      * @brief Seek to the next image named in imageSpec; returns 0 if there is
      * none.
      */
-    int nextSrcImage(TIFF *tif, char **imageSpec);
+    int tiffcp_nextSrcImage(TIFF *tif, char **imageSpec);
 
     /**
      * @brief Open an input, given as a filename optionally followed by image
      * numbers.
      */
-    TIFF *openSrcImage(char **imageSpec);
+    TIFF *tiffcp_openSrcImage(char **imageSpec);
 
     /**
      * @brief Parse the argument of -o; returns 0 if it is not a valid offset.
      */
-    int ParseOffset(const char *arg, uint64_t *value);
+    int tiffcp_ParseOffset(const char *arg, uint64_t *value);
 
     /** @brief Close the output of a failed run, and remove it if removable. */
-    void AbandonOutput(TIFF *out, const char *name, int removable);
+    void tiffcp_AbandonOutput(TIFF *out, const char *name, int removable);
 
     /** @brief Parse a -c argument; returns 0 for an unknown scheme. */
-    int processCompressOptions(char *opt);
+    int tiffcp_processCompressOptions(char *opt);
 
     /** @brief Print the usage text and exit with code. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void tiffcp_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
     /** @brief Write the output directory, with the input's EXIF directory. */
-    int cpWriteDirectory(TIFF *in, TIFF *out);
+    int tiffcp_cpWriteDirectory(TIFF *in, TIFF *out);
 
     /** @brief Copy the input's EXIF directory to an output directory. */
-    int cpExif(TIFF *in, TIFF *out, tdir_t outdir);
+    int tiffcp_cpExif(TIFF *in, TIFF *out, tdir_t outdir);
 
     /**
      * @brief Test whether an EXIF tag can be copied, optionally warning if not.
      */
-    int cpExifTagCopyable(TIFF *in, uint32_t tag, int warn);
+    int tiffcp_cpExifTagCopyable(TIFF *in, uint32_t tag, int warn);
 
     /** @brief Copy one tag from the input to the output. */
-    void cpTag(TIFF *in, TIFF *out, uint16_t tag, uint16_t count,
-               TIFFDataType type);
+    void tiffcp_cpTag(TIFF *in, TIFF *out, uint16_t tag, uint16_t count,
+                      TIFFDataType type);
 
     /** @brief Copy the tags of YCbCr samples which are not converted. */
-    void cpYCbCrTags(TIFF *in, TIFF *out);
+    void tiffcp_cpYCbCrTags(TIFF *in, TIFF *out);
 
     /** @brief Copy the current directory of the input to the output. */
-    int tiffcp(TIFF *in, TIFF *out);
+    int tiffcp_tiffcp(TIFF *in, TIFF *out);
 
     /** @brief Copy an image through a buffer holding all of it. */
-    int cpImage(TIFF *in, TIFF *out, readFunc fin, writeFunc fout,
-                uint32_t imagelength, uint32_t imagewidth, tsample_t spp);
+    int tiffcp_cpImage(TIFF *in, TIFF *out, readFunc fin, writeFunc fout,
+                       uint32_t imagelength, uint32_t imagewidth,
+                       tsample_t spp);
 
     /** @brief Read contiguous strips into an image buffer. */
-    DECLAREreadFunc(readContigStripsIntoBuffer);
+    DECLAREreadFunc(tiffcp_readContigStripsIntoBuffer);
 
     /** @brief Read separate strips into a contiguous image buffer. */
-    DECLAREreadFunc(readSeparateStripsIntoBuffer);
+    DECLAREreadFunc(tiffcp_readSeparateStripsIntoBuffer);
 
     /** @brief Read contiguous tiles into an image buffer. */
-    DECLAREreadFunc(readContigTilesIntoBuffer);
+    DECLAREreadFunc(tiffcp_readContigTilesIntoBuffer);
 
     /** @brief Read separate tiles into a contiguous image buffer. */
-    DECLAREreadFunc(readSeparateTilesIntoBuffer);
+    DECLAREreadFunc(tiffcp_readSeparateTilesIntoBuffer);
 
     /** @brief Write an image buffer as contiguous strips. */
-    DECLAREwriteFunc(writeBufferToContigStrips);
+    DECLAREwriteFunc(tiffcp_writeBufferToContigStrips);
 
     /** @brief Write an image buffer as separate strips. */
-    DECLAREwriteFunc(writeBufferToSeparateStrips);
+    DECLAREwriteFunc(tiffcp_writeBufferToSeparateStrips);
 
     /** @brief Write an image buffer as contiguous tiles. */
-    DECLAREwriteFunc(writeBufferToContigTiles);
+    DECLAREwriteFunc(tiffcp_writeBufferToContigTiles);
 
     /** @brief Write an image buffer as separate tiles. */
-    DECLAREwriteFunc(writeBufferToSeparateTiles);
+    DECLAREwriteFunc(tiffcp_writeBufferToSeparateTiles);
 
     /** @brief Select the routine which copies the image data. */
-    copyFunc pickCopyFunc(TIFF *in, TIFF *out, uint16_t bitspersample,
-                          uint16_t samplesperpixel);
+    copyFunc tiffcp_pickCopyFunc(TIFF *in, TIFF *out, uint16_t bitspersample,
+                                 uint16_t samplesperpixel);
 
 #ifdef __cplusplus
 }

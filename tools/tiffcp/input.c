@@ -48,17 +48,17 @@
 #include "tiffcp.h"
 #include "tiffio.h"
 
-char comma = ','; /* (default) comma separator character */
+char tiffcp_comma = ','; /* (default) comma separator character */
 
-int nextSrcImage(TIFF *tif, char **imageSpec)
+int tiffcp_nextSrcImage(TIFF *tif, char **imageSpec)
 /*
   seek to the next image specified in *imageSpec
   returns 1 if success, 0 if no more images to process
   *imageSpec=NULL if subsequent images should be processed in sequence
 */
 {
-    if (**imageSpec == comma)
-    { /* if not @comma, we've done all images */
+    if (**imageSpec == tiffcp_comma)
+    { /* if not @tiffcp_comma, we've done all images */
         char *start = *imageSpec + 1;
         tdir_t nextImage = (tdir_t)strtol(start, imageSpec, 0);
         if (start == *imageSpec)
@@ -67,7 +67,7 @@ int nextSrcImage(TIFF *tif, char **imageSpec)
         }
         if (**imageSpec)
         {
-            if (**imageSpec == comma)
+            if (**imageSpec == tiffcp_comma)
             {
                 /* a trailing comma denotes remaining images in sequence */
                 if ((*imageSpec)[1] == '\0')
@@ -79,7 +79,7 @@ int nextSrcImage(TIFF *tif, char **imageSpec)
             {
                 fprintf(stderr,
                         "Expected a %c separated image # list after %s\n",
-                        comma, TIFFFileName(tif));
+                        tiffcp_comma, TIFFFileName(tif));
                 exit(EXIT_FAILURE); /* syntax error */
             }
         }
@@ -88,12 +88,12 @@ int nextSrcImage(TIFF *tif, char **imageSpec)
             return 1;
         }
         fprintf(stderr, "%s%c%" PRIu32 " not found!\n", TIFFFileName(tif),
-                comma, nextImage);
+                tiffcp_comma, nextImage);
     }
     return 0;
 }
 
-TIFF *openSrcImage(char **imageSpec)
+TIFF *tiffcp_openSrcImage(char **imageSpec)
 /*
   imageSpec points to a pointer to a filename followed by optional ,image#'s
   Open the TIFF file and assign *imageSpec to either NULL if there are
@@ -101,16 +101,16 @@ TIFF *openSrcImage(char **imageSpec)
 */
 {
     /* disable strip shopping when using jbig compression */
-    const char *mode = (defcompression == COMPRESSION_JBIG) ? "rc" : "r";
+    const char *mode = (tiffcp_defcompression == COMPRESSION_JBIG) ? "rc" : "r";
     TIFF *tif;
     char *fn = *imageSpec;
-    *imageSpec = strchr(fn, comma);
+    *imageSpec = strchr(fn, tiffcp_comma);
     TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
     if (opts == NULL)
     {
         return NULL;
     }
-    TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
+    TIFFOpenOptionsSetMaxSingleMemAlloc(opts, tiffcp_maxMalloc);
     if (*imageSpec)
     { /* there is at least one image number specifier */
         **imageSpec = '\0';
@@ -124,8 +124,8 @@ TIFF *openSrcImage(char **imageSpec)
         }
         if (tif)
         {
-            **imageSpec = comma; /* replace the comma */
-            if (!nextSrcImage(tif, imageSpec))
+            **imageSpec = tiffcp_comma; /* replace the comma */
+            if (!tiffcp_nextSrcImage(tif, imageSpec))
             {
                 TIFFClose(tif);
                 tif = NULL;
@@ -145,7 +145,7 @@ TIFF *openSrcImage(char **imageSpec)
  * or 0 octal) with nothing after it.  Returns 1 and sets @p value on
  * success, 0 for an empty, negative, malformed or out-of-range value.
  */
-int ParseOffset(const char *arg, uint64_t *value)
+int tiffcp_ParseOffset(const char *arg, uint64_t *value)
 {
     char *end = NULL;
     unsigned long long v;
