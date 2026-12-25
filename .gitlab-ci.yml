@@ -184,6 +184,34 @@ linux-cmake-i386:
     - cmake --build cmake-build
     - ctest --test-dir cmake-build --output-on-failure -j "$(getconf _NPROCESSORS_ONLN)"
 
+# The same with Autotools, where configure puts the request for 64-bit file
+# offsets in a header instead of on the command line. The build stops if the
+# request has no effect, and Open.FileLargerThan2GiB tests the result.
+linux-ac-i386:
+  stage: build
+  dependencies: []
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  variables:
+    CC: gcc -m32
+    CXX: g++ -m32
+    PKG_CONFIG_LIBDIR: /usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig
+  script:
+    - autoreconf -ivf
+    - mkdir autoconf-build
+    - cd autoconf-build
+    # The image has no i386 LERC or OpenGL development packages.
+    - >-
+      ../configure --disable-lerc --disable-opengl --enable-unit-tests
+      --enable-extra-warnings
+    - grep -qx '#define SIZEOF_SIZE_T 4' libtiff/tif_config.h
+    - grep -qx '#define _FILE_OFFSET_BITS 64' libtiff/tif_config.h
+    - grep -qx '#define _FILE_OFFSET_BITS 64' port/libport_config.h
+    - make -j"$(getconf _NPROCESSORS_ONLN)"
+    - make -j"$(getconf _NPROCESSORS_ONLN)" check
+  after_script:
+    - 'for f in autoconf-build/test/unit/test-suite.log autoconf-build/test/system/test-suite.log; do if test -f "$f"; then cat "$f"; fi; done'
+
 # Oldest supported toolchain, CMake and Doxygen (Ubuntu 24.04 provides
 # GCC 13, CMake 3.28 and Doxygen 1.9.8).
 linux-cmake-old:

@@ -24,6 +24,10 @@
  * OF THIS SOFTWARE.
  */
 
+/* Before any system header, as they can select 64-bit file offsets. */
+#include "libport.h"
+#include "tif_config.h"
+
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
@@ -45,8 +49,6 @@
 #include <io.h>
 #endif
 
-#include "libport.h"
-#include "tif_config.h"
 #include "tiff_tools.h"
 #include "tiffio.h"
 #include "tiffiop.h"
