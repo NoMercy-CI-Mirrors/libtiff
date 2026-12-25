@@ -430,12 +430,10 @@ receive most of its code (``copy`` for ``tiffsplit``).
 #. Remove the tool from ``tools/Makefile.am``, add its directory to
    ``SUBDIRS`` there, and add ``tools/<tool>/Makefile`` to
    ``AC_CONFIG_FILES`` in ``configure.ac``.
-#. Tell the command-line suites where the executable now is: define
-   ``TIFFTEST_<TOOL>_DIR`` for ``unit_tools`` in
-   ``test/unit/CMakeLists.txt`` (in both branches, with and without
-   application bundles) and in ``test/unit/Makefile.am``, as for
-   ``tiffsplit``, and add a branch to ``toolDir()`` in
-   ``test/unit/tool_runner.h`` which returns it.  CMake takes
+#. Tell the command-line suites where the executable now is: add the
+   tool to ``tiff_split_tools`` in ``test/unit/CMakeLists.txt`` and to
+   ``split_tool_dirs`` in ``test/unit/Makefile.am``, and to the tools
+   which ``test_tool_runner.cpp`` checks.  CMake takes
    ``TIFFTEST_TOOLS_DIR``, the directory of the other tools, from the
    ``tiffinfo`` target, so before ``tiffinfo`` is split, take it from
    another tool which has not been.  Change the tool's ``.gitignore``
@@ -568,8 +566,9 @@ status.  ``runTool()`` runs a tool with the given arguments and returns a
 ``ToolResult`` holding the exit code and the captured standard output and
 standard error (text mode folds CRLF, ``runToolRaw()`` keeps the bytes);
 ``toolPath()`` composes the executable path from the directory which
-``toolDir()`` returns: that of the ``TIFFTEST_<TOOL>_DIR`` compile
-definition for a tool which has a directory of its own, and
+``toolDir()`` returns: the one which the ``TIFFTEST_SPLIT_TOOL_DIRS``
+compile definition gives for a tool which has a directory of its own
+(``<tool>=<directory>`` entries separated by ``|``), and
 ``TIFFTEST_TOOLS_DIR`` for the others.  Both build systems set these
 definitions.
 The tool suites therefore require the tools to be built (CMake

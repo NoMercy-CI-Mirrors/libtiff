@@ -306,6 +306,12 @@ if(tiff-tools)
       test_tool_tiff2pdf_ycbcr.cpp
       test_tool_tiff2pdf_ycbcr_jpeg.cpp)
 
+  # The suites so far are each named after the tool which they run.  The
+  # tests of tool_runner.h run none; they are registered as
+  # unit_tool_runner.
+  set(tiff_tool_programs ${tiff_tool_suites})
+  list(APPEND tiff_tool_suites runner)
+
   set(tiff_tool_sources)
   foreach(tool IN LISTS tiff_tool_suites)
     list(APPEND tiff_tool_sources test_tool_${tool}.cpp
@@ -321,32 +327,43 @@ if(tiff-tools)
                         CXX_STANDARD_REQUIRED ON
                         UNITY_BUILD OFF)
   # The tools are built in the same directory, except for those which
-  # have been split into modules, which have a directory each.  The
-  # tiffcp suite also drives tiffsplit and thumbnail, and the tiffcrop
-  # and tiff2pdf suites also drive tiffcp.  Where the tools are
-  # application bundles (by default for iOS and the other Apple embedded
-  # platforms), each is in its own <tool>.app directory, so pass the
-  # directory holding the bundles instead.
+  # have been split into modules, which have a directory each: list
+  # those here.  The tiffcp suite also drives tiffsplit and thumbnail,
+  # and the tiffcrop and tiff2pdf suites also drive tiffcp.  Where the
+  # tools are application bundles (by default for iOS and the other
+  # Apple embedded platforms), each is in its own <tool>.app directory,
+  # so pass the directory holding the bundles instead.
+  set(tiff_split_tools tiff2pdf tiffcp tiffsplit)
   get_target_property(tiff_tools_bundle tiffinfo MACOSX_BUNDLE)
   if(tiff_tools_bundle)
-    target_compile_definitions(unit_tools PRIVATE
-                               TIFFTEST_TOOLS_DIR="$<TARGET_BUNDLE_DIR:tiffinfo>/.."
-                               TIFFTEST_TIFF2PDF_DIR="$<TARGET_BUNDLE_DIR:tiff2pdf>/.."
-                               TIFFTEST_TIFFCP_DIR="$<TARGET_BUNDLE_DIR:tiffcp>/.."
-                               TIFFTEST_TIFFSPLIT_DIR="$<TARGET_BUNDLE_DIR:tiffsplit>/.."
-                               TIFFTEST_TOOLS_BUNDLE)
+    set(tiff_tools_dir "$<TARGET_BUNDLE_DIR:tiffinfo>/..")
+    target_compile_definitions(unit_tools PRIVATE TIFFTEST_TOOLS_BUNDLE)
   else()
-    target_compile_definitions(unit_tools PRIVATE
-                               TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffinfo>"
-                               TIFFTEST_TIFF2PDF_DIR="$<TARGET_FILE_DIR:tiff2pdf>"
-                               TIFFTEST_TIFFCP_DIR="$<TARGET_FILE_DIR:tiffcp>"
-                               TIFFTEST_TIFFSPLIT_DIR="$<TARGET_FILE_DIR:tiffsplit>")
+    set(tiff_tools_dir "$<TARGET_FILE_DIR:tiffinfo>")
   endif()
+  # TIFFTEST_SPLIT_TOOL_DIRS is <tool>=<directory> for each split tool,
+  # separated by '|' (see tool_runner.h).
+  set(tiff_split_tool_dirs)
+  foreach(tool IN LISTS tiff_split_tools)
+    if(tiff_split_tool_dirs)
+      string(APPEND tiff_split_tool_dirs "|")
+    endif()
+    if(tiff_tools_bundle)
+      string(APPEND tiff_split_tool_dirs
+             "${tool}=$<TARGET_BUNDLE_DIR:${tool}>/..")
+    else()
+      string(APPEND tiff_split_tool_dirs
+             "${tool}=$<TARGET_FILE_DIR:${tool}>")
+    endif()
+  endforeach()
+  target_compile_definitions(unit_tools PRIVATE
+                             TIFFTEST_TOOLS_DIR="${tiff_tools_dir}"
+                             TIFFTEST_SPLIT_TOOL_DIRS="${tiff_split_tool_dirs}")
   # 16-bit lossless JPEG: libjpeg-turbo >= 3.0
   if(HAVE_JPEGTURBO_LOSSLESS_16)
     target_compile_definitions(unit_tools PRIVATE TIFFTEST_HAVE_JPEG16)
   endif()
-  add_dependencies(unit_tools ${tiff_tool_suites})
+  add_dependencies(unit_tools ${tiff_tool_programs})
 
   # The suite names come from the TEST, TEST_F and TEST_P definitions in
   # each tool's source files; a value-parameterized suite is run as

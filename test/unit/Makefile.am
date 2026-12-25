@@ -363,6 +363,7 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiffmedian.cpp test_tool_pal2rgb.cpp test_tool_tiffcmp.cpp \
 	test_tool_tiffset.cpp test_tool_tiffdither.cpp test_tool_raw2tiff.cpp \
 	test_tool_rgb2ycbcr.cpp test_tool_thumbnail.cpp test_tool_fax2ps.cpp \
+	test_tool_runner.cpp \
 	test_tool_tiff2pdf_cmyk.cpp test_tool_tiff2pdf_errors.cpp \
 	test_tool_tiff2pdf_geometry.cpp test_tool_tiff2pdf_image.cpp \
 	test_tool_tiff2pdf_jpeg_strips.cpp test_tool_tiff2pdf_jpeg_tiles.cpp \
@@ -380,11 +381,15 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 if HAVE_OPENGL
 unit_tools_SOURCES += test_tool_tiffgt.cpp
 endif
+# The tools which have been split into modules are built in a directory
+# each: <tool>=<directory>, separated by '|' (see tool_runner.h).
+split_tool_dirs = \
+	tiff2pdf=$(abs_top_builddir)/tools/tiff2pdf | \
+	tiffcp=$(abs_top_builddir)/tools/tiffcp | \
+	tiffsplit=$(abs_top_builddir)/tools/tiffsplit
 unit_tools_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"' \
-	-DTIFFTEST_TIFF2PDF_DIR='"$(abs_top_builddir)/tools/tiff2pdf"' \
-	-DTIFFTEST_TIFFCP_DIR='"$(abs_top_builddir)/tools/tiffcp"' \
-	-DTIFFTEST_TIFFSPLIT_DIR='"$(abs_top_builddir)/tools/tiffsplit"'
+	-DTIFFTEST_SPLIT_TOOL_DIRS='"$(split_tool_dirs)"'
 # 16-bit lossless JPEG: libjpeg-turbo >= 3.0
 if HAVE_JPEGTURBO_LOSSLESS_16
 unit_tools_CPPFLAGS += -DTIFFTEST_HAVE_JPEG16

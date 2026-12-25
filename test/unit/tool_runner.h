@@ -16,9 +16,11 @@
  * TIFFTEST_TOOLS_DIR must be defined by the build as the directory
  * holding the tool executables; toolPath() composes the full path (with
  * the .exe suffix on Windows).  A tool which has been split into modules
- * is built in a directory of its own, which the build defines as
- * TIFFTEST_<TOOL>_DIR.  Under Autotools the entries may be libtool wrapper
- * scripts, which execute like any other program.
+ * is built in a directory of its own, which the build names in
+ * TIFFTEST_SPLIT_TOOL_DIRS: a string of <tool>=<directory> entries
+ * separated by '|', with optional spaces around each separator.  Under
+ * Autotools the entries may be libtool wrapper scripts, which execute
+ * like any other program.
  */
 #ifndef TIFF_TEST_TOOL_RUNNER_H
 #define TIFF_TEST_TOOL_RUNNER_H
@@ -60,29 +62,56 @@ struct ToolResult
     std::string errors; /* captured standard error */
 };
 
+namespace internal
+{
+
+/* The directory given for `name` in `table`, a string in the form of
+ * TIFFTEST_SPLIT_TOOL_DIRS, or an empty string when it has no entry for
+ * that tool. */
+inline std::string splitToolDir(const std::string &table,
+                                const std::string &name)
+{
+    const char *const blank = " \t";
+    std::string::size_type start = 0;
+    while (start <= table.size())
+    {
+        std::string::size_type end = table.find('|', start);
+        if (end == std::string::npos)
+        {
+            end = table.size();
+        }
+        const std::string::size_type first =
+            table.find_first_not_of(blank, start);
+        if (first < end && table.compare(first, name.size(), name) == 0 &&
+            first + name.size() < end && table[first + name.size()] == '=')
+        {
+            const std::string::size_type dir = first + name.size() + 1;
+            const std::string::size_type last =
+                table.find_last_not_of(blank, end - 1);
+            return last >= dir ? table.substr(dir, last - dir + 1)
+                               : std::string();
+        }
+        start = end + 1;
+    }
+    return std::string();
+}
+
+} // namespace internal
+
 /* The directory holding the tool executable `name` (or, with
  * TIFFTEST_TOOLS_BUNDLE, its application bundle): TIFFTEST_TOOLS_DIR,
- * except for the tools which are built in a directory of their own. */
+ * except for the tools which are built in a directory of their own,
+ * which TIFFTEST_SPLIT_TOOL_DIRS lists. */
 inline std::string toolDir(const char *name)
 {
-    (void)name; /* unused without the definitions below */
-#ifdef TIFFTEST_TIFF2PDF_DIR
-    if (std::string(name) == "tiff2pdf")
+#ifdef TIFFTEST_SPLIT_TOOL_DIRS
+    std::string dir = internal::splitToolDir(TIFFTEST_SPLIT_TOOL_DIRS, name);
+    if (!dir.empty())
     {
-        return TIFFTEST_TIFF2PDF_DIR;
+        return dir;
     }
-#endif
-#ifdef TIFFTEST_TIFFCP_DIR
-    if (std::string(name) == "tiffcp")
-    {
-        return TIFFTEST_TIFFCP_DIR;
-    }
-#endif
-#ifdef TIFFTEST_TIFFSPLIT_DIR
-    if (std::string(name) == "tiffsplit")
-    {
-        return TIFFTEST_TIFFSPLIT_DIR;
-    }
+#else
+    (void)name;
 #endif
     return TIFFTEST_TOOLS_DIR;
 }
