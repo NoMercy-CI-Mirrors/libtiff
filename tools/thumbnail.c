@@ -162,8 +162,7 @@ int main(int argc, char *argv[])
     {
         return EXIT_FAILURE;
     }
-    outremovable = TIFFToolsOutputRemovable(argv[optind + 1], 0);
-    out = TIFFOpen(argv[optind + 1], "w");
+    out = TIFFToolsOpenOutput(argv[optind + 1], "w", NULL, &outremovable);
     if (out == NULL)
     {
         TIFFClose(in);
@@ -969,7 +968,7 @@ static int generateThumbnail(TIFF *in, TIFF *out)
             return 0;
         }
         return (TIFFWriteEncodedStrip(out, 0, thumbnail, thumbsize) != -1 &&
-                TIFFWriteDirectory(out) != -1);
+                TIFFWriteDirectory(out) != 0);
     }
 }
 

@@ -114,6 +114,7 @@ CCITT-compressed, a page requested with :option:`-p` that does not
 exist, and an image whose data cannot be read are reported, and
 :program:`fax2ps` exits with status 1; the pages that could be converted
 are still written.  When no page is converted, nothing is written.
+A failure to write the output is also reported, with exit status 1.
 
 Notes
 -----

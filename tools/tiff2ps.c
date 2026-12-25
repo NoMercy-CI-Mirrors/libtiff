@@ -615,9 +615,16 @@ int main(int argc, char *argv[])
     {
         usage(EXIT_FAILURE);
     }
-    if (output != stdout)
+    /* The write errors of the whole run are checked here. */
+    int write_error = fflush(output) != 0 || ferror(output);
+    if (output != stdout && fclose(output) != 0)
     {
-        fclose(output);
+        write_error = 1;
+    }
+    if (write_error)
+    {
+        fprintf(stderr, "%s: Write error.\n", argv[0]);
+        return (EXIT_FAILURE);
     }
     return (EXIT_SUCCESS);
 }

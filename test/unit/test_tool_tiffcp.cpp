@@ -395,6 +395,51 @@ TEST(TiffcpConvert, NoneFromOldLzw)
     (void)std::remove(out.c_str());
 }
 
+/* -8 selects BigTIFF, whether the output is created or an existing classic
+ * TIFF is replaced. */
+TEST(TiffcpConvert, BigTiffOptionWritesBigTiff)
+{
+    const std::string source = imagePath("rgb-3c-8b.tiff");
+    const std::string out = "tool_tiffcp_bigtiff.tif";
+    (void)std::remove(out.c_str());
+    std::string error;
+    const std::optional<DecodedImage> expected = decodeRGBA(source, 0, &error);
+    ASSERT_TRUE(expected.has_value()) << error;
+
+    const auto convert = [&](const std::vector<std::string> &options, bool big)
+    {
+        std::vector<std::string> args = options;
+        args.insert(args.end(), {source, out});
+        runTiffcpOk(args);
+        TIFF *tif = TIFFOpen(out.c_str(), "r");
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(TIFFIsBigTIFF(tif) != 0, big);
+        TIFFClose(tif);
+        const std::optional<DecodedImage> actual = decodeRGBA(out, 0, &error);
+        ASSERT_TRUE(actual.has_value()) << error;
+        EXPECT_TRUE(imagesIdentical(*expected, *actual));
+    };
+    {
+        SCOPED_TRACE("new BigTIFF file");
+        convert({"-8"}, true);
+    }
+    {
+        SCOPED_TRACE("classic TIFF over BigTIFF");
+        convert({}, false);
+    }
+    {
+        SCOPED_TRACE("BigTIFF over classic TIFF");
+        convert({"-8"}, true);
+    }
+    {
+        SCOPED_TRACE("appending to BigTIFF");
+        convert({"-a"}, true);
+        EXPECT_EQ(directoryCount(out), 2);
+    }
+
+    (void)std::remove(out.c_str());
+}
+
 /* tiffcp-lzw-scanline-decode.sh: scanline-decode a single-strip LZW file
  * into one-row strips. */
 TEST(TiffcpConvert, NoneSingleRowStrips)
@@ -2970,6 +3015,100 @@ TEST(TiffcpCli, UnwritableOutputFails)
         runTool("tiffcp", {imagePath("minisblack-1c-8b.tiff"),
                            "tool_tiffcp_cli_no_such_dir/out.tif"}),
         1, "tool_tiffcp_cli_no_such_dir/out.tif"));
+}
+
+TEST(TiffcpCli, FailedWriteFailsWithoutOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_tiffcp_full_out.tif");
+    EXPECT_TRUE(tifftest::reportsFailedWrites(
+        "tiffcp", {imagePath("rgb-3c-8b.tiff"), out}, out));
+}
+
+/* The output cannot be written with a codec this build does not have.
+ * Builds with all of the codecs below have nothing to test. */
+TEST(TiffcpCli, UnconfiguredOutputCodecIsReported)
+{
+    struct Codec
+    {
+        const char *option;
+        uint16_t scheme;
+        const char *name;
+    };
+    const Codec codecs[] = {
+        {"packbits", COMPRESSION_PACKBITS, "PackBits"},
+        {"lzw", COMPRESSION_LZW, "LZW"},
+        {"g4", COMPRESSION_CCITTFAX4, "CCITT Group 4"},
+        {"jbig", COMPRESSION_JBIG, "ISO JBIG"},
+        {"lzma", COMPRESSION_LZMA, "LZMA"},
+        {"zstd", COMPRESSION_ZSTD, "ZSTD"},
+        {"webp", COMPRESSION_WEBP, "WEBP"},
+        {"lerc", COMPRESSION_LERC, "LERC"},
+    };
+    bool tested = false;
+    for (const Codec &codec : codecs)
+    {
+        if (TIFFIsCODECConfigured(codec.scheme))
+        {
+            continue;
+        }
+        tested = true;
+        tifftest::ScratchFiles scratch;
+        const std::string out = scratch.add("tool_tiffcp_no_codec_out.tif");
+        EXPECT_TRUE(tifftest::failsWith(
+            runTool("tiffcp", {"-c", codec.option,
+                               imagePath("miniswhite-1c-1b.tiff"), out}),
+            1,
+            out + ": " + codec.name +
+                " compression support is not configured"));
+        EXPECT_FALSE(tifftest::fileExists(out));
+    }
+    if (!tested)
+    {
+        GTEST_SKIP() << "every codec is configured";
+    }
+}
+
+/* An input whose compression scheme no codec handles, both when the
+ * samples would be decoded and when the scheme would be copied. */
+TEST(TiffcpCli, UnknownInputCompressionIsReported)
+{
+    constexpr uint16_t kUnknownScheme = 64999;
+    ASSERT_EQ(TIFFFindCODEC(kUnknownScheme), nullptr);
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_tiffcp_unknown_codec_in.tif");
+    const std::string out = scratch.add("tool_tiffcp_unknown_codec_out.tif");
+    tifftest::RawTiff raw(tifftest::RawTiff::ByteOrder::little,
+                          tifftest::RawTiff::Variant::classic);
+    const uint8_t data[4] = {1, 2, 3, 4};
+    const uint32_t offset =
+        static_cast<uint32_t>(raw.addData(data, sizeof(data)));
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {2}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {2}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {kUnknownScheme}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {offset}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {2}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {4}),
+    });
+    ASSERT_TRUE(tifftest::writeTextFile(
+        in, std::string(raw.bytes().begin(), raw.bytes().end())));
+    EXPECT_TRUE(tifftest::failsWith(runTool("tiffcp", {"-c", "none", in, out}),
+                                    1,
+                                    in + ": Compression scheme 64999 is not "
+                                         "supported"));
+    EXPECT_FALSE(tifftest::fileExists(out));
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("tiffcp", {in, out}), 1,
+        out + ": Compression scheme 64999 is not supported"));
+    EXPECT_FALSE(tifftest::fileExists(out));
 }
 
 /* A numeric option argument that is not a number, has trailing

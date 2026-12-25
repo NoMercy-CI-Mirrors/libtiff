@@ -151,8 +151,7 @@ int main(int argc, char *argv[])
     {
         usage(EXIT_FAILURE);
     }
-    outremovable = TIFFToolsOutputRemovable(argv[argc - 1], 0);
-    out = TIFFOpen(argv[argc - 1], "w");
+    out = TIFFToolsOpenOutput(argv[argc - 1], "w", NULL, &outremovable);
     if (out == NULL)
     {
         return (EXIT_FAILURE);
@@ -442,7 +441,7 @@ static int cvtRaster(TIFF *tif, uint32_t *raster, uint32_t width,
             _TIFFfree(buf);
             return 0;
         }
-        if (!TIFFWriteEncodedStrip(tif, strip++, buf, acc))
+        if (TIFFWriteEncodedStrip(tif, strip++, buf, acc) < 0)
         {
             _TIFFfree(buf);
             return (0);

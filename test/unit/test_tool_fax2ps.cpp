@@ -203,3 +203,23 @@ TEST(Fax2PsCli, InvalidNumbersShowUsageAndFail)
             << args[0] << " " << args[1];
     }
 }
+
+/* Standard output cannot be written, part way through and at the end. */
+TEST(Fax2PsCli, FailedWriteFails)
+{
+    SKIP_WITHOUT_FAX4();
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    const ToolResult full = runTool("fax2ps", {imagePath(kFax)});
+    ASSERT_EQ(full.exitCode, 0) << full.errors;
+    ASSERT_GT(full.output.size(), 1u);
+    for (const size_t limit : {full.output.size() / 2, full.output.size() - 1})
+    {
+        EXPECT_TRUE(tifftest::failsWith(tifftest::runToolWithFileSizeLimit(
+                                            "fax2ps", {imagePath(kFax)}, limit),
+                                        1, "Write error"))
+            << limit;
+    }
+}

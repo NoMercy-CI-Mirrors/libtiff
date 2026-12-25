@@ -262,6 +262,18 @@ TEST(Pal2RgbCli, UnwritableOutputFails)
                   1, "tool_pal2rgb_no_such_dir/out.tif"));
 }
 
+TEST(Pal2RgbCli, FailedWriteFailsWithoutOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_pal2rgb_full_out.tif");
+    EXPECT_TRUE(tifftest::reportsFailedWrites(
+        "pal2rgb", {imagePath("palette-1c-8b.tiff"), out}, out));
+}
+
 /* ---------------------------- pal2rgb convert ---------------------------- */
 
 TEST(Pal2RgbConvert, PaletteBecomesRgb)

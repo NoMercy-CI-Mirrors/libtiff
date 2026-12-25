@@ -1,11 +1,19 @@
-// Unit tests for the number parsing functions shared by the command-line
-// tools (tools/tiff_tools.c), which replace atoi(), atol() and atof().
+// Unit tests for the functions shared by the command-line tools
+// (tools/tiff_tools.c): number parsing, which replaces atoi(), atol() and
+// atof(), opening the output, and whether a failed run may remove it.
 
 #include "tiff_tools.h"
 #include <gtest/gtest.h>
 
+#include <cstdarg>
 #include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
+#include <string>
+#include <system_error>
 
 /* ---- TIFFToolsParseInt64 ---------------------------------------------- */
 
@@ -290,4 +298,242 @@ TEST(ToolsParseRowsPerStrip, RejectsOtherValues)
     EXPECT_EQ(TIFFToolsParseRowsPerStrip("8:", &v), 0);
     EXPECT_EQ(v, 7u);
     EXPECT_EQ(TIFFToolsParseRowsPerStrip("8", nullptr), 0);
+}
+
+/* ---- TIFFToolsOutputRemovable ----------------------------------------- */
+
+TEST(ToolsOutputRemovable, MissingFileIsRemovable)
+{
+    const char *const path = "tools_common_missing.tif";
+    (void)std::remove(path);
+    EXPECT_NE(TIFFToolsOutputRemovable(path, 0), 0);
+    // The run creates the file, even when it was asked to append.
+    EXPECT_NE(TIFFToolsOutputRemovable(path, 1), 0);
+}
+
+TEST(ToolsOutputRemovable, ExistingFileIsRemovableUnlessAppending)
+{
+    const char *const path = "tools_common_existing.tif";
+    ASSERT_TRUE(std::ofstream(path).is_open());
+    EXPECT_NE(TIFFToolsOutputRemovable(path, 0), 0);
+    EXPECT_EQ(TIFFToolsOutputRemovable(path, 1), 0);
+    EXPECT_EQ(std::remove(path), 0);
+}
+
+TEST(ToolsOutputRemovable, OtherPathsAreNotRemovable)
+{
+    // A directory stands for anything that is not a regular file.
+    EXPECT_EQ(TIFFToolsOutputRemovable(".", 0), 0);
+    // An operand missing from the command line.
+    EXPECT_EQ(TIFFToolsOutputRemovable(nullptr, 0), 0);
+}
+
+/* ---- TIFFToolsOpenOutput ---------------------------------------------- */
+
+namespace
+{
+
+namespace fs = std::filesystem;
+
+/* An empty directory for the files of one test, removed when it ends. */
+class ToolsOpenOutput : public testing::Test
+{
+  protected:
+    ToolsOpenOutput()
+        : dir_(std::string("tools_common_open_") +
+               testing::UnitTest::GetInstance()->current_test_info()->name())
+    {
+        std::error_code ec;
+        fs::remove_all(dir_, ec);
+        fs::create_directory(dir_, ec);
+    }
+
+    ~ToolsOpenOutput() override
+    {
+        std::error_code ec;
+        fs::remove_all(dir_, ec);
+    }
+
+    std::string path(const char *name) const { return (dir_ / name).string(); }
+
+    static void writeText(const std::string &name, const std::string &text)
+    {
+        std::ofstream(name, std::ios::binary) << text;
+    }
+
+    static std::string readAll(const std::string &name)
+    {
+        std::ifstream in(name, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), {}};
+    }
+
+    /* Add a directory with one row of one pixel to @p tif. */
+    static bool writeImage(TIFF *tif)
+    {
+        unsigned char pixel = 0;
+        return TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1U) == 1 &&
+               TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1U) == 1 &&
+               TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8) == 1 &&
+               TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK) ==
+                   1 &&
+               TIFFWriteScanline(tif, &pixel, 0, 0) == 1 &&
+               TIFFWriteDirectory(tif) == 1;
+    }
+
+    static int directories(const std::string &name)
+    {
+        TIFF *tif = TIFFOpen(name.c_str(), "r");
+        if (tif == nullptr)
+        {
+            return -1;
+        }
+        const int count = static_cast<int>(TIFFNumberOfDirectories(tif));
+        TIFFClose(tif);
+        return count;
+    }
+
+  private:
+    fs::path dir_;
+};
+
+int countError(TIFF * /*tif*/, void *user_data, const char * /*module*/,
+               const char * /*fmt*/, va_list /*ap*/)
+{
+    ++*static_cast<int *>(user_data);
+    return 1;
+}
+
+} // namespace
+
+TEST_F(ToolsOpenOutput, NewFileIsCreatedAndRemovable)
+{
+    for (const char *mode : {"w", "a"})
+    {
+        SCOPED_TRACE(mode);
+        const std::string out = path(mode);
+        int removable = 0;
+        TIFF *tif = TIFFToolsOpenOutput(out.c_str(), mode, nullptr, &removable);
+        ASSERT_NE(tif, nullptr);
+        EXPECT_NE(removable, 0);
+        EXPECT_TRUE(writeImage(tif));
+        TIFFClose(tif);
+        EXPECT_EQ(directories(out), 1);
+    }
+}
+
+TEST_F(ToolsOpenOutput, ExistingFileIsTruncatedAndRemovable)
+{
+    const std::string out = path("out.tif");
+    writeText(out, std::string(1000, 'x'));
+    int removable = 0;
+    TIFF *tif = TIFFToolsOpenOutput(out.c_str(), "w", nullptr, &removable);
+    ASSERT_NE(tif, nullptr);
+    EXPECT_NE(removable, 0);
+    EXPECT_TRUE(writeImage(tif));
+    TIFFClose(tif);
+    EXPECT_EQ(directories(out), 1);
+    EXPECT_LT(fs::file_size(out), 1000U);
+}
+
+TEST_F(ToolsOpenOutput, AppendingKeepsAnExistingFile)
+{
+    const std::string out = path("out.tif");
+    for (int pages = 1; pages <= 2; ++pages)
+    {
+        int removable = -1;
+        TIFF *tif = TIFFToolsOpenOutput(out.c_str(), "a", nullptr, &removable);
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(removable != 0, pages == 1);
+        EXPECT_TRUE(writeImage(tif));
+        TIFFClose(tif);
+        EXPECT_EQ(directories(out), pages);
+    }
+}
+
+TEST_F(ToolsOpenOutput, ModeFlagsAreUsed)
+{
+    const std::string out = path("out.tif");
+    // The first run creates the file, and the second truncates it.
+    for (const char *state : {"new", "existing"})
+    {
+        SCOPED_TRACE(state);
+        int removable = 0;
+        TIFF *tif = TIFFToolsOpenOutput(out.c_str(), "w8", nullptr, &removable);
+        ASSERT_NE(tif, nullptr);
+        EXPECT_NE(TIFFIsBigTIFF(tif), 0);
+        TIFFClose(tif);
+    }
+}
+
+/* A mode that libtiff refuses stands for any failure after the file has
+ * been created.  Both ways of opening the file use the caller's options. */
+TEST_F(ToolsOpenOutput, FailureRemovesOnlyAFileItCreated)
+{
+    int errors = 0;
+    TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
+    ASSERT_NE(opts, nullptr);
+    TIFFOpenOptionsSetErrorHandlerExtR(opts, countError, &errors);
+
+    int removable = 0;
+    const std::string created = path("new.tif");
+    EXPECT_EQ(TIFFToolsOpenOutput(created.c_str(), "z", opts, &removable),
+              nullptr);
+    EXPECT_FALSE(fs::exists(created));
+    EXPECT_EQ(errors, 1);
+
+    const std::string existing = path("existing.tif");
+    writeText(existing, "contents");
+    EXPECT_EQ(TIFFToolsOpenOutput(existing.c_str(), "z", opts, &removable),
+              nullptr);
+    EXPECT_EQ(readAll(existing), "contents");
+    EXPECT_EQ(errors, 2);
+    TIFFOpenOptionsFree(opts);
+}
+
+TEST_F(ToolsOpenOutput, UnusablePathsAreReported)
+{
+    int errors = 0;
+    TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
+    ASSERT_NE(opts, nullptr);
+    TIFFOpenOptionsSetErrorHandlerExtR(opts, countError, &errors);
+    int removable = 1;
+    EXPECT_EQ(TIFFToolsOpenOutput(path("missing/out.tif").c_str(), "w", opts,
+                                  &removable),
+              nullptr);
+    EXPECT_EQ(errors, 1);
+    // A directory.
+    EXPECT_EQ(TIFFToolsOpenOutput(".", "w", opts, &removable), nullptr);
+    EXPECT_EQ(removable, 0);
+    EXPECT_EQ(errors, 2);
+    TIFFOpenOptionsFree(opts);
+
+    removable = 1;
+    EXPECT_EQ(TIFFToolsOpenOutput(nullptr, "w", nullptr, &removable), nullptr);
+    EXPECT_EQ(removable, 0);
+}
+
+TEST_F(ToolsOpenOutput, SymbolicLinkIsFollowedButNotRemovable)
+{
+    const std::string link = path("link.tif");
+    const std::string target = path("target.tif");
+    std::error_code ec;
+    fs::create_symlink("target.tif", link, ec);
+    if (ec)
+    {
+        GTEST_SKIP() << "cannot create a symbolic link: " << ec.message();
+    }
+    // The first run creates the target, and the second truncates it.
+    for (const char *state : {"dangling", "existing target"})
+    {
+        SCOPED_TRACE(state);
+        EXPECT_EQ(TIFFToolsOutputRemovable(link.c_str(), 0), 0);
+        int removable = 1;
+        TIFF *tif = TIFFToolsOpenOutput(link.c_str(), "w", nullptr, &removable);
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(removable, 0);
+        EXPECT_TRUE(writeImage(tif));
+        TIFFClose(tif);
+        EXPECT_TRUE(fs::is_symlink(link));
+        EXPECT_EQ(directories(target), 1);
+    }
 }

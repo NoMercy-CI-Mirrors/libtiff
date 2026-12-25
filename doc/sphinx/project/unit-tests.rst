@@ -415,7 +415,10 @@ of the source tree::
 The ``--filter`` argument must be an absolute path.  The ``.`` is the
 directory searched for coverage data; it must precede ``--txt``, which
 would otherwise take it as its output file.  Create the ``coverage``
-directory first.  With Apple Clang, also pass
+directory first.  With GCC, also pass
+``--gcov-ignore-parse-errors=negative_hits.warn_once_per_file``, so that a
+negative counter, which ``gcov`` can report because of a bug in GCC, is a
+warning rather than an error.  With Apple Clang, also pass
 ``--gcov-executable "xcrun llvm-cov gcov"``; with other Clang builds, pass
 ``--gcov-executable "llvm-cov gcov"``.
 

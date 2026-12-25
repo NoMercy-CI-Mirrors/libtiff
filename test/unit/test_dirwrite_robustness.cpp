@@ -1510,6 +1510,10 @@ TEST_P(DirectoryRecovery, PartlyWrittenStripIsDiscarded)
     for (const uint16_t compression :
          {uint16_t{COMPRESSION_NONE}, uint16_t{COMPRESSION_PACKBITS}})
     {
+        if (!TIFFIsCODECConfigured(compression))
+        {
+            continue; /* COMPRESSION_NONE is always configured */
+        }
         for (const bool ownBuffer : {false, true})
         {
             SCOPED_TRACE("compression " + std::to_string(compression) +

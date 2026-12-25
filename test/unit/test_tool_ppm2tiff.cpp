@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <optional>
 #include <sstream>
@@ -317,6 +318,107 @@ TEST(Ppm2TiffCli, UnwritableOutputFails)
         runTool("ppm2tiff", {imagePath("rgb-3c-8b.ppm"),
                              "tool_ppm2tiff_cli_no_such_dir/out.tif"}),
         1, "tool_ppm2tiff_cli_no_such_dir/out.tif"));
+}
+
+/* The codec refuses the predictor when the first row is written. */
+TEST(Ppm2TiffCli, FailedEncodeFailsWithoutOutput)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW support is not configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_ppm2tiff_encode_out.tif");
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("ppm2tiff", {"-c", "lzw:99", imagePath("rgb-3c-8b.ppm"), out}),
+        1, "\"Predictor\" value 99 not supported"));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
+TEST(Ppm2TiffCli, FailedEncodeKeepsAFifoOutput)
+{
+    /* An output that is not a regular file is never removed. */
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW support is not configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_ppm2tiff_fifo_out");
+    if (!tifftest::makeFifo(out))
+    {
+        GTEST_SKIP() << "cannot create a FIFO";
+    }
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("ppm2tiff", {"-c", "lzw:99", imagePath("rgb-3c-8b.ppm"), out}),
+        1, "\"Predictor\" value 99 not supported"));
+    EXPECT_TRUE(tifftest::isFifo(out));
+}
+
+TEST(Ppm2TiffCli, FailedEncodePreservesOutputSymlink)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW support is not configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string target = scratch.add("tool_ppm2tiff_symlink_target.tif");
+    const std::string link = scratch.add("tool_ppm2tiff_symlink_out.tif");
+    std::error_code ec;
+    std::filesystem::create_symlink(target, link, ec);
+    if (ec)
+    {
+        GTEST_SKIP() << "cannot create a symlink: " << ec.message();
+    }
+
+    // The first failure writes through a dangling link. The second writes
+    // through the same link after its target has been created.
+    ASSERT_FALSE(tifftest::fileExists(target));
+    for (const char *state : {"dangling", "existing target"})
+    {
+        SCOPED_TRACE(state);
+        EXPECT_TRUE(tifftest::failsWith(
+            runTool("ppm2tiff",
+                    {"-c", "lzw:99", imagePath("rgb-3c-8b.ppm"), link}),
+            1, "\"Predictor\" value 99 not supported"));
+        EXPECT_TRUE(std::filesystem::is_symlink(link));
+        ASSERT_TRUE(tifftest::fileExists(target));
+    }
+}
+
+TEST(Ppm2TiffCli, HeaderWriteFailureRemovesOnlyNewOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_ppm2tiff_header_out.tif");
+    const std::vector<std::string> args = {"-c", "none",
+                                           imagePath("rgb-3c-8b.ppm"), out};
+    // Even the initial eight-byte TIFF header cannot be written in full.
+    constexpr size_t limit = 7;
+    const auto newFile =
+        tifftest::runToolWithFileSizeLimit("ppm2tiff", args, limit);
+    EXPECT_EQ(newFile.exitCode, 1) << newFile.errors;
+    EXPECT_FALSE(tifftest::fileExists(out));
+
+    ASSERT_TRUE(tifftest::writeTextFile(out, "existing output"));
+    const auto existing =
+        tifftest::runToolWithFileSizeLimit("ppm2tiff", args, limit);
+    EXPECT_EQ(existing.exitCode, 1) << existing.errors;
+    EXPECT_TRUE(tifftest::fileExists(out));
+}
+
+TEST(Ppm2TiffCli, FailedWriteFailsWithoutOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_ppm2tiff_full_out.tif");
+    EXPECT_TRUE(tifftest::reportsFailedWrites(
+        "ppm2tiff", {"-c", "none", imagePath("rgb-3c-8b.ppm"), out}, out));
 }
 
 /* A numeric option argument that is not a number, has trailing

@@ -462,8 +462,7 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
     TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
-    outremovable = TIFFToolsOutputRemovable(argv[argc - 1], mode[0] == 'a');
-    out = TIFFOpenExt(argv[argc - 1], mode, opts);
+    out = TIFFToolsOpenOutput(argv[argc - 1], mode, opts, &outremovable);
     TIFFOpenOptionsFree(opts);
     if (out == NULL)
     {
@@ -1752,6 +1751,32 @@ static void cpYCbCrTags(TIFF *in, TIFF *out)
     }
 }
 
+/*
+ * Check that this build can decode or encode the compression scheme of
+ * tif, and report it if not: the codec itself would do so only when used.
+ */
+static int CheckCodecConfigured(TIFF *tif, uint16_t scheme)
+{
+    const TIFFCodec *codec;
+
+    if (TIFFIsCODECConfigured(scheme))
+    {
+        return TRUE;
+    }
+    codec = TIFFFindCODEC(scheme);
+    if (codec != NULL)
+    {
+        TIFFError(TIFFFileName(tif), "%s compression support is not configured",
+                  codec->name);
+    }
+    else
+    {
+        TIFFError(TIFFFileName(tif),
+                  "Compression scheme %" PRIu16 " is not supported", scheme);
+    }
+    return FALSE;
+}
+
 /* PODD */
 
 static int tiffcp(TIFF *in, TIFF *out)
@@ -1778,12 +1803,12 @@ static int tiffcp(TIFF *in, TIFF *out)
     {
         CopyField(TIFFTAG_COMPRESSION, compression);
     }
-    if (!TIFFIsCODECConfigured(compression))
+    if (!CheckCodecConfigured(out, compression))
     {
         return FALSE;
     }
     TIFFGetFieldDefaulted(in, TIFFTAG_COMPRESSION, &input_compression);
-    if (!TIFFIsCODECConfigured(input_compression))
+    if (!CheckCodecConfigured(in, input_compression))
     {
         return FALSE;
     }

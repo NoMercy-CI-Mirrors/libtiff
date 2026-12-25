@@ -270,6 +270,58 @@ TEST(Raw2TiffCli, UnwritableOutputFails)
                   1, "Cannot open file for output."));
 }
 
+/* The codec refuses the predictor when the first row is written. */
+TEST(Raw2TiffCli, FailedEncodeFailsWithoutOutput)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW support is not configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string raw = scratch.add("tool_raw2tiff_write_error.raw");
+    writeBytes(raw, greyRamp());
+    const std::string out = scratch.add("tool_raw2tiff_encode_out.tif");
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("raw2tiff", {"-c", "lzw:99", "-w", "16", "-l", "4", raw, out}),
+        1, "\"Predictor\" value 99 not supported"));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
+TEST(Raw2TiffCli, FailedEncodeKeepsAFifoOutput)
+{
+    /* An output that is not a regular file is never removed. */
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW support is not configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string raw = scratch.add("tool_raw2tiff_write_error.raw");
+    writeBytes(raw, greyRamp());
+    const std::string out = scratch.add("tool_raw2tiff_fifo_out");
+    if (!tifftest::makeFifo(out))
+    {
+        GTEST_SKIP() << "cannot create a FIFO";
+    }
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("raw2tiff", {"-c", "lzw:99", "-w", "16", "-l", "4", raw, out}),
+        1, "\"Predictor\" value 99 not supported"));
+    EXPECT_TRUE(tifftest::isFifo(out));
+}
+
+TEST(Raw2TiffCli, FailedWriteFailsWithoutOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string raw = scratch.add("tool_raw2tiff_write_error.raw");
+    writeBytes(raw, greyRamp());
+    const std::string out = scratch.add("tool_raw2tiff_full_out.tif");
+    EXPECT_TRUE(tifftest::reportsFailedWrites(
+        "raw2tiff", {"-c", "none", "-w", "16", "-l", "4", raw, out}, out));
+}
+
 TEST(Raw2TiffCli, InputTooSmallFails)
 {
     ScratchFiles scratch;

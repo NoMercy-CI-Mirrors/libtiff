@@ -164,8 +164,7 @@ int main(int argc, char *argv[])
         TIFFClose(in);
         return (EXIT_FAILURE);
     }
-    outremovable = TIFFToolsOutputRemovable(argv[optind + 1], 0);
-    out = TIFFOpen(argv[optind + 1], "w");
+    out = TIFFToolsOpenOutput(argv[optind + 1], "w", NULL, &outremovable);
     if (out == NULL)
     {
         TIFFClose(in);
@@ -337,7 +336,8 @@ int main(int argc, char *argv[])
         _TIFFfree(ibuf);
         _TIFFfree(obuf);
         TIFFClose(in);
-        if (!ok)
+        /* TIFFClose() would not report that the last writes failed. */
+        if (!ok || !TIFFFlush(out))
         {
             TIFFClose(out);
             if (outremovable)

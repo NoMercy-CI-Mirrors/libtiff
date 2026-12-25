@@ -181,6 +181,37 @@ TEST(Fax2TiffCli, UnwritableOutputFails)
         1, "Can not create or open tool_fax2tiff_cli_no_such_dir/out.tif"));
 }
 
+TEST(Fax2TiffCli, FailedWriteFailsWithoutOutput)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_fax2tiff_full_out.tif");
+    EXPECT_TRUE(tifftest::reportsFailedWrites(
+        "fax2tiff", {"-M", "-o", out, imagePath("miniswhite-1c-1b.g3")}, out));
+}
+
+/* The rows cannot be compressed, but the directory could still be
+ * written. */
+TEST(Fax2TiffCli, UnconfiguredCodecFailsWithoutOutput)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
+    if (TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW support is configured";
+    }
+    tifftest::ScratchFiles scratch;
+    const std::string out = scratch.add("tool_fax2tiff_no_codec_out.tif");
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("fax2tiff",
+                {"-M", "-z", "-o", out, imagePath("miniswhite-1c-1b.g3")}),
+        1, "LZW compression support is not configured"));
+    EXPECT_FALSE(tifftest::fileExists(out));
+}
+
 /* A numeric option argument that is not a number, has trailing
  * characters, or does not fit its type, is rejected rather than taken as
  * a different value. */

@@ -534,8 +534,9 @@ static uint64_t t2p_seekproc(thandle_t handle, uint64_t offset, int whence)
 
 static int t2p_closeproc(thandle_t handle)
 {
-    T2P *t2p = TIFF_ALIGNED_CAST(T2P *, handle);
-    return fclose(t2p->outputfile);
+    /* main() owns the stream and checks the result of closing it. */
+    (void)handle;
+    return 0;
 }
 
 static uint64_t t2p_sizeproc(thandle_t handle)
@@ -1051,6 +1052,13 @@ int main(int argc, char **argv)
                   "An error occurred creating output PDF file");
         goto fail;
     }
+    /* A write before fclose() may already have failed. */
+    if (fflush(t2p->outputfile) != 0 || ferror(t2p->outputfile))
+    {
+        TIFFError(TIFF2PDF_MODULE, "Error writing output PDF file %s",
+                  outfilename);
+        goto fail;
+    }
 
     goto success;
 fail:
@@ -1062,15 +1070,17 @@ success:
     }
     if (output != NULL)
     {
-        TIFFClose(output); /* closes t2p->outputfile */
-    }
-    else if (t2p != NULL && t2p->outputfile != NULL &&
-             t2p->outputfile != stdout)
-    {
-        fclose(t2p->outputfile);
+        TIFFClose(output);
     }
     if (t2p != NULL)
     {
+        if (t2p->outputfile != NULL && fclose(t2p->outputfile) != 0 &&
+            ret == EXIT_SUCCESS)
+        {
+            TIFFError(TIFF2PDF_MODULE, "Error closing output PDF file %s",
+                      outfilename);
+            ret = EXIT_FAILURE;
+        }
         t2p_free(t2p);
     }
     return ret;
@@ -5143,9 +5153,9 @@ static int t2p_tile_collapse_left(tdata_t buffer, tsize_t scanwidth,
  *
  * The handle has no real TIFF file to link directories in, so it is not
  * finished with TIFFWriteDirectory(): it is switched to read-only, so that
- * TIFFCleanup() does not flush a directory, and released without calling
- * its close procedure, which would close the PDF file.  Output is
- * disabled meanwhile, so the header the new handle writes is discarded.
+ * TIFFCleanup() releases it without flushing a directory or closing
+ * the PDF stream.  Output is disabled meanwhile, so the header the new
+ * handle writes is discarded.
  * The new handle is stored in t2p->output.
  */
 

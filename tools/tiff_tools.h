@@ -67,9 +67,22 @@ extern "C"
      * that the run creates it, or names a regular file that is not opened
      * for appending (@p appending nonzero).  An existing file that is
      * appended to, and anything that is not a regular file, such as
-     * /dev/null or a FIFO, is never removed.
+     * /dev/null, a FIFO or a symbolic link, is never removed.  False when
+     * @p path is NULL, as an operand missing from the command line is.
      */
     int TIFFToolsOutputRemovable(const char *path, int appending);
+
+    /*
+     * Open the output file @p path as TIFFOpenExt() does with @p mode, which
+     * is "w" or "a" and any flags, and @p opts, which may be NULL.  Set
+     * *removable to whether the run may remove the file if it fails later,
+     * as TIFFToolsOutputRemovable() describes.  Return NULL on error, after
+     * reporting it.  There is then nothing for the caller to remove: a file
+     * that this function created is removed, for example when the header
+     * cannot be written, and one that existed before is kept.
+     */
+    TIFF *TIFFToolsOpenOutput(const char *path, const char *mode,
+                              TIFFOpenOptions *opts, int *removable);
 
 #ifdef __cplusplus
 }

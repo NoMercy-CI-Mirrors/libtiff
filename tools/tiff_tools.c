@@ -2,8 +2,12 @@
  * Shared helpers for libtiff command line tools.
  */
 
-#include "tiff_tools.h"
+/* First, as it may select 64-bit file offsets, which has no effect once a
+ * system header has been included.  Without them, a file opened here could
+ * not grow beyond 2 GiB on some 32-bit systems. */
 #include "tif_config.h"
+
+#include "tiff_tools.h"
 #include "tiffiop.h"
 
 #include <ctype.h>
@@ -12,6 +16,17 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+
+/* Cygwin can use the Win32 file functions, but does so only on request. */
+#if defined(USE_WIN32_FILEIO) || (defined(_WIN32) && !defined(__CYGWIN__))
+#include <windows.h>
+#endif
+#ifdef HAVE_IO_H
+#include <io.h>
+#endif
+#ifdef HAVE_UNISTD_H
+#include <unistd.h>
+#endif
 
 int TIFFToolsParseMemoryLimitMiB(const char *arg, tmsize_t *limit)
 {
@@ -296,7 +311,21 @@ int TIFFToolsOutputRemovable(const char *path, int appending)
 {
     struct stat st;
 
+    if (path == NULL)
+    {
+        return 0;
+    }
+#if defined(_WIN32) && !defined(__CYGWIN__)
+    DWORD attributes = GetFileAttributesA(path);
+    if (attributes != INVALID_FILE_ATTRIBUTES &&
+        (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    {
+        return 0;
+    }
     if (stat(path, &st) != 0)
+#else
+    if (lstat(path, &st) != 0)
+#endif
     {
         return errno == ENOENT;
     }
@@ -305,4 +334,68 @@ int TIFFToolsOutputRemovable(const char *path, int appending)
         return 0;
     }
     return (st.st_mode & S_IFMT) == S_IFREG;
+}
+
+TIFF *TIFFToolsOpenOutput(const char *path, const char *mode,
+                          TIFFOpenOptions *opts, int *removable)
+{
+    const int appending = mode[0] == 'a';
+
+    if (path == NULL)
+    {
+        *removable = 0;
+        TIFFError("TIFFOpen", "Missing output path");
+        return NULL;
+    }
+
+    *removable = TIFFToolsOutputRemovable(path, appending);
+    if (*removable)
+    {
+        /* Exclusive creation identifies a new file even if writing the TIFF
+         * header fails during TIFFFdOpenExt(). */
+#ifdef USE_WIN32_FILEIO
+        HANDLE fd = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (fd != INVALID_HANDLE_VALUE)
+        {
+            /* TIFFFdOpenExt() takes a native handle in this configuration. */
+            TIFF *output_tif =
+                TIFFFdOpenExt((int)(intptr_t)fd, path, mode, opts);
+            if (output_tif == NULL)
+            {
+                CloseHandle(fd);
+                (void)remove(path);
+            }
+            return output_tif;
+        }
+#else
+        int flags = O_RDWR | O_CREAT | O_EXCL;
+#ifdef O_BINARY
+        flags |= O_BINARY;
+#endif
+#ifdef O_CLOEXEC
+        flags |= O_CLOEXEC;
+#endif
+#ifdef O_NOINHERIT
+        flags |= O_NOINHERIT;
+#endif
+        int fd = open(path, flags, 0666);
+        if (fd >= 0)
+        {
+            TIFF *output_tif = TIFFFdOpenExt(fd, path, mode, opts);
+            if (output_tif == NULL)
+            {
+                close(fd);
+                (void)remove(path);
+            }
+            return output_tif;
+        }
+#endif
+        *removable = TIFFToolsOutputRemovable(path, appending);
+    }
+
+    /* Existing outputs are opened, and truncated unless appending, as usual.
+     * This also reports why a new file could not be created. */
+    return TIFFOpenExt(path, mode, opts);
 }

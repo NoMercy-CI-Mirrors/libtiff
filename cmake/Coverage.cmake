@@ -43,8 +43,12 @@ if(coverage)
     list(APPEND GCOVR_GCOV_ARGS --gcov-executable "xcrun llvm-cov gcov")
   elseif(CMAKE_C_COMPILER_ID STREQUAL "Clang")
     list(APPEND GCOVR_GCOV_ARGS --gcov-executable "llvm-cov gcov")
+  else()
+    # GNU gcov can emit negative counters (GCC PR 68080). Report affected
+    # files and continue generating coverage for the rest of the results.
+    list(APPEND GCOVR_GCOV_ARGS
+         --gcov-ignore-parse-errors=negative_hits.warn_once_per_file)
   endif()
-  # GNU: gcovr's default (gcov) is correct.
 
   find_program(GCOVR_EXECUTABLE gcovr)
   if(GCOVR_EXECUTABLE)

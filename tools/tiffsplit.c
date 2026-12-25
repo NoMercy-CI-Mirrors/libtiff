@@ -214,6 +214,16 @@ int main(int argc, char *argv[])
                             "to output.\n");
             return (EXIT_FAILURE);
         }
+        /* TIFFClose() would not report that the last writes failed. */
+        if (!TIFFFlush(out))
+        {
+            TIFFClose(in);
+            TIFFClose(out);
+            TIFFOpenOptionsFree(opts);
+            fprintf(stderr,
+                    "tiffsplit: Error: Could not write the output file.\n");
+            return (EXIT_FAILURE);
+        }
         TIFFClose(out);
     } while (TIFFReadDirectory(in));
 
