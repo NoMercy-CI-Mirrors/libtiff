@@ -32,7 +32,7 @@ EXTRA_DIST = \
 
 # A tool which has been split into modules has a directory of its own, built
 # after this one, as it links libtool_common.la.
-SUBDIRS = . tiff2pdf tiffsplit
+SUBDIRS = . tiff2pdf tiffcp tiffsplit
 
 if TIFF_TOOLS
 bin_PROGRAMS = \
@@ -45,7 +45,6 @@ bin_PROGRAMS = \
 	tiff2ps \
 	tiff2rgba \
 	tiffcmp \
-	tiffcp \
 	tiffcrop \
 	tiffdither \
 	tiffdump \
@@ -108,9 +107,6 @@ tiff2rgba_LDADD = $(LIBTIFF) $(LIBPORT)
 
 tiffcmp_SOURCES = tiffcmp.c $(TIFF_TOOLS_COMMON)
 tiffcmp_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiffcp_SOURCES = tiffcp.c $(TIFF_TOOLS_COMMON)
-tiffcp_LDADD = $(LIBTIFF) $(LIBPORT)
 
 tiffcrop_SOURCES = tiffcrop.c $(TIFF_TOOLS_COMMON)
 tiffcrop_LDADD = $(LIBTIFF) $(LIBPORT)

@@ -250,8 +250,9 @@ Tool layout
 ~~~~~~~~~~~
 
 Command-line tools are being split, one at a time, from a single source
-file into modules which tests can call.  ``tiffsplit`` was the first and
-``tiff2pdf`` the second.  ``tiffsplit`` is laid out as follows::
+file into modules which tests can call.  ``tiffsplit`` was the first,
+``tiff2pdf`` the second and ``tiffcp`` the third.  ``tiffsplit`` is laid
+out as follows::
 
     tools/tiffsplit/
         CMakeLists.txt  the tool's CMake build
@@ -264,6 +265,16 @@ file into modules which tests can call.  ``tiffsplit`` was the first and
 
 ``tools/tiff2pdf/`` has, besides ``main.c``, ``options.c`` and
 ``tiff2pdf.h``, a module for each part of the conversion.
+
+``tools/tiffcp/`` has, besides ``main.c``, ``options.c`` and ``tiffcp.h``:
+``input.c`` (opening inputs and choosing their images), ``alloc.c``
+(size-limited allocation), ``directory.c`` (copying a directory and its
+tags), ``tags.c`` and ``exif.c`` (copying tags and the EXIF directory),
+``copy.c`` (the copy routines and the choice among them) and ``buffer.c``
+(reading and writing whole images in memory).  Its option parsing is inline
+in ``main()``, so it is tested through the command line; ``options.c``
+holds most of the option variables, the parsing of ``-c`` arguments and
+``usage()``.
 
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
@@ -325,9 +336,11 @@ A split tool follows these rules:
   In an Autotools build the library is
   ``tools/<tool>/.libs/libtool_<tool>.a``.
 - File-scope variables stay with their main user, and are declared
-  ``extern`` in the private header.  The three ``t2p_jpeg_*_marker`` arrays of
-  ``tiff2pdf`` are an exception: they are in ``jpeg.c``, but it is
-  ``image.c`` and ``read.c`` which use them.
+  ``extern`` in the private header.  There are two exceptions.  The three
+  ``t2p_jpeg_*_marker`` arrays of ``tiff2pdf`` are in ``jpeg.c``, but it is
+  ``image.c`` and ``read.c`` which use them.  Most of the option
+  variables of ``tiffcp`` are grouped in ``options.c``, rather than each
+  with its main user; the rest follow the rule.
 - The module list follows how the tool's functions already group.  No
   common layout is imposed beyond ``main.c``, ``options.c`` and the private
   header.
@@ -419,10 +432,14 @@ receive most of its code (``copy`` for ``tiffsplit``).
    ``AC_CONFIG_FILES`` in ``configure.ac``.
 #. Tell the command-line suites where the executable now is: define
    ``TIFFTEST_<TOOL>_DIR`` for ``unit_tools`` in
-   ``test/unit/CMakeLists.txt`` and ``test/unit/Makefile.am``, as for
-   ``tiffsplit``, and return it from ``toolDir()`` in
-   ``test/unit/tool_runner.h``.  Change the tool's ``.gitignore`` entry
-   to ``tools/<tool>/<tool>``.
+   ``test/unit/CMakeLists.txt`` (in both branches, with and without
+   application bundles) and in ``test/unit/Makefile.am``, as for
+   ``tiffsplit``, and add a branch to ``toolDir()`` in
+   ``test/unit/tool_runner.h`` which returns it.  CMake takes
+   ``TIFFTEST_TOOLS_DIR``, the directory of the other tools, from the
+   ``tiffinfo`` target, so before ``tiffinfo`` is split, take it from
+   another tool which has not been.  Change the tool's ``.gitignore``
+   entry to ``tools/<tool>/<tool>``.
 #. Update whatever names the old file: the ``tool:<tool>`` row in
    ``doc/sphinx/project/labels.rst``, and comments, including those in the
    tests (in a later commit, as the tests must pass unchanged in the split
@@ -446,6 +463,15 @@ receive most of its code (``copy`` for ``tiffsplit``).
    - CMake builds with ``-Dunit-tests=OFF`` and with ``-Dtiff-tools=OFF``;
    - Autotools builds in the source tree and outside it;
    - clang-tidy reports nothing, in Debug and Release;
+   - the whole test suite, not only the tool's, passes in a build with the
+     sanitizer flags of CI's sanitizer job (``build/gitlab-ci``):
+     ``-fsanitize=address,undefined,float-divide-by-zero
+     -fno-sanitize-recover=all``, and for the C code also
+     ``-fsanitize=unsigned-integer-overflow,unsigned-shift-base``.  Set
+     ``log_path=<path>`` in ``ASAN_OPTIONS``, so that a report from a child
+     process is seen even when its test passes.  On macOS,
+     ``malloc_context_size=0`` in ``ASAN_OPTIONS`` avoids a fault inside
+     ``fork()`` in the test runner's child;
    - death tests, if the tool's tests have any, are compiled only where
      ``GTEST_HAS_DEATH_TEST`` is defined.
 
@@ -529,8 +555,11 @@ tool as a child process through
 status.  ``runTool()`` runs a tool with the given arguments and returns a
 ``ToolResult`` holding the exit code and the captured standard output and
 standard error (text mode folds CRLF, ``runToolRaw()`` keeps the bytes);
-``toolPath()`` composes the executable path from the
-``TIFFTEST_TOOLS_DIR`` compile definition, which both build systems set.
+``toolPath()`` composes the executable path from the directory which
+``toolDir()`` returns: that of the ``TIFFTEST_<TOOL>_DIR`` compile
+definition for a tool which has a directory of its own, and
+``TIFFTEST_TOOLS_DIR`` for the others.  Both build systems set these
+definitions.
 The tool suites therefore require the tools to be built (CMake
 ``tiff-tools``, Automake ``TIFF_TOOLS``).  They link only the public
 library, so they are all built into one program, ``unit_tools``, rather

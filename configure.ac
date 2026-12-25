@@ -1853,6 +1853,7 @@ AC_CONFIG_FILES([Makefile \
 		 test/system/Makefile \
 		 tools/Makefile \
 		 tools/tiff2pdf/Makefile \
+		 tools/tiffcp/Makefile \
 		 tools/tiffsplit/Makefile])
 AC_OUTPUT
 

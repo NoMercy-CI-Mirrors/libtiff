@@ -21,7 +21,8 @@ be pasted into an issue as it is.
      script, preferably Python with no third-party modules, or the file
      as base64 if it is under 4 KiB), and the exact command that shows
      the problem, using the tools in
-     `cmake-build-oss-scanner/asan/tools/` or a fuzzer in
+     `cmake-build-oss-scanner/asan/tools/` (`tiffcp`, `tiff2pdf` and
+     `tiffsplit` are in `tools/<tool>/` there) or a fuzzer in
      `cmake-build-oss-scanner/fuzz/fuzzers/`. For a problem only
      reachable through the API, a minimal C program and the command to
      build it against `cmake-build-oss-scanner/asan`.

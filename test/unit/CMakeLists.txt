@@ -274,6 +274,16 @@ if(tiff-tools)
 
   # A tool's suites may be split into several files: list here those
   # besides test_tool_<tool>.cpp.
+  set(tiff_tool_more_sources_tiffcp
+      test_tool_tiffcp_codecs.cpp
+      test_tool_tiffcp_convert.cpp
+      test_tool_tiffcp_errors.cpp
+      test_tool_tiffcp_exif.cpp
+      test_tool_tiffcp_images.cpp
+      test_tool_tiffcp_options.cpp
+      test_tool_tiffcp_routines.cpp
+      test_tool_tiffcp_separate.cpp
+      test_tool_tiffcp_tags.cpp)
   set(tiff_tool_more_sources_tiff2pdf
       test_tool_tiff2pdf_cmyk.cpp
       test_tool_tiff2pdf_errors.cpp
@@ -307,17 +317,19 @@ if(tiff-tools)
   # application bundles (by default for iOS and the other Apple embedded
   # platforms), each is in its own <tool>.app directory, so pass the
   # directory holding the bundles instead.
-  get_target_property(tiff_tools_bundle tiffcp MACOSX_BUNDLE)
+  get_target_property(tiff_tools_bundle tiffinfo MACOSX_BUNDLE)
   if(tiff_tools_bundle)
     target_compile_definitions(unit_tools PRIVATE
-                               TIFFTEST_TOOLS_DIR="$<TARGET_BUNDLE_DIR:tiffcp>/.."
+                               TIFFTEST_TOOLS_DIR="$<TARGET_BUNDLE_DIR:tiffinfo>/.."
                                TIFFTEST_TIFF2PDF_DIR="$<TARGET_BUNDLE_DIR:tiff2pdf>/.."
+                               TIFFTEST_TIFFCP_DIR="$<TARGET_BUNDLE_DIR:tiffcp>/.."
                                TIFFTEST_TIFFSPLIT_DIR="$<TARGET_BUNDLE_DIR:tiffsplit>/.."
                                TIFFTEST_TOOLS_BUNDLE)
   else()
     target_compile_definitions(unit_tools PRIVATE
-                               TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcp>"
+                               TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffinfo>"
                                TIFFTEST_TIFF2PDF_DIR="$<TARGET_FILE_DIR:tiff2pdf>"
+                               TIFFTEST_TIFFCP_DIR="$<TARGET_FILE_DIR:tiffcp>"
                                TIFFTEST_TIFFSPLIT_DIR="$<TARGET_FILE_DIR:tiffsplit>")
   endif()
   # 16-bit lossless JPEG: libjpeg-turbo >= 3.0

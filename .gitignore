@@ -53,7 +53,7 @@ tools/tiff2pdf/tiff2pdf
 tools/tiff2ps
 tools/tiff2rgba
 tools/tiffcmp
-tools/tiffcp
+tools/tiffcp/tiffcp
 tools/tiffcrop
 tools/tiffdither
 tools/tiffdump

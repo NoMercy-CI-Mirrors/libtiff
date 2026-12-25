@@ -79,10 +79,6 @@ add_executable(tiffcmp ../placeholder.h)
 target_sources(tiffcmp PRIVATE tiffcmp.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiffcmp PRIVATE tiff tiff_port)
 
-add_executable(tiffcp ../placeholder.h)
-target_sources(tiffcp PRIVATE tiffcp.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(tiffcp PRIVATE tiff tiff_port)
-
 add_executable(tiffcrop ../placeholder.h)
 target_sources(tiffcrop PRIVATE tiffcrop.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiffcrop PRIVATE tiff tiff_port ${CMath_LIBRARIES})
@@ -116,6 +112,7 @@ target_link_libraries(tool_common PUBLIC tiff tiff_port)
 # A tool which has been split into modules has a directory of its own, which
 # builds, installs and sets the options of its targets.
 add_subdirectory(tiff2pdf)
+add_subdirectory(tiffcp)
 add_subdirectory(tiffsplit)
 
 foreach(target fax2ps
@@ -129,7 +126,6 @@ foreach(target fax2ps
                tiff2ps
                tiff2rgba
                tiffcmp
-               tiffcp
                tiffcrop
                tiffdither
                tiffinfo
@@ -166,7 +162,6 @@ set(libtiff_tools
     tiff2ps
     tiff2rgba
     tiffcmp
-    tiffcp
     tiffcrop
     tiffdither
     tiffdump
@@ -206,7 +201,6 @@ foreach(target fax2ps
                tiff2ps
                tiff2rgba
                tiffcmp
-               tiffcp
                tiffcrop
                tiffdither
                tiffdump
@@ -239,7 +233,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
                  tiff2ps
                  tiff2rgba
                  tiffcmp
-                 tiffcp
                  tiffcrop
                  tiffdither
                  tiffdump

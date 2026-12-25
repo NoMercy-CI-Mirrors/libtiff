@@ -367,8 +367,13 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiff2pdf_jpeg_strips.cpp test_tool_tiff2pdf_jpeg_tiles.cpp \
 	test_tool_tiff2pdf_options.cpp test_tool_tiff2pdf_structure.cpp \
 	test_tool_tiff2pdf_ycbcr.cpp test_tool_tiff2pdf_ycbcr_jpeg.cpp \
+	test_tool_tiffcp_codecs.cpp test_tool_tiffcp_convert.cpp \
+	test_tool_tiffcp_errors.cpp test_tool_tiffcp_exif.cpp \
+	test_tool_tiffcp_images.cpp test_tool_tiffcp_options.cpp \
+	test_tool_tiffcp_routines.cpp test_tool_tiffcp_separate.cpp \
+	test_tool_tiffcp_tags.cpp \
 	tool_cli.h tool_runner.h tool_test_images.h \
-	tool_tiff2pdf.h tool_tiff2pdf_jpeg.h
+	tool_tiff2pdf.h tool_tiff2pdf_jpeg.h tool_tiffcp.h tool_tiffcp_image.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -377,6 +382,7 @@ endif
 unit_tools_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"' \
 	-DTIFFTEST_TIFF2PDF_DIR='"$(abs_top_builddir)/tools/tiff2pdf"' \
+	-DTIFFTEST_TIFFCP_DIR='"$(abs_top_builddir)/tools/tiffcp"' \
 	-DTIFFTEST_TIFFSPLIT_DIR='"$(abs_top_builddir)/tools/tiffsplit"'
 # 16-bit lossless JPEG: libjpeg-turbo >= 3.0
 if HAVE_JPEGTURBO_LOSSLESS_16

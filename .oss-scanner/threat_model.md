@@ -87,13 +87,15 @@ The image is built by `build/oss-scanner`, with three CMake trees in
 `cmake-build-oss-scanner/` at the top of the source tree (`/src`):
 
 - `cmake-build-oss-scanner/release`: RelWithDebInfo, as maintainers
-  build it. The tools are in `cmake-build-oss-scanner/release/tools/`.
+  build it. The tools are in `cmake-build-oss-scanner/release/tools/`,
+  except `tiffcp`, `tiff2pdf` and `tiffsplit`, each in `tools/<tool>/`.
 - `cmake-build-oss-scanner/asan`: Debug, with AddressSanitizer and
   UndefinedBehaviorSanitizer (all reports fatal). Use the tools in
-  `cmake-build-oss-scanner/asan/tools/` to reproduce a problem on a
+  `cmake-build-oss-scanner/asan/tools/` (`tiffcp`, `tiff2pdf` and
+  `tiffsplit` are in `tools/<tool>/` there) to reproduce a problem on a
   crafted file, for example
   `cmake-build-oss-scanner/asan/tools/tiffinfo -D -j -c -r -s -w file.tif`,
-  `cmake-build-oss-scanner/asan/tools/tiffcp file.tif out.tif`, or
+  `cmake-build-oss-scanner/asan/tools/tiffcp/tiffcp file.tif out.tif`, or
   `cmake-build-oss-scanner/asan/tools/tiff2rgba file.tif out.tif`.
   Unsigned wrap-around is not checked and leaks are not detected in this
   tree (see below).

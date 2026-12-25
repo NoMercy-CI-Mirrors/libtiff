@@ -72,6 +72,12 @@ inline std::string toolDir(const char *name)
         return TIFFTEST_TIFF2PDF_DIR;
     }
 #endif
+#ifdef TIFFTEST_TIFFCP_DIR
+    if (std::string(name) == "tiffcp")
+    {
+        return TIFFTEST_TIFFCP_DIR;
+    }
+#endif
 #ifdef TIFFTEST_TIFFSPLIT_DIR
     if (std::string(name) == "tiffsplit")
     {
