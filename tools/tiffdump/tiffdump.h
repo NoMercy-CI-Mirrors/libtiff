@@ -48,63 +48,63 @@ extern "C"
 #endif
 
     /** @brief Name the program was run by, for the usage text. */
-    extern char *appname;
+    extern char *tiffdump_appname;
 
     /** @brief Name of the file being dumped, for diagnostics. */
-    extern char *curfile;
+    extern char *tiffdump_curfile;
 
     /** @brief The file's byte order differs from the host's. */
-    extern int swabflag;
+    extern int tiffdump_swabflag;
 
     /** @brief The host is big-endian; set by main(). */
-    extern int bigendian;
+    extern int tiffdump_bigendian;
 
     /** @brief The file is a BigTIFF; main() clears it for each file. */
-    extern int bigtiff;
+    extern int tiffdump_bigtiff;
 
     /** @brief Most values printed of one entry (-m). */
-    extern uint32_t maxitems;
+    extern uint32_t tiffdump_maxitems;
 
     /** @brief Print integer values in hexadecimal (-h). */
-    extern unsigned int hex_mode;
+    extern unsigned int tiffdump_hex_mode;
 
     /** @brief Print the usage text and exit with a failure status. */
-    void usage(void) TIFF_ATTRIBUTE((__noreturn__));
+    void tiffdump_usage(void) TIFF_ATTRIBUTE((__noreturn__));
 
     /**
      * @brief Print the header and directories of the file open on fd, starting
      * at diroff if it is not 0.
      */
-    void dump(int fd, uint64_t diroff);
+    void tiffdump_dump(int fd, uint64_t diroff);
 
     /**
      * @brief Read and print the directory at off, the ix-th, and return the
      * offset of the next, or 0.
      */
-    uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off);
+    uint64_t tiffdump_ReadDirectory(int fd, unsigned int ix, uint64_t off);
 
     /** @brief Print the name and number of a tag. */
-    void PrintTag(FILE *fd, uint16_t tag);
+    void tiffdump_PrintTag(FILE *fd, uint16_t tag);
 
     /** @brief Print the name and number of a field type. */
-    void PrintType(FILE *fd, uint16_t type);
+    void tiffdump_PrintType(FILE *fd, uint16_t type);
 
     /** @brief Print cc characters, escaping what does not print. */
-    void PrintASCII(FILE *fd, uint32_t cc, const unsigned char *cp);
+    void tiffdump_PrintASCII(FILE *fd, uint32_t cc, const unsigned char *cp);
 
     /** @brief Print count values of the given type. */
-    void PrintData(FILE *fd, uint16_t type, uint32_t count,
-                   unsigned char *data);
+    void tiffdump_PrintData(FILE *fd, uint16_t type, uint32_t count,
+                            unsigned char *data);
 
     /** @brief Report that reading what failed, and exit. */
-    void ReadError(const char *what) TIFF_ATTRIBUTE((__noreturn__));
+    void tiffdump_ReadError(const char *what) TIFF_ATTRIBUTE((__noreturn__));
 
     /** @brief Report a diagnostic about the current file. */
-    void Error(const char *fmt, ...)
+    void tiffdump_Error(const char *fmt, ...)
         TIFF_ATTRIBUTE((__format__(__printf__, 1, 2)));
 
     /** @brief Report a diagnostic about the current file, and exit. */
-    void Fatal(const char *fmt, ...) TIFF_ATTRIBUTE((__noreturn__))
+    void tiffdump_Fatal(const char *fmt, ...) TIFF_ATTRIBUTE((__noreturn__))
         TIFF_ATTRIBUTE((__format__(__printf__, 1, 2)));
 
 #ifdef __cplusplus

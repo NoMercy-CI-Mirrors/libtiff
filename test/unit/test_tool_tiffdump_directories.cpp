@@ -103,7 +103,7 @@ TEST(TiffdumpDirectories, OffsetOptionStartsTheChain)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  -o 0, and a value
+/* See issue #1326.  -o 0, and a value
  * of -o which is not a number, list from the header's directory. */
 TEST(TiffdumpDirectories, ZeroOrBadOffsetOptionIsIgnored)
 {
@@ -238,7 +238,7 @@ TEST(TiffdumpDirectories, SubDirectoriesAreNotFollowed)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A directory with
+/* See issue #1326.  A directory with
  * fewer entries than it declares is reported, but the exit status is 0 and
  * its next pointer is taken to be 0. */
 TEST(TiffdumpDirectories, TruncatedDirectory)
@@ -284,7 +284,7 @@ TEST(TiffdumpDirectories, TruncatedDirectory)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A next pointer cut
+/* See issue #1326.  A next pointer cut
  * short by the end of the file is taken to be 0, without a diagnostic. */
 TEST(TiffdumpDirectories, TruncatedNextPointer)
 {
@@ -323,7 +323,7 @@ Bytes withDirectoryCount(Order order, uint64_t count)
     return bytes;
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A BigTIFF entry
+/* See issue #1326.  A BigTIFF entry
  * count above 65535 is reported, no directory is listed and the exit status
  * is 0. */
 TEST(TiffdumpDirectories, BigTiffEntryCountAboveSixteenBits)
@@ -371,7 +371,7 @@ RawTiff::Entry atOffset(const Format &format, uint16_t tag, uint16_t type,
                              encode(format.order, slot, {offset}));
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A value which
+/* See issue #1326.  A value which
  * cannot be read is reported and left empty, with exit status 0; the
  * entries after it are still listed. */
 TEST(TiffdumpDirectories, ValueOffsetPastTheEnd)
@@ -439,7 +439,7 @@ TEST(TiffdumpDirectories, BigTiffDirectoryOffsetWhichCannotBeSought)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A BigTIFF directory
+/* See issue #1326.  A BigTIFF directory
  * offset of 2^64 - 1 is the failure value of the seek, so the failed seek
  * passes for a good one and the bytes which follow the header are read as
  * the directory.  A 32-bit file offset of -1 does the same.  This relies on
@@ -461,7 +461,7 @@ TEST(TiffdumpDirectories, BigTiffDirectoryOffsetOfAllBits)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A BigTIFF value
+/* See issue #1326.  A BigTIFF value
  * offset of 2^64 - 1 likewise passes the seek, and the bytes which follow
  * the directory are printed as the value.  Untested on Windows, as above. */
 TEST(TiffdumpDirectories, BigTiffValueOffsetOfAllBits)
@@ -548,7 +548,8 @@ TEST(TiffdumpDirectories, CountsTooLargeToRead)
  *
  * Disabled because the multiplication which detects the overflow wraps an
  * unsigned integer, which CI's sanitizer job treats as a failure:
- * "tiffdump.c: runtime error: unsigned integer overflow: 4611686018427387905
+ * "tools/tiffdump/dump.c:415: runtime error: unsigned integer overflow:
+ * 4611686018427387905
  * * 4 cannot be represented in type 'uint64_t'".  To reproduce, with a build
  * using -fsanitize=unsigned-integer-overflow -fno-sanitize-recover=all:
  *   printf 'II+\0\10\0\0\0\20\0\0\0\0\0\0\0' > big.tif
@@ -556,7 +557,7 @@ TEST(TiffdumpDirectories, CountsTooLargeToRead)
  *   printf '\1\0\0\0\0\0\0\100' >> big.tif
  *   printf '\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' >> big.tif
  *   tiffdump big.tif
- * TODO(maintainer): cite the issue number once filed.
+ * See issue #1326.
  */
 TEST(TiffdumpDirectories, DISABLED_CountsWhoseSizeOverflows)
 {

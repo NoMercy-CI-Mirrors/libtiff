@@ -65,22 +65,22 @@ int main(int argc, char *argv[])
     int c;
     uint64_t diroff = 0;
     long v;
-    hex_mode = 0;
-    bigendian = (*(char *)&one == 0);
+    tiffdump_hex_mode = 0;
+    tiffdump_bigendian = (*(char *)&one == 0);
 
-    appname = argv[0];
+    tiffdump_appname = argv[0];
     while ((c = getopt(argc, argv, "m:o:h")) != -1)
     {
         switch (c)
         {
             case 'h': /* print values in hex */
-                hex_mode = 1;
+                tiffdump_hex_mode = 1;
                 break;
             case 'o':
                 v = strtol(optarg, NULL, 0);
                 if (v < 0)
                 {
-                    usage();
+                    tiffdump_usage();
                 }
                 diroff = (uint64_t)v;
                 break;
@@ -88,17 +88,17 @@ int main(int argc, char *argv[])
                 v = strtol(optarg, NULL, 0);
                 if (v < 0)
                 {
-                    usage();
+                    tiffdump_usage();
                 }
-                maxitems = (uint32_t)v;
+                tiffdump_maxitems = (uint32_t)v;
                 break;
             default:
-                usage();
+                tiffdump_usage();
         }
     }
     if (optind >= argc)
     {
-        usage();
+        tiffdump_usage();
     }
     for (; optind < argc; optind++)
     {
@@ -113,10 +113,10 @@ int main(int argc, char *argv[])
         {
             printf("%s:\n", argv[optind]);
         }
-        curfile = argv[optind];
-        swabflag = 0;
-        bigtiff = 0;
-        dump(fd, diroff);
+        tiffdump_curfile = argv[optind];
+        tiffdump_swabflag = 0;
+        tiffdump_bigtiff = 0;
+        tiffdump_dump(fd, diroff);
         close(fd);
     }
     return (EXIT_SUCCESS);

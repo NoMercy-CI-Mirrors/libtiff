@@ -48,8 +48,10 @@ using tiffinfoimages::addImage;
 using tiffinfoimages::Bytes;
 using tiffinfoimages::kOpaque;
 using tiffinfoimages::Layout;
+using tifftest::capture;
 using tifftest::GlobalDiagnostics;
 using tifftest::MemoryTiff;
+using tifftest::Output;
 using tifftest::RawTiff;
 
 inline void resetState()
@@ -57,24 +59,6 @@ inline void resetState()
 #define TIFFINFO_RESET(name, value) name = value;
     TIFFINFO_STATE(TIFFINFO_RESET)
 #undef TIFFINFO_RESET
-}
-
-/* What @p call writes to standard output and to standard error. */
-struct Output
-{
-    std::string out;
-    std::string err;
-};
-
-template <typename Call> Output capture(const Call &call)
-{
-    testing::internal::CaptureStdout();
-    testing::internal::CaptureStderr();
-    call();
-    Output output;
-    output.err = testing::internal::GetCapturedStderr();
-    output.out = testing::internal::GetCapturedStdout();
-    return output;
 }
 
 inline std::string repeated(const std::string &piece, unsigned times)

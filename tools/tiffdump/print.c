@@ -153,7 +153,7 @@ static const struct tagname
 };
 #define NTAGS (sizeof(tagnames) / sizeof(tagnames[0]))
 
-void PrintTag(FILE *fd, uint16_t tag)
+void tiffdump_PrintTag(FILE *fd, uint16_t tag)
 {
     const struct tagname *tp;
 
@@ -168,7 +168,7 @@ void PrintTag(FILE *fd, uint16_t tag)
     fprintf(fd, "%u (%#x)", tag, tag);
 }
 
-void PrintType(FILE *fd, uint16_t type)
+void tiffdump_PrintType(FILE *fd, uint16_t type)
 {
     static const char *typenames[] = {
         "0",         "BYTE",  "ASCII",     "SHORT",  "LONG",
@@ -188,7 +188,7 @@ void PrintType(FILE *fd, uint16_t type)
 }
 #undef NTYPES
 
-void PrintASCII(FILE *fd, uint32_t cc, const unsigned char *cp)
+void tiffdump_PrintASCII(FILE *fd, uint32_t cc, const unsigned char *cp)
 {
     for (; cc > 0; cc--, cp++)
     {
@@ -221,12 +221,14 @@ void PrintASCII(FILE *fd, uint32_t cc, const unsigned char *cp)
     }
 }
 
-void PrintData(FILE *fd, uint16_t type, uint32_t count, unsigned char *data)
+void tiffdump_PrintData(FILE *fd, uint16_t type, uint32_t count,
+                        unsigned char *data)
 {
     const char *sep = "";
 
     /* data is always an allocated copy of the values, so it is aligned:
-     * ReadDirectory() copies values stored in the entry into it too. */
+     * tiffdump_ReadDirectory() copies values stored in the entry into it too.
+     */
 
     switch (type)
     {
@@ -255,7 +257,7 @@ void PrintData(FILE *fd, uint16_t type, uint32_t count, unsigned char *data)
             }
             break;
         case TIFF_ASCII:
-            PrintASCII(fd, count, data);
+            tiffdump_PrintASCII(fd, count, data);
             break;
         case TIFF_SHORT:
         {
@@ -263,7 +265,8 @@ void PrintData(FILE *fd, uint16_t type, uint32_t count, unsigned char *data)
             while (count > 0)
             {
                 count--;
-                fprintf(fd, hex_mode ? shortfmth : shortfmtd, sep, *wp++);
+                fprintf(fd, tiffdump_hex_mode ? shortfmth : shortfmtd, sep,
+                        *wp++);
                 sep = " ";
             }
             break;
@@ -275,7 +278,7 @@ void PrintData(FILE *fd, uint16_t type, uint32_t count, unsigned char *data)
             {
                 count--;
                 int16_t val = *wp++;
-                if (hex_mode)
+                if (tiffdump_hex_mode)
                 {
                     fprintf(fd, "%s%#x", sep, (unsigned int)val);
                 }
@@ -293,7 +296,8 @@ void PrintData(FILE *fd, uint16_t type, uint32_t count, unsigned char *data)
             while (count > 0)
             {
                 count--;
-                fprintf(fd, hex_mode ? longfmth : longfmtd, sep, *lp++);
+                fprintf(fd, tiffdump_hex_mode ? longfmth : longfmtd, sep,
+                        *lp++);
                 sep = " ";
             }
             break;
@@ -305,7 +309,7 @@ void PrintData(FILE *fd, uint16_t type, uint32_t count, unsigned char *data)
             {
                 count--;
                 int32_t val = *lp++;
-                if (hex_mode)
+                if (tiffdump_hex_mode)
                 {
                     fprintf(fd, slongfmth, sep, (uint32_t)val);
                 }

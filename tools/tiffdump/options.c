@@ -31,19 +31,19 @@
 
 #include "tiffdump.h"
 
-char *appname;
-char *curfile;
-int swabflag;
-int bigendian;
-int bigtiff;
-uint32_t maxitems = 24; /* maximum indirect data items to print */
+char *tiffdump_appname;
+char *tiffdump_curfile;
+int tiffdump_swabflag;
+int tiffdump_bigendian;
+int tiffdump_bigtiff;
+uint32_t tiffdump_maxitems = 24; /* maximum indirect data items to print */
 
-unsigned int hex_mode;
+unsigned int tiffdump_hex_mode;
 
-void usage(void)
+void tiffdump_usage(void)
 {
     fprintf(stderr, "\nDisplay directory information from TIFF files\n\n");
     fprintf(stderr, "usage: %s [-h] [-o offset] [-m maxitems] file.tif ...\n",
-            appname);
+            tiffdump_appname);
     exit(EXIT_FAILURE);
 }

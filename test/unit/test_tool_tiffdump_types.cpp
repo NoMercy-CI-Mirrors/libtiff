@@ -4,7 +4,6 @@
  * offset, with -h and -m.
  */
 
-#include <cinttypes>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -58,24 +57,13 @@ TypeCase same(uint16_t type, const char *name, size_t width, size_t perValue,
     return TypeCase{type, name, width, perValue, std::move(units), text, text};
 }
 
-/* A byte of an SBYTE value as the tool prints it: a plain char given to
- * PRId8.  Where PRId8 is "d" (glibc, musl) and char is unsigned (Linux on
- * ARM, PowerPC, s390x and RISC-V), 128 is printed as "128"; where char is
- * signed, or PRId8 is "hhd", as "-128". */
-std::string sbyteText(uint8_t byte)
-{
-    char text[8];
-    std::snprintf(text, sizeof(text), "%" PRId8, static_cast<char>(byte));
-    return text;
-}
-
 std::vector<TypeCase> typeCases()
 {
     return {
         /* BYTE and UNDEFINED are in hexadecimal with and without -h. */
         same(1, "BYTE", 1, 1, {0, 1, 15, 16, 255},
              {"00", "0x1", "0xf", "0x10", "0xff"}),
-        /* TODO(maintainer): cite the issue number once filed.  SBYTE values
+        /* See issue #1326.  SBYTE values
          * above 127 are printed differently on different platforms. */
         same(6, "SBYTE", 1, 1, {0, 127, 128, 255, 1},
              {sbyteText(0), sbyteText(127), sbyteText(128), sbyteText(255),
@@ -89,7 +77,7 @@ std::vector<TypeCase> typeCases()
                  {0, 157, 65535, 1, 2},
                  {"0", "157", "65535", "1", "2"},
                  {"0", "0x9d", "0xffff", "0x1", "0x2"}},
-        /* TODO(maintainer): cite the issue number once filed.  With -h a
+        /* See issue #1326.  With -h a
          * negative SSHORT is widened to 32 bits, printing eight digits. */
         TypeCase{8,
                  "SSHORT",
@@ -114,7 +102,7 @@ std::vector<TypeCase> typeCases()
                  {"0", "0xffffffff", "0x80000000"}},
         /* IFD offsets are in hexadecimal with and without -h. */
         same(13, "IFD", 4, 1, {0, 8, 0x12345}, {"0000", "0x08", "0x12345"}),
-        /* TODO(maintainer): cite the issue number once filed.  SBYTE, LONG8
+        /* See issue #1326.  SBYTE, LONG8
          * and SLONG8 are in decimal even with -h, unlike SHORT and LONG. */
         same(16, "LONG8", 8, 1,
              {0, 1099511627776ULL, std::numeric_limits<uint64_t>::max()},
@@ -126,7 +114,7 @@ std::vector<TypeCase> typeCases()
              {"00000000", "0x000008", "0x123456789"}),
         same(5, "RATIONAL", 4, 2, {1, 2, 0, 0, 5, 0, 4294967295U, 1},
              {"0.5", "Nan (0/0)", "Inf (5/0)", "4.29497e+09"}),
-        /* TODO(maintainer): cite the issue number once filed.  A zero
+        /* See issue #1326.  A zero
          * denominator gives "Nan" whatever the numerator, unlike RATIONAL,
          * which prints "Inf" for a non-zero numerator. */
         same(10, "SRATIONAL", 4, 2, {s(-1), 2, 3, 0, 0, 0, 1, s(-4)},
@@ -203,7 +191,7 @@ void checkEveryCount(const Format &format, const TypeCase &c, bool hex)
     const std::vector<std::string> args =
         hex ? std::vector<std::string>{"-h", path}
             : std::vector<std::string>{path};
-    /* TODO(maintainer): cite the issue number once filed.  An entry with
+    /* See issue #1326.  An entry with
      * no values is reported as a lack of space, with exit status 0. */
     EXPECT_TRUE(
         dumps(runTiffdump(args), 0,
@@ -333,7 +321,7 @@ TEST(TiffdumpTypes, MaxItemsForms)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  -m 0, and a value
+/* See issue #1326.  -m 0, and a value
  * of -m which is not a number, report every entry as a lack of space and
  * print no values, with exit status 0. */
 TEST(TiffdumpTypes, ZeroMaxItemsReportsNoSpaceForEveryEntry)
@@ -357,7 +345,7 @@ TEST(TiffdumpTypes, ZeroMaxItemsReportsNoSpaceForEveryEntry)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  -m is stored in 32
+/* See issue #1326.  -m is stored in 32
  * bits, so that 2^32 + 2 means 2. */
 TEST(TiffdumpTypes, MaxItemsIsTruncatedToThirtyTwoBits)
 {
@@ -538,7 +526,7 @@ TEST(TiffdumpTypes, AsciiAboveTheDefaultMaxItems)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A type which the
+/* See issue #1326.  A type which the
  * tool does not know has no size, so its values are reported as a lack of
  * space, with exit status 0. */
 TEST(TiffdumpTypes, UnknownTypes)

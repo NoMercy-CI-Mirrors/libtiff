@@ -34,16 +34,19 @@
 static void vError(FILE *fd, const char *fmt, va_list ap)
     TIFF_ATTRIBUTE((__format__(__printf__, 2, 0)));
 
-void ReadError(const char *what) { Fatal("Error while reading %s", what); }
+void tiffdump_ReadError(const char *what)
+{
+    tiffdump_Fatal("Error while reading %s", what);
+}
 
 static void vError(FILE *fd, const char *fmt, va_list ap)
 {
-    fprintf(fd, "%s: ", curfile);
+    fprintf(fd, "%s: ", tiffdump_curfile);
     vfprintf(fd, fmt, ap);
     fprintf(fd, ".\n");
 }
 
-void Error(const char *fmt, ...)
+void tiffdump_Error(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
@@ -51,7 +54,7 @@ void Error(const char *fmt, ...)
     va_end(ap);
 }
 
-void Fatal(const char *fmt, ...)
+void tiffdump_Fatal(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);

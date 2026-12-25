@@ -54,7 +54,7 @@ static union
     TIFFHeaderCommon common;
 } hdr;
 
-void dump(int fd, uint64_t diroff)
+void tiffdump_dump(int fd, uint64_t diroff)
 {
     unsigned i, j;
     uint64_t *visited_diroff = NULL;
@@ -64,7 +64,7 @@ void dump(int fd, uint64_t diroff)
     if (read(fd, (char *)&hdr, sizeof(TIFFHeaderCommon)) !=
         sizeof(TIFFHeaderCommon))
     {
-        ReadError("TIFF header");
+        tiffdump_ReadError("TIFF header");
     }
     if (hdr.common.tiff_magic != TIFF_BIGENDIAN &&
         hdr.common.tiff_magic != TIFF_LITTLEENDIAN &&
@@ -76,19 +76,19 @@ void dump(int fd, uint64_t diroff)
 #endif
     )
     {
-        Fatal("Not a TIFF or MDI file, bad magic number %u (%#x)",
-              hdr.common.tiff_magic, hdr.common.tiff_magic);
+        tiffdump_Fatal("Not a TIFF or MDI file, bad magic number %u (%#x)",
+                       hdr.common.tiff_magic, hdr.common.tiff_magic);
     }
     if (hdr.common.tiff_magic == TIFF_BIGENDIAN ||
         hdr.common.tiff_magic == MDI_BIGENDIAN)
     {
-        swabflag = !bigendian;
+        tiffdump_swabflag = !tiffdump_bigendian;
     }
     else
     {
-        swabflag = bigendian;
+        tiffdump_swabflag = tiffdump_bigendian;
     }
-    if (swabflag)
+    if (tiffdump_swabflag)
     {
         TIFFSwabShort(&hdr.common.tiff_version);
     }
@@ -99,9 +99,9 @@ void dump(int fd, uint64_t diroff)
                      offsetof(TIFFHeaderClassic, tiff_diroff),
                  4) != 4)
         {
-            ReadError("TIFF header");
+            tiffdump_ReadError("TIFF header");
         }
-        if (swabflag)
+        if (tiffdump_swabflag)
         {
             TIFFSwabLong(&hdr.classic.tiff_diroff);
         }
@@ -120,9 +120,9 @@ void dump(int fd, uint64_t diroff)
                  ((char *)&hdr.big) + offsetof(TIFFHeaderBig, tiff_offsetsize),
                  12) != 12)
         {
-            ReadError("TIFF header");
+            tiffdump_ReadError("TIFF header");
         }
-        if (swabflag)
+        if (tiffdump_swabflag)
         {
             TIFFSwabShort(&hdr.big.tiff_offsetsize);
             TIFFSwabShort(&hdr.big.tiff_unused);
@@ -139,12 +139,12 @@ void dump(int fd, uint64_t diroff)
         {
             diroff = hdr.big.tiff_diroff;
         }
-        bigtiff = 1;
+        tiffdump_bigtiff = 1;
     }
     else
     {
-        Fatal("Not a TIFF file, bad version number %u (%#x)",
-              hdr.common.tiff_version, hdr.common.tiff_version);
+        tiffdump_Fatal("Not a TIFF file, bad version number %u (%#x)",
+                       hdr.common.tiff_version, hdr.common.tiff_version);
     }
     for (i = 0; diroff != 0; i++)
     {
@@ -153,7 +153,8 @@ void dump(int fd, uint64_t diroff)
             if (visited_diroff[j] == diroff)
             {
                 free(visited_diroff);
-                Fatal("Cycle detected in chaining of TIFF directories!");
+                tiffdump_Fatal(
+                    "Cycle detected in chaining of TIFF directories!");
             }
         }
         {
@@ -181,7 +182,7 @@ void dump(int fd, uint64_t diroff)
         }
         if (!visited_diroff)
         {
-            Fatal("Out of memory");
+            tiffdump_Fatal("Out of memory");
         }
         visited_diroff[count_visited_dir] = diroff;
         count_visited_dir++;
@@ -190,7 +191,7 @@ void dump(int fd, uint64_t diroff)
         {
             putchar('\n');
         }
-        diroff = ReadDirectory(fd, i, diroff);
+        diroff = tiffdump_ReadDirectory(fd, i, diroff);
     }
     if (visited_diroff)
     {
@@ -226,7 +227,7 @@ static const int datawidth[] = {
  * and convert it to the internal format.
  * We read directories sequentially.
  */
-uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
+uint64_t tiffdump_ReadDirectory(int fd, unsigned int ix, uint64_t off)
 {
     uint16_t dircount;
     uint32_t direntrysize;
@@ -244,15 +245,15 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
     }
     if (_TIFF_lseek_f(fd, (_TIFF_off_t)off, SEEK_SET) != (_TIFF_off_t)off)
     {
-        Fatal("Seek error accessing TIFF directory");
+        tiffdump_Fatal("Seek error accessing TIFF directory");
     }
-    if (!bigtiff)
+    if (!tiffdump_bigtiff)
     {
         if (read(fd, (char *)&dircount, sizeof(uint16_t)) != sizeof(uint16_t))
         {
-            ReadError("directory count");
+            tiffdump_ReadError("directory count");
         }
-        if (swabflag)
+        if (tiffdump_swabflag)
         {
             TIFFSwabShort(&dircount);
         }
@@ -263,15 +264,15 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
         uint64_t dircount64 = 0;
         if (read(fd, (char *)&dircount64, sizeof(uint64_t)) != sizeof(uint64_t))
         {
-            ReadError("directory count");
+            tiffdump_ReadError("directory count");
         }
-        if (swabflag)
+        if (tiffdump_swabflag)
         {
             TIFFSwabLong8(&dircount64);
         }
         if (dircount64 > 0xFFFF)
         {
-            Error("Sanity check on directory count failed");
+            tiffdump_Error("Sanity check on directory count failed");
             goto done;
         }
         dircount = (uint16_t)dircount64;
@@ -281,12 +282,12 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
         _TIFFMultiplySSize(NULL, dircount, direntrysize, "directory size");
     if (dirsize == 0 && dircount != 0)
     {
-        Fatal("Integer overflow reading TIFF directory");
+        tiffdump_Fatal("Integer overflow reading TIFF directory");
     }
 
     if (dirsize > INT_MAX)
     {
-        Fatal("TIFF directory too large");
+        tiffdump_Fatal("TIFF directory too large");
     }
 
     /* _TIFFmalloc(0) returns NULL, so allocate a byte for a directory
@@ -294,7 +295,7 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
     dirmem = _TIFFmalloc(dirsize > 0 ? dirsize : 1);
     if (dirmem == NULL)
     {
-        Fatal("No space for TIFF directory");
+        tiffdump_Fatal("No space for TIFF directory");
     }
 
     nread = (tmsize_t)read(fd, (char *)dirmem, (uint32_t)dirsize);
@@ -309,15 +310,15 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
             n = (uint32_t)(nread / direntrysize);
         }
 
-        Error("Could only read %" PRIu32 " of %" PRIu16
-              " entries in directory at offset %" PRIu64,
-              n, dircount, off);
+        tiffdump_Error("Could only read %" PRIu32 " of %" PRIu16
+                       " entries in directory at offset %" PRIu64,
+                       n, dircount, off);
         dircount = (uint16_t)n;
         nextdiroff = 0;
     }
     else
     {
-        if (!bigtiff)
+        if (!tiffdump_bigtiff)
         {
             uint32_t nextdiroff32;
             if (read(fd, (char *)&nextdiroff32, sizeof(uint32_t)) !=
@@ -325,7 +326,7 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
             {
                 nextdiroff32 = 0;
             }
-            if (swabflag)
+            if (tiffdump_swabflag)
             {
                 TIFFSwabLong(&nextdiroff32);
             }
@@ -338,7 +339,7 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
             {
                 nextdiroff = 0;
             }
-            if (swabflag)
+            if (tiffdump_swabflag)
             {
                 TIFFSwabLong8(&nextdiroff);
             }
@@ -367,26 +368,26 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
         int datasizeoverflow;
 
         memcpy(&tag, dp, sizeof(uint16_t));
-        if (swabflag)
+        if (tiffdump_swabflag)
         {
             TIFFSwabShort(&tag);
         }
         dp += sizeof(uint16_t);
         memcpy(&type, dp, sizeof(uint16_t));
         dp += sizeof(uint16_t);
-        if (swabflag)
+        if (tiffdump_swabflag)
         {
             TIFFSwabShort(&type);
         }
-        PrintTag(stdout, tag);
+        tiffdump_PrintTag(stdout, tag);
         putchar(' ');
-        PrintType(stdout, type);
+        tiffdump_PrintType(stdout, type);
         putchar(' ');
-        if (!bigtiff)
+        if (!tiffdump_bigtiff)
         {
             uint32_t count32;
             memcpy(&count32, dp, sizeof(uint32_t));
-            if (swabflag)
+            if (tiffdump_swabflag)
             {
                 TIFFSwabLong(&count32);
             }
@@ -396,7 +397,7 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
         else
         {
             memcpy(&count, dp, sizeof(uint64_t));
-            if (swabflag)
+            if (tiffdump_swabflag)
             {
                 TIFFSwabLong8(&count);
             }
@@ -417,14 +418,14 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
         datavalptr = (void *)dp;
         dataoffset = 0;
         datatruncated = 0;
-        if (!bigtiff)
+        if (!tiffdump_bigtiff)
         {
             if (datasizeoverflow || datasize > 4)
             {
                 uint32_t dataoffset32;
                 datafits = 0;
                 memcpy(&dataoffset32, dp, sizeof(uint32_t));
-                if (swabflag)
+                if (tiffdump_swabflag)
                 {
                     TIFFSwabLong(&dataoffset32);
                 }
@@ -438,7 +439,7 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
             {
                 datafits = 0;
                 memcpy(&dataoffset, dp, sizeof(uint64_t));
-                if (swabflag)
+                if (tiffdump_swabflag)
                 {
                     TIFFSwabLong8(&dataoffset);
                 }
@@ -451,10 +452,10 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
             count = (uint64_t)(0x10000 / typewidth);
             datasize = TIFFSafeMultiply(uint64_t, count, typewidth);
         }
-        if (count > maxitems)
+        if (count > tiffdump_maxitems)
         {
             datatruncated = 1;
-            count = maxitems;
+            count = tiffdump_maxitems;
             datasize = TIFFSafeMultiply(uint64_t, count, typewidth);
         }
 
@@ -477,14 +478,14 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
                 if (_TIFF_lseek_f(fd, (_TIFF_off_t)dataoffset, 0) !=
                     (_TIFF_off_t)dataoffset)
                 {
-                    Error("Seek error accessing tag %u value", tag);
+                    tiffdump_Error("Seek error accessing tag %u value", tag);
                     _TIFFfree(datamem);
                     datamem = NULL;
                 }
                 else if (read(fd, datamem, (TIFFIOSize_t)datasize) !=
                          (tmsize_t)datasize)
                 {
-                    Error("Read error accessing tag %u value", tag);
+                    tiffdump_Error("Read error accessing tag %u value", tag);
                     _TIFFfree(datamem);
                     datamem = NULL;
                 }
@@ -497,12 +498,12 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
         }
         else
         {
-            Error("No space for data for tag %u", tag);
+            tiffdump_Error("No space for data for tag %u", tag);
         }
 
         if (datamem)
         {
-            if (swabflag)
+            if (tiffdump_swabflag)
             {
                 switch (type)
                 {
@@ -533,7 +534,8 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
                         if ((count_s == 0 && count != 0) ||
                             (word_count == 0 && count_s != 0))
                         {
-                            Error("Integer overflow swabbing tag %u", tag);
+                            tiffdump_Error("Integer overflow swabbing tag %u",
+                                           tag);
                             break;
                         }
                         TIFFSwabArrayOfLong((uint32_t *)datamem, word_count);
@@ -551,11 +553,12 @@ uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
                 }
             }
             /* Silence Coverity Scan warning about tainted_data: Passing tainted
-             * expression *datamem to PrintData, which uses it as a divisor or
-             * modulus. False positive because division by zero is checked in
-             * PrintData(). */
+             * expression *datamem to tiffdump_PrintData, which uses it as a
+             * divisor or modulus. False positive because division by zero is
+             * checked in tiffdump_PrintData(). */
             /* coverity[tainted_data:SUPPRESS] */
-            PrintData(stdout, type, (uint32_t)count, (unsigned char *)datamem);
+            tiffdump_PrintData(stdout, type, (uint32_t)count,
+                               (unsigned char *)datamem);
             if (datatruncated)
             {
                 printf(" ...");
