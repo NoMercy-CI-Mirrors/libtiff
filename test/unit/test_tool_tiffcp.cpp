@@ -395,6 +395,51 @@ TEST(TiffcpConvert, NoneFromOldLzw)
     (void)std::remove(out.c_str());
 }
 
+/* -8 selects BigTIFF, whether the output is created or an existing classic
+ * TIFF is replaced. */
+TEST(TiffcpConvert, BigTiffOptionWritesBigTiff)
+{
+    const std::string source = imagePath("rgb-3c-8b.tiff");
+    const std::string out = "tool_tiffcp_bigtiff.tif";
+    (void)std::remove(out.c_str());
+    std::string error;
+    const std::optional<DecodedImage> expected = decodeRGBA(source, 0, &error);
+    ASSERT_TRUE(expected.has_value()) << error;
+
+    const auto convert = [&](const std::vector<std::string> &options, bool big)
+    {
+        std::vector<std::string> args = options;
+        args.insert(args.end(), {source, out});
+        runTiffcpOk(args);
+        TIFF *tif = TIFFOpen(out.c_str(), "r");
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(TIFFIsBigTIFF(tif) != 0, big);
+        TIFFClose(tif);
+        const std::optional<DecodedImage> actual = decodeRGBA(out, 0, &error);
+        ASSERT_TRUE(actual.has_value()) << error;
+        EXPECT_TRUE(imagesIdentical(*expected, *actual));
+    };
+    {
+        SCOPED_TRACE("new BigTIFF file");
+        convert({"-8"}, true);
+    }
+    {
+        SCOPED_TRACE("classic TIFF over BigTIFF");
+        convert({}, false);
+    }
+    {
+        SCOPED_TRACE("BigTIFF over classic TIFF");
+        convert({"-8"}, true);
+    }
+    {
+        SCOPED_TRACE("appending to BigTIFF");
+        convert({"-a"}, true);
+        EXPECT_EQ(directoryCount(out), 2);
+    }
+
+    (void)std::remove(out.c_str());
+}
+
 /* tiffcp-lzw-scanline-decode.sh: scanline-decode a single-strip LZW file
  * into one-row strips. */
 TEST(TiffcpConvert, NoneSingleRowStrips)

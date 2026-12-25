@@ -2,8 +2,12 @@
  * Shared helpers for libtiff command line tools.
  */
 
-#include "tiff_tools.h"
+/* First, as it may select 64-bit file offsets, which has no effect once a
+ * system header has been included.  Without them, a file opened here could
+ * not grow beyond 2 GiB on some 32-bit systems. */
 #include "tif_config.h"
+
+#include "tiff_tools.h"
 #include "tiffiop.h"
 
 #include <ctype.h>
