@@ -62,6 +62,17 @@
 
 #include "tiffiop.h"
 
+#if !defined(_WIN32) && defined(_FILE_OFFSET_BITS) && _FILE_OFFSET_BITS == 64
+/**
+ * @brief Stop the build if the request for 64-bit file offsets had no effect.
+ * @ingroup libtiff_private_lifecycle
+ *
+ * It has none if a system header was included before the macro was defined.
+ * Files could then not be larger than 2 GiB on some 32-bit systems.
+ */
+typedef char tiff_off_t_must_have_64_bits[sizeof(off_t) == 8 ? 1 : -1];
+#endif
+
 /** @brief Limit one descriptor read/write request to 2147483647 bytes.
  * @ingroup libtiff_private_lifecycle
  */

@@ -3,6 +3,16 @@
 #ifndef _LIBPORT_CONFIG_H_
 #define _LIBPORT_CONFIG_H_
 
+/* The tools include libport.h, and so perhaps <unistd.h>, before tif_config.h.
+ * These have no effect once a system header has been included, so they are
+ * needed here as well. */
+
+/* Number of bits in a file offset, on hosts where this is settable. */
+#undef _FILE_OFFSET_BITS
+
+/* Define for large files, on AIX-style hosts. */
+#undef _LARGE_FILES
+
 /* Define to 1 if you have the `getopt' function. */
 #undef HAVE_GETOPT
 

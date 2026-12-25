@@ -26,6 +26,14 @@
 
 #include <libport_config.h>
 
+#if !defined(_WIN32) && defined(_FILE_OFFSET_BITS) && _FILE_OFFSET_BITS == 64
+/* Stop the build if a system header was included before the macro was defined,
+ * so that it had no effect.  The tools could then not use files larger than
+ * 2 GiB on some 32-bit systems. */
+#include <sys/types.h>
+typedef char libport_off_t_must_have_64_bits[sizeof(off_t) == 8 ? 1 : -1];
+#endif
+
 #ifdef HAVE_GETOPT
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>

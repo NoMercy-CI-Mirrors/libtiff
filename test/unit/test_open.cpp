@@ -1324,6 +1324,38 @@ TEST(Open, DescriptorIsCloseOnExec)
 #endif
 }
 
+/*
+ * A file can be larger than 2 GiB, which on some 32-bit systems needs the
+ * build to select 64-bit file offsets.  Without them the write position
+ * cannot be set, and TIFFOpen() cannot open such a file.  The file is
+ * sparse, so this needs little disk space.
+ */
+TEST(Open, FileLargerThan2GiB)
+{
+    TempFile tmp;
+    ASSERT_TRUE(tmp.ok());
+    const uint64_t last = (uint64_t{1} << 31U) + 4096U;
+    {
+        TiffPtr tif = adopt(TIFFOpen(tmp.path(), "w8"));
+        ASSERT_NE(tif, nullptr);
+        writeImage(tif.get(), 0x66);
+        ASSERT_EQ(TIFFFlush(tif.get()), 1);
+        thandle_t handle = TIFFClientdata(tif.get());
+        ASSERT_EQ(TIFFGetSeekProc(tif.get())(handle, last, SEEK_SET), last);
+        uint8_t byte = 0;
+        ASSERT_EQ(TIFFGetWriteProc(tif.get())(handle, &byte, 1), 1);
+    }
+    for (const char *mode : {"r", "rm", "r+"})
+    {
+        SCOPED_TRACE(mode);
+        TiffPtr tif = adopt(TIFFOpen(tmp.path(), mode));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(TIFFGetSizeProc(tif.get())(TIFFClientdata(tif.get())),
+                  last + 1U);
+        EXPECT_EQ(readRow(tif.get()), std::vector<uint8_t>(kWidth, 0x66));
+    }
+}
+
 TEST(FdOpenExt, ErrorHandlerReceivesHeaderFailure)
 {
     TempFile tmp;

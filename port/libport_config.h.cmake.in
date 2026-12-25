@@ -1,5 +1,6 @@
 /* libtiff/libport_config.h.cmake.in.  Not generated, but originated from autoheader.  */
 /* This file must be kept up-to-date with needed substitutions from port/libport_config.h.in. */
+/* CMake defines _FILE_OFFSET_BITS on the command line instead of here. */
 
 #ifndef _LIBPORT_CONFIG_H_
 #define _LIBPORT_CONFIG_H_

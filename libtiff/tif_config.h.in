@@ -17,6 +17,36 @@
 
 /* libtiff/tif_config.h.in.  Not generated, but originated from autoheader.  */
 
+/* These select features of the system headers, and have no effect once one of
+ * those has been included, as tiffconf.h does.  Keep them before it. */
+
+/* Enable large inode numbers on Mac OS X 10.5.  */
+#ifndef _DARWIN_USE_64_BIT_INODE
+/**
+ * @brief Request 64-bit inode interfaces on supported Darwin systems.
+ * @ingroup libtiff_private_configuration
+ */
+# define _DARWIN_USE_64_BIT_INODE 1
+#endif
+
+/**
+ * @brief Select the requested file-offset width on systems with this feature switch.
+ * @ingroup libtiff_private_configuration
+ */
+#undef _FILE_OFFSET_BITS
+
+/**
+ * @brief Request declaration of large-file stdio interfaces on supporting systems.
+ * @ingroup libtiff_private_configuration
+ */
+#undef _LARGEFILE_SOURCE
+
+/**
+ * @brief Request large-file interfaces on AIX-style systems.
+ * @ingroup libtiff_private_configuration
+ */
+#undef _LARGE_FILES
+
 #include "tiffconf.h"
 
 /**
@@ -318,33 +348,6 @@
  * @ingroup libtiff_private_configuration
  */
 #undef ZSTD_SUPPORT
-
-/* Enable large inode numbers on Mac OS X 10.5.  */
-#ifndef _DARWIN_USE_64_BIT_INODE
-/**
- * @brief Request 64-bit inode interfaces on supported Darwin systems.
- * @ingroup libtiff_private_configuration
- */
-# define _DARWIN_USE_64_BIT_INODE 1
-#endif
-
-/**
- * @brief Select the requested file-offset width on systems with this feature switch.
- * @ingroup libtiff_private_configuration
- */
-#undef _FILE_OFFSET_BITS
-
-/**
- * @brief Request declaration of large-file stdio interfaces on supporting systems.
- * @ingroup libtiff_private_configuration
- */
-#undef _LARGEFILE_SOURCE
-
-/**
- * @brief Request large-file interfaces on AIX-style systems.
- * @ingroup libtiff_private_configuration
- */
-#undef _LARGE_FILES
 
 #ifndef __MINGW32__
 /**
