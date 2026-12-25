@@ -34,8 +34,9 @@ name, so make it easy to read and to check.
   - for a problem reached through the library, a case in
     `test/unit/test_*.cpp` (for example `test_dirread_malformed.cpp` or
     `test_codec_<codec>.cpp`);
-  - for a problem in a tool, a case in `test/unit/test_tool_<tool>.cpp`,
-    which runs the tool with the helpers in `test/unit/tool_runner.h`.
+  - for a problem in a tool, a case in `test/unit/test_tool_<tool>.cpp`
+    (or `test_tool_<tool>_<group>.cpp`), which runs the tool with the
+    helpers in `test/unit/tool_runner.h`.
 - Build a malformed input inside the test with `RawTiff`
   (`test/unit/raw_tiff.h`) rather than adding a binary file. Only if
   that is impractical, add a small image to `test/images/` and list it in

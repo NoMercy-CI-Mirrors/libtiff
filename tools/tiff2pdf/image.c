@@ -204,8 +204,9 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
             memset(stripbuffer, 0, max_striplength);
 
             /* Write SOI marker */
-            _TIFFmemcpy(buffer, jpeg_soi_marker, sizeof(jpeg_soi_marker));
-            bufferoffset += (int)sizeof(jpeg_soi_marker);
+            _TIFFmemcpy(buffer, t2p_jpeg_soi_marker,
+                        sizeof(t2p_jpeg_soi_marker));
+            bufferoffset += (int)sizeof(t2p_jpeg_soi_marker);
 
             /* Inject an APP14 (Adobe) marker, which is needed to render JPEG
              * with raw 'R', 'G', 'B' components correctly in some viewers
@@ -225,9 +226,9 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                 }
                 if (!t2p_jpeg_data_has_marker(stripbuffer, striplength, 0xee))
                 {
-                    _TIFFmemcpy(&(buffer[bufferoffset]), jpeg_app14_marker,
-                                sizeof(jpeg_app14_marker));
-                    bufferoffset += (int)sizeof(jpeg_app14_marker);
+                    _TIFFmemcpy(&(buffer[bufferoffset]), t2p_jpeg_app14_marker,
+                                sizeof(t2p_jpeg_app14_marker));
+                    bufferoffset += (int)sizeof(t2p_jpeg_app14_marker);
                 }
             }
 
@@ -275,8 +276,8 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                 }
             }
             add_t2pWriteFile_check(output, buffer, bufferoffset, mod, tsdummy);
-            add_t2pWriteFile_check(output, jpeg_eoi_marker,
-                                   sizeof(jpeg_eoi_marker), mod, tsdummy);
+            add_t2pWriteFile_check(output, t2p_jpeg_eoi_marker,
+                                   sizeof(t2p_jpeg_eoi_marker), mod, tsdummy);
             _TIFFfree(stripbuffer);
             _TIFFfree(buffer);
             return (bufferoffset);
@@ -341,9 +342,9 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                 t2p->t2p_error = T2P_ERR_ERROR;
                 return (0);
             }
-            stripcount = _TIFFCastSSizeToUInt32(sepstripcount /
-                                                    t2p->tiff_samplesperpixel,
-                                                "t2p_readwrite_pdf_image");
+            stripcount = t2p_cast_ssize_to_uint32(sepstripcount /
+                                                      t2p->tiff_samplesperpixel,
+                                                  "t2p_readwrite_pdf_image");
 
             buffer = (unsigned char *)_TIFFmalloc(t2p->tiff_datasize);
             if (buffer == NULL)

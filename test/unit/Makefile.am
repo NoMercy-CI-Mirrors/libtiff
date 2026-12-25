@@ -81,6 +81,7 @@ if TIFF_TOOLS
 check_PROGRAMS += unit_tools unit_tools_common
 # In-process tests of the tools which have been split into modules.
 check_PROGRAMS += unit_tool_tiffsplit_internals
+check_PROGRAMS += unit_tool_tiff2pdf_internals
 endif
 
 # The addtiffo and iptcutil suites drive contrib tools, which are only
@@ -361,7 +362,13 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiffmedian.cpp test_tool_pal2rgb.cpp test_tool_tiffcmp.cpp \
 	test_tool_tiffset.cpp test_tool_tiffdither.cpp test_tool_raw2tiff.cpp \
 	test_tool_rgb2ycbcr.cpp test_tool_thumbnail.cpp test_tool_fax2ps.cpp \
-	tool_cli.h tool_runner.h tool_test_images.h
+	test_tool_tiff2pdf_cmyk.cpp test_tool_tiff2pdf_errors.cpp \
+	test_tool_tiff2pdf_geometry.cpp test_tool_tiff2pdf_image.cpp \
+	test_tool_tiff2pdf_jpeg_strips.cpp test_tool_tiff2pdf_jpeg_tiles.cpp \
+	test_tool_tiff2pdf_options.cpp test_tool_tiff2pdf_structure.cpp \
+	test_tool_tiff2pdf_ycbcr.cpp test_tool_tiff2pdf_ycbcr_jpeg.cpp \
+	tool_cli.h tool_runner.h tool_test_images.h \
+	tool_tiff2pdf.h tool_tiff2pdf_jpeg.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -393,6 +400,22 @@ unit_tool_tiffsplit_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffsplit
 unit_tool_tiffsplit_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/tools/tiffsplit/libtool_tiffsplit.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+unit_tool_tiff2pdf_internals_SOURCES = \
+	test_tool_tiff2pdf_internals.cpp \
+	test_tool_tiff2pdf_internals_jpeg.cpp \
+	test_tool_tiff2pdf_internals_page.cpp \
+	test_tool_tiff2pdf_internals_pdf.cpp \
+	test_tool_tiff2pdf_internals_read.cpp \
+	test_tool_tiff2pdf_internals_image.cpp \
+	test_tool_tiff2pdf_internals_failure.cpp \
+	tiff2pdf_internals.h
+unit_tool_tiff2pdf_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiff2pdf
+unit_tool_tiff2pdf_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiff2pdf/libtool_tiff2pdf.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 

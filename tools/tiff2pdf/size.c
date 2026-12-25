@@ -33,7 +33,7 @@
 #include "tiffiop.h"
 
 /* This is a helper function. */
-uint32_t _TIFFCastSSizeToUInt32(tmsize_t val, const char *module)
+uint32_t t2p_cast_ssize_to_uint32(tmsize_t val, const char *module)
 {
     if (val < 0)
     {

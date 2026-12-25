@@ -114,9 +114,10 @@ that tree's test suite;
 `ctest --test-dir cmake-build-oss-scanner/asan -R <name>` runs one test.
 All tests are GoogleTest programs: library and codec tests in
 `test/unit/test_*.cpp`, tool tests in `test/unit/test_tool_<tool>.cpp`
-(which run the tools as child processes), and tests over the image
-corpus in `test/system/`. Malformed inputs are assembled in the tests
-with `RawTiff` (`test/unit/raw_tiff.h`).
+(or `test_tool_<tool>_<group>.cpp`; they run the tools as child
+processes), and tests over the image corpus in `test/system/`. Malformed
+inputs are assembled in the tests with `RawTiff`
+(`test/unit/raw_tiff.h`).
 
 The library limits how much memory a single allocation, and all
 allocations together, may use while reading a file

@@ -35,8 +35,6 @@
 #include "tiffiop.h"
 
 #ifdef JPEG_SUPPORT
-static int t2p_jpeg_frame_size(const unsigned char *, tsize_t, uint32_t *,
-                               uint32_t *, uint64_t *);
 static int t2p_read_jpeg_tile_frame(TIFF *, ttile_t, unsigned char **,
                                     tmsize_t *, uint32_t *, uint32_t *,
                                     tmsize_t);
@@ -46,11 +44,11 @@ static int t2p_read_jpeg_tile_frame(TIFF *, ttile_t, unsigned char **,
 /* The bytes at the start of a JPEG tile read first to find its frame (SOF);
  * more are read only if its marker segments run past them. */
 #define T2P_JPEG_HEADER_MAX ((tmsize_t)65536)
-const unsigned char jpeg_soi_marker[] = {0xff, 0xd8};
-const unsigned char jpeg_eoi_marker[] = {0xff, 0xd9};
-const unsigned char jpeg_app14_marker[] = {0xff, 0xee, 0x00, 0x0e, 0x41, 0x64,
-                                           0x6f, 0x62, 0x65, 0x00, 0x64, 0x00,
-                                           0x00, 0x00, 0x00, 0x00};
+const unsigned char t2p_jpeg_soi_marker[] = {0xff, 0xd8};
+const unsigned char t2p_jpeg_eoi_marker[] = {0xff, 0xd9};
+const unsigned char t2p_jpeg_app14_marker[] = {
+    0xff, 0xee, 0x00, 0x0e, 0x41, 0x64, 0x6f, 0x62,
+    0x65, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00};
 #endif
 
 #ifdef JPEG_SUPPORT
@@ -168,9 +166,8 @@ int t2p_jpeg_data_has_marker(const unsigned char *data, tsize_t len,
  * and -1 if the data ends first, with the length of data that would show
  * more of it in *needed.
  */
-static int t2p_jpeg_frame_size(const unsigned char *data, tsize_t len,
-                               uint32_t *width, uint32_t *length,
-                               uint64_t *needed)
+int t2p_jpeg_frame_size(const unsigned char *data, tsize_t len, uint32_t *width,
+                        uint32_t *length, uint64_t *needed)
 {
     tsize_t i = 0;
 
@@ -402,9 +399,9 @@ static int t2p_read_jpeg_strip_header(TIFF *input, tstrip_t strip,
  * same order, and the same byte for byte.  Both must hold all their marker
  * segments before the start of scan.
  */
-static int t2p_jpeg_same_tables(const unsigned char *data, tsize_t len,
-                                const unsigned char *first, tsize_t firstlen,
-                                unsigned char marker)
+int t2p_jpeg_same_tables(const unsigned char *data, tsize_t len,
+                         const unsigned char *first, tsize_t firstlen,
+                         unsigned char marker)
 {
     tsize_t i = 0;
     tsize_t f = 0;

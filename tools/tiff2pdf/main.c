@@ -189,7 +189,7 @@ int main(int argc, char **argv)
                 if (!TIFFToolsParseMemoryLimitMiB(optarg,
                                                   &t2p->tiff_maxdatasize))
                 {
-                    usage_info(EXIT_FAILURE);
+                    t2p_usage_info(EXIT_FAILURE);
                 }
                 break;
             case 'o':
@@ -223,7 +223,7 @@ int main(int argc, char **argv)
                 if (!TIFFToolsParseUInt16(optarg, NULL, 0, UINT16_MAX,
                                           &t2p->pdf_defaultcompressionquality))
                 {
-                    usage_info(EXIT_FAILURE);
+                    t2p_usage_info(EXIT_FAILURE);
                     goto fail;
                 }
                 break;
@@ -248,7 +248,7 @@ int main(int argc, char **argv)
                 if (!TIFFToolsParseFloat(optarg, NULL, -FLT_MAX, FLT_MAX,
                                          &value))
                 {
-                    usage_info(EXIT_FAILURE);
+                    t2p_usage_info(EXIT_FAILURE);
                     goto fail;
                 }
                 const float unit = t2p->pdf_centimeters ? 2.54f : 1.0f;
@@ -344,10 +344,10 @@ int main(int argc, char **argv)
                 t2p->pdf_image_interpolate = 1;
                 break;
             case 'h':
-                usage_info(EXIT_SUCCESS);
+                t2p_usage_info(EXIT_SUCCESS);
                 goto success;
             case '?':
-                usage_info(EXIT_FAILURE);
+                t2p_usage_info(EXIT_FAILURE);
                 goto fail;
             default:
                 break;
@@ -370,14 +370,14 @@ int main(int argc, char **argv)
     else
     {
         TIFFError(TIFF2PDF_MODULE, "No input file specified");
-        usage_info(EXIT_FAILURE);
+        t2p_usage_info(EXIT_FAILURE);
         goto fail;
     }
 
     if (argc > optind)
     {
         TIFFError(TIFF2PDF_MODULE, "No support for multiple input files");
-        usage_info(EXIT_FAILURE);
+        t2p_usage_info(EXIT_FAILURE);
         goto fail;
     }
 

@@ -211,14 +211,15 @@ if(CXX_SUPPORT)
   target_link_libraries(unit_stream PRIVATE tiffxx)
 endif()
 
-# tiff_tool_internals_test(<tool>) builds unit_tool_<tool>_internals from
-# test_tool_<tool>_internals.cpp, for the in-process tests of a tool which
-# has been split into modules: it links the library tool_<tool> (see
+# tiff_tool_internals_test(<tool> [<source>...]) builds
+# unit_tool_<tool>_internals from test_tool_<tool>_internals.cpp and any
+# further sources given, for the in-process tests of a tool which has been
+# split into modules: it links the library tool_<tool> (see
 # tools/<tool>/CMakeLists.txt).  Each tool has a program of its own, which
 # links only that tool's library.  Registered under the "unit" label.
 function(tiff_tool_internals_test tool)
   set(name unit_tool_${tool}_internals)
-  add_executable(${name} test_tool_${tool}_internals.cpp)
+  add_executable(${name} test_tool_${tool}_internals.cpp ${ARGN})
   # As above: GTest::gtest comes through GTest::gtest_main.
   target_link_libraries(${name} PRIVATE
                         tool_${tool} tiff_test_support tiff tiff_port
@@ -242,7 +243,7 @@ endfunction()
 # the public library, so they are built into one program, unit_tools, to
 # save linking a program per tool.  Each suite is still registered as its
 # own test, unit_tool_<tool>, by filtering on the GoogleTest suite names
-# found in its source file, so the suites run in parallel as before.
+# found in its source files, so the suites run in parallel as before.
 if(tiff-tools)
   # The number parsing and other functions shared by the tools.
   tiff_public_test(tools_common)
@@ -253,6 +254,13 @@ if(tiff-tools)
 
   # In-process tests of the tools which have been split into modules.
   tiff_tool_internals_test(tiffsplit)
+  tiff_tool_internals_test(tiff2pdf
+                           test_tool_tiff2pdf_internals_jpeg.cpp
+                           test_tool_tiff2pdf_internals_page.cpp
+                           test_tool_tiff2pdf_internals_pdf.cpp
+                           test_tool_tiff2pdf_internals_read.cpp
+                           test_tool_tiff2pdf_internals_image.cpp
+                           test_tool_tiff2pdf_internals_failure.cpp)
 
   set(tiff_tool_suites
       tiffcp tiffdump tiffinfo tiffsplit tiff2rgba tiff2bw tiffcrop tiff2ps
@@ -264,9 +272,24 @@ if(tiff-tools)
     list(APPEND tiff_tool_suites tiffgt)
   endif()
 
+  # A tool's suites may be split into several files: list here those
+  # besides test_tool_<tool>.cpp.
+  set(tiff_tool_more_sources_tiff2pdf
+      test_tool_tiff2pdf_cmyk.cpp
+      test_tool_tiff2pdf_errors.cpp
+      test_tool_tiff2pdf_geometry.cpp
+      test_tool_tiff2pdf_image.cpp
+      test_tool_tiff2pdf_jpeg_strips.cpp
+      test_tool_tiff2pdf_jpeg_tiles.cpp
+      test_tool_tiff2pdf_options.cpp
+      test_tool_tiff2pdf_structure.cpp
+      test_tool_tiff2pdf_ycbcr.cpp
+      test_tool_tiff2pdf_ycbcr_jpeg.cpp)
+
   set(tiff_tool_sources)
   foreach(tool IN LISTS tiff_tool_suites)
-    list(APPEND tiff_tool_sources test_tool_${tool}.cpp)
+    list(APPEND tiff_tool_sources test_tool_${tool}.cpp
+                ${tiff_tool_more_sources_${tool}})
   endforeach()
   add_executable(unit_tools ${tiff_tool_sources})
   target_link_libraries(unit_tools PRIVATE
@@ -304,25 +327,28 @@ if(tiff-tools)
   add_dependencies(unit_tools ${tiff_tool_suites})
 
   # The suite names come from the TEST, TEST_F and TEST_P definitions in
-  # each source file; a value-parameterized suite is run as
+  # each tool's source files; a value-parameterized suite is run as
   # <prefix>/<suite>.  Rerun CMake when a source file changes, so that a
   # new suite is registered.
   set(tiff_tool_filters)
   foreach(tool IN LISTS tiff_tool_suites)
-    set(source ${CMAKE_CURRENT_SOURCE_DIR}/test_tool_${tool}.cpp)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${source})
-    file(STRINGS ${source} definitions
-         REGEX "^(TEST|TEST_F|TEST_P)\\([A-Za-z0-9_]+")
     set(suites)
-    foreach(definition IN LISTS definitions)
-      string(REGEX REPLACE "^TEST(_F|_P)?\\(([A-Za-z0-9_]+).*" "\\2" suite
-             "${definition}")
-      list(APPEND suites ${suite})
+    foreach(name IN LISTS tiff_tool_more_sources_${tool}
+                 ITEMS test_tool_${tool}.cpp)
+      set(source ${CMAKE_CURRENT_SOURCE_DIR}/${name})
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${source})
+      file(STRINGS ${source} definitions
+           REGEX "^(TEST|TEST_F|TEST_P)\\([A-Za-z0-9_]+")
+      if(NOT definitions)
+        message(FATAL_ERROR "No GoogleTest suites found in ${source}")
+      endif()
+      foreach(definition IN LISTS definitions)
+        string(REGEX REPLACE "^TEST(_F|_P)?\\(([A-Za-z0-9_]+).*" "\\2" suite
+               "${definition}")
+        list(APPEND suites ${suite})
+      endforeach()
     endforeach()
     list(REMOVE_DUPLICATES suites)
-    if(NOT suites)
-      message(FATAL_ERROR "No GoogleTest suites found in ${source}")
-    endif()
     set(filter)
     foreach(suite IN LISTS suites)
       list(APPEND filter "${suite}.*" "*/${suite}.*")

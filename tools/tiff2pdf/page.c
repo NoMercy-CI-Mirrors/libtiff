@@ -35,9 +35,6 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-static void t2p_compose_pdf_page_orient(T2P_BOX *, uint16_t);
-static void t2p_compose_pdf_page_orient_flip(T2P_BOX *, uint16_t);
-
 /*
         This function composes the page size and image and tile locations on a
    page.
@@ -277,7 +274,7 @@ void t2p_compose_pdf_page(T2P *t2p)
     }
 }
 
-static void t2p_compose_pdf_page_orient(T2P_BOX *boxp, uint16_t orientation)
+void t2p_compose_pdf_page_orient(T2P_BOX *boxp, uint16_t orientation)
 {
 
     float m1[9];
@@ -356,8 +353,7 @@ static void t2p_compose_pdf_page_orient(T2P_BOX *boxp, uint16_t orientation)
     }
 }
 
-static void t2p_compose_pdf_page_orient_flip(T2P_BOX *boxp,
-                                             uint16_t orientation)
+void t2p_compose_pdf_page_orient_flip(T2P_BOX *boxp, uint16_t orientation)
 {
 
     float m1[9];

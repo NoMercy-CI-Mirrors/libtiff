@@ -51,24 +51,16 @@
 #include "tiffiop.h"
 
 static void t2p_write_advance_directory(T2P *, TIFF *);
-static tsize_t t2p_write_pdf_header(T2P *, TIFF *);
-static tsize_t t2p_write_pdf_obj_start(uint32_t, TIFF *);
-static tsize_t t2p_write_pdf_obj_end(TIFF *);
-static tsize_t t2p_write_pdf_string(const char *, TIFF *);
 static tsize_t t2p_write_pdf_stream_start(TIFF *);
 static tsize_t t2p_write_pdf_stream_end(TIFF *);
 static tsize_t t2p_write_pdf_stream_dict_start(TIFF *);
 static tsize_t t2p_write_pdf_stream_dict_end(TIFF *);
-static tsize_t t2p_write_pdf_stream_length(tsize_t, TIFF *);
 static tsize_t t2p_write_pdf_catalog(T2P *, TIFF *);
 static tsize_t t2p_write_pdf_info(T2P *, TIFF *, TIFF *);
 static void t2p_pdf_currenttime(T2P *);
-static void t2p_pdf_tifftime(T2P *, TIFF *);
 static tsize_t t2p_write_pdf_pages(T2P *, TIFF *);
 static tsize_t t2p_write_pdf_page(uint32_t, T2P *, TIFF *);
 static tsize_t t2p_write_pdf_page_content_stream(T2P *, TIFF *);
-static tsize_t t2p_write_pdf_xreftable(T2P *, TIFF *);
-static tsize_t t2p_write_pdf_trailer(T2P *, TIFF *);
 
 /*
  * This function replaces the output TIFF handle, which is used to encode
@@ -107,7 +99,7 @@ static void t2p_write_advance_directory(T2P *t2p, TIFF *output)
         This function writes the PDF header to output.
 */
 
-static tsize_t t2p_write_pdf_header(T2P *t2p, TIFF *output)
+tsize_t t2p_write_pdf_header(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -129,7 +121,7 @@ static tsize_t t2p_write_pdf_header(T2P *t2p, TIFF *output)
         This function writes the beginning of a PDF object to output.
 */
 
-static tsize_t t2p_write_pdf_obj_start(uint32_t number, TIFF *output)
+tsize_t t2p_write_pdf_obj_start(uint32_t number, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -156,7 +148,7 @@ static tsize_t t2p_write_pdf_obj_start(uint32_t number, TIFF *output)
         This function writes the end of a PDF object to output.
 */
 
-static tsize_t t2p_write_pdf_obj_end(TIFF *output)
+tsize_t t2p_write_pdf_obj_end(TIFF *output)
 {
 
     tsize_t written = 0;
@@ -175,7 +167,7 @@ static tsize_t t2p_write_pdf_obj_end(TIFF *output)
  * This function writes a PDF string object to output.
  */
 
-static tsize_t t2p_write_pdf_string(const char *pdfstr, TIFF *output)
+tsize_t t2p_write_pdf_string(const char *pdfstr, TIFF *output)
 {
     tsize_t written = 0;
     uint32_t i = 0;
@@ -349,7 +341,7 @@ static tsize_t t2p_write_pdf_stream_dict_end(TIFF *output)
         This function writes a number to output.
 */
 
-static tsize_t t2p_write_pdf_stream_length(tsize_t len, TIFF *output)
+tsize_t t2p_write_pdf_stream_length(tsize_t len, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -523,7 +515,7 @@ static void t2p_pdf_currenttime(T2P *t2p)
  * TIFF file if it exists or the current time as a PDF date string.
  */
 
-static void t2p_pdf_tifftime(T2P *t2p, TIFF *input)
+void t2p_pdf_tifftime(T2P *t2p, TIFF *input)
 {
     char *datetime;
 
@@ -801,7 +793,7 @@ static tsize_t t2p_write_pdf_page_content_stream(T2P *t2p, TIFF *output)
         This function writes a PDF xref table to output.
 */
 
-static tsize_t t2p_write_pdf_xreftable(T2P *t2p, TIFF *output)
+tsize_t t2p_write_pdf_xreftable(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -831,7 +823,7 @@ static tsize_t t2p_write_pdf_xreftable(T2P *t2p, TIFF *output)
  * This function writes a PDF trailer to output.
  */
 
-static tsize_t t2p_write_pdf_trailer(T2P *t2p, TIFF *output)
+tsize_t t2p_write_pdf_trailer(T2P *t2p, TIFF *output)
 {
 
     tsize_t written = 0;
@@ -947,19 +939,19 @@ tsize_t t2p_write_pdf(T2P *t2p, TIFF *input, TIFF *output)
     t2p->pdf_pages = 3;
     written += t2p_write_pdf_header(t2p, output);
     t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-        _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+        t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
     t2p->pdf_catalog = t2p->pdf_xrefcount;
     written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
     written += t2p_write_pdf_catalog(t2p, output);
     written += t2p_write_pdf_obj_end(output);
     t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-        _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+        t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
     t2p->pdf_info = t2p->pdf_xrefcount;
     written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
     written += t2p_write_pdf_info(t2p, input, output);
     written += t2p_write_pdf_obj_end(output);
     t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-        _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+        t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
     t2p->pdf_pages = t2p->pdf_xrefcount;
     written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
     written += t2p_write_pdf_pages(t2p, output);
@@ -973,12 +965,12 @@ tsize_t t2p_write_pdf(T2P *t2p, TIFF *input, TIFF *output)
             return (0);
         }
         t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-            _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+            t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
         written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
         written += t2p_write_pdf_page(t2p->pdf_xrefcount, t2p, output);
         written += t2p_write_pdf_obj_end(output);
         t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-            _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+            t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
         written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
         written += t2p_write_pdf_stream_dict_start(output);
         written += t2p_write_pdf_stream_dict(0, t2p->pdf_xrefcount + 1, output);
@@ -990,21 +982,21 @@ tsize_t t2p_write_pdf(T2P *t2p, TIFF *input, TIFF *output)
         written += t2p_write_pdf_stream_end(output);
         written += t2p_write_pdf_obj_end(output);
         t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-            _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+            t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
         written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
         written += t2p_write_pdf_stream_length(streamlen, output);
         written += t2p_write_pdf_obj_end(output);
         if (t2p->tiff_transferfunctioncount != 0)
         {
             t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-                _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+                t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
             written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
             written += t2p_write_pdf_transfer(t2p, output);
             written += t2p_write_pdf_obj_end(output);
             for (i = 0; i < t2p->tiff_transferfunctioncount; i++)
             {
                 t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-                    _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+                    t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
                 written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
                 written += t2p_write_pdf_stream_dict_start(output);
                 written += t2p_write_pdf_transfer_dict(t2p, output, i);
@@ -1020,7 +1012,7 @@ tsize_t t2p_write_pdf(T2P *t2p, TIFF *input, TIFF *output)
         if ((t2p->pdf_colorspace & T2P_CS_PALETTE) != 0)
         {
             t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-                _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+                t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
             t2p->pdf_palettecs = t2p->pdf_xrefcount;
             written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
             written += t2p_write_pdf_stream_dict_start(output);
@@ -1037,7 +1029,7 @@ tsize_t t2p_write_pdf(T2P *t2p, TIFF *input, TIFF *output)
         if ((t2p->pdf_colorspace & T2P_CS_ICCBASED) != 0)
         {
             t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-                _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+                t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
             t2p->pdf_icccs = t2p->pdf_xrefcount;
             written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
             written += t2p_write_pdf_stream_dict_start(output);
@@ -1056,7 +1048,7 @@ tsize_t t2p_write_pdf(T2P *t2p, TIFF *input, TIFF *output)
                  i2++)
             {
                 t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-                    _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+                    t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
                 written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
                 written += t2p_write_pdf_stream_dict_start(output);
                 written +=
@@ -1088,7 +1080,7 @@ tsize_t t2p_write_pdf(T2P *t2p, TIFF *input, TIFF *output)
                 written += t2p_write_pdf_stream_end(output);
                 written += t2p_write_pdf_obj_end(output);
                 t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-                    _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+                    t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
                 written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
                 written += t2p_write_pdf_stream_length(streamlen, output);
                 written += t2p_write_pdf_obj_end(output);
@@ -1097,7 +1089,7 @@ tsize_t t2p_write_pdf(T2P *t2p, TIFF *input, TIFF *output)
         else
         {
             t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-                _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+                t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
             written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
             written += t2p_write_pdf_stream_dict_start(output);
             written += t2p_write_pdf_xobject_stream_dict(0, t2p, output);
@@ -1128,13 +1120,13 @@ tsize_t t2p_write_pdf(T2P *t2p, TIFF *input, TIFF *output)
             written += t2p_write_pdf_stream_end(output);
             written += t2p_write_pdf_obj_end(output);
             t2p->pdf_xrefoffsets[t2p->pdf_xrefcount++] =
-                _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+                t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
             written += t2p_write_pdf_obj_start(t2p->pdf_xrefcount, output);
             written += t2p_write_pdf_stream_length(streamlen, output);
             written += t2p_write_pdf_obj_end(output);
         }
     }
-    t2p->pdf_startxref = _TIFFCastSSizeToUInt32(written, "t2p_write_pdf");
+    t2p->pdf_startxref = t2p_cast_ssize_to_uint32(written, "t2p_write_pdf");
     written += t2p_write_pdf_xreftable(t2p, output);
     written += t2p_write_pdf_trailer(t2p, output);
     t2p_disable(output);

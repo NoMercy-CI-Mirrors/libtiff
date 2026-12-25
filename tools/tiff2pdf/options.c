@@ -36,7 +36,7 @@
 #include "tiff2pdf.h"
 #include "tiffio.h"
 
-void usage_info(int code)
+void t2p_usage_info(int code)
 {
     static const char lines[] =
         "Convert a TIFF image to a PDF document\n\n"

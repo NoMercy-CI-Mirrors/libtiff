@@ -1390,7 +1390,7 @@ void t2p_read_tiff_size(T2P *t2p, TIFF *input)
             /* APP14 marker */
             if (t2p->tiff_photometric == PHOTOMETRIC_RGB)
             {
-                k = checkAdd64(k, sizeof(jpeg_app14_marker), t2p);
+                k = checkAdd64(k, sizeof(t2p_jpeg_app14_marker), t2p);
             }
 
             stripcount = TIFFNumberOfStrips(input);

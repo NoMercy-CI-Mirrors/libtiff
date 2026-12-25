@@ -279,7 +279,7 @@ extern "C"
     /**
      * @brief Print the usage text; to stdout if the argument is EXIT_SUCCESS.
      */
-    void usage_info(int);
+    void t2p_usage_info(int);
 
     /** @brief Look up a paper size name, giving its size in points. */
     int tiff2pdf_match_paper_size(float *, float *, char *);
@@ -363,11 +363,38 @@ extern "C"
     /** @brief Write the length entry of a stream dictionary. */
     tsize_t t2p_write_pdf_stream_dict(tsize_t, uint32_t, TIFF *);
 
+    /** @brief Write the PDF file header. */
+    tsize_t t2p_write_pdf_header(T2P *t2p, TIFF *output);
+
+    /** @brief Write the start of an indirect object. */
+    tsize_t t2p_write_pdf_obj_start(uint32_t number, TIFF *output);
+
+    /** @brief Write the end of an indirect object. */
+    tsize_t t2p_write_pdf_obj_end(TIFF *output);
+
+    /** @brief Write a string object, escaping as needed. */
+    tsize_t t2p_write_pdf_string(const char *pdfstr, TIFF *output);
+
+    /** @brief Write the value of a stream length object. */
+    tsize_t t2p_write_pdf_stream_length(tsize_t len, TIFF *output);
+
+    /** @brief Set the document date from the input, or the current time. */
+    void t2p_pdf_tifftime(T2P *t2p, TIFF *input);
+
+    /** @brief Write the cross-reference table. */
+    tsize_t t2p_write_pdf_xreftable(T2P *t2p, TIFF *output);
+
+    /** @brief Write the trailer. */
+    tsize_t t2p_write_pdf_trailer(T2P *t2p, TIFF *output);
+
     /** @brief Compute the media box and image placement of a page. */
     void t2p_compose_pdf_page(T2P *);
 
-    /** @brief Declared, but not defined anywhere. */
-    tsize_t t2p_write_pdf_page_content(T2P *, TIFF *);
+    /** @brief Set the matrix of an image box for a TIFF orientation. */
+    void t2p_compose_pdf_page_orient(T2P_BOX *boxp, uint16_t orientation);
+
+    /** @brief As t2p_compose_pdf_page_orient(), for a transposed tile box. */
+    void t2p_compose_pdf_page_orient_flip(T2P_BOX *boxp, uint16_t orientation);
 
     /** @brief Write the dictionary of an image XObject. */
     tsize_t t2p_write_pdf_xobject_stream_dict(ttile_t, T2P *, TIFF *);
@@ -390,11 +417,8 @@ extern "C"
     /** @brief Write the ICC profile data. */
     tsize_t t2p_write_pdf_xobject_icccs_stream(T2P *, TIFF *);
 
-    /** @brief Declared, but not defined anywhere. */
-    tsize_t t2p_write_pdf_xobject_cs_stream(T2P *, TIFF *);
-
     /** @brief Convert to uint32_t, reporting a value out of range. */
-    uint32_t _TIFFCastSSizeToUInt32(tmsize_t val, const char *module);
+    uint32_t t2p_cast_ssize_to_uint32(tmsize_t val, const char *module);
 
     /** @brief Make the output handle discard what is written to it. */
     void t2p_disable(TIFF *tif);
@@ -444,17 +468,27 @@ extern "C"
 
 #ifdef JPEG_SUPPORT
     /** @brief JPEG start-of-image marker. */
-    extern const unsigned char jpeg_soi_marker[2];
+    extern const unsigned char t2p_jpeg_soi_marker[2];
 
     /** @brief JPEG end-of-image marker. */
-    extern const unsigned char jpeg_eoi_marker[2];
+    extern const unsigned char t2p_jpeg_eoi_marker[2];
 
     /** @brief Adobe APP14 marker segment, for no color transform. */
-    extern const unsigned char jpeg_app14_marker[16];
+    extern const unsigned char t2p_jpeg_app14_marker[16];
 
     /** @brief Test whether JPEG data has a marker segment before its scan. */
     int t2p_jpeg_data_has_marker(const unsigned char *data, tsize_t len,
                                  unsigned char marker);
+
+    /** @brief Get the frame size of JPEG data from its SOF segment. */
+    int t2p_jpeg_frame_size(const unsigned char *data, tsize_t len,
+                            uint32_t *width, uint32_t *length,
+                            uint64_t *needed);
+
+    /** @brief Test whether JPEG data defines no other tables than another. */
+    int t2p_jpeg_same_tables(const unsigned char *data, tsize_t len,
+                             const unsigned char *first, tsize_t firstlen,
+                             unsigned char marker);
 #endif
 
 #ifdef __cplusplus

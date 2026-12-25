@@ -325,7 +325,9 @@ A split tool follows these rules:
   In an Autotools build the library is
   ``tools/<tool>/.libs/libtool_<tool>.a``.
 - File-scope variables stay with their main user, and are declared
-  ``extern`` in the private header.
+  ``extern`` in the private header.  The three ``t2p_jpeg_*_marker`` arrays of
+  ``tiff2pdf`` are an exception: they are in ``jpeg.c``, but it is
+  ``image.c`` and ``read.c`` which use them.
 - The module list follows how the tool's functions already group.  No
   common layout is imposed beyond ``main.c``, ``options.c`` and the private
   header.
@@ -457,19 +459,34 @@ In-process tool tests
 ~~~~~~~~~~~~~~~~~~~~~
 
 A split tool also has tests which call the functions of its modules
-directly, in ``test/unit/test_tool_<tool>_internals.cpp``.  They link the
-library ``tool_<tool>`` (``libtool_<tool>.la``) and include the private
-header, ``<tool>.h``.  Unlike the command-line suites, each tool's
+directly, in ``test/unit/test_tool_<tool>_internals.cpp`` and, for a large
+suite, further files named after it (see `Test files of a tool`_).  They
+link the library ``tool_<tool>`` (``libtool_<tool>.la``) and include the
+private header, ``<tool>.h``.  Unlike the command-line suites, each tool's
 internals suite is a program of its own, ``unit_tool_<tool>_internals``,
 which links only that tool's library.  To add one:
 
 - in ``test/unit/CMakeLists.txt``, call
   ``tiff_tool_internals_test(<tool>)`` next to the existing calls, inside
-  the ``tiff-tools`` block;
+  the ``tiff-tools`` block, with any further source files as further
+  arguments;
 - in ``test/unit/Makefile.am``, add ``unit_tool_<tool>_internals`` to
   ``check_PROGRAMS`` inside ``if TIFF_TOOLS``, with ``_SOURCES``,
   ``_CPPFLAGS`` and ``_LDADD`` lines like those of
-  ``unit_tool_tiffsplit_internals``.
+  ``unit_tool_tiffsplit_internals``.  ``_SOURCES`` lists every source file
+  and shared header.
+
+The branches which report a failed write are reached with a write
+procedure which fails.  A tool which writes through a ``TIFF`` handle has
+its output opened with ``TIFFClientOpen()`` in a test fixture, on the
+tool's own client procedures over a temporary file, and a test replaces
+the write procedure with one which accepts a given number of bytes and
+then fails.  Converting an input once for every number of bytes up to the
+size of the output reaches each writer in turn, with no need for a full
+disk; see ``Tiff2PdfFailure`` in
+``test_tool_tiff2pdf_internals_failure.cpp``.  ``tiff2pdf`` replaces its
+output handle after each image, so the writers after the first image are
+also called directly.
 
 ``main()`` is not in the library, so it remains tested only by the
 command-line suite.  A test which changes a file-scope variable of the
@@ -505,7 +522,8 @@ exclude the death tests from a leak check with
 Command-line tool tests
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-Each supported tool has a suite (``test_tool_<name>.cpp``) which runs the
+Each supported tool has a suite (``test_tool_<name>.cpp``, which may be
+split into several files: see `Test files of a tool`_) which runs the
 tool as a child process through
 ``test/unit/tool_runner.h`` and checks its output, diagnostics and exit
 status.  ``runTool()`` runs a tool with the given arguments and returns a
@@ -521,7 +539,7 @@ than one program per tool: add a new suite's source file to
 ``tiff_tool_suites`` in ``test/unit/CMakeLists.txt``.  CMake registers
 each suite as its own test, ``unit_tool_<name>``, which runs
 ``unit_tools`` with a ``--gtest_filter`` of the suite names defined (by
-``TEST``, ``TEST_F`` and ``TEST_P``) in its source file, so the suites
+``TEST``, ``TEST_F`` and ``TEST_P``) in its source files, so the suites
 still run in parallel; ``unit_tool_other`` runs any test that no filter
 matched.  Give a suite's tests suite names that are unique to that file.
 The ``unit_tool_addtiffo`` and ``unit_tool_iptcutil`` suites drive the
@@ -549,6 +567,30 @@ read-only copy of the source tree, so a copy of a distributed test image
 (for example, made with ``std::filesystem::copy_file()``) is read-only
 too: a test that lets a tool modify the copy must first add write
 permission to it, as ``test_tool_tiffset.cpp`` does.
+
+Test files of a tool
+^^^^^^^^^^^^^^^^^^^^
+
+A tool's tests may be several source files.  Split a test file by the
+module or feature it tests before it passes about 1,500 lines.
+
+- The files of a command-line suite are ``test_tool_<name>.cpp`` and
+  ``test_tool_<name>_<group>.cpp``.  In
+  ``test/unit/CMakeLists.txt``, list the further files in
+  ``tiff_tool_more_sources_<name>``; CMake adds them to ``unit_tools``
+  and their suites to the filter of ``unit_tool_<name>``.  In
+  ``test/unit/Makefile.am``, list them, and any shared header, in
+  ``unit_tools_SOURCES``.
+- The files of an in-process suite are
+  ``test_tool_<name>_internals.cpp`` and
+  ``test_tool_<name>_internals_<group>.cpp`` (see
+  `In-process tool tests`_), so ``internals`` is not a group of a
+  command-line suite.
+- What the files share goes in a header, as in ``tool_tiff2pdf.h`` and
+  ``tiff2pdf_internals.h``, in a namespace of its own, with every function
+  and variable ``inline``.  Helpers of one file stay in its anonymous
+  namespace, as ``unit_tools`` holds the suites of every tool.
+- Keep all the tests of one suite in one file.
 
 Portability of test code
 ~~~~~~~~~~~~~~~~~~~~~~~~
