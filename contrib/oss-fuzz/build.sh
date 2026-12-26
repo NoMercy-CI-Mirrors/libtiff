@@ -80,7 +80,8 @@ printf "OUT=%s\n" "${OUT}"
 printf "SRC=%s\n" "${SRC}"
 
 # Libtiff build now requires autoconf-archive
-apt install autoconf-archive
+# This should be moved to the Dockerfile
+apt-get install -y autoconf-archive
 
 # Enable values for libraries (enable_tiff should always be true!)
 enable_jbig=true
@@ -135,14 +136,6 @@ function tv_on_off() {
     echo "off"
   fi
 }
-
-# If doing oss-fuzz CI testing, then only include primary-class
-# coders to improve chances of success
-if [ -n "${OSS_FUZZ_CI-}" ]; then
-    export MAGICK_CODER_STABILITY=PRIMARY
-else
-    export MAGICK_CODER_STABILITY=UNSTABLE
-fi
 
 printf "SRC=%s\n" "${SRC}"
 printf "WORK=%s\n" "${WORK}"
@@ -316,16 +309,9 @@ then
         JBIGKIT_SRC="${SRC}"/jbigkit
         JBIGKIT_BUILD="${BUILD}"/jbigkit
 
-        # Need to add 'xutils-dev' to Dockerfile
-        apt install xutils-dev
-
         rm -rf "${JBIGKIT_BUILD}"
         mkdir -p "${JBIGKIT_BUILD}"
         cd "${JBIGKIT_BUILD}"
-
-        # Create link tree to source directory
-        # FIXME: Need to add 'xutils-dev' to Dockerfile
-        apt install xutils-dev
         
         lndir "${JBIGKIT_SRC}"
 
@@ -429,7 +415,6 @@ fi
 # PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static lcms2 --libs
 #    -L/work/lib -llcms2 -lm -lpthread
 # liblcms2 does not test for library dependencies using pkg-config!
-# LIBS="`pkg-config --static --libs-only-l zlib libjpeg libtiff-4`"
 if ($enable_lcms) && [ -d "${SRC}"/Little-CMS ]
 then
     printf "\n\n=== Building Little-CMS...\n"
@@ -466,9 +451,6 @@ then
     #    -L/work/lib -ljxl_threads -lm
     #  PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libjxl --libs
     #    -L/work/lib -L -ljxl -lm -lhwy -lbrotlienc -lbrotlidec -lbrotlicommon -ljxl_cms -lm
-    #
-    # Removed -DJPEGXL_FORCE_SYSTEM_LCMS2=true
-    # Added -DJPEGXL_ENABLE_SKCMS=true
     printf "\n\n=== Building libjxl...\n"
     (
         LIBJXL_SRC="${SRC}"/libjxl
@@ -489,7 +471,6 @@ then
             -DJPEGXL_ENABLE_BENCHMARK=false \
             -DJPEGXL_ENABLE_EXAMPLES=false \
             -DJPEGXL_ENABLE_FUZZERS=false \
-            -DJPEGXL_ENABLE_JPEGLI=false \
             -DJPEGXL_ENABLE_JPEGLI=false \
             -DJPEGXL_ENABLE_MANPAGES=OFF \
             -DJPEGXL_ENABLE_SJPEG=false \
@@ -566,7 +547,7 @@ then
                 -Dnext=ON \
                 -Dlogluv=ON \
                 -Dmdi=ON \
-                -Djbig="$(tv_on_off $enable_jpeg)" \
+                -Djbig="$(tv_on_off $enable_jbig)" \
                 -Djpeg2000="$(tv_on_off $enable_openjpeg)" \
                 -Djpeg="$(tv_on_off $enable_jpeg)" \
                 -Dold-jpeg="$(tv_on_off $enable_oldjpeg)" \
@@ -627,8 +608,10 @@ fi
     # Order libraries in linkage dependency order so libraries on the
     # right provide symbols needed by libraries to the left, to the
     # maximum extent possible.
+    #
+    # NOTE: There is currently no pkg-config support for libtiffxx so we are depending on libtiff library search path to find it.
 
-    LIBTIFF_LIBS="$(pkg-config --static --libs-only-L libtiff-4) $(pkg-config --static --libs-only-other libtiff-4) $(pkg-config --static --libs-only-l libtiff-4) -ltiffxx ${LIBTIFF_EXTRA_LIBS}"
+    LIBTIFF_LIBS="$(pkg-config --static --libs-only-L libtiff-4) -ltiffxx $(pkg-config --static --libs-only-other libtiff-4) $(pkg-config --static --libs-only-l libtiff-4) ${LIBTIFF_EXTRA_LIBS}"
     printf "LIBTIFF_LIBS=%s\n" "${LIBTIFF_LIBS}"
 
 
@@ -650,12 +633,15 @@ fi
 #timeout = 65
 #MARKER
 
+    printf "Building libtiff fuzzers...\n"
+    
     for fuzzer in "${SRC}"/libtiff/contrib/oss-fuzz/*fuzzer.cc; do
         name=$(basename "${fuzzer}" | cut -f1 -d'.')
         # The fuzzers include libFuzzer's FuzzedDataProvider.h, which needs
         # -std=c++17 or higher; they are built as C++20, as are the unit tests.
         #
         # shellcheck disable=SC2086
+        printf "Building fuzzer %s...\n" ${fuzzer}
         $CXX $CXXFLAGS -std=c++20 -I"${WORK}"/include \
              "${SRC}"/libtiff/contrib/oss-fuzz/"${name}".cc -o "${OUT}"/"${name}" \
              $LIB_FUZZING_ENGINE ${LIBTIFF_LIBS}

@@ -130,7 +130,7 @@ Copy fuzzing build script and/or test programs into running container
 
   docker cp contrib/oss-fuzz/build.sh $(docker ps -lq):/src/libtiff/contrib/oss-fuzz/build.sh
 
-  for file in contrib/oss-fuzz/build.sh contrib/oss-fuzz/*.cc ; do docker cp fuzzing/$file $(docker ps -lq):/src/libtiff/contrib/oss-fuzz/ ; done
+  for file in contrib/oss-fuzz/build.sh contrib/oss-fuzz/*.cc ; do docker cp contrib/oss-fuzz/$file $(docker ps -lq):/src/libtiff/contrib/oss-fuzz/ ; done
 
   Then use 'compile 2>&1 | tee build.log'.  This executes
   /src/build.sh while in the initial "/src/libtiff" directory
