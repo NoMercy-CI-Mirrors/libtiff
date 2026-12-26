@@ -54,71 +54,72 @@ int main(int argc, char *argv[])
         switch (c)
         {
             case 'M':
-                if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
+                if (!TIFFToolsParseMemoryLimitMiB(optarg, &tiff2rgba_maxMalloc))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2rgba_usage(EXIT_FAILURE);
                 }
                 break;
             case 'b':
-                process_by_block = 1;
+                tiff2rgba_process_by_block = 1;
                 break;
 
             case 'c':
                 if (streq(optarg, "none"))
                 {
-                    compression = COMPRESSION_NONE;
+                    tiff2rgba_compression = COMPRESSION_NONE;
                 }
                 else if (streq(optarg, "packbits"))
                 {
-                    compression = COMPRESSION_PACKBITS;
+                    tiff2rgba_compression = COMPRESSION_PACKBITS;
                 }
                 else if (streq(optarg, "lzw"))
                 {
-                    compression = COMPRESSION_LZW;
+                    tiff2rgba_compression = COMPRESSION_LZW;
                 }
                 else if (streq(optarg, "jpeg"))
                 {
-                    compression = COMPRESSION_JPEG;
+                    tiff2rgba_compression = COMPRESSION_JPEG;
                 }
                 else if (streq(optarg, "zip"))
                 {
-                    compression = COMPRESSION_ADOBE_DEFLATE;
+                    tiff2rgba_compression = COMPRESSION_ADOBE_DEFLATE;
                 }
                 else
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2rgba_usage(EXIT_FAILURE);
                 }
                 break;
 
             case 'r':
             case 't':
-                if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
+                if (!TIFFToolsParseRowsPerStrip(optarg,
+                                                &tiff2rgba_rowsperstrip))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2rgba_usage(EXIT_FAILURE);
                 }
                 break;
 
             case 'B':
                 if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
-                                       &background))
+                                       &tiff2rgba_background))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2rgba_usage(EXIT_FAILURE);
                 }
-                background &= 0xFF;
+                tiff2rgba_background &= 0xFF;
                 break;
 
             case 'n':
-                no_alpha = 1;
+                tiff2rgba_no_alpha = 1;
                 break;
 
             case '8':
-                bigtiff_output = 1;
+                tiff2rgba_bigtiff_output = 1;
                 break;
 
             case 'h':
-                usage(EXIT_SUCCESS);
+                tiff2rgba_usage(EXIT_SUCCESS);
             case '?':
-                usage(EXIT_FAILURE);
+                tiff2rgba_usage(EXIT_FAILURE);
             default:
                 break;
         }
@@ -126,7 +127,7 @@ int main(int argc, char *argv[])
 
     if (argc - optind < 2)
     {
-        usage(EXIT_FAILURE);
+        tiff2rgba_usage(EXIT_FAILURE);
     }
 
     TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
@@ -134,8 +135,9 @@ int main(int argc, char *argv[])
     {
         return EXIT_FAILURE;
     }
-    TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
-    out = TIFFToolsOpenOutput(argv[argc - 1], bigtiff_output ? "w8" : "w", opts,
+    TIFFOpenOptionsSetMaxSingleMemAlloc(opts, tiff2rgba_maxMalloc);
+    out = TIFFToolsOpenOutput(argv[argc - 1],
+                              tiff2rgba_bigtiff_output ? "w8" : "w", opts,
                               &outremovable);
     if (out == NULL)
     {
@@ -159,7 +161,7 @@ int main(int argc, char *argv[])
         }
         do
         {
-            if (!tiffcvt(in, out) || !TIFFWriteDirectory(out))
+            if (!tiff2rgba_tiffcvt(in, out) || !TIFFWriteDirectory(out))
             {
                 TIFFClose(out);
                 TIFFClose(in);

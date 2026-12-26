@@ -47,55 +47,55 @@ extern "C"
 #endif
 
     /** @brief Compression of the output (-c). */
-    extern uint16_t compression;
+    extern uint16_t tiff2rgba_compression;
 
     /**
      * @brief Rows per strip of the output (-r, -t), or (uint32_t)-1; the
      * conversions replace it with the value they use.
      */
-    extern uint32_t rowsperstrip;
+    extern uint32_t tiff2rgba_rowsperstrip;
 
     /** @brief Convert by strip or tile rather than as a whole image (-b). */
-    extern int process_by_block;
+    extern int tiff2rgba_process_by_block;
 
     /** @brief Write no alpha sample (-n). */
-    extern int no_alpha;
+    extern int tiff2rgba_no_alpha;
 
     /** @brief Background for alpha compositing with -n (-B), 0 to 255. */
-    extern int background;
+    extern int tiff2rgba_background;
 
     /** @brief Write BigTIFF (-8). */
-    extern int bigtiff_output;
+    extern int tiff2rgba_bigtiff_output;
 
     /** @brief Memory allocation limit in bytes (-M), or 0 for none. */
-    extern tmsize_t maxMalloc;
+    extern tmsize_t tiff2rgba_maxMalloc;
 
     /**
      * @brief Convert the current image of in tile by tile; 1 on success. Exits
      * if a buffer size cannot be computed.
      */
-    int cvt_by_tile(TIFF *in, TIFF *out);
+    int tiff2rgba_cvt_by_tile(TIFF *in, TIFF *out);
 
     /**
      * @brief Convert the current image of in strip by strip; 1 on success.
      * Exits if a buffer size cannot be computed.
      */
-    int cvt_by_strip(TIFF *in, TIFF *out);
+    int tiff2rgba_cvt_by_strip(TIFF *in, TIFF *out);
 
     /**
      * @brief Convert the current image of in through one raster of the whole
      * image; 1 on success.
      */
-    int cvt_whole_image(TIFF *in, TIFF *out);
+    int tiff2rgba_cvt_whole_image(TIFF *in, TIFF *out);
 
     /**
      * @brief Set the output's tags and convert the current image of in; 1 on
      * success.
      */
-    int tiffcvt(TIFF *in, TIFF *out);
+    int tiff2rgba_tiffcvt(TIFF *in, TIFF *out);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void tiff2rgba_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 #ifdef __cplusplus
 }

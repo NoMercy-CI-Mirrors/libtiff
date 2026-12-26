@@ -30,16 +30,16 @@
 #include "tiff2rgba.h"
 #include "tiffio.h"
 
-uint16_t compression = COMPRESSION_PACKBITS;
-uint32_t rowsperstrip = (uint32_t)-1;
-int process_by_block = 0; /* default is whole image at once */
-int no_alpha = 0;
-int background = 0;
-int bigtiff_output = 0;
+uint16_t tiff2rgba_compression = COMPRESSION_PACKBITS;
+uint32_t tiff2rgba_rowsperstrip = (uint32_t)-1;
+int tiff2rgba_process_by_block = 0; /* default is whole image at once */
+int tiff2rgba_no_alpha = 0;
+int tiff2rgba_background = 0;
+int tiff2rgba_bigtiff_output = 0;
 #define DEFAULT_MAX_MALLOC (256 * 1024 * 1024)
 /* malloc size limit (in bytes)
  * disabled when set to 0 */
-tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
+tmsize_t tiff2rgba_maxMalloc = DEFAULT_MAX_MALLOC;
 
 static const char usage_info[] =
     /* Help information format modified for the sake of consistency with the
@@ -76,7 +76,7 @@ static const char usage_info[] =
     " -8 write BigTIFF file instead of ClassicTIFF\n"
     " -M set the memory allocation limit in MiB. 0 to disable limit\n";
 
-void usage(int code)
+void tiff2rgba_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 

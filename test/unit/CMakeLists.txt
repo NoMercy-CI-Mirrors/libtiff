@@ -266,6 +266,13 @@ if(tiff-tools)
   # The test of the reset of the tool's variables reads its sources.
   target_compile_definitions(unit_tool_tiff2bw_internals PRIVATE
       TIFFTEST_TIFF2BW_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiff2bw")
+  tiff_tool_internals_test(tiff2rgba
+                           test_tool_tiff2rgba_internals_blocks.cpp
+                           test_tool_tiff2rgba_internals_convert.cpp
+                           test_tool_tiff2rgba_internals_whole.cpp)
+  # The test of the reset of the tool's variables reads its sources.
+  target_compile_definitions(unit_tool_tiff2rgba_internals PRIVATE
+      TIFFTEST_TIFF2RGBA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiff2rgba")
   tiff_tool_internals_test(tiff2pdf
                            test_tool_tiff2pdf_internals_jpeg.cpp
                            test_tool_tiff2pdf_internals_page.cpp

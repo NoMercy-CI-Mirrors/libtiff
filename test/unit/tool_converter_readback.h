@@ -41,38 +41,37 @@ class Output
     TIFF *const tif;
 };
 
-/* The 8-bit samples of the current directory of @p path, row by row, the
+/* The 8-bit samples of the current directory of @p tif, row by row, the
  * samples of a pixel together; for separate planes, one plane after
  * another.  A tiled image (contiguous only) is read tile by tile, the
  * padding left out.  Empty when a row or tile cannot be read. */
-inline Bytes samples(const std::string &path)
+inline Bytes samples(TIFF *tif)
 {
-    const Output output(path);
-    if (output.tif == nullptr)
+    if (tif == nullptr)
     {
         return {};
     }
     uint32_t width = 0;
     uint32_t length = 0;
-    TIFFGetField(output.tif, TIFFTAG_IMAGEWIDTH, &width);
-    TIFFGetField(output.tif, TIFFTAG_IMAGELENGTH, &length);
+    TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &width);
+    TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &length);
     uint16_t perPixel = 1;
     uint16_t planar = PLANARCONFIG_CONTIG;
-    TIFFGetFieldDefaulted(output.tif, TIFFTAG_SAMPLESPERPIXEL, &perPixel);
-    TIFFGetFieldDefaulted(output.tif, TIFFTAG_PLANARCONFIG, &planar);
+    TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &perPixel);
+    TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &planar);
     const bool separate = planar == PLANARCONFIG_SEPARATE;
     const size_t planes = separate ? perPixel : 1;
     const size_t rowSize = size_t{width} * (separate ? 1 : perPixel);
-    if (TIFFIsTiled(output.tif))
+    if (TIFFIsTiled(tif))
     {
         uint32_t tileWidth = 0;
         uint32_t tileLength = 0;
-        TIFFGetField(output.tif, TIFFTAG_TILEWIDTH, &tileWidth);
-        TIFFGetField(output.tif, TIFFTAG_TILELENGTH, &tileLength);
+        TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tileWidth);
+        TIFFGetField(tif, TIFFTAG_TILELENGTH, &tileLength);
         const size_t tileRow = size_t{tileWidth} * perPixel;
         const size_t tileSize = tileRow * tileLength;
         if (separate || tileRow == 0 || tileLength == 0 ||
-            TIFFTileSize(output.tif) != static_cast<tmsize_t>(tileSize))
+            TIFFTileSize(tif) != static_cast<tmsize_t>(tileSize))
         {
             return {};
         }
@@ -82,7 +81,7 @@ inline Bytes samples(const std::string &path)
         {
             for (uint32_t left = 0; left < width; left += tileWidth)
             {
-                if (TIFFReadTile(output.tif, tile.data(), left, top, 0, 0) < 0)
+                if (TIFFReadTile(tif, tile.data(), left, top, 0, 0) < 0)
                 {
                     return {};
                 }
@@ -98,7 +97,7 @@ inline Bytes samples(const std::string &path)
         }
         return image;
     }
-    if (TIFFScanlineSize(output.tif) != static_cast<tmsize_t>(rowSize))
+    if (TIFFScanlineSize(tif) != static_cast<tmsize_t>(rowSize))
     {
         return {};
     }
@@ -107,7 +106,7 @@ inline Bytes samples(const std::string &path)
     {
         for (uint32_t row = 0; row < length; row++)
         {
-            if (TIFFReadScanline(output.tif,
+            if (TIFFReadScanline(tif,
                                  all.data() + (plane * length + row) * rowSize,
                                  row, static_cast<uint16_t>(plane)) != 1)
             {
@@ -118,14 +117,38 @@ inline Bytes samples(const std::string &path)
     return all;
 }
 
-/* A 16-bit tag of @p path, or 0xFFFF when the file lacks it. */
+/* The same for the file @p path. */
+inline Bytes samples(const std::string &path)
+{
+    const Output output(path);
+    return samples(output.tif);
+}
+
+/* A 16-bit tag of @p tif, or 0xFFFF when it lacks it. */
+inline uint16_t tag16(TIFF *tif, uint32_t tag)
+{
+    uint16_t value = 0;
+    if (tif == nullptr || TIFFGetField(tif, tag, &value) != 1)
+    {
+        return 0xFFFF;
+    }
+    return value;
+}
+
+/* The same for the file @p path. */
 inline uint16_t tag16(const std::string &path, uint32_t tag)
 {
     const Output output(path);
-    uint16_t value = 0;
-    if (output.tif == nullptr || TIFFGetField(output.tif, tag, &value) != 1)
+    return tag16(output.tif, tag);
+}
+
+/* A 32-bit tag of @p tif, or 0 when it lacks it. */
+inline uint32_t tag32(TIFF *tif, uint32_t tag)
+{
+    uint32_t value = 0;
+    if (tif == nullptr || TIFFGetField(tif, tag, &value) != 1)
     {
-        return 0xFFFF;
+        return 0;
     }
     return value;
 }

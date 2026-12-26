@@ -253,7 +253,7 @@ Command-line tools are being split, one at a time, from a single source
 file into modules which tests can call.  ``tiffsplit`` was the first,
 ``tiff2pdf`` the second, ``tiffcp`` the third, ``tiffinfo`` the fourth,
 ``tiffdump`` the fifth, ``tiffset`` the sixth, ``tiffcmp`` the seventh,
-``tiff2bw`` the eighth and ``pal2rgb`` the ninth.
+``tiff2bw`` the eighth, ``pal2rgb`` the ninth and ``tiff2rgba`` the tenth.
 ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
@@ -327,6 +327,14 @@ they are tested through the command line; ``options.c`` holds the parsing of
 its scaling of a 16-bit colour map and its conversion loop are inline in
 ``main()``, so they are tested through the command line; ``options.c`` holds
 the parsing of ``-c``, the usage function and the compression variables.
+
+``tools/tiff2rgba/`` has, besides ``main.c``, ``options.c`` and
+``tiff2rgba.h``: ``convert.c`` (setting the output's tags and choosing the
+conversion), ``whole.c`` (converting a whole image through one raster) and
+``blocks.c`` (converting by strip or tile).  Its option loop, its opening of
+the files and its loop over the directories are inline in ``main()``, so
+they are tested through the command line; ``options.c`` holds the usage
+function and the option variables.
 
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
@@ -407,7 +415,9 @@ A split tool follows these rules:
   ``tiffsplit`` keep each variable with a user of it.  ``tiff2bw`` has its
   compression variables in ``options.c`` and its channel weights, which
   ``main()`` sets, in ``convert.c``; ``pal2rgb`` has its compression
-  variables in ``options.c``.  The three
+  variables in ``options.c``.  ``tiff2rgba`` keeps all seven of its option
+  variables in ``options.c``, including ``rowsperstrip``, which ``main()``
+  and two modules use.  The three
   ``t2p_jpeg_*_marker`` arrays of ``tiff2pdf`` are in ``jpeg.c``, which does
   not use them: ``image.c`` writes them and ``read.c`` counts the size of one.
 - The module list follows how the tool's functions already group.  No
@@ -613,7 +623,8 @@ list are checked in the same way:
 - ``tiffset``: ``TIFFSET_STATE`` in ``tiffset_internals.h``;
 - ``tiffcmp``: ``TIFFCMP_STATE`` in ``tiffcmp_internals.h``;
 - ``tiff2bw``: ``TIFF2BW_STATE`` in ``tiff2bw_internals.h``;
-- ``pal2rgb``: ``PAL2RGB_STATE`` in ``pal2rgb_internals.h``.
+- ``pal2rgb``: ``PAL2RGB_STATE`` in ``pal2rgb_internals.h``;
+- ``tiff2rgba``: ``TIFF2RGBA_STATE`` in ``tiff2rgba_internals.h``.
 
 A function which keeps state in function-local statics, or which calls
 ``exit()``, is tested with a GoogleTest `death test

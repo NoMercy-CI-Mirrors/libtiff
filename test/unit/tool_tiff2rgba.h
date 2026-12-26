@@ -91,22 +91,6 @@ uncompressed(const std::vector<std::string> &more = {})
     return options;
 }
 
-/* The interleaved RGB samples @p rgb with an opaque alpha sample after each
- * pixel. */
-inline Bytes opaque(const Bytes &rgb)
-{
-    Bytes rgba(rgb.size() / 3 * 4);
-    for (size_t i = 0; i < rgb.size() / 3; i++)
-    {
-        for (size_t s = 0; s < 3; s++)
-        {
-            rgba[4 * i + s] = rgb[3 * i + s];
-        }
-        rgba[4 * i + 3] = 255;
-    }
-    return rgba;
-}
-
 /* Eight RGB pixels for a 4 by 2 image, each sample different. */
 inline Bytes eightRgb()
 {
@@ -122,13 +106,12 @@ inline Image eight() { return rgbImage(4, 2, eightRgb()); }
 inline uint32_t tag32(const std::string &path, uint32_t tag, int directory = 0)
 {
     const Output output(path);
-    uint32_t value = 0;
-    if (output.tif != nullptr &&
-        TIFFSetDirectory(output.tif, static_cast<tdir_t>(directory)) == 1)
+    if (output.tif == nullptr ||
+        TIFFSetDirectory(output.tif, static_cast<tdir_t>(directory)) != 1)
     {
-        TIFFGetField(output.tif, tag, &value);
+        return 0;
     }
-    return value;
+    return convertertool::tag32(output.tif, tag);
 }
 
 /* Whether @p path is a BigTIFF file.  The bytes of its header depend on the

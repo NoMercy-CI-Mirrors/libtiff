@@ -175,6 +175,22 @@ inline Image ycbcrImage(uint32_t width, uint32_t length, const Bytes &ycbcr)
     return image;
 }
 
+/* The interleaved RGB samples @p rgb with an opaque alpha sample after each
+ * pixel. */
+inline Bytes opaque(const Bytes &rgb)
+{
+    Bytes rgba(rgb.size() / 3 * 4);
+    for (size_t i = 0; i < rgb.size() / 3; i++)
+    {
+        for (size_t s = 0; s < 3; s++)
+        {
+            rgba[4 * i + s] = rgb[3 * i + s];
+        }
+        rgba[4 * i + 3] = 255;
+    }
+    return rgba;
+}
+
 /* The rows of @p values, @p perRow samples to a row, each of @p bits (1, 8
  * or 16) bits, as a little-endian file holds them. */
 inline Bytes packSamples(const std::vector<uint32_t> &values, size_t perRow,

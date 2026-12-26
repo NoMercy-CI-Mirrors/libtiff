@@ -31,14 +31,14 @@
 #include "tiffiop.h"
 
 /*
- * cvt_whole_image()
+ * tiff2rgba_cvt_whole_image()
  *
  * read the whole image into one big RGBA buffer and then write out
  * strips from that.  This is using the traditional TIFFReadRGBAImage()
  * API that we trust.
  */
 
-int cvt_whole_image(TIFF *in, TIFF *out)
+int tiff2rgba_cvt_whole_image(TIFF *in, TIFF *out)
 
 {
     uint32_t *raster;       /* retrieve RGBA image */
@@ -81,17 +81,17 @@ int cvt_whole_image(TIFF *in, TIFF *out)
         return 0;
     }
 
-    if (maxMalloc != 0 && raster_bytes > maxMalloc)
+    if (tiff2rgba_maxMalloc != 0 && raster_bytes > tiff2rgba_maxMalloc)
     {
         TIFFError(TIFFFileName(in),
                   "Raster size %" TIFF_SIZE_FORMAT
                   " over memory limit (%" TIFF_SSIZE_FORMAT "), try -b option.",
-                  (size_t)raster_bytes, maxMalloc);
+                  (size_t)raster_bytes, tiff2rgba_maxMalloc);
         return 0;
     }
 
-    rowsperstrip = TIFFDefaultStripSize(out, rowsperstrip);
-    TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, rowsperstrip);
+    tiff2rgba_rowsperstrip = TIFFDefaultStripSize(out, tiff2rgba_rowsperstrip);
+    TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, tiff2rgba_rowsperstrip);
 
     raster = (uint32_t *)_TIFFCheckMalloc(in, pixel_count, sizeof(uint32_t),
                                           "raster buffer");
@@ -123,7 +123,7 @@ int cvt_whole_image(TIFF *in, TIFF *out)
     /*
      * Do we want to strip away alpha components?
      */
-    if (no_alpha)
+    if (tiff2rgba_no_alpha)
     {
         tmsize_t count = pixel_count;
         unsigned char *src, *dst;
@@ -133,7 +133,8 @@ int cvt_whole_image(TIFF *in, TIFF *out)
         {
             /* do alpha compositing */
             const int src_alpha = src[3];
-            const int background_contribution = background * (0xFF - src_alpha);
+            const int background_contribution =
+                tiff2rgba_background * (0xFF - src_alpha);
             *(dst++) =
                 (unsigned char)((*(src)*src_alpha + background_contribution) /
                                 0xFF);
@@ -154,7 +155,7 @@ int cvt_whole_image(TIFF *in, TIFF *out)
     /*
      * Write out the result in strips
      */
-    for (row = 0; row < height; row += rowsperstrip)
+    for (row = 0; row < height; row += tiff2rgba_rowsperstrip)
     {
         unsigned char *raster_strip;
         int rows_to_write;
@@ -163,7 +164,7 @@ int cvt_whole_image(TIFF *in, TIFF *out)
         tmsize_t raster_offset;
         tmsize_t write_size;
 
-        if (no_alpha)
+        if (tiff2rgba_no_alpha)
         {
             bytes_per_pixel = 3;
         }
@@ -187,20 +188,20 @@ int cvt_whole_image(TIFF *in, TIFF *out)
         }
         raster_strip = ((unsigned char *)raster) + raster_offset;
 
-        if (row + rowsperstrip > height)
+        if (row + tiff2rgba_rowsperstrip > height)
         {
             rows_to_write = (int)(height - row);
         }
         else
         {
-            rows_to_write = (int)rowsperstrip;
+            rows_to_write = (int)tiff2rgba_rowsperstrip;
         }
 
         write_size = _TIFFMultiplySSize(in, raster_rowbytes, rows_to_write,
                                         "strip write buffer size");
         if (write_size == 0 ||
-            TIFFWriteEncodedStrip(out, row / rowsperstrip, raster_strip,
-                                  write_size) == -1)
+            TIFFWriteEncodedStrip(out, row / tiff2rgba_rowsperstrip,
+                                  raster_strip, write_size) == -1)
         {
             _TIFFfree(raster);
             return 0;

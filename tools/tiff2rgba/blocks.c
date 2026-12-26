@@ -31,7 +31,7 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-int cvt_by_tile(TIFF *in, TIFF *out)
+int tiff2rgba_cvt_by_tile(TIFF *in, TIFF *out)
 
 {
     uint32_t *raster;       /* retrieve RGBA image */
@@ -175,7 +175,7 @@ int cvt_by_tile(TIFF *in, TIFF *out)
     return ok;
 }
 
-int cvt_by_strip(TIFF *in, TIFF *out)
+int tiff2rgba_cvt_by_strip(TIFF *in, TIFF *out)
 
 {
     uint32_t *raster;       /* retrieve RGBA image */
@@ -188,29 +188,29 @@ int cvt_by_strip(TIFF *in, TIFF *out)
     TIFFGetField(in, TIFFTAG_IMAGEWIDTH, &width);
     TIFFGetField(in, TIFFTAG_IMAGELENGTH, &height);
 
-    if (!TIFFGetField(in, TIFFTAG_ROWSPERSTRIP, &rowsperstrip))
+    if (!TIFFGetField(in, TIFFTAG_ROWSPERSTRIP, &tiff2rgba_rowsperstrip))
     {
         TIFFError(TIFFFileName(in), "Source image not in strips");
         return (0);
     }
 
     /*
-     * rowsperstrip is used as a divisor in the overflow check below.
+     * tiff2rgba_rowsperstrip is used as a divisor in the overflow check below.
      * Validate it before performing the reverse calculation.
      */
-    if (rowsperstrip == 0)
+    if (tiff2rgba_rowsperstrip == 0)
     {
         TIFFError(TIFFFileName(in), "Invalid zero rows per strip");
         exit(EXIT_FAILURE);
     }
 
-    TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, rowsperstrip);
+    TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, tiff2rgba_rowsperstrip);
 
     /*
      * Allocate strip buffer
      */
     raster_pixels =
-        _TIFFMultiplySSize(in, width, rowsperstrip, "raster buffer");
+        _TIFFMultiplySSize(in, width, tiff2rgba_rowsperstrip, "raster buffer");
     rastersize = _TIFFMultiplySSize(in, raster_pixels, sizeof(uint32_t),
                                     "raster buffer");
     if (raster_pixels == 0 || rastersize == 0)
@@ -244,7 +244,7 @@ int cvt_by_strip(TIFF *in, TIFF *out)
     /*
      * Loop over the strips.
      */
-    for (row = 0; ok && row < height; row += rowsperstrip)
+    for (row = 0; ok && row < height; row += tiff2rgba_rowsperstrip)
     {
         int rows_to_write, i_row;
 
@@ -266,13 +266,13 @@ int cvt_by_strip(TIFF *in, TIFF *out)
         /*
          * Figure out the number of scanlines actually in this strip.
          */
-        if (row + rowsperstrip > height)
+        if (row + tiff2rgba_rowsperstrip > height)
         {
             rows_to_write = (int)(height - row);
         }
         else
         {
-            rows_to_write = (int)rowsperstrip;
+            rows_to_write = (int)tiff2rgba_rowsperstrip;
         }
 
         /*
@@ -317,7 +317,7 @@ int cvt_by_strip(TIFF *in, TIFF *out)
                 _TIFFMultiplySSize(in, wrk_linesize, (tmsize_t)rows_to_write,
                                    "strip write buffer size");
             if (write_size == 0 ||
-                TIFFWriteEncodedStrip(out, row / rowsperstrip, raster,
+                TIFFWriteEncodedStrip(out, row / tiff2rgba_rowsperstrip, raster,
                                       write_size) == -1)
             {
                 ok = 0;

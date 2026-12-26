@@ -82,6 +82,7 @@ check_PROGRAMS += unit_tools unit_tools_common
 # In-process tests of the tools which have been split into modules.
 check_PROGRAMS += unit_tool_tiffsplit_internals
 check_PROGRAMS += unit_tool_pal2rgb_internals
+check_PROGRAMS += unit_tool_tiff2rgba_internals
 check_PROGRAMS += unit_tool_tiff2bw_internals
 check_PROGRAMS += unit_tool_tiff2pdf_internals
 check_PROGRAMS += unit_tool_tiffcmp_internals
@@ -446,6 +447,28 @@ unit_tool_tiffsplit_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffsplit
 unit_tool_tiffsplit_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/tools/tiffsplit/libtool_tiffsplit.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiff2rgba_internals_SOURCES = \
+	test_tool_tiff2rgba_internals.cpp \
+	test_tool_tiff2rgba_internals_blocks.cpp \
+	test_tool_tiff2rgba_internals_convert.cpp \
+	test_tool_tiff2rgba_internals_whole.cpp \
+	tiff2rgba_internals.h \
+	tool_sanitizers.h \
+	tool_converter_internals.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tiffcmp_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_tiff2rgba_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiff2rgba \
+	-DTIFFTEST_TIFF2RGBA_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiff2rgba"'
+unit_tool_tiff2rgba_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiff2rgba/libtool_tiff2rgba.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 

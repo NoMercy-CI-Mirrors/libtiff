@@ -162,6 +162,8 @@ TEST(Tiff2RgbaOutput, BigTiffOnlyWithMinusEight)
     files.write({eight()});
     ASSERT_TRUE(quiet(files.run(uncompressed())));
     EXPECT_FALSE(isBigTiff(files.out));
+    /* isBigTiff() is false for a missing file too */
+    EXPECT_EQ(samples(files.out), opaque(eightRgb()));
     for (const std::vector<std::string> &more :
          {std::vector<std::string>{"-8"}, std::vector<std::string>{"-8", "-b"}})
     {

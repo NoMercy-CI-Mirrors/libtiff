@@ -36,7 +36,7 @@
     if (TIFFGetField(in, tag, &(v)))                                           \
     TIFFSetField(out, tag, (double)(v))
 
-int tiffcvt(TIFF *in, TIFF *out)
+int tiff2rgba_tiffcvt(TIFF *in, TIFF *out)
 {
     uint32_t width, height; /* image width & height */
     uint16_t shortv;
@@ -52,13 +52,13 @@ int tiffcvt(TIFF *in, TIFF *out)
     TIFFSetField(out, TIFFTAG_IMAGEWIDTH, width);
     TIFFSetField(out, TIFFTAG_IMAGELENGTH, height);
     TIFFSetField(out, TIFFTAG_BITSPERSAMPLE, 8);
-    TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
+    TIFFSetField(out, TIFFTAG_COMPRESSION, tiff2rgba_compression);
     TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
 
     CopyField(TIFFTAG_FILLORDER, shortv);
     TIFFSetField(out, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
 
-    if (no_alpha)
+    if (tiff2rgba_no_alpha)
     {
         TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, 3);
     }
@@ -67,7 +67,7 @@ int tiffcvt(TIFF *in, TIFF *out)
         TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, 4);
     }
 
-    if (!no_alpha)
+    if (!tiff2rgba_no_alpha)
     {
         v[0] = EXTRASAMPLE_ASSOCALPHA;
         TIFFSetField(out, TIFFTAG_EXTRASAMPLES, 1, v);
@@ -80,24 +80,24 @@ int tiffcvt(TIFF *in, TIFF *out)
     TIFFSetField(out, TIFFTAG_SOFTWARE, TIFFGetVersion());
     CopyField(TIFFTAG_DOCUMENTNAME, stringv);
 
-    if (maxMalloc != 0 && TIFFStripSize(in) > maxMalloc)
+    if (tiff2rgba_maxMalloc != 0 && TIFFStripSize(in) > tiff2rgba_maxMalloc)
     {
         TIFFError(TIFFFileName(in),
                   "Strip Size %" TIFF_SSIZE_FORMAT
                   " over memory limit (%" TIFF_SSIZE_FORMAT ")",
-                  TIFFStripSize(in), maxMalloc);
+                  TIFFStripSize(in), tiff2rgba_maxMalloc);
         return 0;
     }
-    if (process_by_block && TIFFIsTiled(in))
+    if (tiff2rgba_process_by_block && TIFFIsTiled(in))
     {
-        return (cvt_by_tile(in, out));
+        return (tiff2rgba_cvt_by_tile(in, out));
     }
-    else if (process_by_block)
+    else if (tiff2rgba_process_by_block)
     {
-        return (cvt_by_strip(in, out));
+        return (tiff2rgba_cvt_by_strip(in, out));
     }
     else
     {
-        return (cvt_whole_image(in, out));
+        return (tiff2rgba_cvt_whole_image(in, out));
     }
 }

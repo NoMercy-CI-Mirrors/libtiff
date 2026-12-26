@@ -72,6 +72,10 @@ Image rows3(int bad)
     return truncated(rgbImage(4, 3, rgb), bad);
 }
 
+/* The part of the library's message for an unreadable strip of 12 bytes
+ * which does not depend on whether it maps the file. */
+const char *const kShortStrip = "got 0 bytes, expected 12.";
+
 /* A first strip which cannot be read fails in every path. */
 TEST(Tiff2RgbaErrors, FirstStripTruncated)
 {
@@ -80,8 +84,7 @@ TEST(Tiff2RgbaErrors, FirstStripTruncated)
     for (const std::vector<std::string> &more :
          {std::vector<std::string>{}, std::vector<std::string>{"-b"}})
     {
-        EXPECT_TRUE(failsWith(files.run(uncompressed(more)), 1,
-                              "Read error on strip 0"));
+        EXPECT_TRUE(failsWith(files.run(uncompressed(more)), 1, kShortStrip));
         EXPECT_FALSE(fileExists(files.out));
     }
 }
@@ -95,12 +98,11 @@ TEST(Tiff2RgbaErrors, LaterStripTruncatedSucceedsWithoutDashB)
     files.write({rows3(1)});
     const ToolResult result = files.run(uncompressed());
     EXPECT_EQ(result.exitCode, 0) << result.errors;
-    EXPECT_TRUE(tifftest::contains(result.errors, "Read error on strip 1"));
+    EXPECT_TRUE(tifftest::contains(result.errors, kShortStrip));
     Bytes expected(rows3(1).data);
     std::fill(expected.begin() + 12, expected.begin() + 24, uint8_t{0});
     EXPECT_EQ(samples(files.out), opaque(expected));
-    EXPECT_TRUE(
-        failsWith(files.run(uncompressed({"-b"})), 1, "Read error on strip 1"));
+    EXPECT_TRUE(failsWith(files.run(uncompressed({"-b"})), 1, kShortStrip));
     EXPECT_FALSE(fileExists(files.out));
 }
 
@@ -113,7 +115,9 @@ TEST(Tiff2RgbaErrors, LaterTileTruncatedSucceedsWithoutDashB)
     tifftest::writeBytes(files.in, tiledFileBytes(image, 16, 16, 1));
     const ToolResult result = files.run(uncompressed());
     EXPECT_EQ(result.exitCode, 0) << result.errors;
-    EXPECT_TRUE(tifftest::contains(result.errors, "Read error on tile 1"));
+    /* Common to the messages with and without mmap. */
+    const char *const shortTile = "tile 1; got 0 bytes, expected 768.";
+    EXPECT_TRUE(tifftest::contains(result.errors, shortTile));
     Bytes expected(size_t{32} * 16 * 3, 9);
     for (size_t y = 0; y < 16; y++)
     {
@@ -122,8 +126,7 @@ TEST(Tiff2RgbaErrors, LaterTileTruncatedSucceedsWithoutDashB)
                     48, uint8_t{0});
     }
     EXPECT_EQ(samples(files.out), opaque(expected));
-    EXPECT_TRUE(
-        failsWith(files.run(uncompressed({"-b"})), 1, "Read error on tile 1"));
+    EXPECT_TRUE(failsWith(files.run(uncompressed({"-b"})), 1, shortTile));
     EXPECT_FALSE(fileExists(files.out));
 }
 
@@ -138,7 +141,12 @@ TEST(Tiff2RgbaErrors, RasterOverTheMemoryLimit)
     const Files files;
     files.write({rgbImage(512, 512, Bytes(size_t{512} * 512 * 3, 1))});
     EXPECT_TRUE(quiet(files.run(uncompressed({"-M", "1"}))));
-    files.write({rgbImage(512, 513, Bytes(size_t{512} * 513 * 3, 1))});
+    /* -b gives the output the input's strips, whose size is within the limit
+     * only if the file has more than one: a build without strip chopping
+     * does not divide a single strip. */
+    Image over = rgbImage(512, 513, Bytes(size_t{512} * 513 * 3, 1));
+    over.rowsPerStrip = 19;
+    files.write({over});
     EXPECT_TRUE(failed(files.run(uncompressed({"-M", "1"})), files,
                        files.in + ": Raster size 1050624 over memory limit " +
                            kLimit1 + ", try -b option..\n"));
