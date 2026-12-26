@@ -740,8 +740,8 @@ CI).  In particular:
   impossible allocation or because the allocator is replaced, is skipped
   under MemorySanitizer and ThreadSanitizer in the same way.  GCC names a
   sanitizer with a macro such as ``__SANITIZE_ADDRESS__`` and Clang with
-  ``__has_feature()``; see ``TIFFINFO_TEST_SANITIZER_ALLOCATOR`` in
-  ``test_tool_tiffinfo_errors.cpp``.  Say in the merge request which tests
+  ``__has_feature()``; see ``TIFFTEST_SANITIZER_ALLOCATOR`` in
+  ``tool_sanitizers.h``.  Say in the merge request which tests
   are skipped under a sanitizer, and why.
 - Check new test files with clang-tidy as well as the library sources;
   the CI job checks ``test/unit/`` with the same configuration.

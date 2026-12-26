@@ -7,7 +7,6 @@
 #ifndef TIFF_TEST_TOOL_TIFF2BW_H
 #define TIFF_TEST_TOOL_TIFF2BW_H
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -24,8 +23,6 @@ namespace tiff2bwtool
 {
 
 using tifftest::ToolResult;
-
-using tifftest::writeBytes;
 
 using namespace convertertool;
 
@@ -66,43 +63,11 @@ inline Bytes eightPixels()
             0,   0, 0, 10, 200, 30, 99, 98, 97,  1,   2,   3};
 }
 
-/* The input and output files of one test, removed when it ends.  Their
- * names depend only on the test, so a test has one of these at a time. */
-class Files
+/* The files of one test of tiff2bw. */
+class Files : public ToolFiles
 {
   public:
-    Files() : in(names_.name("in.tif")), out(names_.name("out.tif")) {}
-
-    /* Write @p images to in. */
-    void write(const std::vector<Image> &images) const
-    {
-        writeBytes(in, fileBytes(images));
-    }
-
-    /* Run tiff2bw with @p options from in to out. */
-    ToolResult run(const std::vector<std::string> &options = {}) const
-    {
-        std::vector<std::string> args(options.size() + 2);
-        std::copy(options.begin(), options.end(), args.begin());
-        args[options.size()] = in;
-        args[options.size() + 1] = out;
-        return tifftest::runTool("tiff2bw", args);
-    }
-
-    /* Write @p image and run tiff2bw on it. */
-    ToolResult convert(const Image &image,
-                       const std::vector<std::string> &options = {}) const
-    {
-        write({image});
-        return run(options);
-    }
-
-  private:
-    tifftest::ScratchNames names_{"tool_tiff2bw_"};
-
-  public:
-    const std::string in;
-    const std::string out;
+    Files() : ToolFiles("tiff2bw") {}
 };
 
 /* The usage text, which lists the codecs of the build. */

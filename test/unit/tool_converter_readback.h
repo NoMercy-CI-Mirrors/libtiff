@@ -39,8 +39,9 @@ class Output
     TIFF *const tif;
 };
 
-/* The 8-bit samples of the current directory of @p path, row by row; empty
- * when a row cannot be read. */
+/* The 8-bit samples of the current directory of @p path, row by row, the
+ * samples of a pixel together; for separate planes, one plane after
+ * another.  Empty when a row cannot be read. */
 inline Bytes samples(const std::string &path)
 {
     const Output output(path);
@@ -52,18 +53,28 @@ inline Bytes samples(const std::string &path)
     uint32_t length = 0;
     TIFFGetField(output.tif, TIFFTAG_IMAGEWIDTH, &width);
     TIFFGetField(output.tif, TIFFTAG_IMAGELENGTH, &length);
-    if (TIFFScanlineSize(output.tif) != static_cast<tmsize_t>(width))
+    uint16_t perPixel = 1;
+    uint16_t planar = PLANARCONFIG_CONTIG;
+    TIFFGetFieldDefaulted(output.tif, TIFFTAG_SAMPLESPERPIXEL, &perPixel);
+    TIFFGetFieldDefaulted(output.tif, TIFFTAG_PLANARCONFIG, &planar);
+    const bool separate = planar == PLANARCONFIG_SEPARATE;
+    const size_t planes = separate ? perPixel : 1;
+    const size_t rowSize = size_t{width} * (separate ? 1 : perPixel);
+    if (TIFFScanlineSize(output.tif) != static_cast<tmsize_t>(rowSize))
     {
         return {};
     }
-    Bytes all(static_cast<size_t>(width) * length);
-    for (uint32_t row = 0; row < length; row++)
+    Bytes all(rowSize * length * planes);
+    for (size_t plane = 0; plane < planes; plane++)
     {
-        if (TIFFReadScanline(output.tif,
-                             all.data() + static_cast<size_t>(row) * width, row,
-                             0) != 1)
+        for (uint32_t row = 0; row < length; row++)
         {
-            return {};
+            if (TIFFReadScanline(output.tif,
+                                 all.data() + (plane * length + row) * rowSize,
+                                 row, static_cast<uint16_t>(plane)) != 1)
+            {
+                return {};
+            }
         }
     }
     return all;
@@ -176,6 +187,40 @@ inline std::string tagText(TIFF *tif, const TagValue &what)
         }
     }
     return text.str();
+}
+
+/* The value of the LONG or SHORT tag @p tag, of one value, in the first
+ * directory of the ClassicTIFF file @p bytes, as the file holds it: the
+ * library corrects a StripByteCounts which is too small when it reads it.
+ * 0xFFFFFFFF when the tag is not there. */
+inline uint32_t storedValue(const std::string &bytes, uint16_t tag)
+{
+    if (bytes.size() < 8)
+    {
+        return 0xFFFFFFFFU;
+    }
+    const bool little = bytes[0] == 'I';
+    const auto value = [&bytes, little](size_t at, size_t width)
+    {
+        uint32_t result = 0;
+        for (size_t i = 0; i < width; i++)
+        {
+            const size_t byte = little ? width - 1 - i : i;
+            result = (result << 8) | static_cast<uint8_t>(bytes.at(at + byte));
+        }
+        return result;
+    };
+    const size_t directory = value(4, 4);
+    const uint32_t entries = value(directory, 2);
+    for (uint32_t i = 0; i < entries; i++)
+    {
+        const size_t entry = directory + 2 + size_t{12} * i;
+        if (value(entry, 2) == tag)
+        {
+            return value(entry + 8, value(entry + 2, 2) == TIFF_SHORT ? 2 : 4);
+        }
+    }
+    return 0xFFFFFFFFU;
 }
 
 } // namespace convertertool

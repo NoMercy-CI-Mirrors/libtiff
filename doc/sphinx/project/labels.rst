@@ -246,7 +246,7 @@ Tools
     * - ``tool:fax2tiff``
       - fax2tiff (fax to TIFF; tools/fax2tiff.c, doc/tools/fax2tiff.rst)
     * - ``tool:pal2rgb``
-      - pal2rgb (palette to RGB; tools/pal2rgb.c, doc/tools/pal2rgb.rst)
+      - pal2rgb (palette to RGB; tools/pal2rgb/, doc/tools/pal2rgb.rst)
     * - ``tool:ppm2tiff``
       - ppm2tiff (PPM/PGM/PBM to TIFF; tools/ppm2tiff.c, doc/tools/ppm2tiff.rst)
     * - ``tool:raw2tiff``

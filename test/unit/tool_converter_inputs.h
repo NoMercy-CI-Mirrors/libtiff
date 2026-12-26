@@ -121,6 +121,23 @@ inline Image rgbImage(uint32_t width, uint32_t length, const Bytes &rgb,
     return image;
 }
 
+/* @p image as one tile of its width by its length. */
+inline Image tiled(Image image)
+{
+    image.tiled = true;
+    return image;
+}
+
+/* @p from with one row to a strip, the offset of the strip @p bad being past
+ * the end of the file. */
+inline Image truncated(const Image &from, int bad)
+{
+    Image image = from;
+    image.rowsPerStrip = 1;
+    image.badStrip = bad;
+    return image;
+}
+
 /* A RATIONAL entry of the fractions @p parts, given as numerator and
  * denominator in turn. */
 inline Entry rationalsEntry(uint16_t tag, const std::vector<uint32_t> &parts)
@@ -179,13 +196,13 @@ inline void PrintTo(const TagValue &what, std::ostream *out)
 }
 
 /*
- * The tags which tiff2bw and pal2rgb list in their cpTag tables, for a
- * three-sample RGB image.  Numbers are chosen to be exact in binary.  Left
- * out are the tags which describe the image's own layout (among them
- * FillOrder), and the fax tags, which the library reads only from a
- * fax-compressed file.
+ * Tags which tiff2bw or pal2rgb lists in its cpTag table (not all are in
+ * both), for an image of @p perPixel samples (three for RGB, one for a
+ * palette image).  Numbers are chosen to be exact in binary.  Left out are
+ * the tags which describe the image's own layout (among them FillOrder), and
+ * the fax tags, which the library reads only from a fax-compressed file.
  */
-inline std::vector<TagValue> copyableTags()
+inline std::vector<TagValue> copyableTags(size_t perPixel = 3)
 {
     const auto text = [](const char *name, uint16_t tag, const char *value)
     { return TagValue{name, tag, Kind::ascii, asciiEntry(tag, value), value}; };
@@ -208,12 +225,17 @@ inline std::vector<TagValue> copyableTags()
                              const std::vector<uint32_t> &parts,
                              const char *value)
     { return TagValue{name, tag, kind, rationalsEntry(tag, parts), value}; };
-    const auto samples =
-        [](const char *name, uint16_t tag, uint16_t value, const char *read)
+    const auto samples = [perPixel](const char *name, uint16_t tag,
+                                    uint16_t value, const char *read)
     {
+        const std::vector<uint32_t> values(perPixel, value);
         return TagValue{name, tag, Kind::u16,
-                        shortEntry(tag, {value, value, value}), read};
+                        arrayEntry(tag, TIFF_SHORT, values), read};
     };
+    /* One double to a sample: @p rgb gives those of an RGB image, and
+     * @p one that of a single sample. */
+    const auto doubles = [perPixel](const std::vector<double> &rgb, double one)
+    { return perPixel == 1 ? std::vector<double>{one} : rgb; };
     return {
         u32("SubfileType", TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE),
         u16("Threshholding", TIFFTAG_THRESHHOLDING, 2),
@@ -259,9 +281,12 @@ inline std::vector<TagValue> copyableTags()
         {"ExtraSamples", TIFFTAG_EXTRASAMPLES, Kind::extraSamples,
          shortEntry(TIFFTAG_EXTRASAMPLES, {EXTRASAMPLE_UNASSALPHA}), "1: 2"},
         {"SMinSampleValue", TIFFTAG_SMINSAMPLEVALUE, Kind::doubleValue,
-         doublesEntry(TIFFTAG_SMINSAMPLEVALUE, {5.0, 3.0, 9.0}), "3"},
+         doublesEntry(TIFFTAG_SMINSAMPLEVALUE, doubles({5.0, 3.0, 9.0}, 3.0)),
+         "3"},
         {"SMaxSampleValue", TIFFTAG_SMAXSAMPLEVALUE, Kind::doubleValue,
-         doublesEntry(TIFFTAG_SMAXSAMPLEVALUE, {100.0, 250.0, 9.0}), "250"},
+         doublesEntry(TIFFTAG_SMAXSAMPLEVALUE,
+                      doubles({100.0, 250.0, 9.0}, 250.0)),
+         "250"},
         {"StoNits", TIFFTAG_STONITS, Kind::doubleValue,
          doublesEntry(TIFFTAG_STONITS, {1.5}), "1.5"},
     };

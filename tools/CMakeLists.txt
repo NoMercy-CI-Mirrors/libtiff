@@ -43,10 +43,6 @@ add_executable(fax2tiff ../placeholder.h)
 target_sources(fax2tiff PRIVATE fax2tiff.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(fax2tiff PRIVATE tiff tiff_port)
 
-add_executable(pal2rgb ../placeholder.h)
-target_sources(pal2rgb PRIVATE pal2rgb.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(pal2rgb PRIVATE tiff tiff_port)
-
 add_executable(ppm2tiff ../placeholder.h)
 target_sources(ppm2tiff PRIVATE ppm2tiff.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(ppm2tiff PRIVATE tiff tiff_port)
@@ -91,6 +87,7 @@ target_link_libraries(tool_common PUBLIC tiff tiff_port)
 
 # A tool which has been split into modules has a directory of its own, which
 # builds, installs and sets the options of its targets.
+add_subdirectory(pal2rgb)
 add_subdirectory(tiff2bw)
 add_subdirectory(tiff2pdf)
 add_subdirectory(tiffcmp)
@@ -102,7 +99,6 @@ add_subdirectory(tiffsplit)
 
 foreach(target fax2ps
                fax2tiff
-               pal2rgb
                ppm2tiff
                raw2tiff
                rgb2ycbcr
@@ -136,7 +132,6 @@ endif()
 set(libtiff_tools
     fax2ps
     fax2tiff
-    pal2rgb
     ppm2tiff
     raw2tiff
     tiff2ps
@@ -168,7 +163,6 @@ endif()
 # Apply C++ compatibility mode to all tool targets if enabled
 foreach(target fax2ps
                fax2tiff
-               pal2rgb
                ppm2tiff
                raw2tiff
                rgb2ycbcr
@@ -195,7 +189,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
   # It needs --shared-memory if and only if atomics or bulk-memory is used.
   foreach(target fax2ps
                  fax2tiff
-                 pal2rgb
                  ppm2tiff
                  raw2tiff
                  rgb2ycbcr

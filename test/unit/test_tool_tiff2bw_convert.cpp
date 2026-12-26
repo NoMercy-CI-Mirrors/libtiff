@@ -65,7 +65,7 @@ TEST(Tiff2BwConvertRgb, EveryWeightSettingWeighsEachPixel)
 }
 
 /* White does not stay white when the three weights are each rounded down.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwConvertRgb, ThirtyThreeThirtyThreeThirtyFourDarkensWhite)
 {
     const Files files;
@@ -117,7 +117,7 @@ TEST(Tiff2BwConvertRgb, OnlyTheFirstDirectoryIsConverted)
 /* The samples of a signed image are weighed as unsigned bytes, and the
  * output is said to be signed: the first pixel, (-1, 0, 0), stored as
  * (255, 0, 0), gives 76.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwConvertRgb, SignedSamplesAreWeighedAsUnsigned)
 {
     const Files files;
@@ -243,7 +243,7 @@ TEST(Tiff2BwConvertPalette, WeightsApplyToTheColourMap)
 /* Three samples to a pixel, contiguous: the row's first width bytes are
  * taken as the indices, so the pixels after the first are not those of the
  * image.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwConvertPalette, ContiguousExtraSamplesAreReadAsPixels)
 {
     const ColourMap map = rampMap(1, 1, 1, 256);
@@ -375,7 +375,7 @@ TEST(Tiff2BwRefused, OneSamplePaletteWithoutColourMap)
  * "Bad samples/pixel 43690."; an ordinary Debug build said "Bad
  * samples/pixel 0.".  Disabled as the outcome depends on what the stack
  * held.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwRefused, DISABLED_PaletteWithoutSamplesPerPixelHasOne)
 {
     const ColourMap map = rampMap(1, 1, 1, 256);
@@ -389,7 +389,7 @@ TEST(Tiff2BwRefused, DISABLED_PaletteWithoutSamplesPerPixelHasOne)
  * in the variable where it is compared with 8.  The message is the one a
  * 1-bit file should get, so this passes unless the stack held 8; disabled
  * as it too reads an indeterminate value.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwRefused, DISABLED_RgbWithoutBitsPerSampleIsNotEightBit)
 {
     Image image = rgbImage(4, 2, eightPixels());
@@ -402,23 +402,13 @@ TEST(Tiff2BwRefused, DISABLED_RgbWithoutBitsPerSampleIsNotEightBit)
 
 /* ----------------------------- read errors --------------------------- */
 
-/* A 4 by 4 image of white, one row to a strip, whose strip @p bad is past
- * the end of the file. */
-Image truncated(const Image &from, int bad)
-{
-    Image image = from;
-    image.rowsPerStrip = 1;
-    image.badStrip = bad;
-    return image;
-}
-
 /* The start of the library's message for a strip which it cannot read: it
  * goes on to name the strip when it maps the file, the row when it does not. */
 const char *const kReadError = "TIFFFillStrip: Read error ";
 
 /* Contiguous RGB and palette inputs: the run stops at the row which cannot
  * be read, keeps what it has written and reports success.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwTruncated, ContiguousReadErrorLeavesAPartialOutputAndSucceeds)
 {
     const Bytes white(48, 255);
@@ -449,44 +439,10 @@ TEST(Tiff2BwTruncated, ContiguousReadErrorLeavesAPartialOutputAndSucceeds)
     }
 }
 
-/* The value of the LONG or SHORT tag @p tag, of one value, in the first
- * directory of the ClassicTIFF file @p bytes, as the file holds it: the
- * library corrects a StripByteCounts which is too small when it reads it.
- * 0xFFFFFFFF when the tag is not there. */
-uint32_t storedValue(const std::string &bytes, uint16_t tag)
-{
-    if (bytes.size() < 8)
-    {
-        return 0xFFFFFFFFU;
-    }
-    const bool little = bytes[0] == 'I';
-    const auto value = [&bytes, little](size_t at, size_t width)
-    {
-        uint32_t result = 0;
-        for (size_t i = 0; i < width; i++)
-        {
-            const size_t byte = little ? width - 1 - i : i;
-            result = (result << 8) | static_cast<uint8_t>(bytes.at(at + byte));
-        }
-        return result;
-    };
-    const size_t directory = value(4, 4);
-    const uint32_t entries = value(directory, 2);
-    for (uint32_t i = 0; i < entries; i++)
-    {
-        const size_t entry = directory + 2 + size_t{12} * i;
-        if (value(entry, 2) == tag)
-        {
-            return value(entry + 8, value(entry + 2, 2) == TIFF_SHORT ? 2 : 4);
-        }
-    }
-    return 0xFFFFFFFFU;
-}
-
 /* With several rows in the strip which was being written, only the rows
  * before the error are written: the one strip is shorter than the image
  * needs, and the run reports success.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwTruncated, PartialStripHoldsOnlyTheRowsBeforeTheError)
 {
     const Files files;
@@ -504,7 +460,7 @@ TEST(Tiff2BwTruncated, PartialStripHoldsOnlyTheRowsBeforeTheError)
 
 /* A read error on the first row leaves an output without any strip, which
  * cannot be opened, and the run reports success.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwTruncated, ReadErrorOnTheFirstRowLeavesAnUnreadableOutput)
 {
     const Files files;
@@ -542,18 +498,11 @@ TEST(Tiff2BwTruncated, SeparateReadErrorRemovesAnExistingOutput)
 
 /* ------------------------------- tiles ------------------------------- */
 
-/* A 16 by 16 tiled image made from @p image. */
-Image tiled(Image image)
-{
-    image.tiled = true;
-    return image;
-}
-
 const char *const kTiled = "Can not read scanlines from a tiled image.";
 
 /* Tiled contiguous and palette inputs are not converted, yet the run
  * succeeds and leaves an output which cannot be opened.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwTiled, ContiguousInputSucceedsWithAnUnreadableOutput)
 {
     const ColourMap map = rampMap(257, 257, 257, 65536);

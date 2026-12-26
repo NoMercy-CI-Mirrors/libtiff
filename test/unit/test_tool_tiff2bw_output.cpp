@@ -258,14 +258,6 @@ TEST(Tiff2BwOutput, RowsPerStripOtherwiseIsTheDefault)
 
 /* ------------------------------- -c ---------------------------------- */
 
-/* Skip the test when the codec is missing. */
-#define SKIP_WITHOUT(compression)                                              \
-    do                                                                         \
-    {                                                                          \
-        if (!TIFFIsCODECConfigured(compression))                               \
-            GTEST_SKIP() << "codec " << (compression) << " is not configured"; \
-    } while (0)
-
 /* Convert flat() with @p options and check its samples and Compression. */
 testing::AssertionResult compresses(const Files &files,
                                     const std::vector<std::string> &options,

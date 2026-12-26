@@ -43,7 +43,7 @@ m4/ltversion.m4
 m4/lt~obsolete.m4
 tools/fax2ps
 tools/fax2tiff
-tools/pal2rgb
+tools/pal2rgb/pal2rgb
 tools/ppm2tiff
 tools/raw2tiff
 tools/rgb2ycbcr
