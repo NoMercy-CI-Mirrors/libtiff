@@ -373,6 +373,8 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiff2pdf_jpeg_strips.cpp test_tool_tiff2pdf_jpeg_tiles.cpp \
 	test_tool_tiff2pdf_options.cpp test_tool_tiff2pdf_structure.cpp \
 	test_tool_tiff2pdf_ycbcr.cpp test_tool_tiff2pdf_ycbcr_jpeg.cpp \
+	test_tool_tiff2bw_args.cpp test_tool_tiff2bw_convert.cpp \
+	test_tool_tiff2bw_output.cpp \
 	test_tool_tiffcmp_args.cpp test_tool_tiffcmp_data.cpp \
 	test_tool_tiffcmp_directories.cpp test_tool_tiffcmp_tags.cpp \
 	test_tool_tiffcp_codecs.cpp test_tool_tiffcp_convert.cpp \
@@ -390,7 +392,9 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_cli.h tool_runner.h tool_test_images.h \
 	tool_tiff2pdf.h tool_tiff2pdf_jpeg.h tool_tiffcp.h tool_tiffcp_image.h \
 	tool_tiffdump.h tiffdump_format.h tool_tiffinfo.h tiffinfo_images.h \
-	tool_tiffset.h tool_tiffcmp.h tiffcmp_inputs.h
+	tool_tiffset.h tool_tiffcmp.h tiffcmp_inputs.h \
+	tool_tiff2bw.h tool_converter_inputs.h \
+	tool_converter_outputs.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -399,6 +403,7 @@ endif
 # The tools which have been split into modules are built in a directory
 # each: <tool>=<directory>, separated by '|' (see tool_runner.h).
 split_tool_dirs = \
+	tiff2bw=$(abs_top_builddir)/tools/tiff2bw | \
 	tiff2pdf=$(abs_top_builddir)/tools/tiff2pdf | \
 	tiffcmp=$(abs_top_builddir)/tools/tiffcmp | \
 	tiffcp=$(abs_top_builddir)/tools/tiffcp | \

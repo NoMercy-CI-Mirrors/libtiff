@@ -48,7 +48,7 @@ tools/ppm2tiff
 tools/raw2tiff
 tools/rgb2ycbcr
 tools/thumbnail
-tools/tiff2bw
+tools/tiff2bw/tiff2bw
 tools/tiff2pdf/tiff2pdf
 tools/tiff2ps
 tools/tiff2rgba

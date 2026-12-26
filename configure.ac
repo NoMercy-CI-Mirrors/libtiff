@@ -1852,6 +1852,7 @@ AC_CONFIG_FILES([Makefile \
 		 test/unit/Makefile \
 		 test/system/Makefile \
 		 tools/Makefile \
+		 tools/tiff2bw/Makefile \
 		 tools/tiff2pdf/Makefile \
 		 tools/tiffcmp/Makefile \
 		 tools/tiffcp/Makefile \
