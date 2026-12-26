@@ -252,7 +252,8 @@ Tool layout
 Command-line tools are being split, one at a time, from a single source
 file into modules which tests can call.  ``tiffsplit`` was the first,
 ``tiff2pdf`` the second, ``tiffcp`` the third, ``tiffinfo`` the fourth,
-``tiffdump`` the fifth, ``tiffset`` the sixth and ``tiffcmp`` the seventh.
+``tiffdump`` the fifth, ``tiffset`` the sixth, ``tiffcmp`` the seventh and
+``tiff2bw`` the eighth.
 ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
@@ -311,6 +312,14 @@ directories are inline in ``main()``, so they are tested through the
 command line; ``options.c`` holds the usage function, the option variables
 and the geometry of the first file's image.  ``compare.c`` and ``diff.c``
 hold the two results of a comparison.
+
+``tools/tiff2bw/`` has, besides ``main.c``, ``options.c`` and
+``tiff2bw.h``: ``convert.c`` (weighing rows of samples and colour map
+entries into grey, the test of a colour map's depth and the channel
+weights) and ``tags.c`` (copying tags).  Its option loop, its checks of the
+input, the tags it sets and its conversion loop are inline in ``main()``, so
+they are tested through the command line; ``options.c`` holds the parsing of
+``-c``, the usage function and the compression variables.
 
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
@@ -388,7 +397,9 @@ A split tool follows these rules:
   results of its comparison are not grouped with them: the failure flag stays
   in ``compare.c`` and the difference flag in ``diff.c``, though
   ``compare.c`` and ``tags.c`` set the latter too.  ``tiffset`` and
-  ``tiffsplit`` keep each variable with a user of it.  The three
+  ``tiffsplit`` keep each variable with a user of it.  ``tiff2bw`` has its
+  compression variables in ``options.c`` and its channel weights, which
+  ``main()`` sets, in ``convert.c``.  The three
   ``t2p_jpeg_*_marker`` arrays of ``tiff2pdf`` are in ``jpeg.c``, which does
   not use them: ``image.c`` writes them and ``read.c`` counts the size of one.
 - The module list follows how the tool's functions already group.  No
@@ -592,7 +603,8 @@ list are checked in the same way:
 - ``tiffinfo``: ``TIFFINFO_STATE`` in ``tiffinfo_internals.h``;
 - ``tiffdump``: ``TIFFDUMP_STATE`` in ``tiffdump_internals.h``;
 - ``tiffset``: ``TIFFSET_STATE`` in ``tiffset_internals.h``;
-- ``tiffcmp``: ``TIFFCMP_STATE`` in ``tiffcmp_internals.h``.
+- ``tiffcmp``: ``TIFFCMP_STATE`` in ``tiffcmp_internals.h``;
+- ``tiff2bw``: ``TIFF2BW_STATE`` in ``tiff2bw_internals.h``.
 
 A function which keeps state in function-local statics, or which calls
 ``exit()``, is tested with a GoogleTest `death test

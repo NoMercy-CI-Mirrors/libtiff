@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the tiff2bw command-line tool (tools/tiff2bw.c),
+ * Black-box tests of the tiff2bw command-line tool (tools/tiff2bw/),
  * run as a child process through tool_runner.h.
  *
  * These tests replace the tiff2bw shell scripts, and extend them: where
@@ -86,9 +86,9 @@ std::string readTagAscii(const std::string &path, uint32_t tag)
     return value;
 }
 
-/* The tool's luminance arithmetic (tools/tiff2bw.c): the default 30/59/11
- * percentages become fixed-point weights PCT(x) = (x*256 + 50)/100, i.e.
- * 77/151/28, and each pixel is (77*R + 151*G + 28*B) >> 8. */
+/* The tool's luminance arithmetic (tools/tiff2bw/convert.c): the default
+ * 30/59/11 percentages become fixed-point weights PCT(x) = (x*256 + 50)/100,
+ * i.e. 77/151/28, and each pixel is (77*R + 151*G + 28*B) >> 8. */
 DecodedImage expectedGreyscale(const DecodedImage &src)
 {
     DecodedImage expected = src;

@@ -34,42 +34,43 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-uint16_t compression = (uint16_t)-1;
-uint16_t predictor = 0;
-int jpegcolormode = JPEGCOLORMODE_RGB;
-int quality = 75; /* JPEG quality */
+uint16_t tiff2bw_compression = (uint16_t)-1;
+uint16_t tiff2bw_predictor = 0;
+int tiff2bw_jpegcolormode = JPEGCOLORMODE_RGB;
+int tiff2bw_quality = 75; /* JPEG quality */
 
-int processCompressOptions(char *opt)
+int tiff2bw_processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
     {
-        compression = COMPRESSION_NONE;
+        tiff2bw_compression = COMPRESSION_NONE;
     }
     else if (streq(opt, "packbits"))
     {
-        compression = COMPRESSION_PACKBITS;
+        tiff2bw_compression = COMPRESSION_PACKBITS;
     }
     else if (strneq(opt, "jpeg", 4))
     {
         char *cp = strchr(opt, ':');
 
-        compression = COMPRESSION_JPEG;
+        tiff2bw_compression = COMPRESSION_JPEG;
         while (cp)
         {
             if (isdigit((int)cp[1]))
             {
-                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX, &quality))
+                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX,
+                                             &tiff2bw_quality))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2bw_usage(EXIT_FAILURE);
                 }
             }
             else if (cp[1] == 'r')
             {
-                jpegcolormode = JPEGCOLORMODE_RAW;
+                tiff2bw_jpegcolormode = JPEGCOLORMODE_RAW;
             }
             else
             {
-                usage(EXIT_FAILURE);
+                tiff2bw_usage(EXIT_FAILURE);
             }
 
             cp = strchr(cp + 1, ':');
@@ -78,22 +79,22 @@ int processCompressOptions(char *opt)
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp &&
-            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
+        if (cp && !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX,
+                                              &tiff2bw_predictor))
         {
-            usage(EXIT_FAILURE);
+            tiff2bw_usage(EXIT_FAILURE);
         }
-        compression = COMPRESSION_LZW;
+        tiff2bw_compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp &&
-            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
+        if (cp && !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX,
+                                              &tiff2bw_predictor))
         {
-            usage(EXIT_FAILURE);
+            tiff2bw_usage(EXIT_FAILURE);
         }
-        compression = COMPRESSION_ADOBE_DEFLATE;
+        tiff2bw_compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
     {
@@ -137,7 +138,7 @@ static const char usage_info[] =
 #endif
     "\n";
 
-void usage(int code)
+void tiff2bw_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 

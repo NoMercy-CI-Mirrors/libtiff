@@ -50,71 +50,74 @@ extern "C"
 #endif
 
     /** @brief Weight of the red samples, in 256ths (-R). */
-    extern int RED;
+    extern int tiff2bw_RED;
 
     /** @brief Weight of the green samples, in 256ths (-G). */
-    extern int GREEN;
+    extern int tiff2bw_GREEN;
 
     /** @brief Weight of the blue samples, in 256ths (-B). */
-    extern int BLUE;
+    extern int tiff2bw_BLUE;
 
     /**
      * @brief Compression of the output (-c), or (uint16_t)-1 to leave it unset.
      */
-    extern uint16_t compression;
+    extern uint16_t tiff2bw_compression;
 
     /**
      * @brief Predictor for LZW and Deflate output (-c), or 0 to leave it unset.
      */
-    extern uint16_t predictor;
+    extern uint16_t tiff2bw_predictor;
 
     /** @brief JPEGColorMode of JPEG output (-c jpeg:r). */
-    extern int jpegcolormode;
+    extern int tiff2bw_jpegcolormode;
 
     /** @brief JPEG quality (-c jpeg:#). */
-    extern int quality;
+    extern int tiff2bw_quality;
 
     /** @brief Weigh n pixels of interleaved RGB samples into grey samples. */
-    void compresscontig(unsigned char *out, unsigned char *rgb, uint32_t n);
+    void tiff2bw_compresscontig(unsigned char *out, unsigned char *rgb,
+                                uint32_t n);
 
     /**
      * @brief Weigh n pixels of separate red, green and blue samples into grey
      * samples.
      */
-    void compresssep(unsigned char *out, unsigned char *r, unsigned char *g,
-                     unsigned char *b, uint32_t n);
+    void tiff2bw_compresssep(unsigned char *out, unsigned char *r,
+                             unsigned char *g, unsigned char *b, uint32_t n);
 
     /**
      * @brief The depth of a colour map of n entries: 16, or 8 with a warning if
      * no value exceeds 255.
      */
-    int checkcmap(TIFF *tif, int n, uint16_t *r, uint16_t *g, uint16_t *b);
+    int tiff2bw_checkcmap(TIFF *tif, int n, uint16_t *r, uint16_t *g,
+                          uint16_t *b);
 
     /**
      * @brief Weigh the colour map entries of n palette indices into grey
      * samples.
      */
-    void compresspalette(unsigned char *out, unsigned char *data, uint32_t n,
-                         uint16_t *rmap, uint16_t *gmap, uint16_t *bmap);
+    void tiff2bw_compresspalette(unsigned char *out, unsigned char *data,
+                                 uint32_t n, uint16_t *rmap, uint16_t *gmap,
+                                 uint16_t *bmap);
 
     /**
      * @brief Set the compression variables from a -c argument; 0 if its name is
      * unknown.
      */
-    int processCompressOptions(char *opt);
+    int tiff2bw_processCompressOptions(char *opt);
 
     /**
      * @brief Copy one tag of count values of the given type, if the input has
      * it.
      */
-    void cpTag(TIFF *in, TIFF *out, uint16_t tag, uint16_t count,
-               TIFFDataType type);
+    void tiff2bw_cpTag(TIFF *in, TIFF *out, uint16_t tag, uint16_t count,
+                       TIFFDataType type);
 
     /** @brief Copy the tags of the table from in to out. */
-    void cpTags(TIFF *in, TIFF *out);
+    void tiff2bw_cpTags(TIFF *in, TIFF *out);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void tiff2bw_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 #ifdef __cplusplus
 }

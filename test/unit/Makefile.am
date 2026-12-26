@@ -81,6 +81,7 @@ if TIFF_TOOLS
 check_PROGRAMS += unit_tools unit_tools_common
 # In-process tests of the tools which have been split into modules.
 check_PROGRAMS += unit_tool_tiffsplit_internals
+check_PROGRAMS += unit_tool_tiff2bw_internals
 check_PROGRAMS += unit_tool_tiff2pdf_internals
 check_PROGRAMS += unit_tool_tiffcmp_internals
 check_PROGRAMS += unit_tool_tiffcp_internals
@@ -394,7 +395,7 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_tiffdump.h tiffdump_format.h tool_tiffinfo.h tiffinfo_images.h \
 	tool_tiffset.h tool_tiffcmp.h tiffcmp_inputs.h \
 	tool_tiff2bw.h tool_converter_inputs.h \
-	tool_converter_outputs.h
+	tool_converter_outputs.h tool_converter_readback.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -436,6 +437,26 @@ unit_tool_tiffsplit_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffsplit
 unit_tool_tiffsplit_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/tools/tiffsplit/libtool_tiffsplit.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiff2bw_internals_SOURCES = \
+	test_tool_tiff2bw_internals.cpp \
+	test_tool_tiff2bw_internals_convert.cpp \
+	test_tool_tiff2bw_internals_tags.cpp \
+	tiff2bw_internals.h \
+	tool_converter_internals.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tiffcmp_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_tiff2bw_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiff2bw \
+	-DTIFFTEST_TIFF2BW_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiff2bw"'
+unit_tool_tiff2bw_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiff2bw/libtool_tiff2bw.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 

@@ -74,56 +74,56 @@ int main(int argc, char *argv[])
         switch (c)
         {
             case 'c': /* compression scheme */
-                if (!processCompressOptions(optarg))
+                if (!tiff2bw_processCompressOptions(optarg))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2bw_usage(EXIT_FAILURE);
                 }
                 break;
             case 'r': /* rows/strip */
                 if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2bw_usage(EXIT_FAILURE);
                 }
                 break;
             case 'R':
                 if (!TIFFToolsParseInt(optarg, NULL, 0, 100, &c))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2bw_usage(EXIT_FAILURE);
                 }
                 red_percent = c;
                 break;
             case 'G':
                 if (!TIFFToolsParseInt(optarg, NULL, 0, 100, &c))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2bw_usage(EXIT_FAILURE);
                 }
                 green_percent = c;
                 break;
             case 'B':
                 if (!TIFFToolsParseInt(optarg, NULL, 0, 100, &c))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2bw_usage(EXIT_FAILURE);
                 }
                 blue_percent = c;
                 break;
             case 'h':
-                usage(EXIT_SUCCESS);
+                tiff2bw_usage(EXIT_SUCCESS);
             case '?':
-                usage(EXIT_FAILURE);
+                tiff2bw_usage(EXIT_FAILURE);
             default:
                 break;
         }
     }
     if (red_percent + green_percent + blue_percent != 100)
     {
-        usage(EXIT_FAILURE);
+        tiff2bw_usage(EXIT_FAILURE);
     }
-    RED = PCT(red_percent);
-    GREEN = PCT(green_percent);
-    BLUE = PCT(blue_percent);
+    tiff2bw_RED = PCT(red_percent);
+    tiff2bw_GREEN = PCT(green_percent);
+    tiff2bw_BLUE = PCT(blue_percent);
     if (argc - optind != 2)
     {
-        usage(EXIT_FAILURE);
+        tiff2bw_usage(EXIT_FAILURE);
     }
     in = TIFFOpen(argv[optind], "r");
     if (in == NULL)
@@ -174,22 +174,22 @@ int main(int argc, char *argv[])
     TIFFSetField(out, TIFFTAG_BITSPERSAMPLE, 8);
     TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, 1);
     TIFFSetField(out, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
-    cpTags(in, out);
-    if (compression != (uint16_t)-1)
+    tiff2bw_cpTags(in, out);
+    if (tiff2bw_compression != (uint16_t)-1)
     {
-        TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
-        switch (compression)
+        TIFFSetField(out, TIFFTAG_COMPRESSION, tiff2bw_compression);
+        switch (tiff2bw_compression)
         {
             case COMPRESSION_JPEG:
-                TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
-                TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, jpegcolormode);
+                TIFFSetField(out, TIFFTAG_JPEGQUALITY, tiff2bw_quality);
+                TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, tiff2bw_jpegcolormode);
                 break;
             case COMPRESSION_LZW:
             case COMPRESSION_ADOBE_DEFLATE:
             case COMPRESSION_DEFLATE:
-                if (predictor != 0)
+                if (tiff2bw_predictor != 0)
                 {
-                    TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                    TIFFSetField(out, TIFFTAG_PREDICTOR, tiff2bw_predictor);
                 }
                 break;
             default:
@@ -219,7 +219,8 @@ int main(int argc, char *argv[])
              * Convert 16-bit colormap to 8-bit (unless it looks
              * like an old-style 8-bit colormap).
              */
-            if (checkcmap(in, 1 << bitspersample, red, green, blue) == 16)
+            if (tiff2bw_checkcmap(in, 1 << bitspersample, red, green, blue) ==
+                16)
             {
                 int i;
 #define CVT(x) ((uint16_t)(((x) * 255) / ((1 << 16) - 1)))
@@ -243,7 +244,7 @@ int main(int argc, char *argv[])
                 {
                     break;
                 }
-                compresspalette(outbuf, inbuf, w, red, green, blue);
+                tiff2bw_compresspalette(outbuf, inbuf, w, red, green, blue);
                 if (TIFFWriteScanline(out, outbuf, row, 0) < 0)
                 {
                     goto tiff2bw_error;
@@ -263,7 +264,7 @@ int main(int argc, char *argv[])
                 {
                     break;
                 }
-                compresscontig(outbuf, inbuf, w);
+                tiff2bw_compresscontig(outbuf, inbuf, w);
                 if (TIFFWriteScanline(out, outbuf, row, 0) < 0)
                 {
                     goto tiff2bw_error;
@@ -303,8 +304,8 @@ int main(int argc, char *argv[])
                     {
                         goto tiff2bw_error;
                     }
-                    compresssep(outbuf, inbuf, inbuf + plane1_offset,
-                                inbuf + plane2_offset, w);
+                    tiff2bw_compresssep(outbuf, inbuf, inbuf + plane1_offset,
+                                        inbuf + plane2_offset, w);
                 }
                 if (TIFFWriteScanline(out, outbuf, row, 0) < 0)
                 {

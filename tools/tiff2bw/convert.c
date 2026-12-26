@@ -29,36 +29,37 @@
 #include "tiff2bw.h"
 #include "tiffio.h"
 
-int RED = PCT(30);   /* 30% */
-int GREEN = PCT(59); /* 59% */
-int BLUE = PCT(11);  /* 11% */
+int tiff2bw_RED = PCT(30);   /* 30% */
+int tiff2bw_GREEN = PCT(59); /* 59% */
+int tiff2bw_BLUE = PCT(11);  /* 11% */
 
-void compresscontig(unsigned char *out, unsigned char *rgb, uint32_t n)
+void tiff2bw_compresscontig(unsigned char *out, unsigned char *rgb, uint32_t n)
 {
     while (n > 0)
     {
         n--;
-        int v = RED * (*rgb++);
-        v += GREEN * (*rgb++);
-        v += BLUE * (*rgb++);
+        int v = tiff2bw_RED * (*rgb++);
+        v += tiff2bw_GREEN * (*rgb++);
+        v += tiff2bw_BLUE * (*rgb++);
         *out++ = (unsigned char)(v >> 8);
     }
 }
 
-void compresssep(unsigned char *out, unsigned char *r, unsigned char *g,
-                 unsigned char *b, uint32_t n)
+void tiff2bw_compresssep(unsigned char *out, unsigned char *r, unsigned char *g,
+                         unsigned char *b, uint32_t n)
 {
 
     while (n > 0)
     {
         n--;
         *out++ =
-            (unsigned char)((RED * (*r++) + GREEN * (*g++) + BLUE * (*b++)) >>
+            (unsigned char)((tiff2bw_RED * (*r++) + tiff2bw_GREEN * (*g++) +
+                             tiff2bw_BLUE * (*b++)) >>
                             8);
     }
 }
 
-int checkcmap(TIFF *tif, int n, uint16_t *r, uint16_t *g, uint16_t *b)
+int tiff2bw_checkcmap(TIFF *tif, int n, uint16_t *r, uint16_t *g, uint16_t *b)
 {
     while (n-- > 0)
     {
@@ -71,16 +72,17 @@ int checkcmap(TIFF *tif, int n, uint16_t *r, uint16_t *g, uint16_t *b)
     return (8);
 }
 
-void compresspalette(unsigned char *out, unsigned char *data, uint32_t n,
-                     uint16_t *rmap, uint16_t *gmap, uint16_t *bmap)
+void tiff2bw_compresspalette(unsigned char *out, unsigned char *data,
+                             uint32_t n, uint16_t *rmap, uint16_t *gmap,
+                             uint16_t *bmap)
 {
     while (n > 0)
     {
         n--;
         unsigned int ix = *data++;
-        int v = RED * rmap[ix];
-        v += GREEN * gmap[ix];
-        v += BLUE * bmap[ix];
+        int v = tiff2bw_RED * rmap[ix];
+        v += tiff2bw_GREEN * gmap[ix];
+        v += tiff2bw_BLUE * bmap[ix];
         *out++ = (unsigned char)(v >> 8);
     }
 }

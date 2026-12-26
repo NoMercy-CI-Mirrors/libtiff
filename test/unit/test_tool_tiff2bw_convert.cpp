@@ -412,8 +412,9 @@ Image truncated(const Image &from, int bad)
     return image;
 }
 
-/* The library's message for a strip which it cannot read. */
-const char *const kReadError = "Read error on strip";
+/* The start of the library's message for a strip which it cannot read: it
+ * goes on to name the strip when it maps the file, the row when it does not. */
+const char *const kReadError = "TIFFFillStrip: Read error ";
 
 /* Contiguous RGB and palette inputs: the run stops at the row which cannot
  * be read, keeps what it has written and reports success.
