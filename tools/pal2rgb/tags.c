@@ -42,8 +42,8 @@
     if (TIFFGetField(in, tag, &(v1), &(v2), &(v3), &(v4)))                     \
     TIFFSetField(out, tag, v1, v2, v3, v4)
 
-static void cpTag(TIFF *in, TIFF *out, uint16_t tag, uint16_t count,
-                  TIFFDataType type)
+void pal2rgb_cpTag(TIFF *in, TIFF *out, uint16_t tag, uint16_t count,
+                   TIFFDataType type)
 {
     switch (type)
     {
@@ -187,7 +187,7 @@ static const struct cpTag
 };
 #define NTAGS (sizeof(tags) / sizeof(tags[0]))
 
-void cpTags(TIFF *in, TIFF *out)
+void pal2rgb_cpTags(TIFF *in, TIFF *out)
 {
     const struct cpTag *p;
     for (p = tags; p < &tags[NTAGS]; p++)
@@ -210,7 +210,7 @@ void cpTags(TIFF *in, TIFF *out)
                 continue;
             }
         }
-        cpTag(in, out, p->tag, p->count, p->type);
+        pal2rgb_cpTag(in, out, p->tag, p->count, p->type);
     }
 }
 #undef NTAGS

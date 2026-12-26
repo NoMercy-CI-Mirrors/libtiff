@@ -54,36 +54,43 @@ extern "C"
      * @brief Compression of the output (-c), or (uint16_t)-1, when main() takes
      * the input's.
      */
-    extern uint16_t compression;
+    extern uint16_t pal2rgb_compression;
 
     /**
      * @brief Predictor for LZW and Deflate output (-c), or 0 to leave it unset.
      */
-    extern uint16_t predictor;
+    extern uint16_t pal2rgb_predictor;
 
     /** @brief JPEG quality (-c jpeg:#). */
-    extern int quality;
+    extern int pal2rgb_quality;
 
     /** @brief JPEGColorMode of JPEG output (-c jpeg:r). */
-    extern int jpegcolormode;
+    extern int pal2rgb_jpegcolormode;
 
     /**
      * @brief The depth of a colour map of n entries: 16, or 8 with a warning if
      * no value exceeds 255.
      */
-    int checkcmap(int n, uint16_t *r, uint16_t *g, uint16_t *b);
+    int pal2rgb_checkcmap(int n, uint16_t *r, uint16_t *g, uint16_t *b);
 
     /**
      * @brief Set the compression variables from a -c argument; 0 if its name is
      * unknown.
      */
-    int processCompressOptions(char *opt);
+    int pal2rgb_processCompressOptions(char *opt);
+
+    /**
+     * @brief Copy one tag of count values of the given type, if the input has
+     * it.
+     */
+    void pal2rgb_cpTag(TIFF *in, TIFF *out, uint16_t tag, uint16_t count,
+                       TIFFDataType type);
 
     /** @brief Copy the tags of the table from in to out. */
-    void cpTags(TIFF *in, TIFF *out);
+    void pal2rgb_cpTags(TIFF *in, TIFF *out);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void pal2rgb_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 #ifdef __cplusplus
 }

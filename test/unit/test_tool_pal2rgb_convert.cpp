@@ -6,7 +6,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -439,6 +441,16 @@ TEST(Pal2RgbRefused, ScanlinesWhichCannotBeAllocated)
 #endif
 }
 
+/* The library refuses an image of no width as it reads the directory, so no
+ * input makes the tool ask for a scanline buffer of no size. */
+TEST(Pal2RgbRefused, ImageOfNoWidth)
+{
+    const Files files;
+    const ToolResult result = files.convert(paletteImage(0, 2, map16(), {}));
+    EXPECT_TRUE(failsWith(result, 1, "Cannot handle zero scanline size."));
+    EXPECT_FALSE(fileExists(files.out));
+}
+
 /* Without BitsPerSample the library ignores the colour map. */
 TEST(Pal2RgbRefused, PaletteWithoutBitsPerSample)
 {
@@ -514,8 +526,9 @@ TEST(Pal2RgbRefused, FaxCompressedPalette)
 
 /* ----------------------------- read errors --------------------------- */
 
-/* The library's message for a strip which it cannot read. */
-const char *const kReadError = "Read error on strip";
+/* The start of the library's message for a strip which it cannot read: it
+ * goes on to name the strip when it maps the file, the row when it does not. */
+const char *const kReadError = "TIFFFillStrip: Read error ";
 
 /* A strip which cannot be read fails the run, which removes the output, in
  * both planar configurations. */
@@ -550,6 +563,33 @@ TEST(Pal2RgbTruncated, ReadErrorRemovesAnExistingOutput)
         EXPECT_FALSE(fileExists(files.out)) << planar;
     }
 }
+
+#ifndef _WIN32
+/* An output which is not a regular file, here a symbolic link, is not
+ * removed when a strip cannot be read. */
+TEST(Pal2RgbTruncated, ReadErrorKeepsAnOutputWhichIsASymbolicLink)
+{
+    for (const char *planar : kPlanars)
+    {
+        tifftest::ScratchNames names{"tool_pal2rgb_"};
+        const std::string target = names.name("target.tif");
+        const Files files;
+        ASSERT_TRUE(tifftest::writeTextFile(target, "kept?"));
+        std::error_code error;
+        std::filesystem::create_symlink(target, files.out, error);
+        if (error)
+        {
+            GTEST_SKIP() << "cannot make a symbolic link: " << error.message();
+        }
+        const ToolResult result = files.convert(
+            truncated(paletteImage(4, 4, map16(), Bytes(16, 9)), 1),
+            {"-p", planar});
+        EXPECT_TRUE(failsWith(result, 1, kReadError)) << planar;
+        EXPECT_TRUE(std::filesystem::is_symlink(files.out)) << planar;
+        EXPECT_TRUE(fileExists(target)) << planar;
+    }
+}
+#endif
 
 /* Only the first plane of a separate input is read, so a bad strip in
  * another is not seen. */

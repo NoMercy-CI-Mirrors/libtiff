@@ -16,47 +16,25 @@
 #include "tiff_test_support.h"
 #include "tool_converter_internals.h"
 #include "tool_converter_readback.h"
+#include "tool_converter_tags.h"
 
 using convertertool::arrayEntry;
 using convertertool::Bytes;
 using convertertool::copyableTags;
 using convertertool::Image;
+using convertertool::kAsTheTable;
 using convertertool::MemoryInput;
 using convertertool::MemoryOutput;
-using convertertool::rgbImage;
+using convertertool::named;
+using convertertool::plain;
+using convertertool::tables;
 using convertertool::tagText;
 using convertertool::TagValue;
+using convertertool::with;
 using tiff2bwinternals::Tiff2bwState;
 
 namespace
 {
-
-constexpr uint16_t kAsTheTable = static_cast<uint16_t>(-1);
-
-/* A 4 by 2 RGB image. */
-Image plain() { return rgbImage(4, 2, Bytes(24)); }
-
-/* The tag of copyableTags() called @p name. */
-TagValue named(const std::string &name)
-{
-    for (const TagValue &what : copyableTags())
-    {
-        if (name == what.name)
-        {
-            return what;
-        }
-    }
-    ADD_FAILURE() << "no tag " << name;
-    return copyableTags().front();
-}
-
-/* plain() with the tag @p what. */
-Image with(const TagValue &what)
-{
-    Image image = plain();
-    image.entries = {what.entry};
-    return image;
-}
 
 /* One tag, and the count and type with which the tool copies it. */
 struct Case
@@ -161,17 +139,6 @@ TEST_F(Tiff2bwInternalsTags, UnsupportedTypesAreReported)
     }
 }
 
-/* Three tables of 256 entries, one after another. */
-std::vector<uint32_t> tables()
-{
-    std::vector<uint32_t> values(768);
-    for (size_t i = 0; i < values.size(); i++)
-    {
-        values[i] = static_cast<uint32_t>(i * 80);
-    }
-    return values;
-}
-
 /* A count of 4 is for TransferFunction and the like, which have a table for
  * each of one or three planes.  The tool's table has no such entry. */
 TEST_F(Tiff2bwInternalsTags, AFourPointerTagCopiesOneOrThreeTables)
@@ -238,7 +205,7 @@ bool listed(const TagValue &what)
 /* The whole table: every tag which it lists is copied, and no other.  The
  * output has one sample to a pixel, as the tool's has.
  *
- * TODO(maintainer): cite the issue number once filed.  Orientation is not
+ * See issue #1318.  Orientation is not
  * copied, and the input's ExtraSamples is, so that the output's only sample
  * is declared an extra one. */
 TEST_F(Tiff2bwInternalsTags, TheTableCopiesItsTagsAndNoOthers)

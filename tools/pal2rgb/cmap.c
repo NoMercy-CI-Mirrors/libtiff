@@ -29,7 +29,7 @@
 
 #include "pal2rgb.h"
 
-int checkcmap(int n, uint16_t *r, uint16_t *g, uint16_t *b)
+int pal2rgb_checkcmap(int n, uint16_t *r, uint16_t *g, uint16_t *b)
 {
     while (n-- > 0)
     {

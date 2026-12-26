@@ -20,6 +20,8 @@ using namespace pal2rgbtool;
 using tifftest::failsWith;
 using tifftest::fileExists;
 
+using tifftest::ranExactly;
+
 namespace
 {
 
@@ -352,6 +354,45 @@ TEST(Pal2RgbCompression, InputCompressionIsKept)
     {
         GTEST_SKIP() << "no codec is configured";
     }
+}
+
+/* An input with the older Deflate code, 32946, keeps it.  The tool cannot
+ * be asked for that code, so only such an input reaches it. */
+TEST(Pal2RgbCompression, InputWithTheOldDeflateCodeKeepsIt)
+{
+    SKIP_WITHOUT(COMPRESSION_DEFLATE);
+    const Files files;
+    const ColourMap map = map16();
+    const std::vector<uint16_t> red(map.red.begin(), map.red.end());
+    const std::vector<uint16_t> green(map.green.begin(), map.green.end());
+    const std::vector<uint16_t> blue(map.blue.begin(), map.blue.end());
+    Bytes data = indices();
+    TIFF *tif = TIFFOpen(files.in.c_str(), "w");
+    ASSERT_NE(tif, nullptr);
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 4);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_PALETTE);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_DEFLATE);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 2);
+    TIFFSetField(tif, TIFFTAG_COLORMAP, red.data(), green.data(), blue.data());
+    const tmsize_t written = TIFFWriteEncodedStrip(
+        tif, 0, data.data(), static_cast<tmsize_t>(data.size()));
+    TIFFClose(tif);
+    ASSERT_EQ(written, 8);
+    ASSERT_EQ(tag16(files.in, TIFFTAG_COMPRESSION), COMPRESSION_DEFLATE);
+
+    /* The library warns as it writes the output. */
+    EXPECT_TRUE(ranExactly(
+        files.run(), 0, "",
+        "TIFFWriteDirectorySec: Warning, Creating TIFF with legacy Deflate "
+        "codec identifier, COMPRESSION_ADOBE_DEFLATE is more widely "
+        "supported.\n"));
+    EXPECT_EQ(tag16(files.out, TIFFTAG_COMPRESSION), COMPRESSION_DEFLATE);
+    EXPECT_EQ(predictorOf(files), 0xFFFF);
+    EXPECT_EQ(samples(files.out), lookUp(map16(), indices(), true));
 }
 
 /* lzw and zip, with the predictors the library takes for 8-bit samples,

@@ -62,13 +62,13 @@ int main(int argc, char *argv[])
             case 'C': /* force colormap interpretation */
                 if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX, &cmap))
                 {
-                    usage(EXIT_FAILURE);
+                    pal2rgb_usage(EXIT_FAILURE);
                 }
                 break;
             case 'c': /* compression scheme */
-                if (!processCompressOptions(optarg))
+                if (!pal2rgb_processCompressOptions(optarg))
                 {
-                    usage(EXIT_FAILURE);
+                    pal2rgb_usage(EXIT_FAILURE);
                 }
                 break;
             case 'p': /* planar configuration */
@@ -82,26 +82,26 @@ int main(int argc, char *argv[])
                 }
                 else
                 {
-                    usage(EXIT_FAILURE);
+                    pal2rgb_usage(EXIT_FAILURE);
                 }
                 break;
             case 'r': /* rows/strip */
                 if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
                 {
-                    usage(EXIT_FAILURE);
+                    pal2rgb_usage(EXIT_FAILURE);
                 }
                 break;
             case 'h':
-                usage(EXIT_SUCCESS);
+                pal2rgb_usage(EXIT_SUCCESS);
             case '?':
-                usage(EXIT_FAILURE);
+                pal2rgb_usage(EXIT_FAILURE);
             default:
                 break;
         }
     }
     if (argc - optind != 2)
     {
-        usage(EXIT_FAILURE);
+        pal2rgb_usage(EXIT_FAILURE);
     }
     in = TIFFOpen(argv[optind], "r");
     if (in == NULL)
@@ -137,21 +137,21 @@ int main(int argc, char *argv[])
         TIFFClose(in);
         return EXIT_FAILURE;
     }
-    cpTags(in, out);
+    pal2rgb_cpTags(in, out);
     TIFFGetField(in, TIFFTAG_IMAGEWIDTH, &imagewidth);
     TIFFGetField(in, TIFFTAG_IMAGELENGTH, &imagelength);
-    if (compression != (uint16_t)-1)
+    if (pal2rgb_compression != (uint16_t)-1)
     {
-        TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
+        TIFFSetField(out, TIFFTAG_COMPRESSION, pal2rgb_compression);
     }
     else
     {
-        TIFFGetField(in, TIFFTAG_COMPRESSION, &compression);
+        TIFFGetField(in, TIFFTAG_COMPRESSION, &pal2rgb_compression);
     }
-    switch (compression)
+    switch (pal2rgb_compression)
     {
         case COMPRESSION_JPEG:
-            if (jpegcolormode == JPEGCOLORMODE_RGB)
+            if (pal2rgb_jpegcolormode == JPEGCOLORMODE_RGB)
             {
                 photometric = PHOTOMETRIC_YCBCR;
             }
@@ -159,15 +159,15 @@ int main(int argc, char *argv[])
             {
                 photometric = PHOTOMETRIC_RGB;
             }
-            TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
-            TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, jpegcolormode);
+            TIFFSetField(out, TIFFTAG_JPEGQUALITY, pal2rgb_quality);
+            TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, pal2rgb_jpegcolormode);
             break;
         case COMPRESSION_LZW:
         case COMPRESSION_ADOBE_DEFLATE:
         case COMPRESSION_DEFLATE:
-            if (predictor != 0)
+            if (pal2rgb_predictor != 0)
             {
-                TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                TIFFSetField(out, TIFFTAG_PREDICTOR, pal2rgb_predictor);
             }
             break;
         default:
@@ -181,7 +181,7 @@ int main(int argc, char *argv[])
     (void)TIFFGetField(in, TIFFTAG_PLANARCONFIG, &shortv);
     if (cmap == -1)
     {
-        cmap = checkcmap(1 << bitspersample, rmap, gmap, bmap);
+        cmap = pal2rgb_checkcmap(1 << bitspersample, rmap, gmap, bmap);
     }
     if (cmap == 16)
     {

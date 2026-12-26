@@ -81,6 +81,7 @@ if TIFF_TOOLS
 check_PROGRAMS += unit_tools unit_tools_common
 # In-process tests of the tools which have been split into modules.
 check_PROGRAMS += unit_tool_tiffsplit_internals
+check_PROGRAMS += unit_tool_pal2rgb_internals
 check_PROGRAMS += unit_tool_tiff2bw_internals
 check_PROGRAMS += unit_tool_tiff2pdf_internals
 check_PROGRAMS += unit_tool_tiffcmp_internals
@@ -445,6 +446,27 @@ unit_tool_tiffsplit_internals_LDADD = libtifftestsupport.la \
 	$(GTEST_LIBS)
 
 # The test of the reset of the tool's variables reads its sources.
+unit_tool_pal2rgb_internals_SOURCES = \
+	test_tool_pal2rgb_internals.cpp \
+	test_tool_pal2rgb_internals_cmap.cpp \
+	test_tool_pal2rgb_internals_tags.cpp \
+	pal2rgb_internals.h \
+	tool_converter_internals.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_converter_tags.h \
+	tiffcmp_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_pal2rgb_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/pal2rgb \
+	-DTIFFTEST_PAL2RGB_SOURCE_DIR='"$(abs_top_srcdir)/tools/pal2rgb"'
+unit_tool_pal2rgb_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/pal2rgb/libtool_pal2rgb.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
 unit_tool_tiff2bw_internals_SOURCES = \
 	test_tool_tiff2bw_internals.cpp \
 	test_tool_tiff2bw_internals_convert.cpp \
@@ -453,6 +475,7 @@ unit_tool_tiff2bw_internals_SOURCES = \
 	tool_converter_internals.h \
 	tool_converter_inputs.h \
 	tool_converter_readback.h \
+	tool_converter_tags.h \
 	tiffcmp_inputs.h \
 	raw_tiff.h \
 	tool_state_scan.h
