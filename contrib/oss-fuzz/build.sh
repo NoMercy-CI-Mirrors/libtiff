@@ -1,120 +1,710 @@
 #!/bin/bash -eu
-# Copyright (c) 1988-1997 Sam Leffler
-# Copyright (c) 1991-1997 Silicon Graphics, Inc.
+
+# Copyright (c) 2026 The libtiff contributors
 #
-# Permission to use, copy, modify, distribute, and sell this software and
-# its documentation for any purpose is hereby granted without fee, provided
-# that (i) the above copyright notices and this permission notice appear in
-# all copies of the software and related documentation, and (ii) the names of
-# Sam Leffler and Silicon Graphics may not be used in any advertising or
-# publicity relating to the software without the specific, prior written
-# permission of Sam Leffler and Silicon Graphics.
+# Permission is hereby granted, free of charge, to any person
+# obtaining a copy of this software and associated documentation files
+# (the “Software”), to deal in the Software without restriction,
+# including without limitation the rights to use, copy, modify, merge,
+# publish, distribute, sublicense, and/or sell copies of the Software,
+# and to permit persons to whom the Software is furnished to do so,
+# subject to the following conditions:
 #
-# THE SOFTWARE IS PROVIDED "AS-IS" AND WITHOUT WARRANTY OF ANY KIND,
-# EXPRESS, IMPLIED OR OTHERWISE, INCLUDING WITHOUT LIMITATION, ANY
-# WARRANTY OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+# The above copyright notice and this permission notice shall be
+# included in all copies or substantial portions of the Software.
 #
-# IN NO EVENT SHALL SAM LEFFLER OR SILICON GRAPHICS BE LIABLE FOR
-# ANY SPECIAL, INCIDENTAL, INDIRECT OR CONSEQUENTIAL DAMAGES OF ANY KIND,
-# OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
-# WHETHER OR NOT ADVISED OF THE POSSIBILITY OF DAMAGE, AND ON ANY THEORY OF
-# LIABILITY, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
-# OF THIS SOFTWARE.
+# THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND,
+# EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+# MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+# NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+# BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+# ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+# CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
+# This script is based on the OSS-Fuzz build script in GraphicsMagick.
+#
+# This shell script is intended to be run from OSS-Fuzz's build
+# environment, which provides many pre-set environment variables,
+# tools, and specially built libraries.
+#
+# This script has been verified using 'shellcheck'. If you modify this
+# script, please install 'shellcheck' and run shellcheck on the script
+# to verify that there are no warnings.  If there are unavoidable
+# warnings, add a shellcheck comment (SC####) at point of use to quiet
+# them.
+#
+# For local testing of contrib/oss-fuzz/build.sh in 'compile' mode do:
+#
+# Check 'compile' prompt for docker container id
+# (e.g. '04a46e46f7af'). Can also check the output of 'docker ps -lq'.
+#
+# Then do:
+#
+# ~/src/libtiff% docker cp contrib/oss-fuzz/build.sh 04a46e46f7af:/src/libtiff/contrib/oss-fuzz/build.sh
+#
+# or maybe"
+#
+# ~/src/libtiff% docker cp contrib/oss-fuzz/build.sh $(docker ps -lq):/src/libtiff/contrib/oss-fuzz/build.sh
+# ~/src/libtiff% docker cp contrib/oss-fuzz/tiff_decode_fuzzer.cc $(docker ps -lq):/src/libtiff/contrib/oss-fuzz/
+#
+# Execute in the oss-fuzz shell environment like
+#
+#   "/src/build.sh 2>&1 | tee build.sh"
+#
+# while in the initial "/src/libtiff" directory.
+#
+# The "/src/build.sh" script comes from Google's OSS-Fuzz repository
+# (under "projects/libtiff/build.sh") and it dispatches to run this
+# script.
+#
+# Useful environment variables:
+#
+# SANITIZER={address/memory/undefined}
+# ARCHITECTURE={x86_64/i386}
+# FUZZING_ENGINE
+# LIB_FUZZING_ENGINE
+# FUZZER_LDFLAGS
+# FUZZING_LANGUAGE
+# WORK=/work
+# OUT=/out
+# SRC=/src
+
+printf "SANITIZER=%s\n" "${SANITIZER}"
+printf "ARCHITECTURE=%s\n" "${ARCHITECTURE}"
+printf "FUZZING_ENGINE=%s\n" "${FUZZING_ENGINE}"
+printf "LIB_FUZZING_ENGINE=%s\n" "${LIB_FUZZING_ENGINE}"
+printf "FUZZER_LDFLAGS=%s\n" "${FUZZER_LDFLAGS}"
+printf "WORK=%s\n" "${WORK}"
+printf "OUT=%s\n" "${OUT}"
+printf "SRC=%s\n" "${SRC}"
+
+# Libtiff build now requires autoconf-archive
+apt install autoconf-archive
+
+# Enable values for libraries (enable_tiff should always be true!)
+enable_jbig=true
+enable_jpeg=true
+enable_jxl=true
+enable_lcms=true
+enable_lerc=true
+enable_libdeflate=true
+enable_openjpeg=true
+enable_tiff=true
+enable_webp=true
+enable_xz=true
+enable_zlib=true
+enable_zstd=true
+
+enable_oldjpeg=$enable_jpeg
+enable_pixarlog=$enable_zlib
+
+# Set to true to build libtiff using Cmake, otherwise Autotools are used.
+enable_libtiff_cmake=true
+
+export PKG_CONFIG_PATH="${WORK}/lib/pkgconfig"
+export PKG_CONFIG='pkg-config --static'
+export VERBOSE=TRUE
+
+# Disable system-provided strlcpy() and strlcat() in Autoconf scripts
+export ac_cv_func_strlcpy=no
+export ac_cv_func_strlcat=no
+
+# Disable colorized output during build (since 2023 in clang)
+# Can also add -fno-color-diagnostics or set TERM=dumb.
+#export NO_COLOR=1
+
+# Don't check Coverage in CI as it gets killed
+if [[ -n "${OSS_FUZZ_CI-}" && "$SANITIZER" = coverage ]]; then
+  touch "${OUT}"/exit
+  exit 0
+fi
+
+# Shell function to return an on/off string based on truth value
+# Use like:
+#
+#  foo=$(tv_on_off $enable_zlib))
+#
+#    or
+#
+#  foo=$(tv_on_off [ -f "/path/to/expected/file" ])
+function tv_on_off() {
+  if "$@"; then
+    echo "on"
+  else
+    echo "off"
+  fi
+}
+
+# If doing oss-fuzz CI testing, then only include primary-class
+# coders to improve chances of success
+if [ -n "${OSS_FUZZ_CI-}" ]; then
+    export MAGICK_CODER_STABILITY=PRIMARY
+else
+    export MAGICK_CODER_STABILITY=UNSTABLE
+fi
+
+printf "SRC=%s\n" "${SRC}"
+printf "WORK=%s\n" "${WORK}"
+ls -l "${WORK}"
+printf "OUT=%s\n" "${OUT}"
+ls -l "${OUT}"
+
+rm -f "${OUT}"/*_fuzzer
+
+BUILD="${WORK}"/build
+
+# Use 'set -x' to enable shell tracing
+set +x
 
 # build zlib
-pushd "$SRC/zlib"
-./configure --static --prefix="$WORK"
-make -j$(nproc) CFLAGS="$CFLAGS -fPIC"
-make install
-popd
+# PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static zlib --libs
+#    -L/work/lib -lz
+if ($enable_zlib) && [ -d "${SRC}"/zlib ]
+then
+    printf "\n\n=== Building zlib...\n"
+    ZLIB_SRC="${SRC}/zlib"
+    ZLIB_BUILD="${BUILD}/zlib"
+    rm -rf "${ZLIB_BUILD}"
+    mkdir -p "${ZLIB_BUILD}"
+    (
+        cd "${ZLIB_BUILD}"
+        "${ZLIB_SRC}"/configure \
+                   --static \
+                   --prefix="${WORK}"
+        make -j"$(nproc)" CFLAGS="${CFLAGS} -fPIC"
+        make install
+    )
+fi
 
-# Build libjpeg-turbo
-pushd "$SRC/libjpeg-turbo"
-cmake . -DCMAKE_INSTALL_PREFIX=$WORK -DENABLE_STATIC=on -DENABLE_SHARED=off
-make -j$(nproc)
-make install
-popd
+# build xz
+# PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static liblzma --libs
+#    -L/work/lib -llzma -pthread -lpthread
+if ($enable_xz) && [ -d "${SRC}"/xz ]
+then
+    printf "\n\n=== Building xz...\n"
+    (
+        XZ_SRC="${SRC}"/xz
+        XZ_BUILD="${BUILD}"/xz
+        mkdir -p "${XZ_BUILD}"
+        cd "${XZ_SRC}"
+        ./autogen.sh --no-po4a --no-doxygen
+        cd "${XZ_BUILD}"
+        "${XZ_SRC}"/configure \
+            --disable-assembler \
+            --disable-doc \
+            --disable-doxygen \
+            --disable-lzip-decoder \
+            --disable-lzma-links \
+            --disable-lzmadec \
+            --disable-lzmainfo \
+            --disable-microlzma \
+            --disable-nls \
+            --disable-scripts \
+            --disable-shared \
+            --disable-xz \
+            --disable-xzdec \
+            --enable-static \
+            --enable-threads=no \
+            --with-pic=yes \
+            --prefix="${WORK}"
+        make -j"$(nproc)"
+        make install
+    )
+fi
+
+# build zstd
+# PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libzstd --libs
+#    -L/usr/local/lib -lzstd -pthread
+if ($enable_zstd) && [ -d "${SRC}"/zstd ]
+then
+    printf "\n\n==== Building zstd...\n"
+    (
+        ZSTD_SRC="${SRC}"/zstd
+        ZSTD_BUILD="${BUILD}"/zstd
+        rm -rf "${ZSTD_BUILD}"
+        mkdir -p "${ZSTD_BUILD}"
+        cd "${ZSTD_BUILD}"
+        cmake \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_COMPILER="${CXX}" \
+            -DCMAKE_CXX_FLAGS="${CXXFLAGS} -fPIC" \
+            -DCMAKE_C_COMPILER="${CC}" \
+            -DCMAKE_C_FLAGS="${CFLAGS} -fPIC" \
+            -DCMAKE_INSTALL_PREFIX="${WORK}" \
+            -DCMAKE_VERBOSE_MAKEFILE:BOOL=TRUE \
+            -DZSTD_BUILD_SHARED=OFF \
+            -DZSTD_BUILD_STATIC=ON \
+            "${ZSTD_SRC}"/build/cmake
+        make -j"$(nproc)"
+        make install
+    )
+fi
+
+# build libjpeg-turbo
+# PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libjpeg --libs
+#     -L/work/lib -ljpeg
+if ($enable_jpeg) && [ -d "${SRC}"/libjpeg-turbo ]
+then
+    printf "\n\n=== Building libjpeg-turbo...\n"
+    (
+        LIBJPEG_SRC="${SRC}"/libjpeg-turbo
+        LIBJPEG_BUILD="${BUILD}"/libjpeg-turbo
+
+        rm -rf "${LIBJPEG_BUILD}"
+        mkdir -p "${LIBJPEG_BUILD}"
+        cd "${LIBJPEG_BUILD}"
+        cmake  \
+              -DCMAKE_BUILD_TYPE=Debug \
+              -DCMAKE_C_FLAGS="${CFLAGS} -fPIC" \
+              -DCMAKE_INSTALL_PREFIX="${WORK}" \
+              -DCMAKE_VERBOSE_MAKEFILE:BOOL=TRUE \
+              -DENABLE_SHARED=off \
+              -DENABLE_STATIC=on \
+              -DWITH_JPEG8=1 \
+              -DWITH_SIMD=0 \
+              "${LIBJPEG_SRC}"
+        make -j"$(nproc)"
+        make install
+    )
+fi
+
+if ($enable_webp) && [ -d "${SRC}"/libwebp ]
+   then
+       # Build webp
+       # PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libwebp --libs
+       #    -L/work/lib -lwebp -lm -lsharpyuv -lm
+       printf "\n\n=== Building libwebp...\n"
+       (
+           LIBWEP_SRC="${SRC}"/libwebp
+           LIBWEP_BUILD="${BUILD}"/libwebp
+
+           rm -rf "${LIBWEP_BUILD}"
+           mkdir -p "${LIBWEP_BUILD}"
+           cd "${LIBWEP_BUILD}"
+
+           cd "${LIBWEP_SRC}"
+           autoreconf -fiv
+
+           cd "${LIBWEP_BUILD}"
+           #PKG_CONFIG_PATH="${WORK}/lib/pkgconfig" PKG_CONFIG='pkg-config --static'
+           "${LIBWEP_SRC}"/configure \
+               CPPFLAGS="-I${WORK}/include" \
+               CFLAGS="${CFLAGS} -fPIC" \
+               LDFLAGS="${LDFLAGS:-} -L${WORK}/lib" \
+               --disable-gif \
+               --disable-gl \
+               --disable-jpeg \
+               --disable-png \
+               --disable-sdl \
+               --disable-shared \
+               --disable-tiff \
+               --disable-wic \
+               --enable-libwebpmux \
+               --enable-static \
+               --prefix="${WORK}"
+           make V=1 -j"$(nproc)"
+           make install
+       )
+fi
 
 # Build libjbig
-pushd "$SRC/jbigkit"
-if [ "$ARCHITECTURE" = "i386" ]; then
-    echo "#!/bin/bash" > gcc
-    echo "clang -m32 \$*" >> gcc
-    chmod +x gcc
-    PATH=$PWD:$PATH make lib
-else
-    make lib
+if ($enable_jbig) && [ -d "${SRC}"/jbigkit ]
+then
+    printf "\n\n=== Building jbigkit...\n"
+    (
+        JBIGKIT_SRC="${SRC}"/jbigkit
+        JBIGKIT_BUILD="${BUILD}"/jbigkit
+
+        # Need to add 'xutils-dev' to Dockerfile
+        apt install xutils-dev
+
+        rm -rf "${JBIGKIT_BUILD}"
+        mkdir -p "${JBIGKIT_BUILD}"
+        cd "${JBIGKIT_BUILD}"
+
+        # Create link tree to source directory
+        # FIXME: Need to add 'xutils-dev' to Dockerfile
+        apt install xutils-dev
+        
+        lndir "${JBIGKIT_SRC}"
+
+        cd ./libjbig
+
+        sed -i 's/^CC =/# CC =/g' Makefile
+        sed -i 's/^CFLAGS =/# CFLAGS =/g' Makefile
+        make clean
+        make
+
+        cp -p -- *.a "${WORK}/lib/"
+        cp -p -- *.h "${WORK}/include/"
+    )
 fi
 
-mv "$SRC"/jbigkit/libjbig/*.a "$WORK/lib/"
-mv "$SRC"/jbigkit/libjbig/*.h "$WORK/include/"
-popd
+# Build libdeflate
+if ($enable_libdeflate) && [ -d "${SRC}"/libdeflate ]
+then
+    printf "\n\n=== Building libdeflate...\n"
+    (
+        LIBDEFLATE_SRC="${SRC}"/libdeflate
+        LIBDEFLATE_BUILD="${BUILD}"/libdeflate
 
-if [ "$ARCHITECTURE" != "i386" ]; then
-    apt-get install -y liblzma-dev
+        rm -rf "${LIBDEFLATE_BUILD}"
+        mkdir -p "${LIBDEFLATE_BUILD}"
+        cd "${LIBDEFLATE_BUILD}"
+
+        cmake -G "Unix Makefiles" \
+              -DCMAKE_BUILD_TYPE=Debug \
+              -DCMAKE_C_COMPILER="${CC}" \
+              -DCMAKE_C_FLAGS="${CFLAGS} -fPIC" \
+              -DCMAKE_INSTALL_PREFIX="${WORK}" \
+              -DCMAKE_VERBOSE_MAKEFILE:BOOL=TRUE \
+              -DLIBDEFLATE_BUILD_SHARED_LIB=OFF \
+              "${LIBDEFLATE_SRC}"
+        make clean
+        make -j"$(nproc)"
+        make install
+    )
 fi
 
-# Build libdeflate, if the project Dockerfile fetched it
-extra_libs=""
-if [ -d "$SRC/libdeflate" ]; then
-    pushd "$SRC/libdeflate"
-    cmake . -DCMAKE_INSTALL_PREFIX=$WORK -DLIBDEFLATE_BUILD_SHARED_LIB=OFF \
-        -DLIBDEFLATE_BUILD_GZIP=OFF
-    make -j$(nproc)
-    make install
-    popd
-    extra_libs="$WORK/lib/libdeflate.a"
+# Build Lerc
+# FIXME: Libtiff fails to find lerc_decode in -lLerc because it is missing standard C++ library symbols
+# /work/lib/pkgconfig/Lerc.pc says "-lstdc++"
+if ($enable_lerc) && [ -d "${SRC}"/lerc ]
+then
+    printf "\n\n=== Building lerc...\n"
+    (
+        LERC_SRC="${SRC}"/lerc
+        LERC_BUILD="${BUILD}"/lerc
+
+        rm -rf "${LERC_BUILD}"
+        mkdir -p "${LERC_BUILD}"
+        cd "${LERC_BUILD}"
+
+        cmake -G "Unix Makefiles" \
+              -DCMAKE_BUILD_TYPE=Debug \
+              -DCMAKE_CXX_COMPILER="${CXX}" \
+              -DCMAKE_CXX_FLAGS="${CXXFLAGS} -fPIC" \
+              -DCMAKE_C_COMPILER="${CC}" \
+              -DCMAKE_C_FLAGS="${CFLAGS} -fPIC" \
+              -DCMAKE_INSTALL_PREFIX="${WORK}" \
+              -DCMAKE_VERBOSE_MAKEFILE:BOOL=TRUE \
+              -DBUILD_SHARED_LIBS=OFF \
+              "${LERC_SRC}"
+        make clean
+        make -j"$(nproc)"
+        make install
+    )
 fi
 
-cmake . -DCMAKE_INSTALL_PREFIX=$WORK -DBUILD_SHARED_LIBS=off
-make -j$(nproc)
-make install
+# Build OpenJPEG
+if ($enable_openjpeg) && [ -d "${SRC}"/openjpeg ]
+then
+    printf "\n\n=== Building openjpeg...\n"
+    (
+        OPENJPEG_SRC="${SRC}"/openjpeg
+        OPENJPEG_BUILD="${BUILD}"/openjpeg
 
-for fuzzer in $(ls $SRC/libtiff/contrib/oss-fuzz/*fuzzer.cc); do
-    name=$(basename $fuzzer | cut -f1 -d'.')
-    # The fuzzers include libFuzzer's FuzzedDataProvider.h, which needs
-    # -std=c++17 or higher; they are built as C++20, as are the unit tests.
-    if [ "$ARCHITECTURE" = "i386" ]; then
-        $CXX $CXXFLAGS -std=c++20 -I$WORK/include \
-            $SRC/libtiff/contrib/oss-fuzz/$name.cc -o $OUT/$name \
-            $LIB_FUZZING_ENGINE $WORK/lib/libtiffxx.a $WORK/lib/libtiff.a $extra_libs $WORK/lib/libz.a $WORK/lib/libjpeg.a \
-            $WORK/lib/libjbig.a $WORK/lib/libjbig85.a
-    else
-        $CXX $CXXFLAGS -std=c++20 -I$WORK/include \
-            $SRC/libtiff/contrib/oss-fuzz/$name.cc -o $OUT/$name \
-            $LIB_FUZZING_ENGINE $WORK/lib/libtiffxx.a $WORK/lib/libtiff.a $extra_libs $WORK/lib/libz.a $WORK/lib/libjpeg.a \
-            $WORK/lib/libjbig.a $WORK/lib/libjbig85.a -Wl,-Bstatic -llzma -Wl,-Bdynamic
-    fi
-done
+        rm -rf "${OPENJPEG_BUILD}"
+        mkdir -p "${OPENJPEG_BUILD}"
+        cd "${OPENJPEG_BUILD}"
 
-mkdir afl_testcases
-(cd afl_testcases; tar xf "$SRC/afl_testcases.tgz")
-mkdir tif
-find afl_testcases -type f -name '*.tif' -exec mv -n {} tif/ \;
-zip -rj tif.zip tif/
-zip -j tif.zip \
-    "$SRC/libtiff/test/images/lzw-single-strip.tiff" \
-    "$SRC/libtiff/test/images/quad-lzw-compat.tiff" \
-    "$SRC/libtiff/test/images/quad-tile.jpg.tiff" \
-    "$SRC/libtiff/test/images/ojpeg_zackthecat_subsamp22_single_strip.tiff" \
-    "$SRC/libtiff/test/images/ojpeg_chewey_subsamp21_multi_strip.tiff" \
-    "$SRC/libtiff/test/images/ojpeg_single_strip_no_rowsperstrip.tiff" \
-    "$SRC/libtiff/test/images/testfax3_bug54_1dnoEOL.tif" \
-    "$SRC/libtiff/test/images/testfax3_bug_513.tiff" \
-    "$SRC/libtiff/test/images/testfax4.tiff" \
-    "$SRC/libtiff/test/images/logluv-3c-16b.tiff" \
-    "$SRC/libtiff/test/images/test_float64_predictor2_le_lzw.tif" \
-    "$SRC/libtiff/test/images/test_float64_predictor2_be_lzw.tif" \
-    "$SRC/libtiff/test/images/test_two_ifds.tif" \
-    "$SRC/libtiff/test/images/custom_dir_EXIF_GPS.tiff" \
-    "$SRC/libtiff/test/images/tiff_with_subifd_chain.tif" \
-    "$SRC/libtiff/test/images/test_ifd_loop_subifd.tif"
+        cmake -G "Unix Makefiles" \
+              -DCMAKE_BUILD_TYPE=Debug \
+              -DCMAKE_C_COMPILER="${CC}" \
+              -DCMAKE_C_FLAGS="${CFLAGS} -fPIC" \
+              -DCMAKE_INSTALL_PREFIX="${WORK}" \
+              -DCMAKE_VERBOSE_MAKEFILE:BOOL=TRUE \
+              -DBUILD_CODEC=OFF \
+              -DBUILD_SHARED_LIBS=OFF \
+              -DBUILD_STATIC_LIBS=ON \
+              "${OPENJPEG_SRC}"
+        make clean
+        make -j"$(nproc)"
+        make install
+    )
+fi
 
-# Every harness that takes whole-TIFF input shares the seed corpus and
-# dictionary.  (write_fuzzer and tiff_packbits_fuzzer take raw non-TIFF
-# data, so they are deliberately not seeded from it.)
-for name in tiff_read_rgba_fuzzer tiff_decode_fuzzer tiff_read_strips_fuzzer \
-    tiff_custom_io_fuzzer tiff_directory_fuzzer tiff_read_exif_fuzzer; do
-    cp tif.zip "$OUT/${name}_seed_corpus.zip"
-    cp "$SRC/libtiff/contrib/oss-fuzz/tiff.dict" "$OUT/$name.dict"
-done
+# Build liblcms2
+# PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static lcms2 --libs
+#    -L/work/lib -llcms2 -lm -lpthread
+# liblcms2 does not test for library dependencies using pkg-config!
+# LIBS="`pkg-config --static --libs-only-l zlib libjpeg libtiff-4`"
+if ($enable_lcms) && [ -d "${SRC}"/Little-CMS ]
+then
+    printf "\n\n=== Building Little-CMS...\n"
+    (
+        LCMS_SRC="${SRC}"/Little-CMS
+        LCMS_BUILD="${BUILD}"/Little-CMS
+
+        cd "${LCMS_SRC}"
+        autoreconf -fiv
+
+        rm -rf "${LCMS_BUILD}"
+        mkdir -p "${LCMS_BUILD}"
+        cd "${LCMS_BUILD}"
+
+        "${LCMS_SRC}"/configure \
+                     CPPFLAGS="-I${WORK}/include" \
+                     CFLAGS="${CFLAGS} -fPIC" \
+                     LDFLAGS="${LDFLAGS:-} -L${WORK}/lib" \
+                     --disable-shared \
+                     --enable-static \
+                     --prefix="${WORK}" \
+                     --without-jpeg \
+                     --without-tiff \
+                     --without-zlib
+        make -j"$(nproc)"
+        make install
+    )
+fi
+
+# Build libjxl
+if ($enable_jxl) && [ -d "${SRC}"/libjxl ]
+then
+    #  PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libjxl_threads --libs
+    #    -L/work/lib -ljxl_threads -lm
+    #  PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libjxl --libs
+    #    -L/work/lib -L -ljxl -lm -lhwy -lbrotlienc -lbrotlidec -lbrotlicommon -ljxl_cms -lm
+    #
+    # Removed -DJPEGXL_FORCE_SYSTEM_LCMS2=true
+    # Added -DJPEGXL_ENABLE_SKCMS=true
+    printf "\n\n=== Building libjxl...\n"
+    (
+        LIBJXL_SRC="${SRC}"/libjxl
+        LIBJXL_BUILD="${BUILD}/libjxl"
+
+        rm -rf "${LIBJXL_BUILD}"
+        mkdir -p "${LIBJXL_BUILD}"
+        cd "${LIBJXL_BUILD}"
+
+        cmake \
+            -DBUILD_SHARED_LIBS=false \
+            -DBUILD_TESTING=off \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-DHWY_DISABLED_TARGETS=HWY_SSSE3 ${CXXFLAGS} -fPIC" \
+            -DCMAKE_C_FLAGS="-DHWY_DISABLED_TARGETS=HWY_SSSE3 ${CFLAGS} -fPIC" \
+            -DCMAKE_INSTALL_PREFIX="${WORK}" \
+            -DCMAKE_VERBOSE_MAKEFILE:BOOL=TRUE \
+            -DJPEGXL_ENABLE_BENCHMARK=false \
+            -DJPEGXL_ENABLE_EXAMPLES=false \
+            -DJPEGXL_ENABLE_FUZZERS=false \
+            -DJPEGXL_ENABLE_JPEGLI=false \
+            -DJPEGXL_ENABLE_JPEGLI=false \
+            -DJPEGXL_ENABLE_MANPAGES=OFF \
+            -DJPEGXL_ENABLE_SJPEG=false \
+            -DJPEGXL_ENABLE_SKCMS=false \
+            -DJPEGXL_ENABLE_TOOLS=true \
+            -DJPEGXL_ENABLE_VIEWERS=false \
+            -DJPEGXL_FORCE_SYSTEM_LCMS2=false \
+            "${LIBJXL_SRC}"
+
+        make -j"$(nproc)"
+        # libjxl claims to require libjxl_cms, but does not build/install one!
+        #sed -i 's/ libjxl_cms//' ./lib/libjxl.pc
+
+        printf "Installing libjxl...\n"
+        make install
+        (
+            printf "Installing brotli...\n"
+            cd third_party/brotli
+            make install
+            #cp third_party/brotli/*.a "${WORK}"/lib
+            #cp third_party/brotli/*.pc "${WORK}"/lib/pkgconfig
+        )
+        printf "==================\n"
+        printf "JXL version info\n"
+        "${WORK}"/bin/cjxl --version
+        printf "==================\n"
+    )
+fi
+
+
+# Build libtiff
+# PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libtiff-4 --libs
+#  -L/work/lib -L/usr/local/lib -L/work/lib -ltiff -lwebp -lzstd -llzma -ljpeg -lz -lm -lwebp -lm -lsharpyuv -lm -lzstd -pthread -llzma -pthread -lpthread -ljpeg -lz
+#
+# Force LIBS=-lc++ so that test for C++ library Lerc works
+LIBTIFF_EXTRA_LIBS="$(pkg-config --static --libs-only-l lcms2) -lc++"
+if ($enable_tiff) && [ -d "${SRC}"/libtiff ]
+then
+    printf "\n\n=== Building libtiff...\n"
+    (
+        LIBTIFF_SRC="${SRC}"/libtiff
+        LIBTIFF_BUILD="${BUILD}"/libtiff
+
+        rm -rf "${LIBTIFF_BUILD}"
+        mkdir -p "${LIBTIFF_BUILD}"
+        cd "${LIBTIFF_BUILD}"
+
+        if ($enable_libtiff_cmake) ; then
+
+            # Use cmake
+            cmake \
+                -DCMAKE_BUILD_TYPE=Debug \
+                -DCMAKE_CXX_COMPILER="${CXX}" \
+                -DCMAKE_CXX_FLAGS="${CXXFLAGS} -fPIC" \
+                -DCMAKE_C_COMPILER="${CC}" \
+                -DCMAKE_C_FLAGS="${CFLAGS} -fPIC" \
+                -DCMAKE_INSTALL_PREFIX="${WORK}" \
+                -DCMAKE_VERBOSE_MAKEFILE:BOOL=TRUE \
+                -DBUILD_SHARED_LIBS=OFF \
+                -Dtiff-static=ON \
+                -Dtiff-tools=ON \
+                -Dtiff-tests=OFF \
+                -Dtiff-contrib=OFF \
+                -Dtiff-docs=OFF \
+                -Dtiff-deprecated=OFF \
+                -Dtiff-install=ON \
+                -Dhardening=OFF \
+                -Dzlib="$(tv_on_off $enable_zlib)" \
+                -Dlibdeflate="$(tv_on_off $enable_libdeflate)" \
+                -Dccitt=ON \
+                -Dpackbits=ON \
+                -Dlzw=ON \
+                -Dthunder=ON \
+                -Dnext=ON \
+                -Dlogluv=ON \
+                -Dmdi=ON \
+                -Djbig="$(tv_on_off $enable_jpeg)" \
+                -Djpeg2000="$(tv_on_off $enable_openjpeg)" \
+                -Djpeg="$(tv_on_off $enable_jpeg)" \
+                -Dold-jpeg="$(tv_on_off $enable_oldjpeg)" \
+                -Djxl="$(tv_on_off $enable_jxl)" \
+                -Dlerc="$(tv_on_off $enable_lerc)" \
+                -Dlzma="$(tv_on_off $enable_xz)" \
+                -Dtiff-opengl=OFF \
+                -Dpixarlog="$(tv_on_off $enable_pixarlog)" \
+                -Dwebp="$(tv_on_off $enable_webp)" \
+                -Dzstd="$(tv_on_off $enable_zstd)" \
+                "${SRC}/libtiff"
+            make -j"$(nproc)"
+            make install
+
+        else
+
+            # Use Autotools
+            cd "${LIBTIFF_SRC}"
+            sed -i 's/2\.71/2\.69/' configure.ac
+            autoreconf -fiv
+
+            cd "${LIBTIFF_BUILD}"
+            "${LIBTIFF_SRC}"/configure \
+                          CPPFLAGS="-I${WORK}/include" \
+                          CFLAGS="${CFLAGS} -fPIC" \
+                          LDFLAGS="${LDFLAGS:-} -L${WORK}/lib" \
+                          LIBS="${LIBTIFF_EXTRA_LIBS}" \
+                          --disable-contrib \
+                          --disable-ld-version-script \
+                          --enable-old-jpeg \
+                          --enable-jbig \
+                          --disable-docs \
+                          --disable-contrib \
+                          --disable-shared \
+                          --disable-silent-rules \
+                          --disable-tests \
+                          --disable-hardening \
+                          --enable-static \
+                          --enable-tools \
+                          --enable-cxx \
+                          --prefix="${WORK}"
+            make -j"$(nproc)"
+            make install
+
+        fi
+    )
+fi
+
+{
+    #
+    # Build oss-fuzz fuzzers
+    #
+
+    #set +x # Turn off tracing
+
+    # Ask pkg-config about the libraries necessary to static link with libtiff
+    #
+    # Order libraries in linkage dependency order so libraries on the
+    # right provide symbols needed by libraries to the left, to the
+    # maximum extent possible.
+
+    LIBTIFF_LIBS="$(pkg-config --static --libs-only-L libtiff-4) $(pkg-config --static --libs-only-other libtiff-4) $(pkg-config --static --libs-only-l libtiff-4) -ltiffxx ${LIBTIFF_EXTRA_LIBS}"
+    printf "LIBTIFF_LIBS=%s\n" "${LIBTIFF_LIBS}"
+
+
+    # Add fuzzer settings for specific coders
+    #
+    # libfuzzer supports these:
+    #
+    # timeout = <seconds>: Specifies the maximum time in seconds the fuzzer should run a single input before considering it a timeout bug
+    #
+    # rss_limit_mb = <megabytes>: Sets the maximum memory usage in megabytes for the fuzzer process. Exceeding this limit results in an OOM (Out-Of-Memory) bug.
+    #
+    # dict = <dict_file>: Specifies the path to a dictionary file to help the fuzzer discover deeper code paths.
+    #
+    # max_len = <bytes>: Sets the maximum length of the input data that the fuzzer will generate.
+    #
+    # It seems that ClusterFuzz hard-limits the maximum timeout value to 65 seconds.
+#    cat << 'MARKER' > "${OUT}/coder_JBIG_fuzzer.options"
+#[libfuzzer]
+#timeout = 65
+#MARKER
+
+    for fuzzer in "${SRC}"/libtiff/contrib/oss-fuzz/*fuzzer.cc; do
+        name=$(basename "${fuzzer}" | cut -f1 -d'.')
+        # The fuzzers include libFuzzer's FuzzedDataProvider.h, which needs
+        # -std=c++17 or higher; they are built as C++20, as are the unit tests.
+        #
+        # shellcheck disable=SC2086
+        $CXX $CXXFLAGS -std=c++20 -I"${WORK}"/include \
+             "${SRC}"/libtiff/contrib/oss-fuzz/"${name}".cc -o "${OUT}"/"${name}" \
+             $LIB_FUZZING_ENGINE ${LIBTIFF_LIBS}
+    done
+}
+
+{
+    #
+    # Prepare Corpus in $OUT directory
+    #
+    rm -rf afl_testcases
+    mkdir afl_testcases
+    (cd afl_testcases; tar xf "${SRC}/afl_testcases.tgz")
+    rm -rf tif
+    mkdir tif
+    find afl_testcases -type f -name '*.tif' -exec mv -n {} tif/ \;
+    zip -rj tif.zip tif/
+    zip -j tif.zip \
+        "${SRC}/libtiff/test/images/lzw-single-strip.tiff" \
+        "${SRC}/libtiff/test/images/quad-lzw-compat.tiff" \
+        "${SRC}/libtiff/test/images/quad-tile.jpg.tiff" \
+        "${SRC}/libtiff/test/images/ojpeg_zackthecat_subsamp22_single_strip.tiff" \
+        "${SRC}/libtiff/test/images/ojpeg_chewey_subsamp21_multi_strip.tiff" \
+        "${SRC}/libtiff/test/images/ojpeg_single_strip_no_rowsperstrip.tiff" \
+        "${SRC}/libtiff/test/images/testfax3_bug54_1dnoEOL.tif" \
+        "${SRC}/libtiff/test/images/testfax3_bug_513.tiff" \
+        "${SRC}/libtiff/test/images/testfax4.tiff" \
+        "${SRC}/libtiff/test/images/logluv-3c-16b.tiff" \
+        "${SRC}/libtiff/test/images/test_float64_predictor2_le_lzw.tif" \
+        "${SRC}/libtiff/test/images/test_float64_predictor2_be_lzw.tif" \
+        "${SRC}/libtiff/test/images/test_two_ifds.tif" \
+        "${SRC}/libtiff/test/images/custom_dir_EXIF_GPS.tiff" \
+        "${SRC}/libtiff/test/images/tiff_with_subifd_chain.tif" \
+        "${SRC}/libtiff/test/images/test_ifd_loop_subifd.tif"
+    
+    # Every harness that takes whole-TIFF input shares the seed corpus and
+    # dictionary.  (write_fuzzer and tiff_packbits_fuzzer take raw non-TIFF
+    # data, so they are deliberately not seeded from it.)
+    for name in \
+        tiff_read_rgba_fuzzer \
+        tiff_decode_fuzzer \
+        tiff_read_strips_fuzzer \
+        tiff_custom_io_fuzzer \
+        tiff_directory_fuzzer \
+        tiff_read_exif_fuzzer
+    do
+        cp tif.zip "${OUT}/${name}_seed_corpus.zip"
+        cp "${SRC}/libtiff/contrib/oss-fuzz/tiff.dict" "${OUT}/$name.dict"
+    done
+}
+
+set +x
