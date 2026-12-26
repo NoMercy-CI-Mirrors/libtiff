@@ -85,6 +85,7 @@ check_PROGRAMS += unit_tool_tiff2pdf_internals
 check_PROGRAMS += unit_tool_tiffcp_internals
 check_PROGRAMS += unit_tool_tiffdump_internals
 check_PROGRAMS += unit_tool_tiffinfo_internals
+check_PROGRAMS += unit_tool_tiffset_internals
 endif
 
 # The addtiffo and iptcutil suites drive contrib tools, which are only
@@ -495,6 +496,21 @@ unit_tool_tiffinfo_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TIFFINFO_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffinfo"'
 unit_tool_tiffinfo_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/tools/tiffinfo/libtool_tiffinfo.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffset_internals_SOURCES = \
+	test_tool_tiffset_internals.cpp \
+	test_tool_tiffset_internals_value.cpp \
+	test_tool_tiffset_internals_curve.cpp \
+	tiffset_internals.h \
+	tool_state_scan.h
+unit_tool_tiffset_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffset \
+	-DTIFFTEST_TIFFSET_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffset"'
+unit_tool_tiffset_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffset/libtool_tiffset.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 

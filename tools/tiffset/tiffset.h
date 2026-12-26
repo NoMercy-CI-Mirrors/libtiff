@@ -61,51 +61,52 @@ extern "C"
 #endif
 
     /** @brief Largest single allocation in bytes, or 0 for no limit (-m). */
-    extern tmsize_t maxMalloc;
+    extern tmsize_t tiffset_maxMalloc;
 
     /** @brief Whether arg is -h or --help. */
-    int IsHelpOption(const char *arg);
+    int tiffset_IsHelpOption(const char *arg);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void tiffset_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
     /**
      * @brief Whether TIFFSetField() takes one value for fip although its count
      * in the file varies.
      */
-    int IsSingleValueField(const TIFFField *fip);
+    int tiffset_IsSingleValueField(const TIFFField *fip);
 
     /**
      * @brief The field named by a tag name or number, or NULL after reporting
      * it.
      */
-    const TIFFField *GetField(TIFF *tiff, const char *tagname);
+    const TIFFField *tiffset_GetField(TIFF *tiff, const char *tagname);
 
     /**
      * @brief Parse str as a value of the data type of fip into v, or report it
      * and return 0.
      */
-    int ParseTagValue(const char *str, const TIFFField *fip, TagValue *v);
+    int tiffset_ParseTagValue(const char *str, const TIFFField *fip,
+                              TagValue *v);
 
     /**
      * @brief Parse count values, which must all be the same, into v, or report
      * it and return 0.
      */
-    int ParseSingleValue(const TIFFField *fip, char *const *values, int count,
-                         TagValue *v);
+    int tiffset_ParseSingleValue(const TIFFField *fip, char *const *values,
+                                 int count, TagValue *v);
 
     /**
-     * @brief Allocate s bytes, or report a request over maxMalloc and return
-     * NULL.
+     * @brief Allocate s bytes, or report a request over tiffset_maxMalloc and
+     * return NULL.
      */
-    void *limitMalloc(tmsize_t s);
+    void *tiffset_limitMalloc(tmsize_t s);
 
     /**
      * @brief Set TransferFunction or ColorMap from the count and values in
      * args, or report why not and return 0.
      */
-    int SetCurveField(TIFF *tiff, const TIFFField *fip, char *const *args,
-                      int nargs, int *used);
+    int tiffset_SetCurveField(TIFF *tiff, const TIFFField *fip,
+                              char *const *args, int nargs, int *used);
 
 #ifdef __cplusplus
 }

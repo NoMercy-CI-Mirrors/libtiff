@@ -251,8 +251,8 @@ Tool layout
 
 Command-line tools are being split, one at a time, from a single source
 file into modules which tests can call.  ``tiffsplit`` was the first,
-``tiff2pdf`` the second, ``tiffcp`` the third, ``tiffinfo`` the fourth and
-``tiffdump`` the fifth.  ``tiffsplit`` is laid out as follows::
+``tiff2pdf`` the second, ``tiffcp`` the third, ``tiffinfo`` the fourth,
+``tiffdump`` the fifth and ``tiffset`` the sixth.  ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
         CMakeLists.txt  the tool's CMake build
@@ -293,6 +293,14 @@ inline in ``main()``, so they are tested through the command line;
 ``options.c`` holds the usage function and the variables which the modules
 share.  ``tiffdump`` reads the file itself through a descriptor, so its
 in-process tests give it an anonymous scratch file.
+
+``tools/tiffset/`` has, besides ``main.c``, ``options.c`` and
+``tiffset.h``: ``alloc.c`` (size-limited allocation), ``field.c`` (finding
+the field which a tag name or number stands for), ``value.c`` (parsing tag
+values) and ``curve.c`` (setting TransferFunction and ColorMap).  Its option
+parsing, the storing of the values of every other tag and the rewriting of
+the directory are inline in ``main()``, so they are tested through the
+command line; ``options.c`` holds the usage function.
 
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
@@ -557,7 +565,8 @@ The reading is in ``tool_state_scan.h``.  The other tools which have such a
 list are checked in the same way:
 
 - ``tiffinfo``: ``TIFFINFO_STATE`` in ``tiffinfo_internals.h``;
-- ``tiffdump``: ``TIFFDUMP_STATE`` in ``tiffdump_internals.h``.
+- ``tiffdump``: ``TIFFDUMP_STATE`` in ``tiffdump_internals.h``;
+- ``tiffset``: ``TIFFSET_STATE`` in ``tiffset_internals.h``.
 
 A function which keeps state in function-local statics, or which calls
 ``exit()``, is tested with a GoogleTest `death test

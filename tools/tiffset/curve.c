@@ -46,8 +46,8 @@
  * applies to all of them.  On success, store the number of arguments used in
  * @p used and return 1; otherwise report it and return 0.
  */
-int SetCurveField(TIFF *tiff, const TIFFField *fip, char *const *args,
-                  int nargs, int *used)
+int tiffset_SetCurveField(TIFF *tiff, const TIFFField *fip, char *const *args,
+                          int nargs, int *used)
 {
     const char *name = TIFFFieldName(fip);
     const int transfer = TIFFFieldTag(fip) == TIFFTAG_TRANSFERFUNCTION;
@@ -117,7 +117,7 @@ int SetCurveField(TIFF *tiff, const TIFFField *fip, char *const *args,
 
     size = _TIFFMultiplySSize(NULL, (tmsize_t)count, (tmsize_t)sizeof(*values),
                               "curve size");
-    values = size ? (uint16_t *)limitMalloc(size) : NULL;
+    values = size ? (uint16_t *)tiffset_limitMalloc(size) : NULL;
     if (values == NULL)
     {
         fprintf(stderr, "No space for %s tag\n", name);
@@ -126,7 +126,7 @@ int SetCurveField(TIFF *tiff, const TIFFField *fip, char *const *args,
     for (i = 0; i < count; i++)
     {
         TagValue v;
-        if (!ParseTagValue(args[1 + i], fip, &v))
+        if (!tiffset_ParseTagValue(args[1 + i], fip, &v))
         {
             _TIFFfree(values);
             return 0;

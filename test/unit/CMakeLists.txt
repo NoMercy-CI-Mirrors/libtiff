@@ -282,6 +282,11 @@ if(tiff-tools)
                            test_tool_tiffinfo_internals_info.cpp)
   target_compile_definitions(unit_tool_tiffinfo_internals PRIVATE
       TIFFTEST_TIFFINFO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiffinfo")
+  tiff_tool_internals_test(tiffset
+                           test_tool_tiffset_internals_value.cpp
+                           test_tool_tiffset_internals_curve.cpp)
+  target_compile_definitions(unit_tool_tiffset_internals PRIVATE
+      TIFFTEST_TIFFSET_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiffset")
 
   set(tiff_tool_suites
       tiffcp tiffdump tiffinfo tiffsplit tiff2rgba tiff2bw tiffcrop tiff2ps

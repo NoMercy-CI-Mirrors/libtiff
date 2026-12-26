@@ -3,7 +3,9 @@
  * curves of TransferFunction and ColorMap.  See tool_tiffset.h.
  */
 
+#include <algorithm>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -34,47 +36,22 @@ std::string overLimit(size_t bytes)
            "Memory allocation error\n";
 }
 
-/* -s @p tag and @p count values, the i'th of them i modulo 65536. */
-std::vector<std::string> curveArgs(const char *tag, size_t count)
-{
-    std::vector<std::string> args(3 + count);
-    args[0] = "-s";
-    args[1] = tag;
-    args[2] = std::to_string(count);
-    for (size_t i = 0; i < count; i++)
-    {
-        args[3 + i] = std::to_string(i % 65536);
-    }
-    return args;
-}
-
-/* The three curves of @p tag, one after the other, each of 2**bps values;
- * of a tag with one curve, that curve. */
+/* The first @p number curves of @p tag, one after the other, each of 2**bps
+ * values; empty if one is not there or has another length. */
 std::vector<uint16_t> curves(const std::string &path, uint32_t tag,
                              uint16_t bps, int number)
 {
-    const TiffPtr tif = openRead(path);
-    const uint16_t *curve[3] = {nullptr, nullptr, nullptr};
-    if (tif == nullptr ||
-        TIFFGetField(tif.get(), tag, &curve[0], &curve[1], &curve[2]) != 1)
-    {
-        return std::vector<uint16_t>();
-    }
     const size_t n = size_t{1} << bps;
     std::vector<uint16_t> values(n * static_cast<size_t>(number));
-    for (size_t i = 0; i < values.size(); i++)
+    for (int i = 0; i < number; i++)
     {
-        values[i] = curve[i / n][i % n];
-    }
-    return values;
-}
-
-std::vector<uint16_t> counting(size_t count)
-{
-    std::vector<uint16_t> values(count);
-    for (size_t i = 0; i < count; i++)
-    {
-        values[i] = static_cast<uint16_t>(i % 65536);
+        const std::vector<uint16_t> one = curve(path, tag, i);
+        if (one.size() != n)
+        {
+            return std::vector<uint16_t>();
+        }
+        std::copy(one.begin(), one.end(),
+                  values.begin() + static_cast<std::ptrdiff_t>(n) * i);
     }
     return values;
 }
@@ -111,7 +88,7 @@ TEST(TiffsetUnset, TagWhichIsNotSet)
 
 /* A tag which the image cannot do without is removed all the same, and
  * the file no longer opens.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1329. */
 TEST(TiffsetUnset, RequiredTag)
 {
     Files files;
@@ -165,7 +142,7 @@ TEST(TiffsetFromFile, CountedAsciiTag)
 
 /* The length of a tag with a count is cut to 16 bits, and the rest of the
  * file is lost without a word; -s refuses such a value.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1329. */
 TEST(TiffsetFromFile, CountedAsciiTagLongerThan16BitsIsTruncated)
 {
     Files files;
@@ -247,7 +224,7 @@ TEST(TiffsetFromFile, PipeIsRefused)
     ASSERT_GE(writer, 0);
     const tifftest::ToolResult result = runOn({"-sf", "270", fifo}, path);
     close(writer);
-    /* TODO(maintainer): cite the issue number once filed. */
+    /* See issue #1329. */
     EXPECT_TRUE(ran(result, 1,
                     "Contents of " + fifo +
                         " is too large to store in an ASCII tag.\n"));
@@ -299,9 +276,9 @@ TEST(TiffsetCurves, OneBitImage)
     const std::string path = files.name("a.tif");
     ASSERT_NO_FATAL_FAILURE(writeImage(path, 1, 1));
     EXPECT_TRUE(ran(runOn(curveArgs("TransferFunction", 2), path), 0));
-    EXPECT_EQ(curves(path, TIFFTAG_TRANSFERFUNCTION, 1, 1), counting(2));
+    EXPECT_EQ(curves(path, TIFFTAG_TRANSFERFUNCTION, 1, 1), ramp(0, 2));
     EXPECT_TRUE(ran(runOn(curveArgs("ColorMap", 6), path), 0));
-    EXPECT_EQ(curves(path, TIFFTAG_COLORMAP, 1, 3), counting(6));
+    EXPECT_EQ(curves(path, TIFFTAG_COLORMAP, 1, 3), ramp(0, 6));
 }
 
 TEST(TiffsetCurves, RefusedCounts)
@@ -356,6 +333,6 @@ TEST(TiffsetCurves, SixteenBitImage)
                      << limit;
     }
     EXPECT_TRUE(ran(runOn(args, path), 0));
-    EXPECT_EQ(curves(path, TIFFTAG_TRANSFERFUNCTION, 16, 1), counting(65536));
+    EXPECT_EQ(curves(path, TIFFTAG_TRANSFERFUNCTION, 16, 1), ramp(0, 65536));
 #endif
 }

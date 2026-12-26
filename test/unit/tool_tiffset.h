@@ -116,6 +116,35 @@ inline std::string readFile(const std::string &path)
     return text.str();
 }
 
+/* The values i * @p step (modulo 65536) for i in [@p first, @p last). */
+inline std::vector<uint16_t> ramp(unsigned first, unsigned last,
+                                  unsigned step = 1)
+{
+    std::vector<uint16_t> values(last - first);
+    for (unsigned i = first; i < last; i++)
+    {
+        values[i - first] = static_cast<uint16_t>(i * step % 65536U);
+    }
+    return values;
+}
+
+/* The arguments that set @p tag to @p count values ramp(0, count, step),
+ * without the file name. */
+inline std::vector<std::string> curveArgs(const char *tag, unsigned count,
+                                          unsigned step = 1)
+{
+    const std::vector<uint16_t> values = ramp(0, count, step);
+    std::vector<std::string> args(3 + values.size());
+    args[0] = "-s";
+    args[1] = tag;
+    args[2] = std::to_string(count);
+    for (size_t i = 0; i < values.size(); i++)
+    {
+        args[3 + i] = std::to_string(values[i]);
+    }
+    return args;
+}
+
 /* The files of one test, removed when it ends.  Their names carry the
  * suite and test name, so that no two tests share one. */
 class Files
@@ -371,6 +400,26 @@ inline std::string ascii(const std::string &path, uint32_t tag, tdir_t dir = 0)
 inline std::string description(const std::string &path, tdir_t dir = 0)
 {
     return ascii(path, TIFFTAG_IMAGEDESCRIPTION, dir);
+}
+
+/* Curve @p index (0 to 2) of the TransferFunction or ColorMap @p tag in the
+ * first directory, with 2**BitsPerSample values, or empty if it is not set. */
+inline std::vector<uint16_t> curve(const std::string &path, uint32_t tag,
+                                   int index)
+{
+    const TiffPtr tif = openRead(path);
+    uint16_t bps = 0;
+    const uint16_t *curves[3] = {nullptr, nullptr, nullptr};
+    if (tif == nullptr ||
+        TIFFGetFieldDefaulted(tif.get(), TIFFTAG_BITSPERSAMPLE, &bps) != 1 ||
+        bps > 16 ||
+        TIFFGetField(tif.get(), tag, &curves[0], &curves[1], &curves[2]) != 1 ||
+        curves[index] == nullptr)
+    {
+        return std::vector<uint16_t>();
+    }
+    return std::vector<uint16_t>(curves[index],
+                                 curves[index] + (size_t{1} << bps));
 }
 
 } // namespace tiffsettool

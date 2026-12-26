@@ -74,19 +74,19 @@ int main(int argc, char *argv[])
 
     if (argc < 2)
     {
-        usage(EXIT_FAILURE);
+        tiffset_usage(EXIT_FAILURE);
     }
     /* The last argument is the file, which is opened before the options
      * are processed; so look for a help request, or an option given
      * without a file, first. */
-    if (IsHelpOption(argv[1]) || IsHelpOption(argv[argc - 1]))
+    if (tiffset_IsHelpOption(argv[1]) || tiffset_IsHelpOption(argv[argc - 1]))
     {
-        usage(EXIT_SUCCESS);
+        tiffset_usage(EXIT_SUCCESS);
     }
     if (argc == 2 && argv[1][0] == '-' && argv[1][1] != '\0')
     {
         fprintf(stderr, "Missing file name after %s.\n", argv[1]);
-        usage(EXIT_FAILURE);
+        tiffset_usage(EXIT_FAILURE);
     }
 
     tiff = TIFFOpen(argv[argc - 1], "r+");
@@ -133,7 +133,7 @@ int main(int argc, char *argv[])
             const char *tagname;
             arg_index++;
             tagname = argv[arg_index];
-            fip = GetField(tiff, tagname);
+            fip = tiffset_GetField(tiff, tagname);
             if (!fip)
             {
                 return EXIT_FAILURE;
@@ -153,7 +153,7 @@ int main(int argc, char *argv[])
 
             arg_index++;
             tagname = argv[arg_index];
-            fip = GetField(tiff, tagname);
+            fip = tiffset_GetField(tiff, tagname);
 
             if (!fip)
             {
@@ -191,8 +191,8 @@ int main(int argc, char *argv[])
                      TIFFFieldTag(fip) == TIFFTAG_COLORMAP)
             {
                 int used = 0;
-                if (!SetCurveField(tiff, fip, argv + arg_index,
-                                   argc - 1 - arg_index, &used))
+                if (!tiffset_SetCurveField(tiff, fip, argv + arg_index,
+                                           argc - 1 - arg_index, &used))
                 {
                     return EXIT_FAILURE;
                 }
@@ -202,7 +202,8 @@ int main(int argc, char *argv[])
             }
             else if (TIFFFieldWriteCount(fip) > 0 ||
                      (TIFFFieldWriteCount(fip) == TIFF_VARIABLE &&
-                      (TIFFFieldPassCount(fip) || IsSingleValueField(fip))) ||
+                      (TIFFFieldPassCount(fip) ||
+                       tiffset_IsSingleValueField(fip))) ||
                      (TIFFFieldWriteCount(fip) == TIFF_VARIABLE2 &&
                       TIFFFieldPassCount(fip)))
             {
@@ -213,7 +214,7 @@ int main(int argc, char *argv[])
                     TIFFFieldWriteCount(fip) == TIFF_VARIABLE2;
                 int ret = 1;
                 int wc;
-                const int single = IsSingleValueField(fip);
+                const int single = tiffset_IsSingleValueField(fip);
                 TagValue v = {0};
 
                 if (variable)
@@ -255,7 +256,8 @@ int main(int argc, char *argv[])
                     return EXIT_FAILURE;
                 }
 
-                if (single && !ParseSingleValue(fip, argv + arg_index, wc, &v))
+                if (single &&
+                    !tiffset_ParseSingleValue(fip, argv + arg_index, wc, &v))
                 {
                     ret = 0;
                 }
@@ -320,7 +322,7 @@ int main(int argc, char *argv[])
                         fprintf(stderr, "Invalid size for %s tag\n", tagname);
                         return EXIT_FAILURE;
                     }
-                    array = limitMalloc(array_size);
+                    array = tiffset_limitMalloc(array_size);
                     if (!array)
                     {
                         fprintf(stderr, "No space for %s tag\n", tagname);
@@ -332,7 +334,8 @@ int main(int argc, char *argv[])
 
                     for (i = 0; i < wc; i++)
                     {
-                        if (!ParseTagValue(argv[arg_index + i], fip, &v))
+                        if (!tiffset_ParseTagValue(argv[arg_index + i], fip,
+                                                   &v))
                         {
                             _TIFFfree(array);
                             return EXIT_FAILURE;
@@ -432,7 +435,8 @@ int main(int argc, char *argv[])
                 else
                 {
                     /* A single-value field has been parsed above. */
-                    if (!single && !ParseTagValue(argv[arg_index], fip, &v))
+                    if (!single &&
+                        !tiffset_ParseTagValue(argv[arg_index], fip, &v))
                     {
                         return EXIT_FAILURE;
                     }
@@ -485,7 +489,7 @@ int main(int argc, char *argv[])
                         case TIFF_NOTYPE:
                             /* TIFF_NOTYPE is TIFF_ANY: SMinSampleValue and
                              * SMaxSampleValue, the only such fields that
-                             * ParseTagValue() accepts. */
+                             * tiffset_ParseTagValue() accepts. */
                             ret = TIFFSetField(tiff, TIFFFieldTag(fip), v.d);
                             break;
                         case TIFF_ASCII:
@@ -524,7 +528,7 @@ int main(int argc, char *argv[])
             int64_t fsize;
 
             arg_index++;
-            fip = GetField(tiff, argv[arg_index]);
+            fip = tiffset_GetField(tiff, argv[arg_index]);
 
             if (!fip)
             {
@@ -568,7 +572,7 @@ int main(int argc, char *argv[])
                 fclose(fp);
                 return EXIT_FAILURE;
             }
-            text = (char *)limitMalloc((tmsize_t)fsize);
+            text = (char *)tiffset_limitMalloc((tmsize_t)fsize);
             if (text == NULL)
             {
                 fprintf(stderr, "Memory allocation error\n");
@@ -603,14 +607,15 @@ int main(int argc, char *argv[])
         else if (strcmp(argv[arg_index], "-m") == 0)
         {
             arg_index++;
-            if (!TIFFToolsParseMemoryLimitMiB(argv[arg_index], &maxMalloc))
+            if (!TIFFToolsParseMemoryLimitMiB(argv[arg_index],
+                                              &tiffset_maxMalloc))
             {
-                usage(EXIT_FAILURE);
+                tiffset_usage(EXIT_FAILURE);
             }
         }
-        else if (IsHelpOption(argv[arg_index]))
+        else if (tiffset_IsHelpOption(argv[arg_index]))
         {
-            usage(EXIT_SUCCESS);
+            tiffset_usage(EXIT_SUCCESS);
         }
         else
         {
@@ -618,7 +623,7 @@ int main(int argc, char *argv[])
                     "Unrecognised option: %s  or too few parameters left "
                     "for this option.\n",
                     argv[arg_index]);
-            usage(EXIT_FAILURE);
+            tiffset_usage(EXIT_FAILURE);
         }
     }
 

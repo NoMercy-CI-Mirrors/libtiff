@@ -42,7 +42,7 @@
  * that type, or report it and return 0.  UNDEFINED values are bytes.  ASCII
  * values, which are set as text, are not parsed.
  */
-int ParseTagValue(const char *str, const TIFFField *fip, TagValue *v)
+int tiffset_ParseTagValue(const char *str, const TIFFField *fip, TagValue *v)
 {
     int ok;
 
@@ -118,23 +118,23 @@ int ParseTagValue(const char *str, const TIFFField *fip, TagValue *v)
 }
 
 /*
- * Parse the @p count values given for a field that IsSingleValueField()
+ * Parse the @p count values given for a field that tiffset_IsSingleValueField()
  * accepts into @p v.  They must all be valid, and all the same, since libtiff
  * keeps one value for every sample; otherwise report it and return 0.
  */
-int ParseSingleValue(const TIFFField *fip, char *const *values, int count,
-                     TagValue *v)
+int tiffset_ParseSingleValue(const TIFFField *fip, char *const *values,
+                             int count, TagValue *v)
 {
     int i;
 
-    if (count >= 1 && !ParseTagValue(values[0], fip, v))
+    if (count >= 1 && !tiffset_ParseTagValue(values[0], fip, v))
     {
         return 0;
     }
     for (i = 1; i < count; i++)
     {
         TagValue other;
-        if (!ParseTagValue(values[i], fip, &other))
+        if (!tiffset_ParseTagValue(values[i], fip, &other))
         {
             return 0;
         }

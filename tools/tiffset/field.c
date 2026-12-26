@@ -43,7 +43,7 @@
  * integers, and of SMinSampleValue and SMaxSampleValue, which are doubles
  * whatever the type they are written with.
  */
-int IsSingleValueField(const TIFFField *fip)
+int tiffset_IsSingleValueField(const TIFFField *fip)
 {
     const TIFFSetGetFieldType type = fip->set_get_field_type;
     if (TIFFFieldWriteCount(fip) != TIFF_VARIABLE || TIFFFieldPassCount(fip))
@@ -57,7 +57,7 @@ int IsSingleValueField(const TIFFField *fip)
            type == TIFF_SETGET_DOUBLE;
 }
 
-const TIFFField *GetField(TIFF *tiff, const char *tagname)
+const TIFFField *tiffset_GetField(TIFF *tiff, const char *tagname)
 {
     const TIFFField *fip;
     uint32_t tag;

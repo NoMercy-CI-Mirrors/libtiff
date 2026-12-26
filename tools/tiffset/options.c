@@ -51,12 +51,12 @@ static const char usageMsg[] =
     " -h  this help screen\n"
     " The options can be repeated and are processed sequentially.\n";
 
-int IsHelpOption(const char *arg)
+int tiffset_IsHelpOption(const char *arg)
 {
     return strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0;
 }
 
-void usage(int code)
+void tiffset_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 
