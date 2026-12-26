@@ -264,7 +264,7 @@ Tools
     * - ``tool:tiff2rgba``
       - tiff2rgba (TIFF to RGBA; tools/tiff2rgba.c, doc/tools/tiff2rgba.rst)
     * - ``tool:tiffcmp``
-      - tiffcmp (compare; tools/tiffcmp.c, doc/tools/tiffcmp.rst)
+      - tiffcmp (compare; tools/tiffcmp/, doc/tools/tiffcmp.rst)
     * - ``tool:tiffcp``
       - tiffcp (copy/convert; tools/tiffcp/, doc/tools/tiffcp.rst)
     * - ``tool:tiffcrop``

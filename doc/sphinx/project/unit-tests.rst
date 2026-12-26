@@ -365,13 +365,16 @@ A split tool follows these rules:
 - A file-scope variable stays with its main user, and one which other files
   use is declared ``extern`` in the private header.  Variables which
   ``main()`` sets, or which several modules use, may instead be grouped in
-  ``options.c``: ``tiffcp``, ``tiffinfo`` and ``tiffdump`` do this.
-  ``tiffcp`` groups most of its option variables there, and keeps the others
-  with their users.  ``tiffinfo`` keeps its exit status there too, but its
-  memory limits and saved error handler in ``error.c``.  ``tiffdump`` has
-  all its variables there, including those which only one module and
-  ``main()`` use.  ``tiffset`` and ``tiffsplit`` keep each variable with its
-  user.  The three ``t2p_jpeg_*_marker`` arrays of
+  ``options.c``: ``tiffcp``, ``tiffinfo``, ``tiffdump`` and ``tiffcmp`` do
+  this.  ``tiffcp`` groups most of its option variables there, and keeps the
+  others with their users.  ``tiffinfo`` keeps its exit status there too,
+  but its memory limits and saved error handler in ``error.c``.
+  ``tiffdump`` has all its variables there, including those which only one
+  module and ``main()`` use.  ``tiffcmp`` has there its option variables and
+  the whole geometry of the first file's image, though ``compare.c`` alone
+  uses part of it; the two results of a comparison stay in ``compare.c`` and
+  ``diff.c``, which set them.  ``tiffset`` and ``tiffsplit`` keep each
+  variable with its user.  The three ``t2p_jpeg_*_marker`` arrays of
   ``tiff2pdf`` are in ``jpeg.c``, but it is ``image.c`` and ``read.c`` which
   use them.
 - The module list follows how the tool's functions already group.  No

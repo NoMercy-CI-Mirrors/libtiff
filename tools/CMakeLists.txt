@@ -75,10 +75,6 @@ add_executable(tiff2rgba ../placeholder.h)
 target_sources(tiff2rgba PRIVATE tiff2rgba.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiff2rgba PRIVATE tiff tiff_port)
 
-add_executable(tiffcmp ../placeholder.h)
-target_sources(tiffcmp PRIVATE tiffcmp.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(tiffcmp PRIVATE tiff tiff_port)
-
 add_executable(tiffcrop ../placeholder.h)
 target_sources(tiffcrop PRIVATE tiffcrop.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiffcrop PRIVATE tiff tiff_port ${CMath_LIBRARIES})
@@ -100,6 +96,7 @@ target_link_libraries(tool_common PUBLIC tiff tiff_port)
 # A tool which has been split into modules has a directory of its own, which
 # builds, installs and sets the options of its targets.
 add_subdirectory(tiff2pdf)
+add_subdirectory(tiffcmp)
 add_subdirectory(tiffcp)
 add_subdirectory(tiffdump)
 add_subdirectory(tiffinfo)
@@ -116,7 +113,6 @@ foreach(target fax2ps
                tiff2bw
                tiff2ps
                tiff2rgba
-               tiffcmp
                tiffcrop
                tiffdither
                tiffmedian)
@@ -150,7 +146,6 @@ set(libtiff_tools
     tiff2bw
     tiff2ps
     tiff2rgba
-    tiffcmp
     tiffcrop
     tiffdither
     tiffmedian
@@ -186,7 +181,6 @@ foreach(target fax2ps
                tiff2bw
                tiff2ps
                tiff2rgba
-               tiffcmp
                tiffcrop
                tiffdither
                tiffmedian
@@ -215,7 +209,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
                  tiff2bw
                  tiff2ps
                  tiff2rgba
-                 tiffcmp
                  tiffcrop
                  tiffdither
                  tiffmedian)
