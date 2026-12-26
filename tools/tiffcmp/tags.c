@@ -34,28 +34,34 @@
 #include "tiffiop.h"
 
 /* Record a difference in the directory tags. */
-static void NoteTagDifference(void) { differences = 1; }
+static void NoteTagDifference(void) { tiffcmp_differences = 1; }
 
 #define CmpShortField(tag, name)                                               \
-    if (!CheckShortTag(tif1, tif2, tag, name) && stoponfirsttag)               \
+    if (!tiffcmp_CheckShortTag(tif1, tif2, tag, name) &&                       \
+        tiffcmp_stoponfirsttag)                                                \
     return (0)
 #define CmpShortField2(tag, name)                                              \
-    if (!CheckShort2Tag(tif1, tif2, tag, name) && stoponfirsttag)              \
+    if (!tiffcmp_CheckShort2Tag(tif1, tif2, tag, name) &&                      \
+        tiffcmp_stoponfirsttag)                                                \
     return (0)
 #define CmpLongField(tag, name)                                                \
-    if (!CheckLongTag(tif1, tif2, tag, name) && stoponfirsttag)                \
+    if (!tiffcmp_CheckLongTag(tif1, tif2, tag, name) &&                        \
+        tiffcmp_stoponfirsttag)                                                \
     return (0)
 #define CmpFloatField(tag, name)                                               \
-    if (!CheckFloatTag(tif1, tif2, tag, name) && stoponfirsttag)               \
+    if (!tiffcmp_CheckFloatTag(tif1, tif2, tag, name) &&                       \
+        tiffcmp_stoponfirsttag)                                                \
     return (0)
 #define CmpStringField(tag, name)                                              \
-    if (!CheckStringTag(tif1, tif2, tag, name) && stoponfirsttag)              \
+    if (!tiffcmp_CheckStringTag(tif1, tif2, tag, name) &&                      \
+        tiffcmp_stoponfirsttag)                                                \
     return (0)
 #define CmpShortArrayField(tag, name)                                          \
-    if (!CheckShortArrayTag(tif1, tif2, tag, name) && stoponfirsttag)          \
+    if (!tiffcmp_CheckShortArrayTag(tif1, tif2, tag, name) &&                  \
+        tiffcmp_stoponfirsttag)                                                \
     return (0)
 
-int cmptags(TIFF *tif1, TIFF *tif2)
+int tiffcmp_cmptags(TIFF *tif1, TIFF *tif2)
 {
     uint16_t compression1, compression2;
     CmpLongField(TIFFTAG_SUBFILETYPE, "SubFileType");
@@ -196,13 +202,13 @@ static int checkTag(TIFF *tif1, TIFF *tif2, int tag, const char *name, void *p1,
         return (0);                                                            \
     } while (0)
 
-int CheckShortTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
+int tiffcmp_CheckShortTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
 {
     uint16_t v1, v2;
     CHECK(v1 == v2, "%s: %" PRIu16 " %" PRIu16 "\n");
 }
 
-int CheckShort2Tag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
+int tiffcmp_CheckShort2Tag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
 {
     uint16_t v11, v12, v21, v22;
     int r1, r2;
@@ -241,7 +247,8 @@ int CheckShort2Tag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
     return (0);
 }
 
-int CheckShortArrayTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
+int tiffcmp_CheckShortArrayTag(TIFF *tif1, TIFF *tif2, int tag,
+                               const char *name)
 {
     uint16_t n1, *a1;
     uint16_t n2, *a2;
@@ -312,19 +319,19 @@ int CheckShortArrayTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
     return (0);
 }
 
-int CheckLongTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
+int tiffcmp_CheckLongTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
 {
     uint32_t v1, v2;
     CHECK(v1 == v2, "%s: %" PRIu32 " %" PRIu32 "\n");
 }
 
-int CheckFloatTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
+int tiffcmp_CheckFloatTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
 {
     float v1, v2;
     CHECK_FLOAT(TIFF_FLOAT_EQ(v1, v2), "%s: %g %g\n");
 }
 
-int CheckStringTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
+int tiffcmp_CheckStringTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
 {
     char *v1, *v2;
     CHECK(strcmp(v1, v2) == 0, "%s: \"%s\" \"%s\"\n");

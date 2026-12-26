@@ -50,104 +50,109 @@ extern "C"
      * @brief Data differences still to list before the program exits, or 0 to
      * list every one (-l, -z).
      */
-    extern int stopondiff;
+    extern int tiffcmp_stopondiff;
 
     /** @brief Whether to stop at the first differing tag (cleared by -t). */
-    extern int stoponfirsttag;
+    extern int tiffcmp_stoponfirsttag;
 
     /** @brief BitsPerSample of the first file's current image. */
-    extern uint16_t bitspersample;
+    extern uint16_t tiffcmp_bitspersample;
 
     /** @brief SamplesPerPixel of the first file's current image. */
-    extern uint16_t samplesperpixel;
+    extern uint16_t tiffcmp_samplesperpixel;
 
     /** @brief SampleFormat of the first file's current image. */
-    extern uint16_t sampleformat;
+    extern uint16_t tiffcmp_sampleformat;
 
     /** @brief ImageWidth of the first file's current image. */
-    extern uint32_t imagewidth;
+    extern uint32_t tiffcmp_imagewidth;
 
     /** @brief ImageLength of the first file's current image. */
-    extern uint32_t imagelength;
+    extern uint32_t tiffcmp_imagelength;
 
     /** @brief Set once a difference has been reported. */
-    extern int differences;
+    extern int tiffcmp_differences;
 
     /** @brief Set once the files could not be compared. */
-    extern int comparefailed;
+    extern int tiffcmp_comparefailed;
 
     /**
      * @brief Record a data difference, and exit once the number to list has
      * been reported.
      */
-    void NoteDataDifference(void);
+    void tiffcmp_NoteDataDifference(void);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void tiffcmp_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
     /**
      * @brief Compare the current directories of two files; 0 if the comparison
      * must not go on.
      */
-    int tiffcmp(TIFF *tif1, TIFF *tif2);
+    int tiffcmp_tiffcmp(TIFF *tif1, TIFF *tif2);
 
     /**
      * @brief Compare the tags of two directories; 0 at the first difference
      * unless -t was given.
      */
-    int cmptags(TIFF *tif1, TIFF *tif2);
+    int tiffcmp_cmptags(TIFF *tif1, TIFF *tif2);
 
     /**
-     * @brief Whether ContigCompare() compares samples of the current depth and
-     * format.
+     * @brief Whether tiffcmp_ContigCompare() compares samples of the current
+     * depth and format.
      */
-    int ContigSupported(void);
+    int tiffcmp_ContigSupported(void);
 
     /**
      * @brief Compare two scanlines of sample, or of all samples if it is -1, of
      * size bytes.
      */
-    int ContigCompare(int sample, uint32_t row, unsigned char *p1,
-                      unsigned char *p2, tsize_t size);
+    int tiffcmp_ContigCompare(int sample, uint32_t row, unsigned char *p1,
+                              unsigned char *p2, tsize_t size);
 
     /** @brief Report two differing integer samples, or packed bytes. */
-    void PrintIntDiff(uint32_t row, int sample, uint32_t pix, uint32_t w1,
-                      uint32_t w2);
+    void tiffcmp_PrintIntDiff(uint32_t row, int sample, uint32_t pix,
+                              uint32_t w1, uint32_t w2);
 
     /** @brief Report two differing floating-point samples. */
-    void PrintFloatDiff(uint32_t row, int sample, uint32_t pix, double w1,
-                        double w2);
+    void tiffcmp_PrintFloatDiff(uint32_t row, int sample, uint32_t pix,
+                                double w1, double w2);
 
     /**
      * @brief Compare one sample of a contiguous scanline with the scanline of
      * that sample's plane.
      */
-    int SeparateCompare(int reversed, int sample, uint32_t row,
-                        unsigned char *cp1, unsigned char *p2);
+    int tiffcmp_SeparateCompare(int reversed, int sample, uint32_t row,
+                                unsigned char *cp1, unsigned char *p2);
 
     /** @brief Compare a SHORT tag; 0 if it differs. */
-    int CheckShortTag(TIFF *tif1, TIFF *tif2, int tag, const char *name);
+    int tiffcmp_CheckShortTag(TIFF *tif1, TIFF *tif2, int tag,
+                              const char *name);
 
     /** @brief Compare a tag of two SHORT values; 0 if it differs. */
-    int CheckShort2Tag(TIFF *tif1, TIFF *tif2, int tag, const char *name);
+    int tiffcmp_CheckShort2Tag(TIFF *tif1, TIFF *tif2, int tag,
+                               const char *name);
 
     /** @brief Compare a counted SHORT array tag; 0 if it differs. */
-    int CheckShortArrayTag(TIFF *tif1, TIFF *tif2, int tag, const char *name);
+    int tiffcmp_CheckShortArrayTag(TIFF *tif1, TIFF *tif2, int tag,
+                                   const char *name);
 
     /** @brief Compare a LONG tag; 0 if it differs. */
-    int CheckLongTag(TIFF *tif1, TIFF *tif2, int tag, const char *name);
+    int tiffcmp_CheckLongTag(TIFF *tif1, TIFF *tif2, int tag, const char *name);
 
     /** @brief Compare a float tag; 0 if it differs. */
-    int CheckFloatTag(TIFF *tif1, TIFF *tif2, int tag, const char *name);
+    int tiffcmp_CheckFloatTag(TIFF *tif1, TIFF *tif2, int tag,
+                              const char *name);
 
     /** @brief Compare a string tag; 0 if it differs. */
-    int CheckStringTag(TIFF *tif1, TIFF *tif2, int tag, const char *name);
+    int tiffcmp_CheckStringTag(TIFF *tif1, TIFF *tif2, int tag,
+                               const char *name);
 
     /**
      * @brief Report that a file could not be read at a scanline, of sample s
      * unless it is -1.
      */
-    void leof(const char *name, uint32_t row, int s);
+    void tiffcmp_leof(const char *name, uint32_t row, int s);
 
 #ifdef __cplusplus
 }

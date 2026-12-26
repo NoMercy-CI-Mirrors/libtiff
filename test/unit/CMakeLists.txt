@@ -271,6 +271,11 @@ if(tiff-tools)
   # The test of the reset of the tool's variables reads its sources.
   target_compile_definitions(unit_tool_tiffcp_internals PRIVATE
       TIFFTEST_TIFFCP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiffcp")
+  tiff_tool_internals_test(tiffcmp
+                           test_tool_tiffcmp_internals_diff.cpp
+                           test_tool_tiffcmp_internals_compare.cpp)
+  target_compile_definitions(unit_tool_tiffcmp_internals PRIVATE
+      TIFFTEST_TIFFCMP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiffcmp")
   tiff_tool_internals_test(tiffdump
                            test_tool_tiffdump_internals_print.cpp
                            test_tool_tiffdump_internals_dump.cpp)

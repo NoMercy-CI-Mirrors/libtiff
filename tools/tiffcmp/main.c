@@ -57,29 +57,29 @@ int main(int argc, char *argv[])
         switch (c)
         {
             case 'l':
-                stopondiff = 0;
+                tiffcmp_stopondiff = 0;
                 break;
             case 'z':
                 if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
-                                       &stopondiff))
+                                       &tiffcmp_stopondiff))
                 {
-                    usage(2);
+                    tiffcmp_usage(2);
                 }
                 break;
             case 't':
-                stoponfirsttag = 0;
+                tiffcmp_stoponfirsttag = 0;
                 break;
             case 'h':
-                usage(EXIT_SUCCESS);
+                tiffcmp_usage(EXIT_SUCCESS);
             case '?':
-                usage(2);
+                tiffcmp_usage(2);
             default:
                 break;
         }
     }
     if (argc - optind < 2)
     {
-        usage(2);
+        tiffcmp_usage(2);
     }
     tif1 = TIFFOpen(argv[optind], "r");
     if (tif1 == NULL)
@@ -93,7 +93,7 @@ int main(int argc, char *argv[])
         return (2);
     }
     dirnum = 0;
-    while (tiffcmp(tif1, tif2))
+    while (tiffcmp_tiffcmp(tif1, tif2))
     {
         if (!TIFFReadDirectory(tif1))
         {
@@ -118,9 +118,9 @@ int main(int argc, char *argv[])
 
     TIFFClose(tif1);
     TIFFClose(tif2);
-    if (comparefailed)
+    if (tiffcmp_comparefailed)
     {
         return (2);
     }
-    return (differences ? 1 : 0);
+    return (tiffcmp_differences ? 1 : 0);
 }

@@ -32,16 +32,16 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-int comparefailed; /* the files could not be compared */
+int tiffcmp_comparefailed; /* the files could not be compared */
 
 #define checkEOF(tif, row, sample)                                             \
     do                                                                         \
     {                                                                          \
-        leof(TIFFFileName(tif), row, sample);                                  \
+        tiffcmp_leof(TIFFFileName(tif), row, sample);                          \
         goto bad1;                                                             \
     } while (0)
 
-int tiffcmp(TIFF *tif1, TIFF *tif2)
+int tiffcmp_tiffcmp(TIFF *tif1, TIFF *tif2)
 {
     uint16_t config1, config2;
     tsize_t size1, size2;
@@ -49,27 +49,29 @@ int tiffcmp(TIFF *tif1, TIFF *tif2)
     tsample_t s;
     unsigned char *buf1, *buf2;
 
-    if (!CheckShortTag(tif1, tif2, TIFFTAG_BITSPERSAMPLE, "BitsPerSample"))
+    if (!tiffcmp_CheckShortTag(tif1, tif2, TIFFTAG_BITSPERSAMPLE,
+                               "BitsPerSample"))
     {
         return (0);
     }
-    if (!CheckShortTag(tif1, tif2, TIFFTAG_SAMPLESPERPIXEL, "SamplesPerPixel"))
+    if (!tiffcmp_CheckShortTag(tif1, tif2, TIFFTAG_SAMPLESPERPIXEL,
+                               "SamplesPerPixel"))
     {
         return (0);
     }
-    if (!CheckLongTag(tif1, tif2, TIFFTAG_IMAGEWIDTH, "ImageWidth"))
+    if (!tiffcmp_CheckLongTag(tif1, tif2, TIFFTAG_IMAGEWIDTH, "ImageWidth"))
     {
         return (0);
     }
-    if (!cmptags(tif1, tif2))
+    if (!tiffcmp_cmptags(tif1, tif2))
     {
         return (1);
     }
-    (void)TIFFGetField(tif1, TIFFTAG_BITSPERSAMPLE, &bitspersample);
-    (void)TIFFGetField(tif1, TIFFTAG_SAMPLESPERPIXEL, &samplesperpixel);
-    (void)TIFFGetField(tif1, TIFFTAG_SAMPLEFORMAT, &sampleformat);
-    (void)TIFFGetField(tif1, TIFFTAG_IMAGEWIDTH, &imagewidth);
-    (void)TIFFGetField(tif1, TIFFTAG_IMAGELENGTH, &imagelength);
+    (void)TIFFGetField(tif1, TIFFTAG_BITSPERSAMPLE, &tiffcmp_bitspersample);
+    (void)TIFFGetField(tif1, TIFFTAG_SAMPLESPERPIXEL, &tiffcmp_samplesperpixel);
+    (void)TIFFGetField(tif1, TIFFTAG_SAMPLEFORMAT, &tiffcmp_sampleformat);
+    (void)TIFFGetField(tif1, TIFFTAG_IMAGEWIDTH, &tiffcmp_imagewidth);
+    (void)TIFFGetField(tif1, TIFFTAG_IMAGELENGTH, &tiffcmp_imagelength);
     (void)TIFFGetField(tif1, TIFFTAG_PLANARCONFIG, &config1);
     (void)TIFFGetField(tif2, TIFFTAG_PLANARCONFIG, &config2);
     buf1 = (unsigned char *)_TIFFmalloc(size1 = TIFFScanlineSize(tif1));
@@ -81,7 +83,7 @@ int tiffcmp(TIFF *tif1, TIFF *tif2)
     }
     if (config1 != config2)
     {
-        if (bitspersample != 8 && samplesperpixel > 1)
+        if (tiffcmp_bitspersample != 8 && tiffcmp_samplesperpixel > 1)
         {
             fprintf(stderr, "Can't handle different planar configuration w/ "
                             "different bits/sample\n");
@@ -103,14 +105,16 @@ int tiffcmp(TIFF *tif1, TIFF *tif2)
         }
 
         {
-            tmsize_t contig_min =
-                _TIFFMultiplySSize(tif1, imagewidth, samplesperpixel,
-                                   "mixed planar scanline size");
-            if (contig_min == 0 && imagewidth != 0 && samplesperpixel != 0)
+            tmsize_t contig_min = _TIFFMultiplySSize(
+                tif1, tiffcmp_imagewidth, tiffcmp_samplesperpixel,
+                "mixed planar scanline size");
+            if (contig_min == 0 && tiffcmp_imagewidth != 0 &&
+                tiffcmp_samplesperpixel != 0)
             {
                 goto bad;
             }
-            if (contig_size < contig_min || separate_size < (tsize_t)imagewidth)
+            if (contig_size < contig_min ||
+                separate_size < (tsize_t)tiffcmp_imagewidth)
             {
                 fprintf(stderr, "Inconsistent scanline size for mixed planar "
                                 "configuration\n");
@@ -132,19 +136,19 @@ int tiffcmp(TIFF *tif1, TIFF *tif2)
     switch (pack(config1, config2))
     {
         case pack(PLANARCONFIG_SEPARATE, PLANARCONFIG_CONTIG):
-            for (row = 0; row < imagelength; row++)
+            for (row = 0; row < tiffcmp_imagelength; row++)
             {
                 if (TIFFReadScanline(tif2, buf2, row, 0) < 0)
                 {
                     checkEOF(tif2, row, -1);
                 }
-                for (s = 0; s < samplesperpixel; s++)
+                for (s = 0; s < tiffcmp_samplesperpixel; s++)
                 {
                     if (TIFFReadScanline(tif1, buf1, row, s) < 0)
                     {
                         checkEOF(tif1, row, s);
                     }
-                    if (SeparateCompare(1, s, row, buf2, buf1) < 0)
+                    if (tiffcmp_SeparateCompare(1, s, row, buf2, buf1) < 0)
                     {
                         goto bad;
                     }
@@ -152,19 +156,19 @@ int tiffcmp(TIFF *tif1, TIFF *tif2)
             }
             break;
         case pack(PLANARCONFIG_CONTIG, PLANARCONFIG_SEPARATE):
-            for (row = 0; row < imagelength; row++)
+            for (row = 0; row < tiffcmp_imagelength; row++)
             {
                 if (TIFFReadScanline(tif1, buf1, row, 0) < 0)
                 {
                     checkEOF(tif1, row, -1);
                 }
-                for (s = 0; s < samplesperpixel; s++)
+                for (s = 0; s < tiffcmp_samplesperpixel; s++)
                 {
                     if (TIFFReadScanline(tif2, buf2, row, s) < 0)
                     {
                         checkEOF(tif2, row, s);
                     }
-                    if (SeparateCompare(0, s, row, buf1, buf2) < 0)
+                    if (tiffcmp_SeparateCompare(0, s, row, buf1, buf2) < 0)
                     {
                         goto bad;
                     }
@@ -172,9 +176,9 @@ int tiffcmp(TIFF *tif1, TIFF *tif2)
             }
             break;
         case pack(PLANARCONFIG_SEPARATE, PLANARCONFIG_SEPARATE):
-            for (s = 0; s < samplesperpixel; s++)
+            for (s = 0; s < tiffcmp_samplesperpixel; s++)
             {
-                for (row = 0; row < imagelength; row++)
+                for (row = 0; row < tiffcmp_imagelength; row++)
                 {
                     if (TIFFReadScanline(tif1, buf1, row, s) < 0)
                     {
@@ -184,7 +188,7 @@ int tiffcmp(TIFF *tif1, TIFF *tif2)
                     {
                         checkEOF(tif2, row, s);
                     }
-                    if (ContigCompare(s, row, buf1, buf2, size1) < 0)
+                    if (tiffcmp_ContigCompare(s, row, buf1, buf2, size1) < 0)
                     {
                         goto bad;
                     }
@@ -192,7 +196,7 @@ int tiffcmp(TIFF *tif1, TIFF *tif2)
             }
             break;
         case pack(PLANARCONFIG_CONTIG, PLANARCONFIG_CONTIG):
-            for (row = 0; row < imagelength; row++)
+            for (row = 0; row < tiffcmp_imagelength; row++)
             {
                 if (TIFFReadScanline(tif1, buf1, row, 0) < 0)
                 {
@@ -202,7 +206,7 @@ int tiffcmp(TIFF *tif1, TIFF *tif2)
                 {
                     checkEOF(tif2, row, -1);
                 }
-                if (ContigCompare(-1, row, buf1, buf2, size1) < 0)
+                if (tiffcmp_ContigCompare(-1, row, buf1, buf2, size1) < 0)
                 {
                     goto bad;
                 }
@@ -221,7 +225,7 @@ int tiffcmp(TIFF *tif1, TIFF *tif2)
     }
     return (1);
 bad:
-    comparefailed = 1;
+    tiffcmp_comparefailed = 1;
 bad1:
     if (buf1)
     {
@@ -234,10 +238,11 @@ bad1:
     return (0);
 }
 
-/* True for the bit depths and sample formats that ContigCompare compares. */
-int ContigSupported(void)
+/* True for the bit depths and sample formats that tiffcmp_ContigCompare
+ * compares. */
+int tiffcmp_ContigSupported(void)
 {
-    switch (bitspersample)
+    switch (tiffcmp_bitspersample)
     {
         case 1:
         case 2:
@@ -246,16 +251,16 @@ int ContigSupported(void)
         case 16:
             return 1;
         case 32:
-            return sampleformat == SAMPLEFORMAT_UINT ||
-                   sampleformat == SAMPLEFORMAT_INT ||
-                   sampleformat == SAMPLEFORMAT_IEEEFP;
+            return tiffcmp_sampleformat == SAMPLEFORMAT_UINT ||
+                   tiffcmp_sampleformat == SAMPLEFORMAT_INT ||
+                   tiffcmp_sampleformat == SAMPLEFORMAT_IEEEFP;
         default:
             return 0;
     }
 }
 
-int ContigCompare(int sample, uint32_t row, unsigned char *p1,
-                  unsigned char *p2, tsize_t size)
+int tiffcmp_ContigCompare(int sample, uint32_t row, unsigned char *p1,
+                          unsigned char *p2, tsize_t size)
 {
     uint32_t pix;
     int samples_to_test;
@@ -265,12 +270,12 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
         return 0;
     }
 
-    samples_to_test = (sample == -1) ? samplesperpixel : 1;
+    samples_to_test = (sample == -1) ? tiffcmp_samplesperpixel : 1;
 
-    if (ContigSupported())
+    if (tiffcmp_ContigSupported())
     {
-        uint64_t total_bits =
-            (uint64_t)imagewidth * (uint64_t)samples_to_test * bitspersample;
+        uint64_t total_bits = (uint64_t)tiffcmp_imagewidth *
+                              (uint64_t)samples_to_test * tiffcmp_bitspersample;
         uint64_t needed = (total_bits + 7) / 8;
         if (needed > (uint64_t)size)
         {
@@ -280,12 +285,12 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
             printf("Scanline %" PRIu32 ": differs, samples not compared "
                    "(%" PRIu64 " bytes, %" PRIu64 " needed)\n",
                    row, (uint64_t)size, needed);
-            NoteDataDifference();
+            tiffcmp_NoteDataDifference();
             return 0;
         }
     }
 
-    switch (bitspersample)
+    switch (tiffcmp_bitspersample)
     {
         case 1:
         case 2:
@@ -295,7 +300,7 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
             unsigned char *pix1 = p1, *pix2 = p2;
             unsigned bits = 0;
 
-            for (pix = 0; pix < imagewidth; pix++)
+            for (pix = 0; pix < tiffcmp_imagewidth; pix++)
             {
                 int s;
 
@@ -305,15 +310,16 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
                     {
                         if (sample == -1)
                         {
-                            PrintIntDiff(row, s, pix, *pix1, *pix2);
+                            tiffcmp_PrintIntDiff(row, s, pix, *pix1, *pix2);
                         }
                         else
                         {
-                            PrintIntDiff(row, sample, pix, *pix1, *pix2);
+                            tiffcmp_PrintIntDiff(row, sample, pix, *pix1,
+                                                 *pix2);
                         }
                     }
 
-                    bits += bitspersample;
+                    bits += tiffcmp_bitspersample;
                     pix1 += (bits / 8);
                     pix2 += (bits / 8);
                     bits &= 7;
@@ -327,7 +333,7 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
             uint16_t *pix1 = TIFF_ALIGNED_CAST(uint16_t *, p1);
             uint16_t *pix2 = TIFF_ALIGNED_CAST(uint16_t *, p2);
 
-            for (pix = 0; pix < imagewidth; pix++)
+            for (pix = 0; pix < tiffcmp_imagewidth; pix++)
             {
                 int s;
 
@@ -335,7 +341,7 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
                 {
                     if (*pix1 != *pix2)
                     {
-                        PrintIntDiff(row, sample, pix, *pix1, *pix2);
+                        tiffcmp_PrintIntDiff(row, sample, pix, *pix1, *pix2);
                     }
 
                     pix1++;
@@ -345,14 +351,14 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
             break;
         }
         case 32:
-            if (sampleformat == SAMPLEFORMAT_UINT ||
-                sampleformat == SAMPLEFORMAT_INT)
+            if (tiffcmp_sampleformat == SAMPLEFORMAT_UINT ||
+                tiffcmp_sampleformat == SAMPLEFORMAT_INT)
             {
                 /* p1 and p2 are the allocated scanline buffers. */
                 uint32_t *pix1 = TIFF_ALIGNED_CAST(uint32_t *, p1);
                 uint32_t *pix2 = TIFF_ALIGNED_CAST(uint32_t *, p2);
 
-                for (pix = 0; pix < imagewidth; pix++)
+                for (pix = 0; pix < tiffcmp_imagewidth; pix++)
                 {
                     int s;
 
@@ -360,7 +366,8 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
                     {
                         if (*pix1 != *pix2)
                         {
-                            PrintIntDiff(row, sample, pix, *pix1, *pix2);
+                            tiffcmp_PrintIntDiff(row, sample, pix, *pix1,
+                                                 *pix2);
                         }
 
                         pix1++;
@@ -368,7 +375,7 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
                     }
                 }
             }
-            else if (sampleformat == SAMPLEFORMAT_IEEEFP)
+            else if (tiffcmp_sampleformat == SAMPLEFORMAT_IEEEFP)
             {
                 /* Compare the bit patterns, so that identical NaNs are
                  * equal and +0 and -0 differ, as the stored data do. */
@@ -377,7 +384,7 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
                 const uint32_t *pix2 =
                     TIFF_ALIGNED_CONST_CAST(const uint32_t *, p2);
 
-                for (pix = 0; pix < imagewidth; pix++)
+                for (pix = 0; pix < tiffcmp_imagewidth; pix++)
                 {
                     int s;
 
@@ -388,8 +395,8 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
                             float f1, f2;
                             memcpy(&f1, pix1, sizeof(f1));
                             memcpy(&f2, pix2, sizeof(f2));
-                            PrintFloatDiff(row, sample, pix, (double)f1,
-                                           (double)f2);
+                            tiffcmp_PrintFloatDiff(row, sample, pix, (double)f1,
+                                                   (double)f2);
                         }
 
                         pix1++;
@@ -400,28 +407,28 @@ int ContigCompare(int sample, uint32_t row, unsigned char *p1,
             else
             {
                 fprintf(stderr, "Sample format %" PRIu16 " is not supported.\n",
-                        sampleformat);
+                        tiffcmp_sampleformat);
                 return -1;
             }
             break;
         default:
             fprintf(stderr, "Bit depth %" PRIu16 " is not supported.\n",
-                    bitspersample);
+                    tiffcmp_bitspersample);
             return -1;
     }
 
     return 0;
 }
 
-int SeparateCompare(int reversed, int sample, uint32_t row, unsigned char *cp1,
-                    unsigned char *p2)
+int tiffcmp_SeparateCompare(int reversed, int sample, uint32_t row,
+                            unsigned char *cp1, unsigned char *p2)
 {
-    uint32_t npixels = imagewidth;
+    uint32_t npixels = tiffcmp_imagewidth;
     int pixel;
 
     cp1 += sample;
     for (pixel = 0; npixels > 0;
-         npixels--, pixel++, cp1 += samplesperpixel, p2++)
+         npixels--, pixel++, cp1 += tiffcmp_samplesperpixel, p2++)
     {
         if (*cp1 != *p2)
         {
@@ -435,17 +442,17 @@ int SeparateCompare(int reversed, int sample, uint32_t row, unsigned char *cp1,
             {
                 printf("%02x %02x\n", *cp1, *p2);
             }
-            NoteDataDifference();
+            tiffcmp_NoteDataDifference();
         }
     }
 
     return 0;
 }
 
-void leof(const char *name, uint32_t row, int s)
+void tiffcmp_leof(const char *name, uint32_t row, int s)
 {
     /* A file that ends early differs from the other. */
-    differences = 1;
+    tiffcmp_differences = 1;
     printf("%s: EOF at scanline %" PRIu32, name, row);
     if (s >= 0)
     {

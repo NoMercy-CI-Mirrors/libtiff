@@ -30,13 +30,13 @@
 #include "tiffcmp.h"
 #include "tiffio.h"
 
-int stopondiff = 1;
-int stoponfirsttag = 1;
-uint16_t bitspersample = 1;
-uint16_t samplesperpixel = 1;
-uint16_t sampleformat = SAMPLEFORMAT_UINT;
-uint32_t imagewidth;
-uint32_t imagelength;
+int tiffcmp_stopondiff = 1;
+int tiffcmp_stoponfirsttag = 1;
+uint16_t tiffcmp_bitspersample = 1;
+uint16_t tiffcmp_samplesperpixel = 1;
+uint16_t tiffcmp_sampleformat = SAMPLEFORMAT_UINT;
+uint32_t tiffcmp_imagewidth;
+uint32_t tiffcmp_imagelength;
 
 static const char usage_info[] =
     "Compare the tags and data in two TIFF files\n\n"
@@ -50,7 +50,7 @@ static const char usage_info[] =
     "compare the "
     "image data even when tags differ\n";
 
-void usage(int code)
+void tiffcmp_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 
