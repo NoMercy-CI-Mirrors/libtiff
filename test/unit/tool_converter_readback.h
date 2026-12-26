@@ -1,14 +1,16 @@
 /*
  * The reading of what the tools which convert one colour image into another
- * (tiff2bw and pal2rgb) wrote: the samples of an output file, and the values
- * of the tags which tool_converter_inputs.h writes.  Both the child-process
- * tests and the in-process tests can include this header.
+ * (tiff2bw, pal2rgb and tiff2rgba) wrote: the samples of an output file, and
+ * the values of the tags which tool_converter_inputs.h writes.  Both the
+ * child-process tests and the in-process tests can include this header.
  */
 #ifndef TIFF_TEST_TOOL_CONVERTER_READBACK_H
 #define TIFF_TEST_TOOL_CONVERTER_READBACK_H
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <sstream>
 #include <string>
 
@@ -41,7 +43,8 @@ class Output
 
 /* The 8-bit samples of the current directory of @p path, row by row, the
  * samples of a pixel together; for separate planes, one plane after
- * another.  Empty when a row cannot be read. */
+ * another.  A tiled image (contiguous only) is read tile by tile, the
+ * padding left out.  Empty when a row or tile cannot be read. */
 inline Bytes samples(const std::string &path)
 {
     const Output output(path);
@@ -60,6 +63,41 @@ inline Bytes samples(const std::string &path)
     const bool separate = planar == PLANARCONFIG_SEPARATE;
     const size_t planes = separate ? perPixel : 1;
     const size_t rowSize = size_t{width} * (separate ? 1 : perPixel);
+    if (TIFFIsTiled(output.tif))
+    {
+        uint32_t tileWidth = 0;
+        uint32_t tileLength = 0;
+        TIFFGetField(output.tif, TIFFTAG_TILEWIDTH, &tileWidth);
+        TIFFGetField(output.tif, TIFFTAG_TILELENGTH, &tileLength);
+        const size_t tileRow = size_t{tileWidth} * perPixel;
+        const size_t tileSize = tileRow * tileLength;
+        if (separate || tileRow == 0 || tileLength == 0 ||
+            TIFFTileSize(output.tif) != static_cast<tmsize_t>(tileSize))
+        {
+            return {};
+        }
+        Bytes tile(tileSize);
+        Bytes image(rowSize * length);
+        for (uint32_t top = 0; top < length; top += tileLength)
+        {
+            for (uint32_t left = 0; left < width; left += tileWidth)
+            {
+                if (TIFFReadTile(output.tif, tile.data(), left, top, 0, 0) < 0)
+                {
+                    return {};
+                }
+                for (uint32_t y = 0; y < tileLength && top + y < length; y++)
+                {
+                    std::memcpy(
+                        image.data() + (top + y) * rowSize +
+                            size_t{left} * perPixel,
+                        tile.data() + y * tileRow,
+                        std::min(tileRow, rowSize - size_t{left} * perPixel));
+                }
+            }
+        }
+        return image;
+    }
     if (TIFFScanlineSize(output.tif) != static_cast<tmsize_t>(rowSize))
     {
         return {};

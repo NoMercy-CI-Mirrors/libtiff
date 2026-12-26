@@ -1,7 +1,7 @@
 /*
  * What the child-process tests of the tools which convert one colour image
- * into another (tiff2bw and pal2rgb) use to check a run; they read its
- * output with tool_converter_readback.h.
+ * into another (tiff2bw, pal2rgb and tiff2rgba) use to check a run; they read
+ * its output with tool_converter_readback.h.
  */
 #ifndef TIFF_TEST_TOOL_CONVERTER_OUTPUTS_H
 #define TIFF_TEST_TOOL_CONVERTER_OUTPUTS_H

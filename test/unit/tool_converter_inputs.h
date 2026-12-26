@@ -1,7 +1,8 @@
 /*
  * Inputs for the tests of the tools which convert one colour image into
- * another (tiff2bw and pal2rgb): RGB and palette images, and an image
- * carrying the tags which those tools copy.
+ * another (tiff2bw, pal2rgb and tiff2rgba): RGB, RGBA, grey, YCbCr and
+ * palette images, tiled and oriented ones, and an image carrying the tags
+ * which those tools copy.
  *
  * The files are built with RawTiff through tiffcmp_inputs.h, so that each
  * holds exactly the tags which a test gives it, whatever codecs the build
@@ -136,6 +137,139 @@ inline Image truncated(const Image &from, int bad)
     image.rowsPerStrip = 1;
     image.badStrip = bad;
     return image;
+}
+
+/* A grey image of @p photometric, of @p bits to a sample.  @p data holds
+ * the packed rows (packSamples()). */
+inline Image greyImage(uint32_t width, uint32_t length, const Bytes &data,
+                       uint16_t photometric = PHOTOMETRIC_MINISBLACK,
+                       uint16_t bits = 8)
+{
+    Image image;
+    image.width = width;
+    image.length = length;
+    image.bits = bits;
+    image.photometric = photometric;
+    image.data = data;
+    return image;
+}
+
+/* An RGB image with a fourth sample to a pixel, of the meaning @p extra,
+ * from the interleaved samples @p rgba. */
+inline Image rgbaImage(uint32_t width, uint32_t length, const Bytes &rgba,
+                       uint16_t extra)
+{
+    Image image = rgbImage(width, length, rgba);
+    image.samples = 4;
+    image.entries = {shortEntry(TIFFTAG_EXTRASAMPLES, {extra})};
+    return image;
+}
+
+/* An 8-bit YCbCr image without subsampling, from the interleaved samples
+ * @p ycbcr. */
+inline Image ycbcrImage(uint32_t width, uint32_t length, const Bytes &ycbcr)
+{
+    Image image = rgbImage(width, length, ycbcr);
+    image.photometric = PHOTOMETRIC_YCBCR;
+    image.entries = {shortEntry(TIFFTAG_YCBCRSUBSAMPLING, {1, 1})};
+    return image;
+}
+
+/* The rows of @p values, @p perRow samples to a row, each of @p bits (1, 8
+ * or 16) bits, as a little-endian file holds them. */
+inline Bytes packSamples(const std::vector<uint32_t> &values, size_t perRow,
+                         uint16_t bits)
+{
+    const size_t rows = values.size() / perRow;
+    const size_t rowSize = (perRow * bits + 7) / 8;
+    Bytes data(rows * rowSize);
+    for (size_t row = 0; row < rows; row++)
+    {
+        for (size_t i = 0; i < perRow; i++)
+        {
+            const uint32_t value = values[row * perRow + i];
+            uint8_t *const at = data.data() + row * rowSize;
+            if (bits == 16)
+            {
+                at[2 * i] = static_cast<uint8_t>(value);
+                at[2 * i + 1] = static_cast<uint8_t>(value >> 8);
+            }
+            else if (bits == 8)
+            {
+                at[i] = static_cast<uint8_t>(value);
+            }
+            else if (value != 0)
+            {
+                at[i / 8] =
+                    static_cast<uint8_t>(at[i / 8] | (0x80U >> (i % 8)));
+            }
+        }
+    }
+    return data;
+}
+
+/* @p image with the Orientation tag @p orientation. */
+inline Image oriented(Image image, uint16_t orientation)
+{
+    image.entries.push_back(shortEntry(TIFFTAG_ORIENTATION, {orientation}));
+    return image;
+}
+
+/* A file of one image, the contiguous image of whole bytes to a sample
+ * @p image, in tiles of @p tileWidth by @p tileLength padded with zeros.
+ * The offset of the tile @p badTile is past the end of the file. */
+inline Bytes tiledFileBytes(const Image &image, uint32_t tileWidth,
+                            uint32_t tileLength, int badTile = -1)
+{
+    const size_t pixel = size_t{image.samples} * (image.bits / 8U);
+    const size_t rowSize = size_t{image.width} * pixel;
+    const size_t tileRow = size_t{tileWidth} * pixel;
+    const uint32_t across = (image.width + tileWidth - 1) / tileWidth;
+    const uint32_t down = (image.length + tileLength - 1) / tileLength;
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    std::vector<uint32_t> offsets(size_t{across} * down);
+    std::vector<uint32_t> counts(offsets.size(),
+                                 static_cast<uint32_t>(tileRow * tileLength));
+    for (size_t t = 0; t < offsets.size(); t++)
+    {
+        const size_t left = (t % across) * tileRow;
+        const size_t top = (t / across) * tileLength;
+        Bytes tile(tileRow * tileLength);
+        for (size_t y = 0; y < tileLength && top + y < image.length; y++)
+        {
+            if (!image.data.empty())
+            {
+                std::memcpy(tile.data() + y * tileRow,
+                            image.data.data() + (top + y) * rowSize + left,
+                            std::min(tileRow, rowSize - left));
+            }
+        }
+        offsets[t] =
+            static_cast<uint32_t>(raw.addData(tile.data(), tile.size()));
+        if (badTile >= 0 && t == static_cast<size_t>(badTile))
+        {
+            offsets[t] = 0x7FFFFFF0U;
+        }
+    }
+    std::vector<Entry> entries = {
+        longEntry(TIFFTAG_IMAGEWIDTH, {image.width}),
+        longEntry(TIFFTAG_IMAGELENGTH, {image.length}),
+        arrayEntry(TIFFTAG_BITSPERSAMPLE, TIFF_SHORT,
+                   std::vector<uint32_t>(image.samples, image.bits)),
+        shortEntry(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+        shortEntry(TIFFTAG_PHOTOMETRIC, {image.photometric}),
+        shortEntry(TIFFTAG_SAMPLESPERPIXEL, {image.samples}),
+        shortEntry(TIFFTAG_PLANARCONFIG, {PLANARCONFIG_CONTIG}),
+        longEntry(TIFFTAG_TILEWIDTH, {tileWidth}),
+        longEntry(TIFFTAG_TILELENGTH, {tileLength}),
+        arrayEntry(TIFFTAG_TILEOFFSETS, TIFF_LONG, offsets),
+        arrayEntry(TIFFTAG_TILEBYTECOUNTS, TIFF_LONG, counts)};
+    std::vector<Entry> all(entries.size() + image.entries.size());
+    std::copy(entries.begin(), entries.end(), all.begin());
+    std::copy(image.entries.begin(), image.entries.end(),
+              all.begin() + static_cast<std::ptrdiff_t>(entries.size()));
+    raw.addIfd(std::move(all));
+    return raw.bytes();
 }
 
 /* A RATIONAL entry of the fractions @p parts, given as numerator and

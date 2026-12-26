@@ -63,10 +63,6 @@ add_executable(tiff2ps ../placeholder.h)
 target_sources(tiff2ps PRIVATE tiff2ps.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiff2ps PRIVATE tiff tiff_port ${CMath_LIBRARIES})
 
-add_executable(tiff2rgba ../placeholder.h)
-target_sources(tiff2rgba PRIVATE tiff2rgba.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(tiff2rgba PRIVATE tiff tiff_port)
-
 add_executable(tiffcrop ../placeholder.h)
 target_sources(tiffcrop PRIVATE tiffcrop.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiffcrop PRIVATE tiff tiff_port ${CMath_LIBRARIES})
@@ -90,6 +86,7 @@ target_link_libraries(tool_common PUBLIC tiff tiff_port)
 add_subdirectory(pal2rgb)
 add_subdirectory(tiff2bw)
 add_subdirectory(tiff2pdf)
+add_subdirectory(tiff2rgba)
 add_subdirectory(tiffcmp)
 add_subdirectory(tiffcp)
 add_subdirectory(tiffdump)
@@ -104,7 +101,6 @@ foreach(target fax2ps
                rgb2ycbcr
                thumbnail
                tiff2ps
-               tiff2rgba
                tiffcrop
                tiffdither
                tiffmedian)
@@ -135,7 +131,6 @@ set(libtiff_tools
     ppm2tiff
     raw2tiff
     tiff2ps
-    tiff2rgba
     tiffcrop
     tiffdither
     tiffmedian
@@ -168,7 +163,6 @@ foreach(target fax2ps
                rgb2ycbcr
                thumbnail
                tiff2ps
-               tiff2rgba
                tiffcrop
                tiffdither
                tiffmedian
@@ -194,7 +188,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
                  rgb2ycbcr
                  thumbnail
                  tiff2ps
-                 tiff2rgba
                  tiffcrop
                  tiffdither
                  tiffmedian)

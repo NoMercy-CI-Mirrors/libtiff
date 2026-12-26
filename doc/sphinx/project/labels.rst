@@ -262,7 +262,7 @@ Tools
     * - ``tool:tiff2ps``
       - tiff2ps (TIFF to PostScript; tools/tiff2ps.c, doc/tools/tiff2ps.rst)
     * - ``tool:tiff2rgba``
-      - tiff2rgba (TIFF to RGBA; tools/tiff2rgba.c, doc/tools/tiff2rgba.rst)
+      - tiff2rgba (TIFF to RGBA; tools/tiff2rgba/, doc/tools/tiff2rgba.rst)
     * - ``tool:tiffcmp``
       - tiffcmp (compare; tools/tiffcmp/, doc/tools/tiffcmp.rst)
     * - ``tool:tiffcp``

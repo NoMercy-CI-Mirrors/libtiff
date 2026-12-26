@@ -149,7 +149,9 @@ inline void addImage(RawTiff &raw, const Image &image)
         image.rowsPerStrip != 0 ? image.rowsPerStrip : image.length;
     const size_t planes =
         image.planar == PLANARCONFIG_SEPARATE ? image.samples : 1;
-    const size_t perPlane = (image.length + rows - 1) / rows;
+    /* in 64 bits, for the tests which give the tallest images */
+    const auto perPlane =
+        static_cast<size_t>((uint64_t{image.length} + rows - 1) / rows);
     /* Where data is given, its size sets that of the strips. */
     const size_t total =
         image.data.empty() ? imageBytes(image) : image.data.size();
