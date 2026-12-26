@@ -57,10 +57,7 @@ using tifftest::ToolResult;
 
 inline std::string slurpFile(const std::string &path)
 {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
+    return tifftest::readFile(path);
 }
 
 /* ------------------------- PDF image streams ------------------------- */

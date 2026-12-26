@@ -23,8 +23,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -113,6 +116,23 @@ inline bool writeTextFile(const std::string &path, const std::string &text)
     return std::fclose(f) == 0 && ok;
 }
 
+/* The contents of @p path; empty when it cannot be read. */
+inline std::string readFile(const std::string &path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+/* Write @p bytes to @p path; a failure is a fatal test failure. */
+inline void writeBytes(const std::string &path,
+                       const std::vector<uint8_t> &bytes)
+{
+    ASSERT_TRUE(writeTextFile(path, std::string(bytes.begin(), bytes.end())))
+        << path;
+}
+
 /* The command line @p args for a tool that compresses its output with
  * PackBits by default.  When the build has PackBits they are returned
  * unchanged, so that the default is tested.  Otherwise "-c none" is put in
@@ -149,6 +169,25 @@ inline std::string describeRun(const ToolResult &r)
 }
 
 } // namespace internal
+
+/*
+ * The whole of a run: the tool exited normally with @p exitCode, having
+ * written exactly @p output on stdout and @p errors on stderr.
+ */
+inline testing::AssertionResult ranExactly(const ToolResult &r, int exitCode,
+                                           const std::string &output,
+                                           const std::string &errors)
+{
+    if (r.signalled || r.exitCode != exitCode || r.output != output ||
+        r.errors != errors)
+    {
+        return testing::AssertionFailure()
+               << "expected exit status " << exitCode << "\n--- stdout ---\n"
+               << output << "\n--- stderr ---\n"
+               << errors << "\n=== got " << internal::describeRun(r);
+    }
+    return testing::AssertionSuccess();
+}
 
 /*
  * The tool printed its usage text (identified by @p marker) on @p where,
@@ -343,6 +382,39 @@ class ScratchFiles
 
   private:
     std::vector<std::filesystem::path> names_;
+};
+
+/*
+ * The scratch files of one test, removed when it ends.  Their names are
+ * @p prefix followed by the suite name, the test name and the name asked
+ * for, so that no two tests share one.
+ */
+class ScratchNames
+{
+  public:
+    explicit ScratchNames(std::string prefix) : prefix_(std::move(prefix)) {}
+
+    /* The name ending in @p suffix, of a file which does not exist yet. */
+    std::string name(const std::string &suffix)
+    {
+        const testing::TestInfo *info =
+            testing::UnitTest::GetInstance()->current_test_info();
+        std::string test =
+            std::string(info->test_suite_name()) + "_" + info->name();
+        /* A parameterized test's names hold slashes. */
+        for (char &c : test)
+        {
+            if (c == '/')
+            {
+                c = '_';
+            }
+        }
+        return files_.add(prefix_ + test + "_" + suffix);
+    }
+
+  private:
+    std::string prefix_;
+    ScratchFiles files_;
 };
 
 } // namespace tifftest

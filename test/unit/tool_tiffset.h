@@ -12,11 +12,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <fstream>
 #include <initializer_list>
 #include <iterator>
 #include <memory>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -77,16 +75,7 @@ inline testing::AssertionResult ran(const ToolResult &result, int exitCode,
                                     const std::string &errors = "",
                                     const std::string &output = "")
 {
-    if (result.signalled || result.exitCode != exitCode ||
-        result.output != output || result.errors != errors)
-    {
-        return testing::AssertionFailure()
-               << "expected exit status " << exitCode << "\n--- stdout ---\n"
-               << output << "\n--- stderr ---\n"
-               << errors << "\n=== got "
-               << tifftest::internal::describeRun(result);
-    }
-    return testing::AssertionSuccess();
+    return tifftest::ranExactly(result, exitCode, output, errors);
 }
 
 /* The exit status, and the end of standard error: for a run in which the
@@ -108,13 +97,7 @@ inline testing::AssertionResult endsWith(const ToolResult &result, int exitCode,
     return testing::AssertionSuccess();
 }
 
-inline std::string readFile(const std::string &path)
-{
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
+using tifftest::readFile;
 
 /* The values i * @p step (modulo 65536) for i in [@p first, @p last). */
 inline std::vector<uint16_t> ramp(unsigned first, unsigned last,
@@ -145,20 +128,12 @@ inline std::vector<std::string> curveArgs(const char *tag, unsigned count,
     return args;
 }
 
-/* The files of one test, removed when it ends.  Their names carry the
- * suite and test name, so that no two tests share one. */
+/* The files of one test, removed when it ends. */
 class Files
 {
   public:
     /* The name of a file which does not exist yet. */
-    std::string name(const std::string &suffix)
-    {
-        const testing::TestInfo *info =
-            testing::UnitTest::GetInstance()->current_test_info();
-        return scratch_.add(std::string("tool_tiffset_") +
-                            info->test_suite_name() + "_" + info->name() + "_" +
-                            suffix);
-    }
+    std::string name(const std::string &suffix) { return names_.name(suffix); }
 
     /* Write @p text to a file and return its name. */
     std::string text(const std::string &suffix, const std::string &content)
@@ -169,7 +144,7 @@ class Files
     }
 
   private:
-    tifftest::ScratchFiles scratch_;
+    tifftest::ScratchNames names_{"tool_tiffset_"};
 };
 
 struct TiffCloser

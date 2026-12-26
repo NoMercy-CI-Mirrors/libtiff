@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <fstream>
 #include <functional>
 #include <memory>
 #include <string>
@@ -22,6 +21,7 @@
 #include "tiff_test_support.h"
 #include "tiffinfo_images.h"
 #include "tiffio.h"
+#include "tool_cli.h"
 #include "tool_runner.h"
 
 namespace tiffinfotool
@@ -176,17 +176,7 @@ inline void writeGreyFile(const std::string &path, uint32_t width,
     EXPECT_TRUE(cap.errors().empty());
 }
 
-/* Write arbitrary bytes (a RawTiff image, or a non-TIFF file). */
-inline void writeBytes(const std::string &path,
-                       const std::vector<uint8_t> &bytes)
-{
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    ASSERT_TRUE(out.good());
-    out.write(reinterpret_cast<const char *>(bytes.data()),
-              static_cast<std::streamsize>(bytes.size()));
-    out.close();
-    ASSERT_FALSE(out.fail());
-}
+using tifftest::writeBytes;
 
 /* Write a two-pixel-wide SubIFD below a four-pixel-wide main directory,
  * uncompressed, so that no codec need be configured. */

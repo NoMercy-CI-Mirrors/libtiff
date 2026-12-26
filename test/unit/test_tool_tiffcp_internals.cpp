@@ -10,11 +10,9 @@
  */
 
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <set>
 #include <string>
-#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -23,7 +21,9 @@
 
 using tcptest::contains;
 using tcptest::TiffcpState;
+using toolstate::declaredVariables;
 using toolstate::definedVariable;
+using toolstate::moduleVariables;
 
 namespace
 {
@@ -83,62 +83,21 @@ TEST(TiffcpInternalsState, EveryVariableOfTheModulesIsReset)
     {
         GTEST_SKIP() << "the sources are not at " << dir;
     }
-    std::set<std::string> found;
-    /* Every module of the library: all the C files but main.c. */
-    std::vector<std::filesystem::path> modules;
-    for (const auto &entry : std::filesystem::directory_iterator(dir))
-    {
-        const std::filesystem::path &path = entry.path();
-        if (path.extension() == ".c" && path.filename() != "main.c")
-        {
-            modules.push_back(path);
-        }
-    }
-    ASSERT_FALSE(modules.empty()) << dir;
-    for (const std::filesystem::path &module : modules)
-    {
-        std::ifstream source(module);
-        ASSERT_TRUE(source) << module;
-        std::string line;
-        while (std::getline(source, line))
-        {
-            const std::string name = definedVariable(line);
-            if (!name.empty())
-            {
-                found.insert(name);
-            }
-        }
-    }
     std::set<std::string> expected = listedVariables();
     /* Assigned before every use; see tiffcp_internals.h. */
     expected.insert("orientation");
-    EXPECT_EQ(found, expected);
+    EXPECT_EQ(moduleVariables(dir), expected);
 }
 
 /* Every variable which the header declares is in the list too. */
 TEST(TiffcpInternalsState, EveryDeclaredVariableIsReset)
 {
     const std::string dir = TIFFTEST_TIFFCP_SOURCE_DIR;
-    std::ifstream header(dir + "/tiffcp.h");
-    if (!header)
+    if (!std::ifstream(dir + "/tiffcp.h"))
     {
         GTEST_SKIP() << "the sources are not at " << dir;
     }
-    std::set<std::string> declared;
-    std::string line;
-    while (std::getline(header, line))
-    {
-        const size_t at = line.find("extern ");
-        if (at == std::string::npos || line.find(';') == std::string::npos)
-        {
-            continue;
-        }
-        const std::string name =
-            definedVariable(line.substr(at + std::string("extern ").size()));
-        ASSERT_FALSE(name.empty()) << line;
-        declared.insert(name);
-    }
-    EXPECT_EQ(declared, listedVariables());
+    EXPECT_EQ(declaredVariables(dir + "/tiffcp.h"), listedVariables());
 }
 
 /* -------------------------------------------------------------------- */

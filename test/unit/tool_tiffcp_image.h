@@ -8,8 +8,6 @@
 
 #include <cstdint>
 #include <cstring>
-#include <fstream>
-#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -17,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include "tiffio.h"
+#include "tool_cli.h"
 
 namespace tiffcptool
 {
@@ -28,12 +27,7 @@ inline TiffPtr openTiff(const std::string &path, const char *mode = "r")
     return TiffPtr(TIFFOpen(path.c_str(), mode), TIFFClose);
 }
 
-inline std::string readFile(const std::string &path)
-{
-    std::ifstream in(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(in),
-                       std::istreambuf_iterator<char>());
-}
+using tifftest::readFile;
 
 struct Image
 {

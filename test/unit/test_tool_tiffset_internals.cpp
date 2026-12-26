@@ -14,11 +14,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
 #include <fstream>
 #include <set>
 #include <string>
-#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -30,7 +28,8 @@ using tiffsetinternals::FakeField;
 using tiffsetinternals::Output;
 using tiffsetinternals::TiffsetImage;
 using tiffsetinternals::TiffsetState;
-using toolstate::definedVariable;
+using toolstate::declaredVariables;
+using toolstate::moduleVariables;
 
 namespace
 {
@@ -74,59 +73,18 @@ TEST(TiffsetInternalsState, EveryVariableOfTheModulesIsReset)
     {
         GTEST_SKIP() << "the sources are not at " << dir;
     }
-    std::set<std::string> found;
-    /* Every module of the library: all the C files but main.c. */
-    std::vector<std::filesystem::path> modules;
-    for (const auto &entry : std::filesystem::directory_iterator(dir))
-    {
-        const std::filesystem::path &path = entry.path();
-        if (path.extension() == ".c" && path.filename() != "main.c")
-        {
-            modules.push_back(path);
-        }
-    }
-    ASSERT_FALSE(modules.empty()) << dir;
-    for (const std::filesystem::path &module : modules)
-    {
-        std::ifstream source(module);
-        ASSERT_TRUE(source) << module;
-        std::string line;
-        while (std::getline(source, line))
-        {
-            const std::string name = definedVariable(line);
-            if (!name.empty())
-            {
-                found.insert(name);
-            }
-        }
-    }
-    EXPECT_EQ(found, listedVariables());
+    EXPECT_EQ(moduleVariables(dir), listedVariables());
 }
 
 /* Every variable which the header declares is in the list too. */
 TEST(TiffsetInternalsState, EveryDeclaredVariableIsReset)
 {
     const std::string dir = TIFFTEST_TIFFSET_SOURCE_DIR;
-    std::ifstream header(dir + "/tiffset.h");
-    if (!header)
+    if (!std::ifstream(dir + "/tiffset.h"))
     {
         GTEST_SKIP() << "the sources are not at " << dir;
     }
-    std::set<std::string> declared;
-    std::string line;
-    while (std::getline(header, line))
-    {
-        const size_t at = line.find("extern ");
-        if (at == std::string::npos || line.find(';') == std::string::npos)
-        {
-            continue;
-        }
-        const std::string name =
-            definedVariable(line.substr(at + std::string("extern ").size()));
-        ASSERT_FALSE(name.empty()) << line;
-        declared.insert(name);
-    }
-    EXPECT_EQ(declared, listedVariables());
+    EXPECT_EQ(declaredVariables(dir + "/tiffset.h"), listedVariables());
 }
 
 /* -------------------------------------------------------------------- */

@@ -36,31 +36,17 @@ inline testing::AssertionResult dumps(const ToolResult &result, int exitCode,
                                       const std::string &output,
                                       const std::string &errors = "")
 {
-    if (result.signalled || result.exitCode != exitCode ||
-        result.output != output || result.errors != errors)
-    {
-        return testing::AssertionFailure()
-               << "expected exit status " << exitCode << "\n--- stdout ---\n"
-               << output << "\n--- stderr ---\n"
-               << errors << "\n=== got "
-               << tifftest::internal::describeRun(result);
-    }
-    return testing::AssertionSuccess();
+    return tifftest::ranExactly(result, exitCode, output, errors);
 }
 
-/* The input files of one test, removed when it ends.  Their names carry
- * the suite and test name, so that no two tests share one. */
+/* The input files of one test, removed when it ends. */
 class Files
 {
   public:
     /* Write @p bytes to a file and return its name; empty on failure. */
     std::string write(const std::string &name, const Bytes &bytes)
     {
-        const testing::TestInfo *info =
-            testing::UnitTest::GetInstance()->current_test_info();
-        std::string path = scratch_.add(std::string("tool_tiffdump_") +
-                                        info->test_suite_name() + "_" +
-                                        info->name() + "_" + name + ".tif");
+        std::string path = names_.name(name + ".tif");
         if (!tifftest::writeTextFile(path,
                                      std::string(bytes.begin(), bytes.end())))
         {
@@ -70,7 +56,7 @@ class Files
     }
 
   private:
-    tifftest::ScratchFiles scratch_;
+    tifftest::ScratchNames names_{"tool_tiffdump_"};
 };
 
 /* The standard output for one file holding one directory, with @p lines,

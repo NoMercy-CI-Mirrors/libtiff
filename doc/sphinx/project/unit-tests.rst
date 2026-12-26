@@ -372,21 +372,25 @@ A split tool follows these rules:
 
   In an Autotools build the library is
   ``tools/<tool>/.libs/libtool_<tool>.a``.
-- A file-scope variable stays with its main user, and one which other files
-  use is declared ``extern`` in the private header.  Variables which
-  ``main()`` sets, or which several modules use, may instead be grouped in
-  ``options.c``: ``tiffcp``, ``tiffinfo``, ``tiffdump`` and ``tiffcmp`` do
-  this.  ``tiffcp`` groups most of its option variables there, and keeps the
-  others with their users.  ``tiffinfo`` keeps its exit status there too,
-  but its memory limits and saved error handler in ``error.c``.
-  ``tiffdump`` has all its variables there, including those which only one
-  module and ``main()`` use.  ``tiffcmp`` has there its option variables and
-  the whole geometry of the first file's image, though ``compare.c`` alone
-  uses part of it; the two results of a comparison stay in ``compare.c`` and
-  ``diff.c``, which set them.  ``tiffset`` and ``tiffsplit`` keep each
-  variable with its user.  The three ``t2p_jpeg_*_marker`` arrays of
-  ``tiff2pdf`` are in ``jpeg.c``, but it is ``image.c`` and ``read.c`` which
-  use them.
+- As a rule, a file-scope variable stays in one of the files which use it,
+  the one whose job it serves, and one which other files use is declared
+  ``extern`` in the private header.  Variables which ``main()`` sets, or which
+  several modules use, may instead be grouped in ``options.c``: ``tiffcp``,
+  ``tiffinfo``, ``tiffdump`` and ``tiffcmp`` do this.  ``tiffcp`` groups most
+  of its option variables there, and keeps the others with their users.
+  ``tiffinfo`` keeps its exit status there too, but its memory limits and
+  saved error handler in ``error.c``; the cumulative limit is there beside the
+  other one, although only ``main()`` uses it.  ``tiffdump`` has there every
+  variable which another file uses, including those which only one module and
+  ``main()`` use; its header buffer stays ``static`` in ``dump.c``.
+  ``tiffcmp`` has there its option variables and the whole geometry of the
+  first file's image, though ``compare.c`` alone uses part of it.  The two
+  results of its comparison are not grouped with them: the failure flag stays
+  in ``compare.c`` and the difference flag in ``diff.c``, though
+  ``compare.c`` and ``tags.c`` set the latter too.  ``tiffset`` and
+  ``tiffsplit`` keep each variable with a user of it.  The three
+  ``t2p_jpeg_*_marker`` arrays of ``tiff2pdf`` are in ``jpeg.c``, which does
+  not use them: ``image.c`` writes them and ``read.c`` counts the size of one.
 - The module list follows how the tool's functions already group.  No
   common layout is imposed beyond ``main.c``, ``options.c`` and the private
   header.
@@ -457,7 +461,11 @@ receive most of its code (``copy`` for ``tiffsplit``).
 
 #. In ``tools/CMakeLists.txt``, replace the tool's targets with
    ``add_subdirectory(<tool>)``, and remove the tool from every list of
-   tools in that file.
+   tools in that file.  Afterwards this prints the ``add_subdirectory``
+   line and nothing else::
+
+      grep -n '<tool>' tools/CMakeLists.txt
+
 #. Add ``tools/<tool>/Makefile.am``, following
    ``tools/tiffsplit/Makefile.am``:
 
@@ -478,8 +486,10 @@ receive most of its code (``copy`` for ``tiffsplit``).
    ``AC_CONFIG_FILES`` in ``configure.ac``.
 #. Tell the command-line suites where the executable now is: add the
    tool to ``tiff_split_tools`` in ``test/unit/CMakeLists.txt`` and to
-   ``split_tool_dirs`` in ``test/unit/Makefile.am``, and to the tools
-   which ``test_tool_runner.cpp`` checks.  CMake takes
+   ``split_tool_dirs`` in ``test/unit/Makefile.am``, and to the list in
+   ``ToolRunnerSplitToolDir.SplitToolsHaveADirectoryOfTheirOwn``
+   (``test_tool_runner.cpp``), which checks that each split tool has a
+   directory of its own.  CMake takes
    ``TIFFTEST_TOOLS_DIR``, the directory of the other tools, from the
    ``tiffcrop`` target, so before ``tiffcrop`` is split, take it from
    another tool which has not been.  Change the tool's ``.gitignore``
@@ -517,7 +527,9 @@ receive most of its code (``copy`` for ``tiffsplit``).
      ``malloc_context_size=0`` in ``ASAN_OPTIONS`` avoids a fault inside
      ``fork()`` in the test runner's child;
    - death tests, if the tool's tests have any, are compiled only where
-     ``GTEST_HAS_DEATH_TEST`` is defined.
+     ``GTEST_HAS_DEATH_TEST`` is defined;
+   - the tool's tests follow the rules on vectors and on sanitizer skips
+     under `Portability of test code`_.
 
 #. In the next commit, directly after the move, give the tool's prefix to
    every external name which lacks it, as described under `Tool layout`_,
@@ -655,11 +667,16 @@ not collide, and are removed when each test ends.
 Register each output file with ``ScratchFiles`` (``test/unit/tool_cli.h``),
 which removes any file left under the name by an earlier run, so that a
 check that the output was not created cannot pass on a stale file, and
-removes every registered file however the test ends.  ``make distcheck``
-fails if a test leaves files in the build tree.  It also builds from a
-read-only copy of the source tree, so a copy of a distributed test image
-(for example, made with ``std::filesystem::copy_file()``) is read-only
-too: a test that lets a tool modify the copy must first add write
+removes every registered file however the test ends.
+``ScratchNames`` gives the files of one test names which carry its suite
+and test name, so that no two tests share one.  The same header has
+``ranExactly()``, which compares the exit status and the whole of both
+streams of a run, and ``readFile()`` and ``writeBytes()``.
+
+``make distcheck`` fails if a test leaves files in the build tree.  It also
+builds from a read-only copy of the source tree, so a copy of a distributed
+test image (for example, made with ``std::filesystem::copy_file()``) is
+read-only too: a test that lets a tool modify the copy must first add write
 permission to it, as ``test_tool_tiffset.cpp`` does.
 
 Test files of a tool
@@ -699,7 +716,21 @@ CI).  In particular:
   ``-O3``, GCC reports false ``-Wstringop-overflow`` and ``-Warray-bounds``
   warnings inside libstdc++ when a ``std::vector`` is grown with
   ``resize()`` or ``insert()``; create the vector at its final size and
-  copy into it instead.
+  copy into it instead.  To find the places in new test files, including
+  those which grow a vector an element at a time, run::
+
+      grep -n '\.resize(\|\.insert(\|push_back(\|emplace_back(' <files>
+
+  Remove every hit which grows a vector of bytes or of another arithmetic
+  type, and give the element type of each hit which stays in the merge
+  request description.
+- A test which is skipped under AddressSanitizer, because it asks for an
+  impossible allocation or because the allocator is replaced, is skipped
+  under MemorySanitizer and ThreadSanitizer in the same way.  GCC names a
+  sanitizer with a macro such as ``__SANITIZE_ADDRESS__`` and Clang with
+  ``__has_feature()``; see ``TIFFINFO_TEST_SANITIZER_ALLOCATOR`` in
+  ``test_tool_tiffinfo_errors.cpp``.  Say in the merge request which tests
+  are skipped under a sanitizer, and why.
 - Check new test files with clang-tidy as well as the library sources;
   the CI job checks ``test/unit/`` with the same configuration.
 - Expected values computed by a script or by hand must be rounded exactly

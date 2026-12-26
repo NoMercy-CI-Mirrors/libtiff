@@ -7,7 +7,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <set>
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace toolstate
 {
@@ -36,8 +42,8 @@ inline std::string definedVariable(const std::string &line)
         return {};
     }
     std::string left = text.substr(0, std::min(semicolon, text.find('=')));
-    for (const char *skip : {"typedef ", "extern ", "return ", "goto ",
-                             "const struct"})
+    for (const char *skip :
+         {"typedef ", "extern ", "return ", "goto ", "const struct"})
     {
         if (left.compare(0, std::string(skip).size(), skip) == 0)
         {
@@ -48,8 +54,7 @@ inline std::string definedVariable(const std::string &line)
      * "*const", what a "static const" line defines cannot change. */
     const size_t star = left.rfind('*');
     if (left.compare(0, 13, "static const ") == 0 &&
-        (star == std::string::npos ||
-         left.compare(star + 1, 6, "const ") == 0))
+        (star == std::string::npos || left.compare(star + 1, 6, "const ") == 0))
     {
         return {};
     }
@@ -71,6 +76,63 @@ inline std::string definedVariable(const std::string &line)
         begin--;
     }
     return left.substr(begin);
+}
+
+/* The variables which the modules of the tool in @p dir define: those of
+ * every C file there but main.c.  Finding no module, or failing to read
+ * one, fails the test. */
+inline std::set<std::string> moduleVariables(const std::string &dir)
+{
+    std::set<std::string> found;
+    size_t modules = 0;
+    for (const auto &entry : std::filesystem::directory_iterator(dir))
+    {
+        const std::filesystem::path &path = entry.path();
+        if (path.extension() != ".c" || path.filename() == "main.c")
+        {
+            continue;
+        }
+        modules++;
+        std::ifstream source(path);
+        EXPECT_TRUE(source) << path;
+        std::string line;
+        while (std::getline(source, line))
+        {
+            const std::string name = definedVariable(line);
+            if (!name.empty())
+            {
+                found.insert(name);
+            }
+        }
+    }
+    EXPECT_GT(modules, 0U) << dir;
+    return found;
+}
+
+/* The variables which the header @p header declares "extern".  A
+ * declaration whose name cannot be read fails the test. */
+inline std::set<std::string> declaredVariables(const std::string &header)
+{
+    std::ifstream source(header);
+    EXPECT_TRUE(source) << header;
+    std::set<std::string> declared;
+    std::string line;
+    while (std::getline(source, line))
+    {
+        const size_t at = line.find("extern ");
+        if (at == std::string::npos || line.find(';') == std::string::npos)
+        {
+            continue;
+        }
+        const std::string name =
+            definedVariable(line.substr(at + std::string("extern ").size()));
+        EXPECT_FALSE(name.empty()) << line;
+        if (!name.empty())
+        {
+            declared.insert(name);
+        }
+    }
+    return declared;
 }
 
 } // namespace toolstate

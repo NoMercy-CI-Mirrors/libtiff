@@ -22,19 +22,13 @@ namespace tiffcmptool
 
 using tifftest::ToolResult;
 
-inline void writeBytes(const std::string &path, const Bytes &bytes)
-{
-    ASSERT_TRUE(
-        tifftest::writeTextFile(path, std::string(bytes.begin(), bytes.end())))
-        << path;
-}
+using tifftest::writeBytes;
 
-/* The two files of one test, removed when it ends.  Their names carry the
- * suite and test name, so that no two tests share one. */
+/* The two files of one test, removed when it ends. */
 class Pair
 {
   public:
-    Pair() : a(scratch_.add(name("a"))), b(scratch_.add(name("b"))) {}
+    Pair() : a(names_.name("a.tif")), b(names_.name("b.tif")) {}
 
     /* Write @p first to a and @p second to b. */
     void write(const std::vector<Image> &first,
@@ -64,18 +58,7 @@ class Pair
     }
 
   private:
-    static std::string name(const char *which)
-    {
-        const testing::TestInfo *info =
-            testing::UnitTest::GetInstance()->current_test_info();
-        std::string test =
-            std::string(info->test_suite_name()) + "_" + info->name();
-        /* A parameterized test's names hold slashes. */
-        std::replace(test.begin(), test.end(), '/', '_');
-        return "tool_tiffcmp_" + test + "_" + which + ".tif";
-    }
-
-    tifftest::ScratchFiles scratch_;
+    tifftest::ScratchNames names_{"tool_tiffcmp_"};
 
   public:
     const std::string a;
@@ -87,16 +70,7 @@ inline testing::AssertionResult says(const ToolResult &result, int exitCode,
                                      const std::string &output = "",
                                      const std::string &errors = "")
 {
-    if (result.signalled || result.exitCode != exitCode ||
-        result.output != output || result.errors != errors)
-    {
-        return testing::AssertionFailure()
-               << "expected exit status " << exitCode << "\n--- stdout ---\n"
-               << output << "\n--- stderr ---\n"
-               << errors << "\n=== got "
-               << tifftest::internal::describeRun(result);
-    }
-    return testing::AssertionSuccess();
+    return tifftest::ranExactly(result, exitCode, output, errors);
 }
 
 /* The exit status and the whole of standard output, and a part of standard

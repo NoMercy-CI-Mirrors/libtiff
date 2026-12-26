@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <set>
 #include <string>
@@ -32,7 +31,8 @@ using tiffcmptool::asciiEntry;
 using tiffcmptool::longEntry;
 using tiffcmptool::rationalEntry;
 using tiffcmptool::shortEntry;
-using toolstate::definedVariable;
+using toolstate::declaredVariables;
+using toolstate::moduleVariables;
 
 namespace
 {
@@ -76,57 +76,18 @@ TEST(TiffcmpInternalsState, EveryVariableOfTheModulesIsReset)
     {
         GTEST_SKIP() << "the sources are not at " << dir;
     }
-    std::set<std::string> found;
-    size_t modules = 0;
-    /* Every module of the library: all the C files but main.c. */
-    for (const auto &entry : std::filesystem::directory_iterator(dir))
-    {
-        const std::filesystem::path &path = entry.path();
-        if (path.extension() != ".c" || path.filename() == "main.c")
-        {
-            continue;
-        }
-        modules++;
-        std::ifstream source(path);
-        ASSERT_TRUE(source) << path;
-        std::string line;
-        while (std::getline(source, line))
-        {
-            const std::string name = definedVariable(line);
-            if (!name.empty())
-            {
-                found.insert(name);
-            }
-        }
-    }
-    ASSERT_GT(modules, 0U) << dir;
-    EXPECT_EQ(found, listedVariables());
+    EXPECT_EQ(moduleVariables(dir), listedVariables());
 }
 
 /* Every variable which the header declares is in the list too. */
 TEST(TiffcmpInternalsState, EveryDeclaredVariableIsReset)
 {
     const std::string dir = TIFFTEST_TIFFCMP_SOURCE_DIR;
-    std::ifstream header(dir + "/tiffcmp.h");
-    if (!header)
+    if (!std::ifstream(dir + "/tiffcmp.h"))
     {
         GTEST_SKIP() << "the sources are not at " << dir;
     }
-    std::set<std::string> declared;
-    std::string line;
-    while (std::getline(header, line))
-    {
-        const size_t at = line.find("extern ");
-        if (at == std::string::npos || line.find(';') == std::string::npos)
-        {
-            continue;
-        }
-        const std::string name =
-            definedVariable(line.substr(at + std::string("extern ").size()));
-        ASSERT_FALSE(name.empty()) << line;
-        declared.insert(name);
-    }
-    EXPECT_EQ(declared, listedVariables());
+    EXPECT_EQ(declaredVariables(dir + "/tiffcmp.h"), listedVariables());
 }
 
 /* -------------------------------------------------------------------- */
