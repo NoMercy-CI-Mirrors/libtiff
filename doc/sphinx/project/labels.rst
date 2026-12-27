@@ -248,7 +248,7 @@ Tools
     * - ``tool:pal2rgb``
       - pal2rgb (palette to RGB; tools/pal2rgb/, doc/tools/pal2rgb.rst)
     * - ``tool:ppm2tiff``
-      - ppm2tiff (PPM/PGM/PBM to TIFF; tools/ppm2tiff.c, doc/tools/ppm2tiff.rst)
+      - ppm2tiff (PPM/PGM/PBM to TIFF; tools/ppm2tiff/, doc/tools/ppm2tiff.rst)
     * - ``tool:raw2tiff``
       - raw2tiff (raw data to TIFF; tools/raw2tiff.c, doc/tools/raw2tiff.rst)
     * - ``tool:rgb2ycbcr``

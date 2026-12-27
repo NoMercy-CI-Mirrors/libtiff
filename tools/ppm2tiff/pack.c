@@ -1,0 +1,129 @@
+/*
+ * Copyright (c) 1991-1997 Sam Leffler
+ * Copyright (c) 1991-1997 Silicon Graphics, Inc.
+ *
+ * Permission to use, copy, modify, distribute, and sell this software and
+ * its documentation for any purpose is hereby granted without fee, provided
+ * that (i) the above copyright notices and this permission notice appear in
+ * all copies of the software and related documentation, and (ii) the names of
+ * Sam Leffler and Silicon Graphics may not be used in any advertising or
+ * publicity relating to the software without the specific, prior written
+ * permission of Sam Leffler and Silicon Graphics.
+ *
+ * THE SOFTWARE IS PROVIDED "AS-IS" AND WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS, IMPLIED OR OTHERWISE, INCLUDING WITHOUT LIMITATION, ANY
+ * WARRANTY OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * IN NO EVENT SHALL SAM LEFFLER OR SILICON GRAPHICS BE LIABLE FOR
+ * ANY SPECIAL, INCIDENTAL, INDIRECT OR CONSEQUENTIAL DAMAGES OF ANY KIND,
+ * OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+ * WHETHER OR NOT ADVISED OF THE POSSIBILITY OF DAMAGE, AND ON ANY THEORY OF
+ * LIABILITY, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+ * OF THIS SOFTWARE.
+ */
+
+#include "libport.h"
+#include "tif_config.h"
+
+#include <stdint.h>
+
+#include "ppm2tiff.h"
+#include "tiff_tools.h"
+#include "tiffio.h"
+
+void pack_none(unsigned char *buf, unsigned int smpls, uint16_t bps)
+{
+    (void)buf;
+    (void)smpls;
+    (void)bps;
+}
+
+void pack_swab(unsigned char *buf, unsigned int smpls, uint16_t bps)
+{
+    unsigned int s;
+    unsigned char h;
+    unsigned char l;
+    (void)bps;
+
+    for (s = 0; smpls > s; s++)
+    {
+
+        h = buf[s * 2 + 0];
+        l = buf[s * 2 + 1];
+
+        buf[s * 2 + 0] = l;
+        buf[s * 2 + 1] = h;
+    }
+}
+
+void pack_bytes(unsigned char *buf, unsigned int smpls, uint16_t bps)
+{
+    unsigned int s;
+    unsigned int in;
+    unsigned int out;
+    int bits;
+    uint16_t t;
+
+    in = 0;
+    out = 0;
+    bits = 0;
+    t = 0;
+
+    for (s = 0; smpls > s; s++)
+    {
+
+        t = (uint16_t)(t << bps);
+        t |= (uint16_t)buf[in++];
+
+        bits += bps;
+
+        if (8 <= bits)
+        {
+            bits -= 8;
+            buf[out++] = (unsigned char)((t >> bits) & 0xFF);
+        }
+    }
+    if (0 != bits)
+    {
+        buf[out] = (unsigned char)((t << (8 - bits)) & 0xFF);
+    }
+}
+
+void pack_words(unsigned char *buf, unsigned int smpls, uint16_t bps)
+{
+    unsigned int s;
+    unsigned int in;
+    unsigned int out;
+    int bits;
+    uint32_t t;
+
+    in = 0;
+    out = 0;
+    bits = 0;
+    t = 0;
+
+    for (s = 0; smpls > s; s++)
+    {
+
+        t <<= bps;
+        t |= (uint32_t)buf[in++] << 8;
+        t |= (uint32_t)buf[in++] << 0;
+
+        bits += bps;
+
+        if (16 <= bits)
+        {
+
+            bits -= 16;
+            buf[out++] = (unsigned char)(t >> (bits + 8));
+            buf[out++] = (unsigned char)(t >> (bits + 0));
+        }
+    }
+    if (0 != bits)
+    {
+        t <<= 16 - bits;
+
+        buf[out++] = (unsigned char)(t >> (0 + 8));
+        buf[out++] = (unsigned char)(t >> (0 + 0));
+    }
+}

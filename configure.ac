@@ -1853,6 +1853,7 @@ AC_CONFIG_FILES([Makefile \
 		 test/system/Makefile \
 		 tools/Makefile \
 		 tools/pal2rgb/Makefile \
+		 tools/ppm2tiff/Makefile \
 		 tools/rgb2ycbcr/Makefile \
 		 tools/thumbnail/Makefile \
 		 tools/tiff2bw/Makefile \
