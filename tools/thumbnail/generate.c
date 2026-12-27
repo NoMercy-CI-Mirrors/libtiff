@@ -31,9 +31,9 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-uint8_t *thumbnail;
+uint8_t *thumbnail_thumbnail;
 
-int generateThumbnail(TIFF *in, TIFF *out)
+int thumbnail_generateThumbnail(TIFF *in, TIFF *out)
 {
     unsigned char *raster;
     unsigned char *rp;
@@ -63,7 +63,7 @@ int generateThumbnail(TIFF *in, TIFF *out)
         TIFFError(TIFFFileName(in), "Image is too large to fit in memory");
         return 0;
     }
-    /* +3 : add a few guard bytes since setrow() can read a bit */
+    /* +3 : add a few guard bytes since thumbnail_setrow() can read a bit */
     /* outside buffer */
     raster = (unsigned char *)_TIFFmalloc(rastersize + 3);
     if (!raster)
@@ -98,9 +98,9 @@ int generateThumbnail(TIFF *in, TIFF *out)
             rp += strip_offset;
         }
     }
-    TIFFGetField(in, TIFFTAG_PHOTOMETRIC, &photometric);
-    setupCmap();
-    if (!setImage(raster, sw, sh))
+    TIFFGetField(in, TIFFTAG_PHOTOMETRIC, &thumbnail_photometric);
+    thumbnail_setupCmap();
+    if (!thumbnail_setImage(raster, sw, sh))
     {
         _TIFFfree(raster);
         return 0;
@@ -108,28 +108,30 @@ int generateThumbnail(TIFF *in, TIFF *out)
     _TIFFfree(raster);
 
     TIFFSetField(out, TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE);
-    TIFFSetField(out, TIFFTAG_IMAGEWIDTH, tnw);
-    TIFFSetField(out, TIFFTAG_IMAGELENGTH, tnh);
+    TIFFSetField(out, TIFFTAG_IMAGEWIDTH, thumbnail_tnw);
+    TIFFSetField(out, TIFFTAG_IMAGELENGTH, thumbnail_tnh);
     TIFFSetField(out, TIFFTAG_BITSPERSAMPLE, (uint16_t)8);
     TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, (uint16_t)1);
     TIFFSetField(out, TIFFTAG_COMPRESSION, COMPRESSION_PACKBITS);
     TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE);
     TIFFSetField(out, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
     TIFFSetField(out, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
-    cpTag(in, out, TIFFTAG_SOFTWARE, (uint16_t)-1, TIFF_ASCII);
-    cpTag(in, out, TIFFTAG_IMAGEDESCRIPTION, (uint16_t)-1, TIFF_ASCII);
-    cpTag(in, out, TIFFTAG_DATETIME, (uint16_t)-1, TIFF_ASCII);
-    cpTag(in, out, TIFFTAG_HOSTCOMPUTER, (uint16_t)-1, TIFF_ASCII);
+    thumbnail_cpTag(in, out, TIFFTAG_SOFTWARE, (uint16_t)-1, TIFF_ASCII);
+    thumbnail_cpTag(in, out, TIFFTAG_IMAGEDESCRIPTION, (uint16_t)-1,
+                    TIFF_ASCII);
+    thumbnail_cpTag(in, out, TIFFTAG_DATETIME, (uint16_t)-1, TIFF_ASCII);
+    thumbnail_cpTag(in, out, TIFFTAG_HOSTCOMPUTER, (uint16_t)-1, TIFF_ASCII);
     diroff[0] = 0UL;
     TIFFSetField(out, TIFFTAG_SUBIFD, 1, diroff);
     {
-        uint32_t thumbsize =
-            _TIFFMultiply32(out, tnw, tnh, "thumbnail strip size");
+        uint32_t thumbsize = _TIFFMultiply32(out, thumbnail_tnw, thumbnail_tnh,
+                                             "thumbnail strip size");
         if (thumbsize == 0)
         {
             return 0;
         }
-        return (TIFFWriteEncodedStrip(out, 0, thumbnail, thumbsize) != -1 &&
+        return (TIFFWriteEncodedStrip(out, 0, thumbnail_thumbnail, thumbsize) !=
+                    -1 &&
                 TIFFWriteDirectory(out) != 0);
     }
 }

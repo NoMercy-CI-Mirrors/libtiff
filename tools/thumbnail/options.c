@@ -33,9 +33,9 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-uint32_t tnw = 216;         /* thumbnail width */
-uint32_t tnh = 274;         /* thumbnail height */
-Contrast contrast = LINEAR; /* current contrast */
+uint32_t thumbnail_tnw = 216;         /* thumbnail width */
+uint32_t thumbnail_tnh = 274;         /* thumbnail height */
+Contrast thumbnail_contrast = LINEAR; /* current contrast */
 
 static const char *usage_info[] = {
     /* NOLINTNEXTLINE(bugprone-suspicious-missing-comma): one entry */
@@ -54,7 +54,7 @@ static const char *usage_info[] = {
     " -c exp		use pure exponential contrast curve",
     NULL};
 
-void usage(int code)
+void thumbnail_usage(int code)
 {
     int i;
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;

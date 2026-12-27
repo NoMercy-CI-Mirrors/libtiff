@@ -8,9 +8,11 @@
 #define TIFF_TEST_THUMBNAIL_INPUTS_H
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "tool_converter_inputs.h"
@@ -132,6 +134,56 @@ inline Bytes thumbnailOf(const Pixels &pixels, uint32_t imageWidth,
     return out;
 }
 
+/* The tags of copyableTags() which thumbnail lists in its table. */
+inline const std::vector<std::string> &copiedTags()
+{
+    static const std::vector<std::string> names = {"SubfileType",
+                                                   "Threshholding",
+                                                   "DocumentName",
+                                                   "ImageDescription",
+                                                   "Make",
+                                                   "Model",
+                                                   "Orientation",
+                                                   "MinSampleValue",
+                                                   "MaxSampleValue",
+                                                   "XResolution",
+                                                   "YResolution",
+                                                   "PageName",
+                                                   "XPosition",
+                                                   "YPosition",
+                                                   "ResolutionUnit",
+                                                   "PageNumber",
+                                                   "Software",
+                                                   "DateTime",
+                                                   "Artist",
+                                                   "HostComputer",
+                                                   "WhitePoint",
+                                                   "PrimaryChromaticities",
+                                                   "HalftoneHints",
+                                                   "InkSet",
+                                                   "DotRange",
+                                                   "TargetPrinter",
+                                                   "SampleFormat",
+                                                   "YCbCrCoefficients",
+                                                   "YCbCrSubsampling",
+                                                   "YCbCrPositioning",
+                                                   "ReferenceBlackWhite",
+                                                   "ExtraSamples"};
+    return names;
+}
+
 } // namespace thumbnailtool
+
+/* The curves and the box filter are worked out in float.  Where float
+ * expressions are evaluated in a wider type (FLT_EVAL_METHOD other than 0, as
+ * with the x87 instructions of 32-bit x86), the tool's greys can differ by one
+ * level from those which the tests work out, by how the compiler has kept each
+ * value.  The tests which compare greys are left out there. */
+#if FLT_EVAL_METHOD != 0
+#define SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER()                                  \
+    GTEST_SKIP() << "float expressions are evaluated in a wider type"
+#else
+#define SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER() (void)0
+#endif
 
 #endif /* TIFF_TEST_THUMBNAIL_INPUTS_H */

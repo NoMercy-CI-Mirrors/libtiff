@@ -116,6 +116,7 @@ Image page(uint32_t width, uint32_t height, uint16_t photometric)
 
 TEST_P(ThumbnailBoxFilter, AveragesTheWindows)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const auto &[imageWidth, imageHeight, width, height] = GetParam();
     const Files files;
     const Pixels pixels = scatter(imageWidth, imageHeight);
@@ -142,6 +143,7 @@ INSTANTIATE_TEST_SUITE_P(
  * none to all of the pixels are set. */
 TEST_F(ThumbnailScale, EachContrastCurve)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Files files;
     for (const Ramp &ramp : ramps())
     {
@@ -192,9 +194,10 @@ TEST_F(ThumbnailScale, NinetyPercentAndPureExponentialDiffer)
 
 /* The linear curve is not the identity: in single precision many levels come
  * out one grey lighter than the level itself.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailScale, LinearCurveLosesOneGreyAtManyLevels)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Files files;
     /* A window of 255 pixels with k of them set has the level k. */
     Pixels pixels(size_t{255} * 4);
@@ -212,7 +215,7 @@ TEST_F(ThumbnailScale, LinearCurveLosesOneGreyAtManyLevels)
 
 /* An exponential curve jumps at the darkest level: a window all of whose 255
  * pixels are set is black, and one with 254 is a much lighter grey.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailScale, ExponentialCurveJumpsAtTheDarkestLevel)
 {
     const Files files;
@@ -230,6 +233,7 @@ TEST_F(ThumbnailScale, ExponentialCurveJumpsAtTheDarkestLevel)
  * larger than the image. */
 TEST_F(ThumbnailScale, DefaultsEnlargeASmallImage)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Files files;
     const Pixels pixels = scatter(10, 12);
     ASSERT_TRUE(quiet(files.convert(bilevel(10, 12, pixels))));
@@ -239,7 +243,7 @@ TEST_F(ThumbnailScale, DefaultsEnlargeASmallImage)
 }
 
 /* A window of more than 256 rows is judged by its first 256 rows alone.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailScale, RowsBeyond256OfAWindowAreIgnored)
 {
     const Files files;
@@ -266,6 +270,7 @@ TEST_F(ThumbnailScale, RowsBeyond256OfAWindowAreIgnored)
  * one: 11 rows of 3 bytes, in strips of 4, 4 and 3 rows. */
 TEST_F(ThumbnailScale, RowsAreReadFromEveryStrip)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Files files;
     const Pixels pixels = scatter(20, 11);
     const Bytes data = packSamples(pixels, 20, 1);
@@ -290,6 +295,7 @@ TEST_F(ThumbnailScale, RowsAreReadFromEveryStrip)
 /* The library reverses the bits of a FillOrder 2 image as it decodes it. */
 TEST_F(ThumbnailScale, FillOrderTwoIsDecoded)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Files files;
     const Pixels pixels = {1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0};
     /* The bytes of the rows above with the first pixel in bit 0. */
@@ -304,6 +310,7 @@ TEST_F(ThumbnailScale, FillOrderTwoIsDecoded)
  * width changes. */
 TEST_F(ThumbnailScale, EveryDirectoryGetsAThumbnailAndACopy)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Files files;
     const std::vector<std::pair<uint32_t, uint32_t>> sizes = {
         {24, 6}, {40, 9}, {40, 2}, {5, 30}};
@@ -330,6 +337,7 @@ TEST_F(ThumbnailScale, EveryDirectoryGetsAThumbnailAndACopy)
 /* The curve is made again for the photometric of each directory. */
 TEST_F(ThumbnailScale, PhotometricOfEachDirectoryIsUsed)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Files files;
     files.write({page(16, 4, PHOTOMETRIC_MINISBLACK),
                  page(16, 4, PHOTOMETRIC_MINISWHITE)});
@@ -343,9 +351,10 @@ TEST_F(ThumbnailScale, PhotometricOfEachDirectoryIsUsed)
 
 /* A directory without a photometric keeps that of the one before, or is
  * taken as min-is-white when it is the first.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailScale, MissingPhotometricKeepsThePreviousOne)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Files files;
     Image missing = page(16, 4, PHOTOMETRIC_MINISWHITE);
     missing.omit = {TIFFTAG_PHOTOMETRIC};
@@ -362,9 +371,10 @@ TEST_F(ThumbnailScale, MissingPhotometricKeepsThePreviousOne)
 /* A 1-bit image which is neither min-is-white nor min-is-black has no curve:
  * the first directory gives a blank thumbnail, and a later one is read
  * through the curve of the directory before.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailScale, OtherPhotometricsUseNoCurveOfTheirOwn)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Files files;
     Image palette = page(16, 4, PHOTOMETRIC_PALETTE);
     palette.entries = {colourMapEntry(rampMap(65535, 65535, 65535, 65536, 2))};

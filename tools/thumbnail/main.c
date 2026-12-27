@@ -61,63 +61,63 @@ int main(int argc, char *argv[])
                 v = strtol(optarg, NULL, 0);
                 if (v <= 0)
                 {
-                    usage(EXIT_FAILURE);
+                    thumbnail_usage(EXIT_FAILURE);
                 }
-                tnw = (uint32_t)v;
+                thumbnail_tnw = (uint32_t)v;
                 break;
             case 'h':
                 v = strtol(optarg, NULL, 0);
                 if (v <= 0)
                 {
-                    usage(EXIT_FAILURE);
+                    thumbnail_usage(EXIT_FAILURE);
                 }
-                tnh = (uint32_t)v;
+                thumbnail_tnh = (uint32_t)v;
                 break;
             case 'c':
                 if (streq(optarg, "exp50"))
                 {
-                    contrast = EXP50;
+                    thumbnail_contrast = EXP50;
                 }
                 else if (streq(optarg, "exp60"))
                 {
-                    contrast = EXP60;
+                    thumbnail_contrast = EXP60;
                 }
                 else if (streq(optarg, "exp70"))
                 {
-                    contrast = EXP70;
+                    thumbnail_contrast = EXP70;
                 }
                 else if (streq(optarg, "exp80"))
                 {
-                    contrast = EXP80;
+                    thumbnail_contrast = EXP80;
                 }
                 else if (streq(optarg, "exp90"))
                 {
-                    contrast = EXP90;
+                    thumbnail_contrast = EXP90;
                 }
                 else if (streq(optarg, "exp"))
                 {
-                    contrast = EXP;
+                    thumbnail_contrast = EXP;
                 }
                 else if (streq(optarg, "linear"))
                 {
-                    contrast = LINEAR;
+                    thumbnail_contrast = LINEAR;
                 }
                 else
                 {
-                    usage(EXIT_FAILURE);
+                    thumbnail_usage(EXIT_FAILURE);
                 }
                 break;
             default:
-                usage(EXIT_FAILURE);
+                thumbnail_usage(EXIT_FAILURE);
         }
     }
     if (argc - optind != 2)
     {
-        usage(EXIT_FAILURE);
+        thumbnail_usage(EXIT_FAILURE);
     }
 
-    uint32_t thumbsize =
-        _TIFFMultiply32(NULL, tnw, tnh, "allocating thumbnail buffer");
+    uint32_t thumbsize = _TIFFMultiply32(NULL, thumbnail_tnw, thumbnail_tnh,
+                                         "allocating thumbnail buffer");
     if (thumbsize == 0)
     {
         /* _TIFFMultiply32() has reported the overflow. */
@@ -136,8 +136,8 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    thumbnail = (uint8_t *)_TIFFmalloc(thumbsize);
-    if (!thumbnail)
+    thumbnail_thumbnail = (uint8_t *)_TIFFmalloc(thumbsize);
+    if (!thumbnail_thumbnail)
     {
         TIFFError(TIFFFileName(in),
                   "Can't allocate space for thumbnail buffer.");
@@ -152,14 +152,14 @@ int main(int argc, char *argv[])
 
     if (in != NULL)
     {
-        initScale();
+        thumbnail_initScale();
         do
         {
-            if (!generateThumbnail(in, out))
+            if (!thumbnail_generateThumbnail(in, out))
             {
                 goto bad;
             }
-            if (!cpIFD(in, out) || !TIFFWriteDirectory(out))
+            if (!thumbnail_cpIFD(in, out) || !TIFFWriteDirectory(out))
             {
                 goto bad;
             }
@@ -167,7 +167,7 @@ int main(int argc, char *argv[])
         TIFFClose(in);
     }
     TIFFClose(out);
-    _TIFFfree(thumbnail);
+    _TIFFfree(thumbnail_thumbnail);
     return EXIT_SUCCESS;
 bad:
     TIFFClose(in);
@@ -176,6 +176,6 @@ bad:
     {
         (void)remove(argv[optind + 1]);
     }
-    _TIFFfree(thumbnail);
+    _TIFFfree(thumbnail_thumbnail);
     return EXIT_FAILURE;
 }

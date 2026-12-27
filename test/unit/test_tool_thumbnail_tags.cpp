@@ -23,54 +23,16 @@ class ThumbnailTags : public NeedsPackBits
 {
 };
 
-/* The tags of copyableTags() which thumbnail lists in its table. */
-const std::vector<std::string> &copied()
-{
-    static const std::vector<std::string> names = {"SubfileType",
-                                                   "Threshholding",
-                                                   "DocumentName",
-                                                   "ImageDescription",
-                                                   "Make",
-                                                   "Model",
-                                                   "Orientation",
-                                                   "MinSampleValue",
-                                                   "MaxSampleValue",
-                                                   "XResolution",
-                                                   "YResolution",
-                                                   "PageName",
-                                                   "XPosition",
-                                                   "YPosition",
-                                                   "ResolutionUnit",
-                                                   "PageNumber",
-                                                   "Software",
-                                                   "DateTime",
-                                                   "Artist",
-                                                   "HostComputer",
-                                                   "WhitePoint",
-                                                   "PrimaryChromaticities",
-                                                   "HalftoneHints",
-                                                   "InkSet",
-                                                   "DotRange",
-                                                   "TargetPrinter",
-                                                   "SampleFormat",
-                                                   "YCbCrCoefficients",
-                                                   "YCbCrSubsampling",
-                                                   "YCbCrPositioning",
-                                                   "ReferenceBlackWhite",
-                                                   "ExtraSamples"};
-    return names;
-}
-
 /* An 8 by 2 bilevel image. */
-Image small() { return bilevel(8, 2, scatter(8, 2)); }
+Image smallImage() { return bilevel(8, 2, scatter(8, 2)); }
 
 /* The tag of copyableTags() called @p name, for one sample. */
 TagValue oneSample(const std::string &name) { return named(name, 1); }
 
-/* small() with the tags of copyableTags() called @p names. */
+/* smallImage() with the tags of copyableTags() called @p names. */
 Image tagged(const std::vector<std::string> &names)
 {
-    Image image = small();
+    Image image = smallImage();
     image.entries.reserve(names.size());
     for (const std::string &name : names)
     {
@@ -96,7 +58,7 @@ std::string read(const std::string &path, const std::string &name, bool copy)
 TEST_F(ThumbnailTags, TheThumbnailIsDescribed)
 {
     const Files files;
-    ASSERT_TRUE(quiet(files.convert(small(), sized(4, 3))));
+    ASSERT_TRUE(quiet(files.convert(smallImage(), sized(4, 3))));
     const Output output(files.out);
     ASSERT_NE(output.tif, nullptr);
     EXPECT_EQ(tag32(output.tif, TIFFTAG_SUBFILETYPE), FILETYPE_REDUCEDIMAGE);
@@ -119,7 +81,7 @@ TEST_F(ThumbnailTags, TheThumbnailIsDescribed)
 TEST_F(ThumbnailTags, TheThumbnailCopiesFourTextTags)
 {
     const Files files;
-    ASSERT_TRUE(quiet(files.convert(tagged(copied()), sized(2, 2))));
+    ASSERT_TRUE(quiet(files.convert(tagged(copiedTags()), sized(2, 2))));
     for (const char *name :
          {"Software", "ImageDescription", "DateTime", "HostComputer"})
     {
@@ -136,8 +98,8 @@ TEST_F(ThumbnailTags, TheThumbnailCopiesFourTextTags)
 TEST_F(ThumbnailTags, TheCopyHasTheTagsOfTheTable)
 {
     const Files files;
-    ASSERT_TRUE(quiet(files.convert(tagged(copied()), sized(2, 2))));
-    for (const std::string &name : copied())
+    ASSERT_TRUE(quiet(files.convert(tagged(copiedTags()), sized(2, 2))));
+    for (const std::string &name : copiedTags())
     {
         EXPECT_EQ(read(files.out, name, true), oneSample(name).text) << name;
     }
@@ -146,8 +108,8 @@ TEST_F(ThumbnailTags, TheCopyHasTheTagsOfTheTable)
 TEST_F(ThumbnailTags, AbsentTagsAreNotInvented)
 {
     const Files files;
-    ASSERT_TRUE(quiet(files.convert(small(), sized(2, 2))));
-    for (const std::string &name : copied())
+    ASSERT_TRUE(quiet(files.convert(smallImage(), sized(2, 2))));
+    for (const std::string &name : copiedTags())
     {
         /* The library supplies defaults for none of these. */
         EXPECT_EQ(read(files.out, name, true), "") << name;
@@ -174,9 +136,10 @@ TEST_F(ThumbnailTags, OtherTagsAreLeftOut)
 /* The orientation is copied with the image but not applied to the thumbnail,
  * which is computed from the rows as they are stored and labelled
  * top-left.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailTags, OrientationIsNotAppliedToTheThumbnail)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Files files;
     const Pixels pixels = scatter(8, 4);
     ASSERT_TRUE(quiet(files.convert(
@@ -192,7 +155,7 @@ TEST_F(ThumbnailTags, OrientationIsNotAppliedToTheThumbnail)
 TEST_F(ThumbnailTags, TheCopyKeepsTheLayoutOfTheImage)
 {
     const Files files;
-    Image image = small();
+    Image image = smallImage();
     image.rowsPerStrip = 1;
     image.photometric = PHOTOMETRIC_MINISBLACK;
     image.planar = PLANARCONFIG_SEPARATE;
@@ -258,7 +221,7 @@ TEST_F(ThumbnailTags, FaxOptionsAndCountsAreCopied)
 TEST_F(ThumbnailTags, FaxTagsOfAnotherCompressionAreLeftOut)
 {
     const Files files;
-    Image image = small();
+    Image image = smallImage();
     image.entries = {longEntry(TIFFTAG_GROUP3OPTIONS, {1}),
                      longEntry(TIFFTAG_BADFAXLINES, {3}),
                      shortEntry(TIFFTAG_CLEANFAXDATA, {1}),

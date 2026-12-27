@@ -38,18 +38,18 @@
     ((int)((((x) & 0x07) ? ((uint32_t)(x) >> 3) + 1 : (uint32_t)(x) >> 3)))
 #endif
 
-uint16_t photometric;         /* current photometric of raster */
-static uint32_t stepSrcWidth; /* src image stepping width */
-static uint32_t stepDstWidth; /* dest stepping width */
-static uint8_t *src0;         /* horizontal bit stepping (start) */
-static uint16_t *src1;        /* horizontal bit stepping (middle) */
-static uint8_t *src2;         /* horizontal bit stepping (end) */
-static uint32_t *rowoff;      /* row offset for stepping */
-static uint32_t *winwidth;    /* filter window width in pixels */
-static uint8_t cmap[256];     /* colormap indexes */
-static uint8_t bits[256];     /* count of bits set */
+uint16_t thumbnail_photometric;  /* current photometric of raster */
+uint32_t thumbnail_stepSrcWidth; /* src image stepping width */
+uint32_t thumbnail_stepDstWidth; /* dest stepping width */
+uint8_t *thumbnail_src0;         /* horizontal bit stepping (start) */
+uint16_t *thumbnail_src1;        /* horizontal bit stepping (middle) */
+uint8_t *thumbnail_src2;         /* horizontal bit stepping (end) */
+uint32_t *thumbnail_rowoff;      /* row offset for stepping */
+uint32_t *thumbnail_winwidth;    /* filter window width in pixels */
+uint8_t thumbnail_cmap[256];     /* colormap indexes */
+uint8_t thumbnail_bits[256];     /* count of bits set */
 
-static void setupBitsTables(void)
+void thumbnail_setupBitsTables(void)
 {
     int i;
     for (i = 0; i < 256; i++)
@@ -87,7 +87,7 @@ static void setupBitsTables(void)
         {
             n++;
         }
-        bits[i] = (uint8_t)n;
+        thumbnail_bits[i] = (uint8_t)n;
     }
 }
 
@@ -100,7 +100,7 @@ static int clamp(float v, int low, int high)
 #define M_E 2.7182818284590452354
 #endif
 
-static void expFill(float pct[], uint32_t p, uint32_t n)
+void thumbnail_expFill(float pct[], uint32_t p, uint32_t n)
 {
     uint32_t i;
     uint32_t c = (p * n) / 100;
@@ -114,30 +114,30 @@ static void expFill(float pct[], uint32_t p, uint32_t n)
     }
 }
 
-void setupCmap(void)
+void thumbnail_setupCmap(void)
 {
     float pct[256]; /* known to be large enough */
     uint32_t i;
     pct[0] = 1; /* force white */
-    switch (contrast)
+    switch (thumbnail_contrast)
     {
         case EXP50:
-            expFill(pct, 50, 256);
+            thumbnail_expFill(pct, 50, 256);
             break;
         case EXP60:
-            expFill(pct, 60, 256);
+            thumbnail_expFill(pct, 60, 256);
             break;
         case EXP70:
-            expFill(pct, 70, 256);
+            thumbnail_expFill(pct, 70, 256);
             break;
         case EXP80:
-            expFill(pct, 80, 256);
+            thumbnail_expFill(pct, 80, 256);
             break;
         case EXP90:
-            expFill(pct, 90, 256);
+            thumbnail_expFill(pct, 90, 256);
             break;
         case EXP:
-            expFill(pct, 100, 256);
+            thumbnail_expFill(pct, 100, 256);
             break;
         case LINEAR:
             for (i = 1; i < 256; i++)
@@ -148,18 +148,19 @@ void setupCmap(void)
         default:
             break;
     }
-    switch (photometric)
+    switch (thumbnail_photometric)
     {
         case PHOTOMETRIC_MINISWHITE:
             for (i = 0; i < 256; i++)
             {
-                cmap[i] = (uint8_t)clamp(255 * pct[(256 - 1) - i], 0, 255);
+                thumbnail_cmap[i] =
+                    (uint8_t)clamp(255 * pct[(256 - 1) - i], 0, 255);
             }
             break;
         case PHOTOMETRIC_MINISBLACK:
             for (i = 0; i < 256; i++)
             {
-                cmap[i] = (uint8_t)clamp(255 * pct[i], 0, 255);
+                thumbnail_cmap[i] = (uint8_t)clamp(255 * pct[i], 0, 255);
             }
             break;
         default:
@@ -167,45 +168,46 @@ void setupCmap(void)
     }
 }
 
-void initScale(void)
+void thumbnail_initScale(void)
 {
-    src0 =
-        (uint8_t *)_TIFFCheckMalloc(NULL, tnw, sizeof(uint8_t), "scale table");
-    src1 = (uint16_t *)_TIFFCheckMalloc(NULL, tnw, sizeof(uint16_t),
-                                        "scale table");
-    src2 =
-        (uint8_t *)_TIFFCheckMalloc(NULL, tnw, sizeof(uint8_t), "scale table");
-    rowoff = (uint32_t *)_TIFFCheckMalloc(NULL, tnw, sizeof(uint32_t),
-                                          "scale table");
-    winwidth = (uint32_t *)_TIFFCheckMalloc(NULL, tnw, sizeof(uint32_t),
-                                            "scale table");
-    if (src0 == NULL || src1 == NULL || src2 == NULL || rowoff == NULL ||
-        winwidth == NULL)
+    thumbnail_src0 = (uint8_t *)_TIFFCheckMalloc(
+        NULL, thumbnail_tnw, sizeof(uint8_t), "scale table");
+    thumbnail_src1 = (uint16_t *)_TIFFCheckMalloc(
+        NULL, thumbnail_tnw, sizeof(uint16_t), "scale table");
+    thumbnail_src2 = (uint8_t *)_TIFFCheckMalloc(
+        NULL, thumbnail_tnw, sizeof(uint8_t), "scale table");
+    thumbnail_rowoff = (uint32_t *)_TIFFCheckMalloc(
+        NULL, thumbnail_tnw, sizeof(uint32_t), "scale table");
+    thumbnail_winwidth = (uint32_t *)_TIFFCheckMalloc(
+        NULL, thumbnail_tnw, sizeof(uint32_t), "scale table");
+    if (thumbnail_src0 == NULL || thumbnail_src1 == NULL ||
+        thumbnail_src2 == NULL || thumbnail_rowoff == NULL ||
+        thumbnail_winwidth == NULL)
     {
         TIFFError("thumbnail", "Can't allocate space for scale tables");
         exit(EXIT_FAILURE);
     }
-    stepDstWidth = stepSrcWidth = 0;
-    setupBitsTables();
+    thumbnail_stepDstWidth = thumbnail_stepSrcWidth = 0;
+    thumbnail_setupBitsTables();
 }
 
 /*
  * Calculate the horizontal accumulation parameters
  * according to the widths of the src and dst images.
  */
-static void setupStepTables(uint32_t sw)
+void thumbnail_setupStepTables(uint32_t sw)
 {
-    if (stepSrcWidth != sw || stepDstWidth != tnw)
+    if (thumbnail_stepSrcWidth != sw || thumbnail_stepDstWidth != thumbnail_tnw)
     {
         /* err < limit <= UINT32_MAX, so err + step fits in 64 bits. */
         uint64_t step = sw;
-        uint64_t limit = tnw;
+        uint64_t limit = thumbnail_tnw;
         uint64_t err = 0;
         uint32_t sx = 0;
         uint32_t x;
         int fw;
         uint8_t b;
-        for (x = 0; x < tnw; x++)
+        for (x = 0; x < thumbnail_tnw; x++)
         {
             uint32_t sx0 = sx;
             err += step;
@@ -214,7 +216,7 @@ static void setupStepTables(uint32_t sw)
                 err -= limit;
                 sx++;
             }
-            rowoff[x] = sx0 >> 3;
+            thumbnail_rowoff[x] = sx0 >> 3;
             fw = (int)(sx - sx0); /* width */
             if (fw == 0)
             {
@@ -222,83 +224,83 @@ static void setupStepTables(uint32_t sw)
                  * in (sx0 is always inside the row). */
                 fw = 1;
             }
-            winwidth[x] = (uint32_t)fw;
+            thumbnail_winwidth[x] = (uint32_t)fw;
             b = (fw < 8) ? (uint8_t)(0xff << (8 - fw)) : (uint8_t)0xff;
-            src0[x] = (uint8_t)(b >> (sx0 & 7));
+            thumbnail_src0[x] = (uint8_t)(b >> (sx0 & 7));
             fw -= (int)(8 - (sx0 & 7));
             if (fw < 0)
             {
                 fw = 0;
             }
-            src1[x] = (uint16_t)(fw >> 3);
+            thumbnail_src1[x] = (uint16_t)(fw >> 3);
             fw -= (fw >> 3) << 3;
-            src2[x] = (uint8_t)(0xff << (8 - fw));
+            thumbnail_src2[x] = (uint8_t)(0xff << (8 - fw));
         }
-        stepSrcWidth = sw;
-        stepDstWidth = tnw;
+        thumbnail_stepSrcWidth = sw;
+        thumbnail_stepDstWidth = thumbnail_tnw;
     }
 }
 
-static void setrow(uint8_t *row, uint32_t nrows, const uint8_t *rows[])
+void thumbnail_setrow(uint8_t *row, uint32_t nrows, const uint8_t *rows[])
 {
     uint32_t x;
-    for (x = 0; x < tnw; x++)
+    for (x = 0; x < thumbnail_tnw; x++)
     {
         /* Normalise by this window's own width: the windows are not all
          * the same width when the widths do not divide evenly. */
-        uint32_t area = nrows * winwidth[x];
-        uint32_t mask0 = src0[x];
-        uint32_t fw = src1[x];
-        uint32_t mask1 = src2[x];
-        uint32_t off = rowoff[x];
+        uint32_t area = nrows * thumbnail_winwidth[x];
+        uint32_t mask0 = thumbnail_src0[x];
+        uint32_t fw = thumbnail_src1[x];
+        uint32_t mask1 = thumbnail_src2[x];
+        uint32_t off = thumbnail_rowoff[x];
         uint32_t acc = 0;
         uint32_t y, i;
         for (y = 0; y < nrows; y++)
         {
             const uint8_t *src = rows[y] + off;
-            acc += bits[*src++ & mask0];
+            acc += thumbnail_bits[*src++ & mask0];
             /* NOLINTBEGIN(bugprone-branch-clone): unrolled fall-through */
             switch (fw)
             {
                 default:
                     for (i = fw; i > 8; i--)
                     {
-                        acc += bits[*src++];
+                        acc += thumbnail_bits[*src++];
                     }
                     TIFF_FALLTHROUGH;
                 case 8:
-                    acc += bits[*src++];
+                    acc += thumbnail_bits[*src++];
                     TIFF_FALLTHROUGH;
                 case 7:
-                    acc += bits[*src++];
+                    acc += thumbnail_bits[*src++];
                     TIFF_FALLTHROUGH;
                 case 6:
-                    acc += bits[*src++];
+                    acc += thumbnail_bits[*src++];
                     TIFF_FALLTHROUGH;
                 case 5:
-                    acc += bits[*src++];
+                    acc += thumbnail_bits[*src++];
                     TIFF_FALLTHROUGH;
                 case 4:
-                    acc += bits[*src++];
+                    acc += thumbnail_bits[*src++];
                     TIFF_FALLTHROUGH;
                 case 3:
-                    acc += bits[*src++];
+                    acc += thumbnail_bits[*src++];
                     TIFF_FALLTHROUGH;
                 case 2:
-                    acc += bits[*src++];
+                    acc += thumbnail_bits[*src++];
                     TIFF_FALLTHROUGH;
                 case 1:
-                    acc += bits[*src++];
+                    acc += thumbnail_bits[*src++];
                     TIFF_FALLTHROUGH;
                 case 0:
                     break;
             }
             /* NOLINTEND(bugprone-branch-clone) */
-            acc += bits[*src & mask1];
+            acc += thumbnail_bits[*src & mask1];
         }
         /* acc cannot exceed area, but clamp to the darkest level. */
         uint32_t level = 255 * acc / area;
-        *row++ = cmap[level > 255 ? 255 : level];
+        *row++ = thumbnail_cmap[level > 255 ? 255 : level];
     }
 }
 
@@ -308,17 +310,17 @@ static void setrow(uint8_t *row, uint32_t nrows, const uint8_t *rows[])
  * a box filter.  The resultant pixels are mapped
  * with a user-selectable contrast curve.
  */
-static void setImage1(const uint8_t *br, uint32_t rw, uint32_t rh)
+void thumbnail_setImage1(const uint8_t *br, uint32_t rw, uint32_t rh)
 {
     /* err < limit <= UINT32_MAX, so err + step fits in 64 bits. */
     uint64_t step = rh;
-    uint64_t limit = tnh;
+    uint64_t limit = thumbnail_tnh;
     uint64_t err = 0;
     int bpr = TIFFhowmany8(rw);
     uint32_t sy = 0;
-    uint8_t *row = thumbnail;
+    uint8_t *row = thumbnail_thumbnail;
     uint32_t dy;
-    for (dy = 0; dy < tnh; dy++)
+    for (dy = 0; dy < thumbnail_tnh; dy++)
     {
         const uint8_t *rows[256];
         uint32_t nrows = 1;
@@ -354,28 +356,28 @@ static void setImage1(const uint8_t *br, uint32_t rw, uint32_t rh)
                 rows[nrows++] = br + row_offset;
             }
         }
-        setrow(row, nrows, rows);
-        row += tnw;
+        thumbnail_setrow(row, nrows, rows);
+        row += thumbnail_tnw;
     }
 }
 
-int setImage(const uint8_t *br, uint32_t rw, uint32_t rh)
+int thumbnail_setImage(const uint8_t *br, uint32_t rw, uint32_t rh)
 {
     uint64_t requiredWidth;
 
-    if (tnw == 0)
+    if (thumbnail_tnw == 0)
     {
         TIFFError("thumbnail", "Invalid thumbnail width");
         return 0;
     }
-    /* The widest filter window, whose byte count src1[] holds. */
-    requiredWidth = ((uint64_t)rw + tnw - 1) / tnw;
+    /* The widest filter window, whose byte count thumbnail_src1[] holds. */
+    requiredWidth = ((uint64_t)rw + thumbnail_tnw - 1) / thumbnail_tnw;
     if (requiredWidth == 0 || requiredWidth > UINT16_MAX)
     {
         TIFFError("thumbnail", "Image width exceeds the scaling limit");
         return 0;
     }
-    setupStepTables(rw);
-    setImage1(br, rw, rh);
+    thumbnail_setupStepTables(rw);
+    thumbnail_setImage1(br, rw, rh);
     return 1;
 }

@@ -83,6 +83,7 @@ check_PROGRAMS += unit_tools unit_tools_common
 check_PROGRAMS += unit_tool_tiffsplit_internals
 check_PROGRAMS += unit_tool_pal2rgb_internals
 check_PROGRAMS += unit_tool_rgb2ycbcr_internals
+check_PROGRAMS += unit_tool_thumbnail_internals
 check_PROGRAMS += unit_tool_tiff2rgba_internals
 check_PROGRAMS += unit_tool_tiffdither_internals
 check_PROGRAMS += unit_tool_tiff2bw_internals
@@ -508,6 +509,33 @@ unit_tool_tiffdither_internals_LDADD = libtifftestsupport.la \
 	$(GTEST_LIBS)
 
 # The test of the reset of the tool's variables reads its sources.
+unit_tool_thumbnail_internals_SOURCES = \
+	test_tool_thumbnail_internals.cpp \
+	test_tool_thumbnail_internals_copy.cpp \
+	test_tool_thumbnail_internals_generate.cpp \
+	test_tool_thumbnail_internals_scale.cpp \
+	test_tool_thumbnail_internals_tags.cpp \
+	thumbnail_internals.h \
+	thumbnail_inputs.h \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	tool_converter_internals.h \
+	tool_memory_input.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_converter_tags.h \
+	tool_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_thumbnail_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/thumbnail \
+	-DTIFFTEST_THUMBNAIL_SOURCE_DIR='"$(abs_top_srcdir)/tools/thumbnail"'
+unit_tool_thumbnail_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/thumbnail/libtool_thumbnail.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
 unit_tool_rgb2ycbcr_internals_SOURCES = \
 	test_tool_rgb2ycbcr_internals.cpp \
 	test_tool_rgb2ycbcr_internals_convert.cpp \
@@ -515,6 +543,8 @@ unit_tool_rgb2ycbcr_internals_SOURCES = \
 	test_tool_rgb2ycbcr_internals_raster.cpp \
 	rgb2ycbcr_internals.h \
 	rgb2ycbcr_inputs.h \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
 	tool_converter_internals.h \
 	tool_memory_input.h \
 	tool_converter_inputs.h \

@@ -33,7 +33,7 @@ class ThumbnailRefused : public NeedsPackBits
 };
 
 /* An 8 by 2 bilevel image. */
-Image small() { return bilevel(8, 2, scatter(8, 2)); }
+Image smallImage() { return bilevel(8, 2, scatter(8, 2)); }
 
 std::string notBilevel(const std::string &path, int samples, int bits)
 {
@@ -64,7 +64,7 @@ TEST_F(ThumbnailRefused, ImagesWhichAreNotBilevel)
 TEST_F(ThumbnailRefused, TwoSamplesOfOneBit)
 {
     const Files files;
-    Image image = small();
+    Image image = smallImage();
     image.samples = 2;
     image.data = Bytes(4);
     /* The library warns that the second sample has no meaning. */
@@ -74,7 +74,7 @@ TEST_F(ThumbnailRefused, TwoSamplesOfOneBit)
 
 /* Although thumbnail can copy tiles, it reads the image by strips to make the
  * thumbnail, so a tiled image is refused.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailRefused, TiledImage)
 {
     const Files files;
@@ -126,26 +126,26 @@ TEST_F(ThumbnailRefused, StripWhichCannotBeRead)
 TEST_F(ThumbnailRefused, SecondDirectoryWhichCannotBeConverted)
 {
     const Files files;
-    files.write({small(), greyImage(2, 2, Bytes{})});
+    files.write({smallImage(), greyImage(2, 2, Bytes{})});
     EXPECT_TRUE(failsWith(files.run(), 1, "Not a bilevel image"));
     EXPECT_FALSE(fileExists(files.out));
 }
 
 /* A second directory which cannot be read ends the input, and the run
  * succeeds with the directories before it.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailRefused, UnreadableSecondDirectoryIsDropped)
 {
     const Files files;
-    tifftest::writeBytes(files.in, unreadableSecondDirectory(small()));
+    tifftest::writeBytes(files.in, unreadableSecondDirectory(smallImage()));
     EXPECT_TRUE(
         failsWith(files.run(sized(2, 2)), 0, "Failed to read directory"));
     EXPECT_EQ(directoryCount(files.out), 1U);
-    EXPECT_EQ(copiedRows(files.out), small().data);
+    EXPECT_EQ(copiedRows(files.out), smallImage().data);
 }
 
 /* A file with a header and no directory fails the run without a message.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailRefused, FileWithoutADirectoryFailsSilently)
 {
     const Files files;

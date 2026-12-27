@@ -303,9 +303,18 @@ if(tiff-tools)
   tiff_tool_internals_test(rgb2ycbcr
                            test_tool_rgb2ycbcr_internals_luma.cpp
                            test_tool_rgb2ycbcr_internals_raster.cpp
-                           test_tool_rgb2ycbcr_internals_convert.cpp)
+                           test_tool_rgb2ycbcr_internals_convert.cpp
+                           tool_allocation_refusal.cpp)
   target_compile_definitions(unit_tool_rgb2ycbcr_internals PRIVATE
       TIFFTEST_RGB2YCBCR_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/rgb2ycbcr")
+  tiff_tool_internals_test(thumbnail
+                           test_tool_thumbnail_internals_tags.cpp
+                           test_tool_thumbnail_internals_copy.cpp
+                           test_tool_thumbnail_internals_scale.cpp
+                           test_tool_thumbnail_internals_generate.cpp
+                           tool_allocation_refusal.cpp)
+  target_compile_definitions(unit_tool_thumbnail_internals PRIVATE
+      TIFFTEST_THUMBNAIL_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/thumbnail")
   tiff_tool_internals_test(tiffdump
                            test_tool_tiffdump_internals_print.cpp
                            test_tool_tiffdump_internals_dump.cpp)

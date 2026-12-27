@@ -13,41 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "rgb2ycbcr_internals.h"
-
-/*
- * A table cannot be made to fail by its size, so _TIFFmalloc() is interposed
- * with a weak definition, which passes every call to malloc() except the one
- * a test refuses.  With a static libtiff, its strong definition wins and
- * nothing is counted: the test which needs a refusal is then skipped.  MSVC
- * and MinGW have no such definitions.
- */
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
-#define RGB2YCBCR_CAN_REFUSE_ALLOCATION 1
-namespace
-{
-/* The luma tables asked for since it was set to 0, or -1 when not counting. */
-int gTables = -1;
-/* The one of them to refuse, from 1. */
-int gRefused = 0;
-} // namespace
-
-extern "C" __attribute__((weak)) void *_TIFFmalloc(tmsize_t s)
-{
-    if (s == 0)
-    {
-        return nullptr;
-    }
-    if (gTables >= 0 && s == tmsize_t{256} * tmsize_t{sizeof(float)})
-    {
-        gTables++;
-        if (gTables == gRefused)
-        {
-            return nullptr;
-        }
-    }
-    return std::malloc(static_cast<size_t>(s));
-}
-#endif
+#include "tool_allocation_refusal.h"
 
 using namespace rgb2ycbcrinternals;
 
@@ -163,18 +129,19 @@ TEST_F(Rgb2YCbCrInternalsLuma, AClumpNarrowerThanTheSubsampling)
               (Bytes{200, 0, 0, 0, 100, 0, 0, 0, 128, 128}));
 }
 
-#if defined(GTEST_HAS_DEATH_TEST) && defined(RGB2YCBCR_CAN_REFUSE_ALLOCATION)
+#if defined(GTEST_HAS_DEATH_TEST) && defined(TIFFTEST_CAN_REFUSE_ALLOCATION)
 
 using Rgb2YCbCrInternalsDeathTest = Rgb2YCbCrState;
 
 TEST_F(Rgb2YCbCrInternalsDeathTest, ATableWhichCannotBeAllocatedExits)
 {
-    /* Is the definition above the one the tool calls? */
-    gTables = 0;
-    gRefused = 0;
+    /* Are the definitions of tool_allocation_refusal.h those the tool
+     * calls? */
+    constexpr tmsize_t kTable = tmsize_t{256} * tmsize_t{sizeof(float)};
+    toolalloc::count(kTable);
     rgb2ycbcr_setupLumaTables();
-    const int tables = gTables;
-    gTables = -1;
+    const int tables = toolalloc::counted();
+    toolalloc::allowAll();
     if (tables != 3)
     {
         GTEST_SKIP() << "_TIFFmalloc() cannot be interposed here";
@@ -184,8 +151,7 @@ TEST_F(Rgb2YCbCrInternalsDeathTest, ATableWhichCannotBeAllocatedExits)
     {
         EXPECT_EXIT(
             {
-                gTables = 0;
-                gRefused = refused;
+                toolalloc::refuse(kTable, refused);
                 std::fputs("calling\n", stderr);
                 rgb2ycbcr_setupLumaTables();
                 std::exit(3);

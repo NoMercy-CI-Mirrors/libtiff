@@ -31,7 +31,7 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-static int cpStrips(TIFF *in, TIFF *out)
+int thumbnail_cpStrips(TIFF *in, TIFF *out)
 {
     tsize_t bufsize = TIFFStripSize(in);
     unsigned char *buf = (unsigned char *)_TIFFmalloc(bufsize);
@@ -75,7 +75,7 @@ bad:
     return 0;
 }
 
-static int cpTiles(TIFF *in, TIFF *out)
+int thumbnail_cpTiles(TIFF *in, TIFF *out)
 {
     tsize_t bufsize = TIFFTileSize(in);
     unsigned char *buf = (unsigned char *)_TIFFmalloc(bufsize);
@@ -119,19 +119,19 @@ bad:
     return (0);
 }
 
-int cpIFD(TIFF *in, TIFF *out)
+int thumbnail_cpIFD(TIFF *in, TIFF *out)
 {
-    cpTags(in, out);
+    thumbnail_cpTags(in, out);
     if (TIFFIsTiled(in))
     {
-        if (!cpTiles(in, out))
+        if (!thumbnail_cpTiles(in, out))
         {
             return (0);
         }
     }
     else
     {
-        if (!cpStrips(in, out))
+        if (!thumbnail_cpStrips(in, out))
         {
             return (0);
         }

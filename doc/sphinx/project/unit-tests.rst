@@ -254,7 +254,8 @@ file into modules which tests can call.  ``tiffsplit`` was the first,
 ``tiff2pdf`` the second, ``tiffcp`` the third, ``tiffinfo`` the fourth,
 ``tiffdump`` the fifth, ``tiffset`` the sixth, ``tiffcmp`` the seventh,
 ``tiff2bw`` the eighth, ``pal2rgb`` the ninth, ``tiff2rgba`` the tenth,
-``tiffdither`` the eleventh and ``rgb2ycbcr`` the twelfth.
+``tiffdither`` the eleventh, ``rgb2ycbcr`` the twelfth and ``thumbnail`` the
+thirteenth.
 ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
@@ -353,6 +354,16 @@ directories are inline in ``main()``, so they are tested through the command
 line; ``options.c`` holds the usage function and the option variables.  The
 tool is for testing and is not installed.
 
+``tools/thumbnail/`` has, besides ``main.c``, ``options.c`` and
+``thumbnail.h``: ``tags.c`` (copying tags), ``copy.c`` (copying the strips or
+tiles of an image and its directory), ``scale.c`` (the box filter, the
+contrast curves and their tables) and ``generate.c`` (writing the thumbnail
+of one directory).  Its option loop, its opening of the files, its allocation
+of the thumbnail and its loop over the directories are inline in ``main()``,
+so they are tested through the command line; ``options.c`` holds the usage
+function and the option variables.  The tool is for testing and is not
+installed.
+
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
 build tree, because a file and a directory cannot both be named
@@ -438,6 +449,9 @@ A split tool follows these rules:
   ``options.c``, and the image size and the threshold, which ``main()`` sets,
   in ``dither.c``.  ``rgb2ycbcr`` keeps its option variables in
   ``options.c`` and its luma tables with ``luma.c``, which alone uses them.
+  ``thumbnail`` keeps its option variables in ``options.c``, the pixels of the
+  thumbnail in ``generate.c`` and the scaling tables and the photometric in
+  ``scale.c``.
   The three
   ``t2p_jpeg_*_marker`` arrays of ``tiff2pdf`` are in ``jpeg.c``, which does
   not use them: ``image.c`` writes them and ``read.c`` counts the size of one.
@@ -662,7 +676,14 @@ checked in the same way:
 - ``tiffdither``: ``TIFFDITHER_STATE`` in ``tiffdither_internals.h``;
 - ``rgb2ycbcr``: ``RGB2YCBCR_STATE`` in ``rgb2ycbcr_internals.h``.  Its
   state includes arrays, which ``TOOLSTATE_TESTS()`` compares and
-  ``toolstate::restore()`` gives their values.
+  ``toolstate::restore()`` gives their values;
+- ``thumbnail``: ``THUMBNAIL_STATE`` in ``thumbnail_internals.h``.
+
+An allocation which cannot be made to fail by its size can be refused with
+``tool_allocation_refusal.h`` and ``.cpp``, whose weak definitions of ``_TIFFmalloc()``,
+``_TIFFrealloc()`` and ``_TIFFCheckMalloc()`` a test tells which request to
+fail.  With a static libtiff they are not used, so a test counts the
+requests of a successful run first and skips when there are none.
 
 A function which keeps state in function-local statics, or which calls
 ``exit()``, is tested with a GoogleTest `death test
