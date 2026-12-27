@@ -270,7 +270,7 @@ Tools
     * - ``tool:tiffcrop``
       - tiffcrop (crop/rotate/extract; tools/tiffcrop.c, doc/tools/tiffcrop.rst)
     * - ``tool:tiffdither``
-      - tiffdither (dither; tools/tiffdither.c, doc/tools/tiffdither.rst)
+      - tiffdither (dither; tools/tiffdither/, doc/tools/tiffdither.rst)
     * - ``tool:tiffdump``
       - tiffdump (dump raw directory; tools/tiffdump/, doc/tools/tiffdump.rst)
     * - ``tool:tiffgt``

@@ -80,6 +80,31 @@ inline testing::AssertionResult quiet(const ToolResult &result)
     return tifftest::ranExactly(result, 0, "", "");
 }
 
+/* The options which write the output uncompressed, so that a test reads the
+ * samples whatever codecs the build has, followed by @p more. */
+inline std::vector<std::string>
+uncompressed(const std::vector<std::string> &more = {})
+{
+    std::vector<std::string> options(more.size() + 2);
+    options[0] = "-c";
+    options[1] = "none";
+    std::copy(more.begin(), more.end(), options.begin() + 2);
+    return options;
+}
+
+/* A 32-bit tag of the directory @p directory of @p path, or 0 when the file
+ * lacks it. */
+inline uint32_t tag32(const std::string &path, uint32_t tag, int directory = 0)
+{
+    const Output output(path);
+    if (output.tif == nullptr ||
+        TIFFSetDirectory(output.tif, static_cast<tdir_t>(directory)) != 1)
+    {
+        return 0;
+    }
+    return convertertool::tag32(output.tif, tag);
+}
+
 } // namespace convertertool
 
 #endif /* TIFF_TEST_TOOL_CONVERTER_OUTPUTS_H */

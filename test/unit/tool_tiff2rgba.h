@@ -7,7 +7,6 @@
 #ifndef TIFF_TEST_TOOL_TIFF2RGBA_H
 #define TIFF_TEST_TOOL_TIFF2RGBA_H
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -79,18 +78,6 @@ inline std::string usageText()
     return text;
 }
 
-/* The options which write the output uncompressed, so that a test reads
- * the samples whatever codecs the build has, followed by @p more. */
-inline std::vector<std::string>
-uncompressed(const std::vector<std::string> &more = {})
-{
-    std::vector<std::string> options(more.size() + 2);
-    options[0] = "-c";
-    options[1] = "none";
-    std::copy(more.begin(), more.end(), options.begin() + 2);
-    return options;
-}
-
 /* Eight RGB pixels for a 4 by 2 image, each sample different. */
 inline Bytes eightRgb()
 {
@@ -100,19 +87,6 @@ inline Bytes eightRgb()
 
 /* A 4 by 2 RGB image of eightRgb(). */
 inline Image eight() { return rgbImage(4, 2, eightRgb()); }
-
-/* A 32-bit tag of the directory @p directory of @p path, or 0 when the file
- * lacks it. */
-inline uint32_t tag32(const std::string &path, uint32_t tag, int directory = 0)
-{
-    const Output output(path);
-    if (output.tif == nullptr ||
-        TIFFSetDirectory(output.tif, static_cast<tdir_t>(directory)) != 1)
-    {
-        return 0;
-    }
-    return convertertool::tag32(output.tif, tag);
-}
 
 /* Whether @p path is a BigTIFF file.  The bytes of its header depend on the
  * host's byte order, so the library reads them. */

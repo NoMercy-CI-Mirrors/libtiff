@@ -390,6 +390,8 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiffcp_images.cpp test_tool_tiffcp_options.cpp \
 	test_tool_tiffcp_routines.cpp test_tool_tiffcp_separate.cpp \
 	test_tool_tiffcp_tags.cpp \
+	test_tool_tiffdither_args.cpp test_tool_tiffdither_dither.cpp \
+	test_tool_tiffdither_input.cpp test_tool_tiffdither_output.cpp \
 	test_tool_tiffdump_args.cpp test_tool_tiffdump_directories.cpp \
 	test_tool_tiffdump_header.cpp test_tool_tiffdump_types.cpp \
 	test_tool_tiffinfo_args.cpp test_tool_tiffinfo_data.cpp \
@@ -403,7 +405,7 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_tiffset.h tool_tiffcmp.h tiffcmp_inputs.h \
 	tool_tiff2bw.h tool_converter_inputs.h \
 	tool_converter_outputs.h tool_converter_readback.h tool_pal2rgb.h \
-	tool_sanitizers.h tool_tiff2rgba.h
+	tool_sanitizers.h tool_tiff2rgba.h tool_tiffdither.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -418,6 +420,7 @@ split_tool_dirs = \
 	tiff2rgba=$(abs_top_builddir)/tools/tiff2rgba | \
 	tiffcmp=$(abs_top_builddir)/tools/tiffcmp | \
 	tiffcp=$(abs_top_builddir)/tools/tiffcp | \
+	tiffdither=$(abs_top_builddir)/tools/tiffdither | \
 	tiffdump=$(abs_top_builddir)/tools/tiffdump | \
 	tiffinfo=$(abs_top_builddir)/tools/tiffinfo | \
 	tiffset=$(abs_top_builddir)/tools/tiffset | \

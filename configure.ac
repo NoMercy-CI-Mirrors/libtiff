@@ -1858,6 +1858,7 @@ AC_CONFIG_FILES([Makefile \
 		 tools/tiff2rgba/Makefile \
 		 tools/tiffcmp/Makefile \
 		 tools/tiffcp/Makefile \
+		 tools/tiffdither/Makefile \
 		 tools/tiffdump/Makefile \
 		 tools/tiffinfo/Makefile \
 		 tools/tiffset/Makefile \

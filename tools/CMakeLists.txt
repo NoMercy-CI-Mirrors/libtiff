@@ -67,10 +67,6 @@ add_executable(tiffcrop ../placeholder.h)
 target_sources(tiffcrop PRIVATE tiffcrop.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiffcrop PRIVATE tiff tiff_port ${CMath_LIBRARIES})
 
-add_executable(tiffdither ../placeholder.h)
-target_sources(tiffdither PRIVATE tiffdither.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(tiffdither PRIVATE tiff tiff_port)
-
 add_executable(tiffmedian ../placeholder.h)
 target_sources(tiffmedian PRIVATE tiffmedian.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiffmedian PRIVATE tiff tiff_port)
@@ -89,6 +85,7 @@ add_subdirectory(tiff2pdf)
 add_subdirectory(tiff2rgba)
 add_subdirectory(tiffcmp)
 add_subdirectory(tiffcp)
+add_subdirectory(tiffdither)
 add_subdirectory(tiffdump)
 add_subdirectory(tiffinfo)
 add_subdirectory(tiffset)
@@ -102,7 +99,6 @@ foreach(target fax2ps
                thumbnail
                tiff2ps
                tiffcrop
-               tiffdither
                tiffmedian)
   target_sources(${target} PRIVATE ${TIFF_TOOLS_COMMON_SOURCES})
 endforeach()
@@ -132,7 +128,6 @@ set(libtiff_tools
     raw2tiff
     tiff2ps
     tiffcrop
-    tiffdither
     tiffmedian
 )
 
@@ -164,7 +159,6 @@ foreach(target fax2ps
                thumbnail
                tiff2ps
                tiffcrop
-               tiffdither
                tiffmedian
                tool_common)
   tiff_target_compile_as_cxx(${target})
@@ -189,7 +183,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
                  thumbnail
                  tiff2ps
                  tiffcrop
-                 tiffdither
                  tiffmedian)
     target_link_options(${target} PUBLIC "-Wl,--shared-memory")
   endforeach()

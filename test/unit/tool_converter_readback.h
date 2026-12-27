@@ -124,6 +124,29 @@ inline Bytes samples(const std::string &path)
     return samples(output.tif);
 }
 
+/* The scanlines of the current directory of @p tif, one after another, each
+ * as the library decodes it: for samples of fewer than 8 bits they are packed,
+ * the first in the most significant bit whatever the FillOrder of the file.
+ * Empty when a row cannot be read. */
+inline Bytes scanlines(TIFF *tif)
+{
+    uint32_t length = 0;
+    if (tif == nullptr || TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &length) != 1)
+    {
+        return {};
+    }
+    const auto rowSize = static_cast<size_t>(TIFFScanlineSize(tif));
+    Bytes all(rowSize * length);
+    for (uint32_t row = 0; row < length; row++)
+    {
+        if (TIFFReadScanline(tif, all.data() + row * rowSize, row, 0) != 1)
+        {
+            return {};
+        }
+    }
+    return all;
+}
+
 /* A 16-bit tag of @p tif, or 0xFFFF when it lacks it. */
 inline uint16_t tag16(TIFF *tif, uint32_t tag)
 {
