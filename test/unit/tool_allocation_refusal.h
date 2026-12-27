@@ -6,10 +6,11 @@
  * allocation which cannot be made to fail by its size can be tested.
  *
  * With a static libtiff its strong definitions win and nothing is counted:
- * a test must check counted() and skip when the call it expects did not
- * come through.  MSVC and MinGW have no such definitions, so
- * TIFFTEST_CAN_REFUSE_ALLOCATION is not defined there and a test which
- * needs a refusal is left out.
+ * a test must count the requests of a call which works, with requestsIn(),
+ * and skip with SKIP_UNLESS_REFUSABLE() when those it expects did not come
+ * through.  A file which uses that macro includes <gtest/gtest.h>.  MSVC and
+ * MinGW have no such definitions, so TIFFTEST_CAN_REFUSE_ALLOCATION is not
+ * defined there and a test which needs a refusal is left out.
  *
  * The definitions are in tool_allocation_refusal.cpp, which a test program
  * that uses this header builds too.
@@ -61,7 +62,30 @@ inline bool refuses(tmsize_t size)
     return size == countedSize && ++countedRequests == refusedRequest;
 }
 
+/* The number of requests of @p size which @p call makes, refusing none. */
+template <typename Call> int requestsIn(tmsize_t size, Call &&call)
+{
+    count(size);
+    call();
+    const int requests = counted();
+    allowAll();
+    return requests;
+}
+
 } // namespace toolalloc
+
+/* Skip unless the definitions above are those which the tool calls: a call
+ * which works made @p requests requests of the size which the test refuses,
+ * where @p expected are due.  (On ELF, where the definitions also see the
+ * library's own requests, one of the same size would skip too: expected, not
+ * observed.)  A macro, as GTEST_SKIP() returns only from the function it
+ * appears in. */
+#define SKIP_UNLESS_REFUSABLE(requests, expected)                              \
+    do                                                                         \
+    {                                                                          \
+        if ((requests) != (expected))                                          \
+            GTEST_SKIP() << "the allocation cannot be interposed here";        \
+    } while (0)
 
 #endif
 

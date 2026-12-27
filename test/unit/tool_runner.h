@@ -8,10 +8,11 @@
  * deadlocking the test.  On POSIX systems standard error is a pipe, which
  * is read until the tool closes it, so that a limit on the size of files
  * does not cut short the error messages; a single pipe cannot deadlock
- * either.  Standard input is the null device.  The capture files are
- * created in the current working directory (the test program's build
- * directory under CTest), which is writable wherever the tests can run at
- * all, and are removed as soon as they are read.
+ * either.  Standard input is the null device, or for runToolWithStdin() a
+ * file which the test names.  The capture files are created in the current
+ * working directory (the test program's build directory under CTest), which
+ * is writable wherever the tests can run at all, and are removed as soon as
+ * they are read.
  *
  * TIFFTEST_TOOLS_DIR must be defined by the build as the directory
  * holding the tool executables; toolPath() composes the full path (with
@@ -235,9 +236,13 @@ inline std::string quoteArgument(const std::string &arg)
     return quoted;
 }
 
+/* Standard input is the file @p inputPath, or the null device when that is
+ * empty.  A file which cannot be opened is a tool which could not be
+ * started. */
 inline ToolResult runTool(const std::string &exe,
                           const std::vector<std::string> &args,
-                          bool rawStdout = false)
+                          bool rawStdout = false,
+                          const std::string &inputPath = std::string())
 {
     ToolResult result;
     const std::string outPath = internal::captureName("out");
@@ -260,11 +265,25 @@ inline ToolResult runTool(const std::string &exe,
     HANDLE hErr =
         CreateFileA(errPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa,
                     CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    HANDLE hIn = CreateFileA("NUL", GENERIC_READ, 0, &sa, OPEN_EXISTING,
-                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    /* A file is shared for reading, as the test may read it too. */
+    HANDLE hIn =
+        inputPath.empty()
+            ? CreateFileA("NUL", GENERIC_READ, 0, &sa, OPEN_EXISTING,
+                          FILE_ATTRIBUTE_NORMAL, nullptr)
+            : CreateFileA(inputPath.c_str(), GENERIC_READ, FILE_SHARE_READ, &sa,
+                          OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (hOut == INVALID_HANDLE_VALUE || hErr == INVALID_HANDLE_VALUE ||
         hIn == INVALID_HANDLE_VALUE)
     {
+        for (HANDLE handle : {hIn, hOut, hErr})
+        {
+            if (handle != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(handle);
+            }
+        }
+        (void)std::remove(outPath.c_str());
+        (void)std::remove(errPath.c_str());
         return result;
     }
 
@@ -334,22 +353,29 @@ inline ToolResult runTool(const std::string &exe,
 
 /* A @p fileSizeLimit other than 0 is the largest size, in bytes, of any
  * file the tool can write, including the file that captures its standard
- * output, but not its standard error, which is a pipe. */
+ * output, but not its standard error, which is a pipe.  Standard input is
+ * the file @p inputPath, or the null device when that is empty.  A file
+ * which cannot be opened is a tool which could not be started. */
 inline ToolResult runTool(const std::string &exe,
                           const std::vector<std::string> &args,
-                          bool rawStdout = false, size_t fileSizeLimit = 0)
+                          bool rawStdout = false, size_t fileSizeLimit = 0,
+                          const std::string &inputPath = std::string())
 {
     ToolResult result;
     const std::string outPath = internal::captureName("out");
     const int outFd = open(outPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
-    if (outFd < 0)
+    const int inFd = inputPath.empty() ? -1 : open(inputPath.c_str(), O_RDONLY);
+    int errPipe[2] = {-1, -1};
+    if (outFd < 0 || (!inputPath.empty() && inFd < 0) || pipe(errPipe) != 0)
     {
-        return result;
-    }
-    int errPipe[2];
-    if (pipe(errPipe) != 0)
-    {
-        close(outFd);
+        if (outFd >= 0)
+        {
+            close(outFd);
+        }
+        if (inFd >= 0)
+        {
+            close(inFd);
+        }
         (void)std::remove(outPath.c_str());
         return result;
     }
@@ -357,15 +383,22 @@ inline ToolResult runTool(const std::string &exe,
     const pid_t pid = fork();
     if (pid == 0)
     {
-        const int nullFd = open("/dev/null", O_RDONLY);
-        if (nullFd >= 0)
+        const int stdinFd =
+            inputPath.empty() ? open("/dev/null", O_RDONLY) : inFd;
+        if (stdinFd >= 0)
         {
-            dup2(nullFd, 0);
+            dup2(stdinFd, 0);
         }
         dup2(outFd, 1);
         dup2(errPipe[1], 2);
-        close(errPipe[0]);
-        close(errPipe[1]);
+        /* The tool keeps only its three standard descriptors. */
+        for (const int fd : {stdinFd, outFd, errPipe[0], errPipe[1]})
+        {
+            if (fd > 2)
+            {
+                close(fd);
+            }
+        }
         std::vector<char *> argv;
         argv.push_back(const_cast<char *>(exe.c_str()));
         for (const std::string &arg : args)
@@ -391,6 +424,10 @@ inline ToolResult runTool(const std::string &exe,
     }
     close(outFd);
     close(errPipe[1]);
+    if (inFd >= 0)
+    {
+        close(inFd);
+    }
     if (pid > 0)
     {
         result.errors =
@@ -428,6 +465,25 @@ inline ToolResult runToolRaw(const char *name,
                              const std::vector<std::string> &args)
 {
     return runTool(toolPath(name), args, true);
+}
+
+/* As runTool, but the tool reads the file @p inputPath as its standard
+ * input.  When that cannot be opened the tool is not run, and the result is
+ * that of a tool that could not be started. */
+inline ToolResult runToolWithStdin(const char *name,
+                                   const std::vector<std::string> &args,
+                                   const std::string &inputPath)
+{
+    /* An empty path means the null device to the form below. */
+    if (inputPath.empty())
+    {
+        return ToolResult();
+    }
+#ifdef _WIN32
+    return runTool(toolPath(name), args, false, inputPath);
+#else
+    return runTool(toolPath(name), args, false, 0, inputPath);
+#endif
 }
 
 /* Whether runToolWithFileSizeLimit() can limit file sizes here. */

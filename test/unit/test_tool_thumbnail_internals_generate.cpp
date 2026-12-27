@@ -12,6 +12,7 @@
 
 #include "thumbnail_internals.h"
 #include "tool_allocation_refusal.h"
+#include "tool_codecs.h"
 
 using namespace thumbnailinternals;
 using tifftest::capture;
@@ -26,10 +27,7 @@ class ThumbnailInternalsGenerate : public ThumbnailState
     void SetUp() override
     {
         ThumbnailState::SetUp();
-        if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
-        {
-            GTEST_SKIP() << "PackBits support is not configured";
-        }
+        SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
         allocate(5, 3);
     }
 
@@ -66,6 +64,7 @@ class ThumbnailInternalsGenerate : public ThumbnailState
  * fills with the copy of the image. */
 TEST_F(ThumbnailInternalsGenerate, TheThumbnailIsADirectoryOfItsOwn)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     Image image = source();
     image.entries = {asciiEntry(TIFFTAG_SOFTWARE, "a program"),
                      asciiEntry(TIFFTAG_IMAGEDESCRIPTION, "a picture"),
@@ -110,9 +109,10 @@ TEST_F(ThumbnailInternalsGenerate, TheThumbnailIsADirectoryOfItsOwn)
 
 /* A directory without a photometric keeps that of the one before it.
  *
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailInternalsGenerate, APhotometricWhichIsMissingKeepsTheLast)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     Image image = source();
     image.omit = {TIFFTAG_PHOTOMETRIC};
     MemoryInput in("in.tif", {image});
@@ -209,15 +209,11 @@ TEST_F(ThumbnailInternalsGenerate, ARasterWhichCannotBeAllocatedIsReported)
     MemoryInput in("in.tif", {source()});
     /* 3 bytes to a row of 12, and the guard bytes */
     constexpr tmsize_t kRaster = 3 * 12 + 3;
-    toolalloc::count(kRaster);
     MemoryOutput probe;
-    generate(in.get(), probe.get(), 1);
-    const int requests = toolalloc::counted();
-    toolalloc::allowAll();
-    if (requests != 1)
-    {
-        GTEST_SKIP() << "_TIFFmalloc() cannot be interposed here";
-    }
+    SKIP_UNLESS_REFUSABLE(
+        toolalloc::requestsIn(kRaster,
+                              [&] { generate(in.get(), probe.get(), 1); }),
+        1);
     MemoryOutput out;
     toolalloc::refuse(kRaster);
     EXPECT_EQ(generate(in.get(), out.get(), 0),

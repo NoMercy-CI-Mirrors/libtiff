@@ -107,13 +107,14 @@ TEST_F(ThumbnailInternalsScale, ExpFillFillsTheFirstPartOfATable)
         }
     }
     /* no entry of the curve when the percentage gives none */
-    std::array<float, 4> small = {7.0F, 7.0F, 7.0F, 7.0F};
-    thumbnail_expFill(small.data(), 0, 4);
-    EXPECT_EQ(small, (std::array<float, 4>{7.0F, 0.0F, 0.0F, 0.0F}));
+    std::array<float, 4> four = {7.0F, 7.0F, 7.0F, 7.0F};
+    thumbnail_expFill(four.data(), 0, 4);
+    EXPECT_EQ(four, (std::array<float, 4>{7.0F, 0.0F, 0.0F, 0.0F}));
 }
 
 TEST_F(ThumbnailInternalsScale, TheMapIsTheCurveOfEachContrast)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const struct
     {
         Contrast contrast;
@@ -145,7 +146,7 @@ TEST_F(ThumbnailInternalsScale, TheMapIsTheCurveOfEachContrast)
 
 /* Any other photometric leaves the map as it was.
  *
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailInternalsScale, AnotherPhotometricLeavesTheMap)
 {
     for (const uint16_t photometric :
@@ -256,6 +257,7 @@ TEST_F(ThumbnailInternalsScale, ARowCountsTheBitsOfAWindowOfAnyWidth)
 
 TEST_F(ThumbnailInternalsScale, ARasterIsBoxFilteredToTheThumbnail)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const struct
     {
         uint32_t width;
@@ -285,6 +287,7 @@ TEST_F(ThumbnailInternalsScale, ARasterIsBoxFilteredToTheThumbnail)
 
 TEST_F(ThumbnailInternalsScale, SetImageMakesTheTablesAndScales)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Pixels pixels = scatter(30, 20);
     allocate(4, 5);
     thumbnail_photometric = PHOTOMETRIC_MINISWHITE;
@@ -334,24 +337,18 @@ TEST_F(ThumbnailInternalsScale, InitScaleAllocatesTheTablesAndBitCounts)
 
 #if defined(GTEST_HAS_DEATH_TEST) && defined(TIFFTEST_CAN_REFUSE_ALLOCATION)
 
-using ThumbnailInternalsDeathTest = ThumbnailState;
+using ThumbnailInternalsScaleDeathTest = ThumbnailState;
 
 /* Each of the five tables which cannot be allocated ends the run.  The
  * library's _TIFFCheckMalloc() does not return NULL for a handle of NULL,
  * which it reads to report the failure, so a definition of the test's own
  * stands in for it. */
-TEST_F(ThumbnailInternalsDeathTest, ATableWhichCannotBeAllocatedExits)
+TEST_F(ThumbnailInternalsScaleDeathTest, ATableWhichCannotBeAllocatedExits)
 {
     thumbnail_tnw = 7;
-    toolalloc::count(7);
-    thumbnail_initScale();
-    const int tables = toolalloc::counted();
-    toolalloc::allowAll();
+    const int tables = toolalloc::requestsIn(7, [] { thumbnail_initScale(); });
     freeBuffers();
-    if (tables != 5)
-    {
-        GTEST_SKIP() << "_TIFFCheckMalloc() cannot be interposed here";
-    }
+    SKIP_UNLESS_REFUSABLE(tables, 5);
     for (const int refused : {1, 2, 3, 4, 5})
     {
         EXPECT_EXIT(

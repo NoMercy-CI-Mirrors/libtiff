@@ -131,21 +131,13 @@ TEST_F(Rgb2YCbCrInternalsLuma, AClumpNarrowerThanTheSubsampling)
 
 #if defined(GTEST_HAS_DEATH_TEST) && defined(TIFFTEST_CAN_REFUSE_ALLOCATION)
 
-using Rgb2YCbCrInternalsDeathTest = Rgb2YCbCrState;
+using Rgb2YCbCrInternalsLumaDeathTest = Rgb2YCbCrState;
 
-TEST_F(Rgb2YCbCrInternalsDeathTest, ATableWhichCannotBeAllocatedExits)
+TEST_F(Rgb2YCbCrInternalsLumaDeathTest, ATableWhichCannotBeAllocatedExits)
 {
-    /* Are the definitions of tool_allocation_refusal.h those the tool
-     * calls? */
     constexpr tmsize_t kTable = tmsize_t{256} * tmsize_t{sizeof(float)};
-    toolalloc::count(kTable);
-    rgb2ycbcr_setupLumaTables();
-    const int tables = toolalloc::counted();
-    toolalloc::allowAll();
-    if (tables != 3)
-    {
-        GTEST_SKIP() << "_TIFFmalloc() cannot be interposed here";
-    }
+    SKIP_UNLESS_REFUSABLE(
+        toolalloc::requestsIn(kTable, [] { rgb2ycbcr_setupLumaTables(); }), 3);
     resetState();
     for (const int refused : {1, 2, 3})
     {

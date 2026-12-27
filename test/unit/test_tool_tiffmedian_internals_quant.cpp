@@ -93,6 +93,15 @@ class TiffmedianInternalsQuant : public TiffmedianState
         return samples(out.get());
     }
 
+#ifdef TIFFTEST_CAN_REFUSE_ALLOCATION
+    /* The requests of @p size which a run which works makes. */
+    static int requestsOf(Quantize quantize, const Image &image, tmsize_t size)
+    {
+        return toolalloc::requestsIn(
+            size, [&] { indices(quantize, image, image.length); });
+    }
+#endif
+
     /* A row of four pixels of the exact colours. */
     static Image exactRow() { return row({kRed, kBlack, kGreen, kRed}); }
 
@@ -130,7 +139,7 @@ TEST_F(TiffmedianInternalsQuant, ExtraSamplesArePassedOver)
  * succeeds; main() reaches this only where an input reads differently the
  * second time.
  *
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1328. */
 TEST_F(TiffmedianInternalsQuant, ARowWhichCannotBeReadEndsTheImage)
 {
     useExactColours();
@@ -143,7 +152,7 @@ TEST_F(TiffmedianInternalsQuant, ARowWhichCannotBeReadEndsTheImage)
  * statement, which leaves the macro and not the loop: the rows go on being
  * written, from what the buffers held.
  *
- * TODO(maintainer): cite the issue number once filed.
+ * See issue #1328.
  */
 TEST_F(TiffmedianInternalsQuant, ARowWhichCannotBeReadDoesNotStopTheDithering)
 {
@@ -163,7 +172,7 @@ TEST_F(TiffmedianInternalsQuant, ARowWhichCannotBeReadDoesNotStopTheDithering)
 
 /* A first row which cannot be read writes nothing, and succeeds.
  *
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1328. */
 TEST_F(TiffmedianInternalsQuant, AFirstRowWhichCannotBeReadWritesNothing)
 {
     useExactColours();
@@ -204,7 +213,7 @@ TEST_F(TiffmedianInternalsQuant, ARowWhichCannotBeWrittenFails)
  * the dithered rows are the input's, one row behind: the first twice and the
  * last not at all.
  *
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1328. */
 TEST_F(TiffmedianInternalsQuant, DitheredRowsAreOneBelowTheInput)
 {
     useExactColours();
@@ -232,7 +241,7 @@ TEST_F(TiffmedianInternalsQuant, ADitheredColourIsLookedUpOnce)
 /* The error of red is added to blue on the way to the next pixel, and that of
  * blue to red.
  *
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1328. */
 TEST_F(TiffmedianInternalsQuant, TheErrorsOfRedAndBlueChangePlaces)
 {
     useColours({kBlack, {0, 0, 8}});
@@ -246,23 +255,6 @@ TEST_F(TiffmedianInternalsQuant, TheErrorsOfRedAndBlueChangePlaces)
 }
 
 #ifdef TIFFTEST_CAN_REFUSE_ALLOCATION
-
-/* Skip unless the definitions of tool_allocation_refusal.h are those which
- * the tool calls: a run which works asks for @p size @p expected times.  (On
- * ELF, where they also see the library's own requests, a request of the same
- * size would skip too: expected, not observed.) */
-#define SKIP_UNLESS_REFUSABLE(quantize, image, size, expected)                 \
-    do                                                                         \
-    {                                                                          \
-        toolalloc::count(size);                                                \
-        indices(quantize, image, (image).length);                              \
-        const int requests = toolalloc::counted();                             \
-        toolalloc::allowAll();                                                 \
-        if (requests != (expected))                                            \
-        {                                                                      \
-            GTEST_SKIP() << "the allocation cannot be interposed here";        \
-        }                                                                      \
-    } while (0)
 
 /* Refuse request @p which of those of @p size, expecting @p quantize to
  * fail and to write nothing. */
@@ -289,7 +281,7 @@ TEST_F(TiffmedianInternalsQuant, ABufferWhichCannotBeAllocatedFails)
     for (const tmsize_t size : {tmsize_t{12}, tmsize_t{4}})
     {
         SCOPED_TRACE(size);
-        SKIP_UNLESS_REFUSABLE(tiffmedian_quant, image, size, 1);
+        SKIP_UNLESS_REFUSABLE(requestsOf(tiffmedian_quant, image, size), 1);
         EXPECT_REFUSAL_FAILS(tiffmedian_quant, image, size, 1);
     }
 }
@@ -300,7 +292,7 @@ TEST_F(TiffmedianInternalsQuant, ADitherBufferWhichCannotBeAllocatedFails)
 {
     useExactColours();
     const Image image = exactRow();
-    SKIP_UNLESS_REFUSABLE(tiffmedian_quant_fsdither, image, 12, 3);
+    SKIP_UNLESS_REFUSABLE(requestsOf(tiffmedian_quant_fsdither, image, 12), 3);
     for (int which = 1; which <= 3; which++)
     {
         SCOPED_TRACE(which);
@@ -315,7 +307,7 @@ TEST_F(TiffmedianInternalsQuant, ADitherBufferWhichCannotBeAllocatedFails)
         toolalloc::allowAll();
         EXPECT_EQ(convertertool::tag32(out.get(), TIFFTAG_IMAGELENGTH), 0U);
     }
-    SKIP_UNLESS_REFUSABLE(tiffmedian_quant_fsdither, image, 4, 1);
+    SKIP_UNLESS_REFUSABLE(requestsOf(tiffmedian_quant_fsdither, image, 4), 1);
     EXPECT_REFUSAL_FAILS(tiffmedian_quant_fsdither, image, 4, 1);
 }
 

@@ -46,6 +46,14 @@ class ThumbnailInternalsCopy : public ThumbnailState
         EXPECT_EQ(output.err, errors);
     }
 
+#ifdef TIFFTEST_CAN_REFUSE_ALLOCATION
+    /* The requests of @p size which a copy which works makes. */
+    static int requestsOf(Copy copy, TIFF *in, TIFF *out, tmsize_t size)
+    {
+        return toolalloc::requestsIn(size, [&] { run(copy, in, out, 1); });
+    }
+#endif
+
     /* A bilevel image of 16 by 6 in strips of two rows. */
     static Image strips()
     {
@@ -239,7 +247,7 @@ TEST_F(ThumbnailInternalsCopy, ADirectoryIsItsTagsAndItsStrips)
  * stripped and no tile can be written.  main() refuses a tiled image before
  * it copies anything.
  *
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailInternalsCopy, ATiledDirectoryCannotBeCopied)
 {
     const Bytes file = tileFile(256);
@@ -261,28 +269,14 @@ TEST_F(ThumbnailInternalsCopy, AFailedCopyFailsTheDirectory)
 
 #ifdef TIFFTEST_CAN_REFUSE_ALLOCATION
 
-/* Skip unless the definitions of tool_allocation_refusal.h are those which
- * the tool calls: a copy which works asks for @p size once. */
-#define SKIP_UNLESS_REFUSABLE(copy, in, out, size)                             \
-    do                                                                         \
-    {                                                                          \
-        toolalloc::count(size);                                                \
-        run(copy, in, out, 1);                                                 \
-        const int requests = toolalloc::counted();                             \
-        toolalloc::allowAll();                                                 \
-        if (requests != 1)                                                     \
-        {                                                                      \
-            GTEST_SKIP() << "the allocation cannot be interposed here";        \
-        }                                                                      \
-    } while (0)
-
 TEST_F(ThumbnailInternalsCopy, AStripBufferWhichCannotBeAllocatedIsReported)
 {
     MemoryInput in("in.tif", {strips()});
     const tmsize_t size = TIFFStripSize(in.get());
     MemoryOutput probe;
     thumbnail_cpTags(in.get(), probe.get());
-    SKIP_UNLESS_REFUSABLE(thumbnail_cpStrips, in.get(), probe.get(), size);
+    SKIP_UNLESS_REFUSABLE(
+        requestsOf(thumbnail_cpStrips, in.get(), probe.get(), size), 1);
     MemoryOutput out;
     thumbnail_cpTags(in.get(), out.get());
     tifftest::GlobalDiagnostics diagnostics;
@@ -296,13 +290,14 @@ TEST_F(ThumbnailInternalsCopy, AStripBufferWhichCannotBeAllocatedIsReported)
  * by then lost the pointer to the old one, which is never freed: the test
  * frees it.
  *
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1317. */
 TEST_F(ThumbnailInternalsCopy, AStripBufferWhichCannotGrowIsReported)
 {
     MemoryInput in("in.tif", {greyImage(8, 2, raw(40))});
     MemoryOutput probe;
     thumbnail_cpTags(in.get(), probe.get());
-    SKIP_UNLESS_REFUSABLE(thumbnail_cpStrips, in.get(), probe.get(), 40);
+    SKIP_UNLESS_REFUSABLE(
+        requestsOf(thumbnail_cpStrips, in.get(), probe.get(), 40), 1);
     MemoryOutput out;
     thumbnail_cpTags(in.get(), out.get());
     tifftest::GlobalDiagnostics diagnostics;
@@ -319,7 +314,8 @@ TEST_F(ThumbnailInternalsCopy, ATileBufferWhichCannotBeAllocatedIsReported)
     MemoryInput in("in.tif", tileFile(256));
     MemoryOutput probe;
     tileTags(probe.get());
-    SKIP_UNLESS_REFUSABLE(thumbnail_cpTiles, in.get(), probe.get(), 256);
+    SKIP_UNLESS_REFUSABLE(
+        requestsOf(thumbnail_cpTiles, in.get(), probe.get(), 256), 1);
     MemoryOutput out;
     tileTags(out.get());
     tifftest::GlobalDiagnostics diagnostics;
@@ -335,7 +331,8 @@ TEST_F(ThumbnailInternalsCopy, ATileBufferWhichCannotGrowIsReported)
     MemoryInput in("in.tif", tileFile(300));
     MemoryOutput probe;
     tileTags(probe.get());
-    SKIP_UNLESS_REFUSABLE(thumbnail_cpTiles, in.get(), probe.get(), 300);
+    SKIP_UNLESS_REFUSABLE(
+        requestsOf(thumbnail_cpTiles, in.get(), probe.get(), 300), 1);
     MemoryOutput out;
     tileTags(out.get());
     tifftest::GlobalDiagnostics diagnostics;

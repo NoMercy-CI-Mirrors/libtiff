@@ -95,7 +95,7 @@ TEST_F(TiffmedianInternalsColormap, ACellWithoutEntriesOfItsOwnListsAll)
  * cell is then used for every colour of the cube, which is why a pixel can
  * get an entry which is not the nearest.
  *
- * TODO(maintainer): cite the issue number once filed.
+ * See issue #1328.
  */
 TEST_F(TiffmedianInternalsColormap, ACellDependsOnTheColourWhichMadeIt)
 {
@@ -156,14 +156,10 @@ TEST_F(TiffmedianInternalsColormapDeathTest, ACellWhichCannotBeMadeExits)
     const auto size = static_cast<tmsize_t>(sizeof(C_cell));
     setColours({{0, 0, 0}});
     allocateCells();
-    toolalloc::count(size);
-    tiffmedian_create_colorcell(0, 0, 0);
-    const int requests = toolalloc::counted();
-    toolalloc::allowAll();
-    if (requests != 1)
-    {
-        GTEST_SKIP() << "the allocation cannot be interposed here";
-    }
+    SKIP_UNLESS_REFUSABLE(
+        toolalloc::requestsIn(size,
+                              [] { tiffmedian_create_colorcell(0, 0, 0); }),
+        1);
     allocateCells();
     EXPECT_EXIT(
         {

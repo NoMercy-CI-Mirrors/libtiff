@@ -700,10 +700,25 @@ checked in the same way:
   the other arrays are.
 
 An allocation which cannot be made to fail by its size can be refused with
-``tool_allocation_refusal.h`` and ``.cpp``, whose weak definitions of ``_TIFFmalloc()``,
-``_TIFFrealloc()`` and ``_TIFFCheckMalloc()`` a test tells which request to
-fail.  With a static libtiff they are not used, so a test counts the
-requests of a successful run first and skips when there are none.
+``tool_allocation_refusal.h`` and ``.cpp``, whose weak definitions of
+``_TIFFmalloc()``, ``_TIFFrealloc()`` and ``_TIFFCheckMalloc()`` a test tells
+which request to fail.  With a static libtiff they are not used, so a test
+first counts the requests of a call which works, with
+``toolalloc::requestsIn()``, and skips with ``SKIP_UNLESS_REFUSABLE()`` when
+they are not those it expects.
+
+With GCC and Clang, other than on Windows, these tests can therefore run only
+where the test programs link a shared libtiff, as in the default CMake and
+Autotools builds and with ``--disable-static``.  Where only a static
+libtiff is built, with ``-DBUILD_SHARED_LIBS=OFF`` or ``--disable-shared``,
+they are skipped with "the allocation cannot be interposed here", which is
+expected there.
+
+A function which takes a ``FILE *`` or a file descriptor, as the readers of a
+tool whose input is not a TIFF do, is given a scratch file (named with
+``ScratchNames``) opened as the tool opens it: with the same function and
+mode or flags, on Windows ``_open()`` and ``O_BINARY`` where the tool reads
+in binary mode.  The test fixture closes the file and removes it.
 
 A function which keeps state in function-local statics, or which calls
 ``exit()``, is tested with a GoogleTest `death test
@@ -752,6 +767,11 @@ compile definition gives for a tool which has a directory of its own
 (``<tool>=<directory>`` entries separated by ``|``), and
 ``TIFFTEST_TOOLS_DIR`` for the others.  Both build systems set these
 definitions.
+The standard input of a tool is otherwise the null device;
+``runToolWithStdin()`` runs a tool with a named file as its standard input,
+for a tool which reads it, as ``ppm2tiff`` does when given one file name.
+A file which cannot be opened gives the result of a tool which could not be
+started.
 The tool suites therefore require the tools to be built (CMake
 ``tiff-tools``, Automake ``TIFF_TOOLS``).  They link only the public
 library, so they are all built into one program, ``unit_tools``, rather
@@ -792,15 +812,30 @@ Naming a tool's input as its output is an invalid invocation, which each
 tool treats in its own way, and differently with and without ``mmap``.  Test
 it once, as ``<Suite>Args.InputNamedAsOutput``, on a small image, and assert
 only what is the same in both builds: whether the file still exists, and
-whether it still opens as the input image.  Record the exit status of each
-build in the merge request description.  Add a ``DISABLED_`` variant with a
-large input only where a crash has been reproduced, with its command line.
+whether it still opens as the input image.  A tool which opens its input
+before its output truncates a file which libtiff has mapped, which Windows
+does not allow, so leave the test out there (``#ifndef _WIN32``).
+``rgb2ycbcr`` and ``tiff2rgba`` open their output first.  The test of
+``rgb2ycbcr`` has no guard; that of ``tiff2rgba`` is guarded, and whether the
+guard is needed has not been tested either way.  Record the exit status of
+each build in the merge request description.  Add a ``DISABLED_`` variant
+with a large input only where a crash has been reproduced, with its command
+line.
 
-``tool_cli.h`` also has ``SKIP_WITHOUT_CODEC()`` for a test which needs a
-codec, and ``tool_sanitizers.h`` has ``SKIP_UNLESS_ALLOCATION_CAN_FAIL()``
-for a test of an allocation which must fail.  The hand-built input images are
-in ``tool_inputs.h``, and ``tool_memory_input.h`` holds one in memory for an
-in-process test.
+For a tool whose input is not a TIFF, and which does not map it
+(``ppm2tiff``, ``raw2tiff`` and ``fax2tiff``), write a single command-line
+test, ``<Suite>Args.InputNamedAsOutput``, on a small input, which asserts
+whether the file still exists and whether its bytes are those of the input,
+and record the exit status in the merge request description.  Add no
+``_WIN32`` guard unless the merge request shows, from the source of the
+tool, that the file is open twice when it is truncated or removed.
+
+``tool_codecs.h``, which ``tool_cli.h`` includes, has
+``SKIP_WITHOUT_CODEC()`` for a test which needs a codec, for command-line and
+in-process tests alike, and ``tool_sanitizers.h`` has
+``SKIP_UNLESS_ALLOCATION_CAN_FAIL()`` for a test of an allocation which must
+fail.  The hand-built input images are in ``tool_inputs.h``, and
+``tool_memory_input.h`` holds one in memory for an in-process test.
 
 ``make distcheck`` fails if a test leaves files in the build tree.  It also
 builds from a read-only copy of the source tree, so a copy of a distributed
@@ -1043,6 +1078,9 @@ with tests.
   to the signature of an exported function must update its pin, and is an
   ABI change.
 - Add new tests to both the CMake and Autotools builds.
+- A merge request which edits a reStructuredText file also builds the HTML
+  documentation (the ``doc-html`` target), where ``sphinx-build`` is
+  installed, and gives no warning from the files which it changes.
 - Reviewers should check the merge request's coverage report (see
   `Continuous integration`_) for the changed lines, and ask for further
   tests where those lines are not covered.

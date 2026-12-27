@@ -430,7 +430,7 @@ if(tiff-tools)
       test_tool_tiff2pdf_ycbcr_jpeg.cpp)
 
   # The suites so far are each named after the tool which they run.  The
-  # tests of tool_runner.h run none; they are registered as
+  # tests of tool_runner.h are of no one tool; they are registered as
   # unit_tool_runner.
   set(tiff_tool_programs ${tiff_tool_suites})
   list(APPEND tiff_tool_suites runner)

@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include "rgb2ycbcr_internals.h"
+#include "tool_codecs.h"
 
 using namespace rgb2ycbcrinternals;
 using tifftest::capture;
@@ -150,10 +151,7 @@ TEST_F(Rgb2YCbCrInternalsConvert, TheSubsamplingAndTheRowsAreThoseSet)
 /* The JPEG codec is given the clumps as they are. */
 TEST_F(Rgb2YCbCrInternalsConvert, JpegTakesThePackedData)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
-    {
-        GTEST_SKIP() << "no JPEG codec";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     rgb2ycbcr_compression = COMPRESSION_JPEG;
     MemoryInput in("in.tif", {rgbImage(16, 16, pattern(16, 16))});
     MemoryOutput out;

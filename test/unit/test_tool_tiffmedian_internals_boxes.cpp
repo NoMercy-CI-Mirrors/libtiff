@@ -309,17 +309,10 @@ TEST_F(TiffmedianInternalsBoxesDeathTest, ARowBufferWhichCannotBeMadeExits)
     describe(image);
     const tmsize_t size = TIFFScanlineSize(in.get());
     Colorbox box{};
-    toolalloc::count(size);
-    tiffmedian_get_histogram(in.get(), &box);
-    const int requests = toolalloc::counted();
-    toolalloc::allowAll();
-    if (requests != 1)
-    {
-        /* a static libtiff; and on ELF, where the stand-ins also see the
-         * library's own requests, one of the same size (expected, not
-         * observed) */
-        GTEST_SKIP() << "the allocation cannot be interposed here";
-    }
+    SKIP_UNLESS_REFUSABLE(
+        toolalloc::requestsIn(size, [&]
+                              { tiffmedian_get_histogram(in.get(), &box); }),
+        1);
     EXPECT_EXIT(
         {
             toolalloc::refuse(size);

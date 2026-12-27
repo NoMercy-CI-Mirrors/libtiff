@@ -142,7 +142,8 @@ inline size_t imageBytes(const Image &image)
     return planes * rowBytes(image) * image.length;
 }
 
-/* Append @p image to @p raw as the next directory. */
+/* Append @p image to @p raw as the next directory.  An image of no rows has
+ * no strips. */
 inline void addImage(RawTiff &raw, const Image &image)
 {
     const uint32_t rows =
@@ -151,13 +152,15 @@ inline void addImage(RawTiff &raw, const Image &image)
         image.planar == PLANARCONFIG_SEPARATE ? image.samples : 1;
     /* in 64 bits, for the tests which give the tallest images */
     const auto perPlane =
-        static_cast<size_t>((uint64_t{image.length} + rows - 1) / rows);
+        rows == 0
+            ? size_t{0}
+            : static_cast<size_t>((uint64_t{image.length} + rows - 1) / rows);
     /* Where data is given, its size sets that of the strips. */
     const size_t total =
         image.data.empty() ? imageBytes(image) : image.data.size();
     const Bytes data = image.data.empty() ? Bytes(total) : image.data;
     const size_t strips = planes * perPlane;
-    const size_t stripSize = total / strips;
+    const size_t stripSize = strips == 0 ? 0 : total / strips;
     std::vector<uint32_t> offsets(strips);
     std::vector<uint32_t> counts(strips);
     for (size_t i = 0; i < strips; i++)

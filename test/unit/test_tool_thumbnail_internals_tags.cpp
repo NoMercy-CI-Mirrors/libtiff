@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "thumbnail_internals.h"
+#include "tool_codecs.h"
 #include "tool_converter_tags.h"
 
 using namespace thumbnailinternals;
@@ -254,10 +255,7 @@ TEST_F(ThumbnailInternalsTags, TheTableCopiesItsTagsAndNoOthers)
  * error. */
 TEST_F(ThumbnailInternalsTags, TheFaxOptionsFollowTheCompression)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_CCITTFAX3))
-    {
-        GTEST_SKIP() << "CCITT support is not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT");
     for (const uint16_t compression :
          {uint16_t{COMPRESSION_CCITTFAX3}, uint16_t{COMPRESSION_CCITTFAX4},
           uint16_t{COMPRESSION_NONE}})
