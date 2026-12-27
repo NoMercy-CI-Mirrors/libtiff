@@ -20,6 +20,7 @@
 using tcptest::contains;
 using tcptest::TiffcpState;
 using toolstate::definedVariable;
+using toolstate::definedVariables;
 
 namespace
 {
@@ -46,6 +47,13 @@ TEST(TiffcpInternalsState, TheScanSeesDefinitions)
     EXPECT_EQ(definedVariable("static const char *name;"), "name");
     EXPECT_EQ(definedVariable("static const char *const names[] = {0};"), "");
     EXPECT_EQ(definedVariable("static const int widths[] = {1, 2};"), "");
+    /* every declarator of a line */
+    using Names = std::vector<std::string>;
+    EXPECT_EQ(definedVariables("static TIFF *in, *out;"), (Names{"in", "out"}));
+    EXPECT_EQ(definedVariables("uint16_t r[N], g[N][N], b[N];"),
+              (Names{"r", "g", "b"}));
+    EXPECT_EQ(definedVariables("int a = f(1, 2), b = {3}, c;"),
+              (Names{"a", "b", "c"}));
 }
 
 /* -------------------------------------------------------------------- */

@@ -91,108 +91,111 @@ extern "C"
 #endif
 
     /** @brief The red of each colour map entry. */
-    extern uint16_t rm[MAX_CMAP_SIZE];
+    extern uint16_t tiffmedian_rm[MAX_CMAP_SIZE];
 
     /** @brief The green of each colour map entry. */
-    extern uint16_t gm[MAX_CMAP_SIZE];
+    extern uint16_t tiffmedian_gm[MAX_CMAP_SIZE];
 
     /** @brief The blue of each colour map entry. */
-    extern uint16_t bm[MAX_CMAP_SIZE];
+    extern uint16_t tiffmedian_bm[MAX_CMAP_SIZE];
 
     /** @brief Number of colour map entries (-C). */
-    extern int num_colors;
+    extern int tiffmedian_num_colors;
 
     /**
-     * @brief Pixel count of each colour bin; map_colortable() replaces each
-     * count with the bin's colour map entry, or -1.
+     * @brief Pixel count of each colour bin; tiffmedian_map_colortable()
+     * replaces each count with the bin's colour map entry, or -1.
      */
-    extern uint32_t histogram[B_LEN][B_LEN][B_LEN];
+    extern uint32_t tiffmedian_histogram[B_LEN][B_LEN][B_LEN];
 
     /** @brief The colour boxes not yet used. */
-    extern Colorbox *freeboxes;
+    extern Colorbox *tiffmedian_freeboxes;
 
     /** @brief The colour boxes which hold colours. */
-    extern Colorbox *usedboxes;
+    extern Colorbox *tiffmedian_usedboxes;
 
     /** @brief The colour cells of the inverse colour map, made as needed. */
-    extern C_cell **ColorCells;
+    extern C_cell **tiffmedian_ColorCells;
 
     /** @brief The input file. */
-    extern TIFF *in;
+    extern TIFF *tiffmedian_in;
 
     /** @brief The output file. */
-    extern TIFF *out;
+    extern TIFF *tiffmedian_out;
 
     /** @brief Rows per strip of the output (-r); -1 for the default. */
-    extern uint32_t rowsperstrip;
+    extern uint32_t tiffmedian_rowsperstrip;
 
     /** @brief Compression of the output (-c); -1 to copy the input's. */
-    extern uint16_t compression;
+    extern uint16_t tiffmedian_compression;
 
     /** @brief BitsPerSample of the input. */
-    extern uint16_t bitspersample;
+    extern uint16_t tiffmedian_bitspersample;
 
     /** @brief SamplesPerPixel of the input. */
-    extern uint16_t samplesperpixel;
+    extern uint16_t tiffmedian_samplesperpixel;
 
     /** @brief ImageWidth of the input. */
-    extern uint32_t imagewidth;
+    extern uint32_t tiffmedian_imagewidth;
 
     /** @brief ImageLength of the input. */
-    extern uint32_t imagelength;
+    extern uint32_t tiffmedian_imagelength;
 
     /** @brief Predictor of the output, from -c; 0 for none. */
-    extern uint16_t predictor;
+    extern uint16_t tiffmedian_predictor;
 
     /**
      * @brief Set compression and predictor from the argument of -c; 0 if it is
      * not a scheme.
      */
-    int processCompressOptions(char *opt);
+    int tiffmedian_processCompressOptions(char *opt);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void tiffmedian_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
     /**
      * @brief Count the colours of the input into histogram and set the bounds
      * and total of box; exits on failure.
      */
-    void get_histogram(TIFF *local_in, Colorbox *box);
+    void tiffmedian_get_histogram(TIFF *local_in, Colorbox *box);
 
     /**
      * @brief The used box with the most pixels which has more than one bin, or
      * NULL.
      */
-    Colorbox *largest_box(void);
+    Colorbox *tiffmedian_largest_box(void);
 
     /**
      * @brief Split a box at the median of its longest side, taking a free box.
      */
-    void splitbox(Colorbox *ptr);
+    void tiffmedian_splitbox(Colorbox *ptr);
+
+    /** @brief Shrink a box to the bins which hold pixels. */
+    void tiffmedian_shrinkbox(Colorbox *box);
 
     /**
      * @brief Make the colour cell of the bin of a colour, store it in
-     * ColorCells and return it; exits on failure.
+     * tiffmedian_ColorCells and return it; exits on failure.
      */
-    C_cell *create_colorcell(int red, int green, int blue);
+    C_cell *tiffmedian_create_colorcell(int red, int green, int blue);
 
     /**
      * @brief Replace each count in histogram with the colour map entry for the
      * bin.
      */
-    void map_colortable(void);
+    void tiffmedian_map_colortable(void);
 
     /**
      * @brief Map each pixel to the colour map and write the rows; 0 if the
      * output cannot be written.
      */
-    int quant(TIFF *local_in, TIFF *local_out);
+    int tiffmedian_quant(TIFF *local_in, TIFF *local_out);
 
     /**
-     * @brief As quant(), with Floyd-Steinberg dithering; 0 also if a buffer
-     * cannot be allocated.
+     * @brief As tiffmedian_quant(), with Floyd-Steinberg dithering; 0 also if a
+     * buffer cannot be allocated.
      */
-    int quant_fsdither(TIFF *local_in, TIFF *local_out);
+    int tiffmedian_quant_fsdither(TIFF *local_in, TIFF *local_out);
 
 #ifdef __cplusplus
 }

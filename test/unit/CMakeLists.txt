@@ -307,6 +307,14 @@ if(tiff-tools)
                            tool_allocation_refusal.cpp)
   target_compile_definitions(unit_tool_rgb2ycbcr_internals PRIVATE
       TIFFTEST_RGB2YCBCR_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/rgb2ycbcr")
+  tiff_tool_internals_test(tiffmedian
+                           test_tool_tiffmedian_internals_boxes.cpp
+                           test_tool_tiffmedian_internals_colormap.cpp
+                           test_tool_tiffmedian_internals_quant.cpp
+                           tool_allocation_refusal.cpp)
+  # The test of the reset of the tool's variables reads its sources.
+  target_compile_definitions(unit_tool_tiffmedian_internals PRIVATE
+      TIFFTEST_TIFFMEDIAN_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiffmedian")
   tiff_tool_internals_test(thumbnail
                            test_tool_thumbnail_internals_tags.cpp
                            test_tool_thumbnail_internals_copy.cpp

@@ -49,10 +49,12 @@
 #include "tiffiop.h"
 #include "tiffmedian.h"
 
-uint16_t rm[MAX_CMAP_SIZE], gm[MAX_CMAP_SIZE], bm[MAX_CMAP_SIZE];
-C_cell **ColorCells;
+uint16_t tiffmedian_rm[MAX_CMAP_SIZE];
+uint16_t tiffmedian_gm[MAX_CMAP_SIZE];
+uint16_t tiffmedian_bm[MAX_CMAP_SIZE];
+C_cell **tiffmedian_ColorCells;
 
-C_cell *create_colorcell(int red, int green, int blue)
+C_cell *tiffmedian_create_colorcell(int red, int green, int blue)
 {
     int ir, ig, ib, i;
     C_cell *ptr;
@@ -68,8 +70,8 @@ C_cell *create_colorcell(int red, int green, int blue)
         fprintf(stderr, "No space for color cell\n");
         exit(EXIT_FAILURE);
     }
-    *(ColorCells + (ptrdiff_t)ir * C_LEN * C_LEN + (ptrdiff_t)ig * C_LEN + ib) =
-        ptr;
+    *(tiffmedian_ColorCells + (ptrdiff_t)ir * C_LEN * C_LEN +
+      (ptrdiff_t)ig * C_LEN + ib) = ptr;
     ptr->num_ents = 0;
 
     /*
@@ -77,30 +79,30 @@ C_cell *create_colorcell(int red, int green, int blue)
      *	   it, find distance of centermost point to furthest corner
      */
     mindist = 99999999;
-    for (i = 0; i < num_colors; ++i)
+    for (i = 0; i < tiffmedian_num_colors; ++i)
     {
-        if (rm[i] >> (COLOR_DEPTH - C_DEPTH) != ir ||
-            gm[i] >> (COLOR_DEPTH - C_DEPTH) != ig ||
-            bm[i] >> (COLOR_DEPTH - C_DEPTH) != ib)
+        if (tiffmedian_rm[i] >> (COLOR_DEPTH - C_DEPTH) != ir ||
+            tiffmedian_gm[i] >> (COLOR_DEPTH - C_DEPTH) != ig ||
+            tiffmedian_bm[i] >> (COLOR_DEPTH - C_DEPTH) != ib)
         {
             continue;
         }
         ptr->entries[ptr->num_ents][0] = i;
         ptr->entries[ptr->num_ents][1] = 0;
         ++ptr->num_ents;
-        tmp = rm[i] - red;
+        tmp = tiffmedian_rm[i] - red;
         if (tmp < (MAX_COLOR / C_LEN / 2))
         {
             tmp = MAX_COLOR / C_LEN - 1 - tmp;
         }
         dist = tmp * tmp;
-        tmp = gm[i] - green;
+        tmp = tiffmedian_gm[i] - green;
         if (tmp < (MAX_COLOR / C_LEN / 2))
         {
             tmp = MAX_COLOR / C_LEN - 1 - tmp;
         }
         dist += tmp * tmp;
-        tmp = bm[i] - blue;
+        tmp = tiffmedian_bm[i] - blue;
         if (tmp < (MAX_COLOR / C_LEN / 2))
         {
             tmp = MAX_COLOR / C_LEN - 1 - tmp;
@@ -115,37 +117,37 @@ C_cell *create_colorcell(int red, int green, int blue)
     /*
      * Step 3: find all points within that distance to cell.
      */
-    for (i = 0; i < num_colors; ++i)
+    for (i = 0; i < tiffmedian_num_colors; ++i)
     {
-        if (rm[i] >> (COLOR_DEPTH - C_DEPTH) == ir &&
-            gm[i] >> (COLOR_DEPTH - C_DEPTH) == ig &&
-            bm[i] >> (COLOR_DEPTH - C_DEPTH) == ib)
+        if (tiffmedian_rm[i] >> (COLOR_DEPTH - C_DEPTH) == ir &&
+            tiffmedian_gm[i] >> (COLOR_DEPTH - C_DEPTH) == ig &&
+            tiffmedian_bm[i] >> (COLOR_DEPTH - C_DEPTH) == ib)
         {
             continue;
         }
         dist = 0;
-        tmp = red - rm[i];
+        tmp = red - tiffmedian_rm[i];
         if (tmp <= 0)
         {
-            tmp = rm[i] - (red + MAX_COLOR / C_LEN - 1);
+            tmp = tiffmedian_rm[i] - (red + MAX_COLOR / C_LEN - 1);
         }
         if (tmp > 0)
         {
             dist += tmp * tmp;
         }
-        tmp = green - gm[i];
+        tmp = green - tiffmedian_gm[i];
         if (tmp <= 0)
         {
-            tmp = gm[i] - (green + MAX_COLOR / C_LEN - 1);
+            tmp = tiffmedian_gm[i] - (green + MAX_COLOR / C_LEN - 1);
         }
         if (tmp > 0)
         {
             dist += tmp * tmp;
         }
-        tmp = blue - bm[i];
+        tmp = blue - tiffmedian_bm[i];
         if (tmp <= 0)
         {
-            tmp = bm[i] - (blue + MAX_COLOR / C_LEN - 1);
+            tmp = tiffmedian_bm[i] - (blue + MAX_COLOR / C_LEN - 1);
         }
         if (tmp > 0)
         {
@@ -182,9 +184,9 @@ C_cell *create_colorcell(int red, int green, int blue)
     return (ptr);
 }
 
-void map_colortable(void)
+void tiffmedian_map_colortable(void)
 {
-    uint32_t *histp = &histogram[0][0][0];
+    uint32_t *histp = &tiffmedian_histogram[0][0][0];
     C_cell *cell = NULL;
     int j, tmp, d2, dist;
     int ir, ig, ib, i;
@@ -200,26 +202,26 @@ void map_colortable(void)
                     *histp = (uint32_t)-1;
                     continue;
                 }
-                cell = *(ColorCells +
+                cell = *(tiffmedian_ColorCells +
                          (((ir >> (B_DEPTH - C_DEPTH)) << C_DEPTH * 2) +
                           ((ig >> (B_DEPTH - C_DEPTH)) << C_DEPTH) +
                           (ib >> (B_DEPTH - C_DEPTH))));
                 if (cell == NULL)
                 {
-                    cell =
-                        create_colorcell(ir << COLOR_SHIFT, ig << COLOR_SHIFT,
-                                         ib << COLOR_SHIFT);
+                    cell = tiffmedian_create_colorcell(ir << COLOR_SHIFT,
+                                                       ig << COLOR_SHIFT,
+                                                       ib << COLOR_SHIFT);
                 }
                 dist = 9999999;
                 for (i = 0; i < cell->num_ents && dist > cell->entries[i][1];
                      ++i)
                 {
                     j = cell->entries[i][0];
-                    d2 = rm[j] - (ir << COLOR_SHIFT);
+                    d2 = tiffmedian_rm[j] - (ir << COLOR_SHIFT);
                     d2 *= d2;
-                    tmp = gm[j] - (ig << COLOR_SHIFT);
+                    tmp = tiffmedian_gm[j] - (ig << COLOR_SHIFT);
                     d2 += tmp * tmp;
-                    tmp = bm[j] - (ib << COLOR_SHIFT);
+                    tmp = tiffmedian_bm[j] - (ib << COLOR_SHIFT);
                     d2 += tmp * tmp;
                     if (d2 < dist)
                     {

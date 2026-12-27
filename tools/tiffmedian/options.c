@@ -54,45 +54,45 @@
 #define streq(a, b) (strcmp(a, b) == 0)
 #define strneq(a, b, n) (strncmp(a, b, n) == 0)
 
-int num_colors;
-TIFF *in, *out;
-uint32_t rowsperstrip = (uint32_t)-1;
-uint16_t compression = (uint16_t)-1;
-uint16_t bitspersample = 1;
-uint16_t samplesperpixel;
-uint32_t imagewidth;
-uint32_t imagelength;
-uint16_t predictor = 0;
+int tiffmedian_num_colors;
+TIFF *tiffmedian_in, *tiffmedian_out;
+uint32_t tiffmedian_rowsperstrip = (uint32_t)-1;
+uint16_t tiffmedian_compression = (uint16_t)-1;
+uint16_t tiffmedian_bitspersample = 1;
+uint16_t tiffmedian_samplesperpixel;
+uint32_t tiffmedian_imagewidth;
+uint32_t tiffmedian_imagelength;
+uint16_t tiffmedian_predictor = 0;
 
-int processCompressOptions(char *opt)
+int tiffmedian_processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
     {
-        compression = COMPRESSION_NONE;
+        tiffmedian_compression = COMPRESSION_NONE;
     }
     else if (streq(opt, "packbits"))
     {
-        compression = COMPRESSION_PACKBITS;
+        tiffmedian_compression = COMPRESSION_PACKBITS;
     }
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp &&
-            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
+        if (cp && !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX,
+                                              &tiffmedian_predictor))
         {
-            usage(EXIT_FAILURE);
+            tiffmedian_usage(EXIT_FAILURE);
         }
-        compression = COMPRESSION_LZW;
+        tiffmedian_compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp &&
-            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
+        if (cp && !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX,
+                                              &tiffmedian_predictor))
         {
-            usage(EXIT_FAILURE);
+            tiffmedian_usage(EXIT_FAILURE);
         }
-        compression = COMPRESSION_ADOBE_DEFLATE;
+        tiffmedian_compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
     {
@@ -129,7 +129,7 @@ static const char usage_info[] =
 #endif
     "\n";
 
-void usage(int code)
+void tiffmedian_usage(int code)
 {
     FILE *local_out = (code == EXIT_SUCCESS) ? stdout : stderr;
 

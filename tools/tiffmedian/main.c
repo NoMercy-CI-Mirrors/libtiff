@@ -54,11 +54,11 @@
 #include "tiffmedian.h"
 
 #define CopyField(tag, v)                                                      \
-    if (TIFFGetField(in, tag, &(v)))                                           \
-    TIFFSetField(out, tag, v)
+    if (TIFFGetField(tiffmedian_in, tag, &(v)))                                \
+    TIFFSetField(tiffmedian_out, tag, v)
 #define CopyFieldFloat(tag, v)                                                 \
-    if (TIFFGetField(in, tag, &(v)))                                           \
-    TIFFSetField(out, tag, (double)(v))
+    if (TIFFGetField(tiffmedian_in, tag, &(v)))                                \
+    TIFFSetField(tiffmedian_out, tag, (double)(v))
 
 int main(int argc, char *argv[])
 {
@@ -74,200 +74,210 @@ int main(int argc, char *argv[])
     extern char *optarg;
 #endif
 
-    num_colors = MAX_CMAP_SIZE;
+    tiffmedian_num_colors = MAX_CMAP_SIZE;
     while ((c = getopt(argc, argv, "c:C:r:fh")) != -1)
     {
         switch (c)
         {
             case 'c': /* compression scheme */
-                if (!processCompressOptions(optarg))
+                if (!tiffmedian_processCompressOptions(optarg))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffmedian_usage(EXIT_FAILURE);
                 }
                 break;
             case 'C': /* set colormap size */
                 if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
-                                       &num_colors))
+                                       &tiffmedian_num_colors))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffmedian_usage(EXIT_FAILURE);
                 }
-                if (num_colors > MAX_CMAP_SIZE)
+                if (tiffmedian_num_colors > MAX_CMAP_SIZE)
                 {
                     fprintf(stderr, "-C: colormap too big, max %d\n",
                             MAX_CMAP_SIZE);
-                    usage(EXIT_FAILURE);
+                    tiffmedian_usage(EXIT_FAILURE);
                 }
-                if (num_colors < 2)
+                if (tiffmedian_num_colors < 2)
                 {
                     fprintf(stderr, "-C: colormap too small, min %d\n", 2);
-                    usage(EXIT_FAILURE);
+                    tiffmedian_usage(EXIT_FAILURE);
                 }
                 break;
             case 'f': /* dither */
                 dither = 1;
                 break;
             case 'r': /* rows/strip */
-                if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
+                if (!TIFFToolsParseRowsPerStrip(optarg,
+                                                &tiffmedian_rowsperstrip))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffmedian_usage(EXIT_FAILURE);
                 }
                 break;
             case 'h':
-                usage(EXIT_SUCCESS);
+                tiffmedian_usage(EXIT_SUCCESS);
             case '?':
-                usage(EXIT_FAILURE);
+                tiffmedian_usage(EXIT_FAILURE);
             default:
                 break;
         }
     }
     if (argc - optind != 2)
     {
-        usage(EXIT_FAILURE);
+        tiffmedian_usage(EXIT_FAILURE);
     }
-    in = TIFFOpen(argv[optind], "r");
-    if (in == NULL)
+    tiffmedian_in = TIFFOpen(argv[optind], "r");
+    if (tiffmedian_in == NULL)
     {
         return (EXIT_FAILURE);
     }
-    TIFFGetField(in, TIFFTAG_IMAGEWIDTH, &imagewidth);
-    TIFFGetField(in, TIFFTAG_IMAGELENGTH, &imagelength);
-    TIFFGetField(in, TIFFTAG_BITSPERSAMPLE, &bitspersample);
-    TIFFGetField(in, TIFFTAG_SAMPLESPERPIXEL, &samplesperpixel);
-    if (bitspersample != 8)
+    TIFFGetField(tiffmedian_in, TIFFTAG_IMAGEWIDTH, &tiffmedian_imagewidth);
+    TIFFGetField(tiffmedian_in, TIFFTAG_IMAGELENGTH, &tiffmedian_imagelength);
+    TIFFGetField(tiffmedian_in, TIFFTAG_BITSPERSAMPLE,
+                 &tiffmedian_bitspersample);
+    TIFFGetField(tiffmedian_in, TIFFTAG_SAMPLESPERPIXEL,
+                 &tiffmedian_samplesperpixel);
+    if (tiffmedian_bitspersample != 8)
     {
         fprintf(stderr, "%s: Image must have 8-bits/sample\n", argv[optind]);
-        TIFFClose(in);
+        TIFFClose(tiffmedian_in);
         return (EXIT_FAILURE);
     }
-    if (!TIFFGetField(in, TIFFTAG_PHOTOMETRIC, &photometric) ||
-        photometric != PHOTOMETRIC_RGB || samplesperpixel < 3)
+    if (!TIFFGetField(tiffmedian_in, TIFFTAG_PHOTOMETRIC, &photometric) ||
+        photometric != PHOTOMETRIC_RGB || tiffmedian_samplesperpixel < 3)
     {
         fprintf(stderr, "%s: Image must have RGB data\n", argv[optind]);
-        TIFFClose(in);
+        TIFFClose(tiffmedian_in);
         return (EXIT_FAILURE);
     }
-    TIFFGetField(in, TIFFTAG_PLANARCONFIG, &config);
+    TIFFGetField(tiffmedian_in, TIFFTAG_PLANARCONFIG, &config);
     if (config != PLANARCONFIG_CONTIG)
     {
         fprintf(stderr, "%s: Can only handle contiguous data packing\n",
                 argv[optind]);
-        TIFFClose(in);
+        TIFFClose(tiffmedian_in);
         return (EXIT_FAILURE);
     }
 
     /*
      * STEP 1:  create empty boxes
      */
-    usedboxes = NULL;
-    box_list = freeboxes = (Colorbox *)_TIFFCheckMalloc(
-        in, num_colors, sizeof(Colorbox), "color boxes");
+    tiffmedian_usedboxes = NULL;
+    box_list = tiffmedian_freeboxes = (Colorbox *)_TIFFCheckMalloc(
+        tiffmedian_in, tiffmedian_num_colors, sizeof(Colorbox), "color boxes");
     if (box_list == NULL)
     {
         exit(EXIT_FAILURE);
     }
-    freeboxes[0].next = &freeboxes[1];
-    freeboxes[0].prev = NULL;
-    for (i = 1; i < num_colors - 1; ++i)
+    tiffmedian_freeboxes[0].next = &tiffmedian_freeboxes[1];
+    tiffmedian_freeboxes[0].prev = NULL;
+    for (i = 1; i < tiffmedian_num_colors - 1; ++i)
     {
-        freeboxes[i].next = &freeboxes[i + 1];
-        freeboxes[i].prev = &freeboxes[i - 1];
+        tiffmedian_freeboxes[i].next = &tiffmedian_freeboxes[i + 1];
+        tiffmedian_freeboxes[i].prev = &tiffmedian_freeboxes[i - 1];
     }
-    freeboxes[num_colors - 1].next = NULL;
-    freeboxes[num_colors - 1].prev = &freeboxes[num_colors - 2];
+    tiffmedian_freeboxes[tiffmedian_num_colors - 1].next = NULL;
+    tiffmedian_freeboxes[tiffmedian_num_colors - 1].prev =
+        &tiffmedian_freeboxes[tiffmedian_num_colors - 2];
 
     /*
      * STEP 2: get histogram, initialize first box
      */
-    ptr = freeboxes;
-    freeboxes = ptr->next;
-    if (freeboxes)
+    ptr = tiffmedian_freeboxes;
+    tiffmedian_freeboxes = ptr->next;
+    if (tiffmedian_freeboxes)
     {
-        freeboxes->prev = NULL;
+        tiffmedian_freeboxes->prev = NULL;
     }
-    ptr->next = usedboxes;
-    usedboxes = ptr;
+    ptr->next = tiffmedian_usedboxes;
+    tiffmedian_usedboxes = ptr;
     if (ptr->next)
     {
         ptr->next->prev = ptr;
     }
-    get_histogram(in, ptr);
+    tiffmedian_get_histogram(tiffmedian_in, ptr);
 
     /*
      * STEP 3: continually subdivide boxes until no more free
      * boxes remain or until all colors assigned.
      */
-    while (freeboxes != NULL)
+    while (tiffmedian_freeboxes != NULL)
     {
-        ptr = largest_box();
+        ptr = tiffmedian_largest_box();
         if (ptr != NULL)
         {
-            splitbox(ptr);
+            tiffmedian_splitbox(ptr);
         }
         else
         {
-            freeboxes = NULL;
+            tiffmedian_freeboxes = NULL;
         }
     }
 
     /*
      * STEP 4: assign colors to all boxes
      */
-    for (i = 0, ptr = usedboxes; ptr != NULL; ++i, ptr = ptr->next)
+    for (i = 0, ptr = tiffmedian_usedboxes; ptr != NULL; ++i, ptr = ptr->next)
     {
-        rm[i] = (uint16_t)(((ptr->rmin + ptr->rmax) << COLOR_SHIFT) / 2);
-        gm[i] = (uint16_t)(((ptr->gmin + ptr->gmax) << COLOR_SHIFT) / 2);
-        bm[i] = (uint16_t)(((ptr->bmin + ptr->bmax) << COLOR_SHIFT) / 2);
+        tiffmedian_rm[i] =
+            (uint16_t)(((ptr->rmin + ptr->rmax) << COLOR_SHIFT) / 2);
+        tiffmedian_gm[i] =
+            (uint16_t)(((ptr->gmin + ptr->gmax) << COLOR_SHIFT) / 2);
+        tiffmedian_bm[i] =
+            (uint16_t)(((ptr->bmin + ptr->bmax) << COLOR_SHIFT) / 2);
     }
 
     /* We're done with the boxes now */
     _TIFFfree(box_list);
-    freeboxes = usedboxes = NULL;
+    tiffmedian_freeboxes = tiffmedian_usedboxes = NULL;
 
     /*
      * STEP 5: scan histogram and map all values to closest color
      */
     /* 5a: create cell list as described in Heckbert[2] */
-    ColorCells = (C_cell **)_TIFFCheckMalloc(in, C_LEN * C_LEN * C_LEN,
-                                             sizeof(C_cell *), "color cells");
-    if (ColorCells == NULL)
+    tiffmedian_ColorCells = (C_cell **)_TIFFCheckMalloc(
+        tiffmedian_in, C_LEN * C_LEN * C_LEN, sizeof(C_cell *), "color cells");
+    if (tiffmedian_ColorCells == NULL)
     {
         exit(EXIT_FAILURE);
     }
-    _TIFFmemset((void *)ColorCells, 0,
+    _TIFFmemset((void *)tiffmedian_ColorCells, 0,
                 C_LEN * C_LEN * C_LEN * sizeof(C_cell *));
     /* 5b: create mapping from truncated pixel space to color
        table entries */
-    map_colortable();
+    tiffmedian_map_colortable();
 
     /*
      * STEP 6: scan image, match input values to table entries
      */
-    out = TIFFToolsOpenOutput(argv[optind + 1], "w", NULL, &outremovable);
-    if (out == NULL)
+    tiffmedian_out =
+        TIFFToolsOpenOutput(argv[optind + 1], "w", NULL, &outremovable);
+    if (tiffmedian_out == NULL)
     {
         for (i = 0; i < C_LEN * C_LEN * C_LEN; i++)
         {
-            _TIFFfree(ColorCells[i]);
+            _TIFFfree(tiffmedian_ColorCells[i]);
         }
-        _TIFFfree((void *)ColorCells);
-        TIFFClose(in);
+        _TIFFfree((void *)tiffmedian_ColorCells);
+        TIFFClose(tiffmedian_in);
         return (EXIT_FAILURE);
     }
 
     CopyField(TIFFTAG_SUBFILETYPE, longv);
     CopyField(TIFFTAG_IMAGEWIDTH, longv);
-    TIFFSetField(out, TIFFTAG_BITSPERSAMPLE, (short)COLOR_DEPTH);
-    if (compression != (uint16_t)-1)
+    TIFFSetField(tiffmedian_out, TIFFTAG_BITSPERSAMPLE, (short)COLOR_DEPTH);
+    if (tiffmedian_compression != (uint16_t)-1)
     {
-        TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
-        switch (compression)
+        TIFFSetField(tiffmedian_out, TIFFTAG_COMPRESSION,
+                     tiffmedian_compression);
+        switch (tiffmedian_compression)
         {
             case COMPRESSION_LZW:
             case COMPRESSION_ADOBE_DEFLATE:
             case COMPRESSION_DEFLATE:
-                if (predictor != 0)
+                if (tiffmedian_predictor != 0)
                 {
-                    TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                    TIFFSetField(tiffmedian_out, TIFFTAG_PREDICTOR,
+                                 tiffmedian_predictor);
                 }
                 break;
             default:
@@ -276,14 +286,15 @@ int main(int argc, char *argv[])
     }
     else
     {
-        CopyField(TIFFTAG_COMPRESSION, compression);
+        CopyField(TIFFTAG_COMPRESSION, tiffmedian_compression);
     }
-    TIFFSetField(out, TIFFTAG_PHOTOMETRIC, (short)PHOTOMETRIC_PALETTE);
+    TIFFSetField(tiffmedian_out, TIFFTAG_PHOTOMETRIC,
+                 (short)PHOTOMETRIC_PALETTE);
     CopyField(TIFFTAG_ORIENTATION, shortv);
-    TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, (short)1);
+    TIFFSetField(tiffmedian_out, TIFFTAG_SAMPLESPERPIXEL, (short)1);
     CopyField(TIFFTAG_PLANARCONFIG, shortv);
-    TIFFSetField(out, TIFFTAG_ROWSPERSTRIP,
-                 TIFFDefaultStripSize(out, rowsperstrip));
+    TIFFSetField(tiffmedian_out, TIFFTAG_ROWSPERSTRIP,
+                 TIFFDefaultStripSize(tiffmedian_out, tiffmedian_rowsperstrip));
     CopyField(TIFFTAG_MINSAMPLEVALUE, shortv);
     CopyField(TIFFTAG_MAXSAMPLEVALUE, shortv);
     CopyField(TIFFTAG_RESOLUTIONUNIT, shortv);
@@ -294,11 +305,11 @@ int main(int argc, char *argv[])
 
     if (dither)
     {
-        ok = quant_fsdither(in, out);
+        ok = tiffmedian_quant_fsdither(tiffmedian_in, tiffmedian_out);
     }
     else
     {
-        ok = quant(in, out);
+        ok = tiffmedian_quant(tiffmedian_in, tiffmedian_out);
     }
     /*
      * Scale colormap to TIFF-required 16-bit values.
@@ -306,27 +317,28 @@ int main(int argc, char *argv[])
 #define SCALE(x) ((uint16_t)(((x) * ((1 << 16) - 1)) / 255))
     for (i = 0; i < MAX_CMAP_SIZE; ++i)
     {
-        rm[i] = SCALE(rm[i]);
-        gm[i] = SCALE(gm[i]);
-        bm[i] = SCALE(bm[i]);
+        tiffmedian_rm[i] = SCALE(tiffmedian_rm[i]);
+        tiffmedian_gm[i] = SCALE(tiffmedian_gm[i]);
+        tiffmedian_bm[i] = SCALE(tiffmedian_bm[i]);
     }
-    TIFFSetField(out, TIFFTAG_COLORMAP, rm, gm, bm);
+    TIFFSetField(tiffmedian_out, TIFFTAG_COLORMAP, tiffmedian_rm, tiffmedian_gm,
+                 tiffmedian_bm);
     /* TIFFClose() would not report that the last writes failed. */
-    if (ok && !TIFFFlush(out))
+    if (ok && !TIFFFlush(tiffmedian_out))
     {
         ok = 0;
     }
-    TIFFClose(out);
+    TIFFClose(tiffmedian_out);
     if (!ok && outremovable)
     {
         (void)remove(argv[optind + 1]);
     }
-    TIFFClose(in);
+    TIFFClose(tiffmedian_in);
 
     for (i = 0; i < C_LEN * C_LEN * C_LEN; i++)
     {
-        _TIFFfree(ColorCells[i]);
+        _TIFFfree(tiffmedian_ColorCells[i]);
     }
-    _TIFFfree((void *)ColorCells);
+    _TIFFfree((void *)tiffmedian_ColorCells);
     return (ok ? EXIT_SUCCESS : EXIT_FAILURE);
 }

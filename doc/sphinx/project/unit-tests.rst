@@ -254,8 +254,8 @@ file into modules which tests can call.  ``tiffsplit`` was the first,
 ``tiff2pdf`` the second, ``tiffcp`` the third, ``tiffinfo`` the fourth,
 ``tiffdump`` the fifth, ``tiffset`` the sixth, ``tiffcmp`` the seventh,
 ``tiff2bw`` the eighth, ``pal2rgb`` the ninth, ``tiff2rgba`` the tenth,
-``tiffdither`` the eleventh, ``rgb2ycbcr`` the twelfth and ``thumbnail`` the
-thirteenth.
+``tiffdither`` the eleventh, ``rgb2ycbcr`` the twelfth, ``thumbnail`` the
+thirteenth and ``tiffmedian`` the fourteenth.
 ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
@@ -364,6 +364,16 @@ so they are tested through the command line; ``options.c`` holds the usage
 function and the option variables.  The tool is for testing and is not
 installed.
 
+``tools/tiffmedian/`` has, besides ``main.c``, ``options.c`` and
+``tiffmedian.h``: ``boxes.c`` (the histogram and the median cut),
+``colormap.c`` (the colour map and the colour cells of the inverse map) and
+``quant.c`` (mapping the image to the colour map, with and without
+Floyd-Steinberg dithering).  Its option loop, its checks of the input, the
+making of the colour boxes, the colour map which it takes from them, the
+opening of the output and the tags it sets are inline in ``main()``, so they
+are tested through the command line; ``options.c`` holds the parsing of
+``-c``, the usage function and the option variables.
+
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
 build tree, because a file and a directory cannot both be named
@@ -451,7 +461,13 @@ A split tool follows these rules:
   ``options.c`` and its luma tables with ``luma.c``, which alone uses them.
   ``thumbnail`` keeps its option variables in ``options.c``, the pixels of the
   thumbnail in ``generate.c`` and the scaling tables and the photometric in
-  ``scale.c``.
+  ``scale.c``.  ``tiffmedian`` keeps its option variables in ``options.c``,
+  the histogram and the box lists in ``boxes.c`` and the colour map and the
+  colour cells in ``colormap.c``.  As a documented exception, as for
+  ``tiffcp``, its ``options.c`` also holds the state which is not an option:
+  the two file handles and the depth, samples per pixel, width and length of
+  the input, which ``main()`` sets.  The other modules read the samples per
+  pixel, width and length; only ``main()`` uses the handles and the depth.
   The three
   ``t2p_jpeg_*_marker`` arrays of ``tiff2pdf`` are in ``jpeg.c``, which does
   not use them: ``image.c`` writes them and ``read.c`` counts the size of one.
@@ -659,8 +675,9 @@ variables defined in the module files, which they read from the source
 tree (and are skipped where it is absent, as on an iOS device).
 Every C file of the
 tool but ``main.c`` is read.  The last test is a simple reading of the
-text: it does not see a definition which spans lines or is made by a macro,
-so a new variable is best declared on one line.
+text: it sees every variable which a line declares, but not a definition
+which spans lines or is made by a macro, so a new variable is best declared
+on one line.
 
 Those tests are made by ``TOOLSTATE_TESTS()`` in ``tool_state_scan.h``,
 which holds the reading too.  The other tools which have such a list are
@@ -677,7 +694,10 @@ checked in the same way:
 - ``rgb2ycbcr``: ``RGB2YCBCR_STATE`` in ``rgb2ycbcr_internals.h``.  Its
   state includes arrays, which ``TOOLSTATE_TESTS()`` compares and
   ``toolstate::restore()`` gives their values;
-- ``thumbnail``: ``THUMBNAIL_STATE`` in ``thumbnail_internals.h``.
+- ``thumbnail``: ``THUMBNAIL_STATE`` in ``thumbnail_internals.h``;
+- ``tiffmedian``: ``TIFFMEDIAN_STATE`` in ``tiffmedian_internals.h``.  Its
+  state includes a three-dimensional array, which is compared and restored as
+  the other arrays are.
 
 An allocation which cannot be made to fail by its size can be refused with
 ``tool_allocation_refusal.h`` and ``.cpp``, whose weak definitions of ``_TIFFmalloc()``,

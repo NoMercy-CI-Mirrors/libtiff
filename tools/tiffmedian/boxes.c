@@ -49,13 +49,11 @@
 #include "tiffiop.h"
 #include "tiffmedian.h"
 
-static void shrinkbox(Colorbox *);
+uint32_t tiffmedian_histogram[B_LEN][B_LEN][B_LEN];
+Colorbox *tiffmedian_freeboxes;
+Colorbox *tiffmedian_usedboxes;
 
-uint32_t histogram[B_LEN][B_LEN][B_LEN];
-Colorbox *freeboxes;
-Colorbox *usedboxes;
-
-void get_histogram(TIFF *local_in, Colorbox *box)
+void tiffmedian_get_histogram(TIFF *local_in, Colorbox *box)
 {
     unsigned char *inptr;
     int red, green, blue;
@@ -71,11 +69,13 @@ void get_histogram(TIFF *local_in, Colorbox *box)
     box->rmin = box->gmin = box->bmin = 999;
     box->rmax = box->gmax = box->bmax = -1;
     {
-        uint64_t total64 = _TIFFMultiply64(local_in, imagewidth, imagelength,
-                                           "image pixel count");
+        uint64_t total64 =
+            _TIFFMultiply64(local_in, tiffmedian_imagewidth,
+                            tiffmedian_imagelength, "image pixel count");
         uint32_t total32 =
             _TIFFCastUInt64ToUInt32(local_in, total64, "image pixel count");
-        if ((total64 == 0 && imagewidth != 0 && imagelength != 0) ||
+        if ((total64 == 0 && tiffmedian_imagewidth != 0 &&
+             tiffmedian_imagelength != 0) ||
             (total32 == 0 && total64 != 0))
         {
             fprintf(stderr, "Image is too large to quantize\n");
@@ -86,13 +86,13 @@ void get_histogram(TIFF *local_in, Colorbox *box)
     }
 
     {
-        uint32_t *ptr = &histogram[0][0][0];
+        uint32_t *ptr = &tiffmedian_histogram[0][0][0];
         for (i = B_LEN * B_LEN * B_LEN; i > 0; i--)
         {
             *ptr++ = 0;
         }
     }
-    for (i = 0; i < imagelength; i++)
+    for (i = 0; i < tiffmedian_imagelength; i++)
     {
         if (TIFFReadScanline(local_in, inputline, i, 0) <= 0)
         {
@@ -100,12 +100,12 @@ void get_histogram(TIFF *local_in, Colorbox *box)
             exit(EXIT_FAILURE);
         }
         inptr = inputline;
-        for (j = imagewidth; j > 0; j--)
+        for (j = tiffmedian_imagewidth; j > 0; j--)
         {
             red = *inptr++ >> COLOR_SHIFT;
             green = *inptr++ >> COLOR_SHIFT;
             blue = *inptr++ >> COLOR_SHIFT;
-            inptr += samplesperpixel - 3; /* skip extra samples */
+            inptr += tiffmedian_samplesperpixel - 3; /* skip extra samples */
             if ((red | green | blue) >= B_LEN)
             {
                 fprintf(stderr, "Logic error. "
@@ -136,20 +136,20 @@ void get_histogram(TIFF *local_in, Colorbox *box)
             {
                 box->bmax = blue;
             }
-            histogram[red][green][blue]++;
+            tiffmedian_histogram[red][green][blue]++;
         }
     }
     _TIFFfree(inputline);
 }
 
-Colorbox *largest_box(void)
+Colorbox *tiffmedian_largest_box(void)
 {
     Colorbox *p, *b;
     uint32_t size;
 
     b = NULL;
     size = 0;
-    for (p = usedboxes; p != NULL; p = p->next)
+    for (p = tiffmedian_usedboxes; p != NULL; p = p->next)
     {
         if ((p->rmax > p->rmin || p->gmax > p->gmin || p->bmax > p->bmin) &&
             p->total > size)
@@ -160,7 +160,7 @@ Colorbox *largest_box(void)
     return (b);
 }
 
-void splitbox(Colorbox *ptr)
+void tiffmedian_splitbox(Colorbox *ptr)
 {
     uint32_t hist2[B_LEN];
     int first = 0, last = 0;
@@ -204,7 +204,7 @@ void splitbox(Colorbox *ptr)
                 *histp = 0;
                 for (ig = ptr->gmin; ig <= ptr->gmax; ++ig)
                 {
-                    iptr = &histogram[ir][ig][ptr->bmin];
+                    iptr = &tiffmedian_histogram[ir][ig][ptr->bmin];
                     for (ib = ptr->bmin; ib <= ptr->bmax; ++ib)
                     {
                         *histp += *iptr++;
@@ -222,7 +222,7 @@ void splitbox(Colorbox *ptr)
                 *histp = 0;
                 for (ir = ptr->rmin; ir <= ptr->rmax; ++ir)
                 {
-                    iptr = &histogram[ir][ig][ptr->bmin];
+                    iptr = &tiffmedian_histogram[ir][ig][ptr->bmin];
                     for (ib = ptr->bmin; ib <= ptr->bmax; ++ib)
                     {
                         *histp += *iptr++;
@@ -240,7 +240,7 @@ void splitbox(Colorbox *ptr)
                 *histp = 0;
                 for (ir = ptr->rmin; ir <= ptr->rmax; ++ir)
                 {
-                    iptr = &histogram[ir][ptr->gmin][ib];
+                    iptr = &tiffmedian_histogram[ir][ptr->gmin][ib];
                     for (ig = ptr->gmin; ig <= ptr->gmax; ++ig)
                     {
                         *histp += *iptr;
@@ -267,18 +267,18 @@ void splitbox(Colorbox *ptr)
     }
 
     /* Create new box, re-allocate points */
-    new_box = freeboxes;
-    freeboxes = new_box->next;
-    if (freeboxes)
+    new_box = tiffmedian_freeboxes;
+    tiffmedian_freeboxes = new_box->next;
+    if (tiffmedian_freeboxes)
     {
-        freeboxes->prev = NULL;
+        tiffmedian_freeboxes->prev = NULL;
     }
-    if (usedboxes)
+    if (tiffmedian_usedboxes)
     {
-        usedboxes->prev = new_box;
+        tiffmedian_usedboxes->prev = new_box;
     }
-    new_box->next = usedboxes;
-    usedboxes = new_box;
+    new_box->next = tiffmedian_usedboxes;
+    tiffmedian_usedboxes = new_box;
 
     histp = &hist2[first];
     for (sum1 = 0, j = first; j < i; j++)
@@ -315,11 +315,11 @@ void splitbox(Colorbox *ptr)
         default:
             break;
     }
-    shrinkbox(new_box);
-    shrinkbox(ptr);
+    tiffmedian_shrinkbox(new_box);
+    tiffmedian_shrinkbox(ptr);
 }
 
-static void shrinkbox(Colorbox *box)
+void tiffmedian_shrinkbox(Colorbox *box)
 {
     uint32_t *histp;
     int ir, ig, ib;
@@ -330,7 +330,7 @@ static void shrinkbox(Colorbox *box)
         {
             for (ig = box->gmin; ig <= box->gmax; ++ig)
             {
-                histp = &histogram[ir][ig][box->bmin];
+                histp = &tiffmedian_histogram[ir][ig][box->bmin];
                 for (ib = box->bmin; ib <= box->bmax; ++ib)
                 {
                     if (*histp++ != 0)
@@ -348,7 +348,7 @@ static void shrinkbox(Colorbox *box)
             {
                 for (ig = box->gmin; ig <= box->gmax; ++ig)
                 {
-                    histp = &histogram[ir][ig][box->bmin];
+                    histp = &tiffmedian_histogram[ir][ig][box->bmin];
                     ib = box->bmin;
                     for (; ib <= box->bmax; ++ib)
                     {
@@ -369,7 +369,7 @@ have_rmax:
         {
             for (ir = box->rmin; ir <= box->rmax; ++ir)
             {
-                histp = &histogram[ir][ig][box->bmin];
+                histp = &tiffmedian_histogram[ir][ig][box->bmin];
                 for (ib = box->bmin; ib <= box->bmax; ++ib)
                 {
                     if (*histp++ != 0)
@@ -387,7 +387,7 @@ have_rmax:
             {
                 for (ir = box->rmin; ir <= box->rmax; ++ir)
                 {
-                    histp = &histogram[ir][ig][box->bmin];
+                    histp = &tiffmedian_histogram[ir][ig][box->bmin];
                     ib = box->bmin;
                     for (; ib <= box->bmax; ++ib)
                     {
@@ -408,7 +408,7 @@ have_gmax:
         {
             for (ir = box->rmin; ir <= box->rmax; ++ir)
             {
-                histp = &histogram[ir][box->gmin][ib];
+                histp = &tiffmedian_histogram[ir][box->gmin][ib];
                 for (ig = box->gmin; ig <= box->gmax; ++ig)
                 {
                     if (*histp != 0)
@@ -427,7 +427,7 @@ have_gmax:
             {
                 for (ir = box->rmin; ir <= box->rmax; ++ir)
                 {
-                    histp = &histogram[ir][box->gmin][ib];
+                    histp = &tiffmedian_histogram[ir][box->gmin][ib];
                     ig = box->gmin;
                     for (; ig <= box->gmax; ++ig)
                     {

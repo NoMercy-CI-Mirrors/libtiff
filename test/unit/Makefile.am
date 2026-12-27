@@ -84,6 +84,7 @@ check_PROGRAMS += unit_tool_tiffsplit_internals
 check_PROGRAMS += unit_tool_pal2rgb_internals
 check_PROGRAMS += unit_tool_rgb2ycbcr_internals
 check_PROGRAMS += unit_tool_thumbnail_internals
+check_PROGRAMS += unit_tool_tiffmedian_internals
 check_PROGRAMS += unit_tool_tiff2rgba_internals
 check_PROGRAMS += unit_tool_tiffdither_internals
 check_PROGRAMS += unit_tool_tiff2bw_internals
@@ -416,7 +417,8 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_tiff2bw.h tool_converter_inputs.h \
 	tool_converter_outputs.h tool_converter_readback.h tool_pal2rgb.h \
 	tool_sanitizers.h rgb2ycbcr_inputs.h tool_tiff2rgba.h tool_tiffdither.h tiffdither_inputs.h \
-	tool_rgb2ycbcr.h tool_thumbnail.h thumbnail_inputs.h tool_tiffmedian.h
+	tool_rgb2ycbcr.h tool_thumbnail.h thumbnail_inputs.h tool_tiffmedian.h \
+	tiffmedian_inputs.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -508,6 +510,31 @@ unit_tool_tiffdither_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TIFFDITHER_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffdither"'
 unit_tool_tiffdither_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/tools/tiffdither/libtool_tiffdither.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffmedian_internals_SOURCES = \
+	test_tool_tiffmedian_internals.cpp \
+	test_tool_tiffmedian_internals_boxes.cpp \
+	test_tool_tiffmedian_internals_colormap.cpp \
+	test_tool_tiffmedian_internals_quant.cpp \
+	tiffmedian_internals.h \
+	tiffmedian_inputs.h \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	tool_converter_internals.h \
+	tool_memory_input.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_tiffmedian_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffmedian \
+	-DTIFFTEST_TIFFMEDIAN_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffmedian"'
+unit_tool_tiffmedian_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffmedian/libtool_tiffmedian.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 

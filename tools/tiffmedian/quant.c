@@ -54,7 +54,7 @@
  * table entry.  Returns 0 if the output cannot be written, and 1
  * otherwise.
  */
-int quant(TIFF *local_in, TIFF *local_out)
+int tiffmedian_quant(TIFF *local_in, TIFF *local_out)
 {
     unsigned char *outline, *inputline;
     unsigned char *outptr, *inptr;
@@ -66,14 +66,15 @@ int quant(TIFF *local_in, TIFF *local_out)
         local_in, TIFFScanlineSize(local_in), sizeof(unsigned char),
         "input scanline buffer");
     outline = (unsigned char *)_TIFFCheckMalloc(
-        local_out, imagewidth, sizeof(unsigned char), "output scanline buffer");
+        local_out, tiffmedian_imagewidth, sizeof(unsigned char),
+        "output scanline buffer");
     if (inputline == NULL || outline == NULL)
     {
         _TIFFfree(inputline);
         _TIFFfree(outline);
         return 0;
     }
-    for (i = 0; i < imagelength; i++)
+    for (i = 0; i < tiffmedian_imagelength; i++)
     {
         if (TIFFReadScanline(local_in, inputline, i, 0) <= 0)
         {
@@ -81,13 +82,13 @@ int quant(TIFF *local_in, TIFF *local_out)
         }
         inptr = inputline;
         outptr = outline;
-        for (j = 0; j < imagewidth; j++)
+        for (j = 0; j < tiffmedian_imagewidth; j++)
         {
             red = *inptr++ >> COLOR_SHIFT;
             green = *inptr++ >> COLOR_SHIFT;
             blue = *inptr++ >> COLOR_SHIFT;
-            inptr += samplesperpixel - 3; /* skip extra samples */
-            *outptr++ = (unsigned char)histogram[red][green][blue];
+            inptr += tiffmedian_samplesperpixel - 3; /* skip extra samples */
+            *outptr++ = (unsigned char)tiffmedian_histogram[red][green][blue];
         }
         if (TIFFWriteScanline(local_out, outline, i, 0) < 0)
         {
@@ -116,12 +117,12 @@ int quant(TIFF *local_in, TIFF *local_out)
             bad; /* NOLINT(bugprone-macro-parentheses): a statement */         \
         inptr = inputline;                                                     \
         nextptr = nextline;                                                    \
-        for (j = 0; j < imagewidth; ++j)                                       \
+        for (j = 0; j < tiffmedian_imagewidth; ++j)                            \
         {                                                                      \
             *nextptr++ = *inptr++;                                             \
             *nextptr++ = *inptr++;                                             \
             *nextptr++ = *inptr++;                                             \
-            inptr += samplesperpixel - 3;                                      \
+            inptr += tiffmedian_samplesperpixel - 3;                           \
         }                                                                      \
     } while (0)
 #define GetComponent(raw, cshift, c)                                           \
@@ -136,8 +137,8 @@ int quant(TIFF *local_in, TIFF *local_out)
         (cshift) >>= COLOR_SHIFT;                                              \
     } while (0)
 
-/* As quant(), with Floyd-Steinberg dithering. */
-int quant_fsdither(TIFF *local_in, TIFF *local_out)
+/* As tiffmedian_quant(), with Floyd-Steinberg dithering. */
+int tiffmedian_quant_fsdither(TIFF *local_in, TIFF *local_out)
 {
     unsigned char *outline, *inputline, *inptr;
     short *thisline, *nextline;
@@ -148,15 +149,17 @@ int quant_fsdither(TIFF *local_in, TIFF *local_out)
     int lastline, lastpixel;
     int ok = 1;
 
-    imax = imagelength - 1;
-    jmax = imagewidth - 1;
+    imax = tiffmedian_imagelength - 1;
+    jmax = tiffmedian_imagewidth - 1;
     inputline = (unsigned char *)_TIFFCheckMalloc(
         local_in, TIFFScanlineSize(local_in), sizeof(unsigned char),
         "input scanline buffer");
-    thisline = (short *)_TIFFCheckMalloc(local_in, (tmsize_t)imagewidth * 3,
-                                         sizeof(short), "dither buffer");
-    nextline = (short *)_TIFFCheckMalloc(local_in, (tmsize_t)imagewidth * 3,
-                                         sizeof(short), "dither buffer");
+    thisline =
+        (short *)_TIFFCheckMalloc(local_in, (tmsize_t)tiffmedian_imagewidth * 3,
+                                  sizeof(short), "dither buffer");
+    nextline =
+        (short *)_TIFFCheckMalloc(local_in, (tmsize_t)tiffmedian_imagewidth * 3,
+                                  sizeof(short), "dither buffer");
     outline = (unsigned char *)_TIFFCheckMalloc(
         local_out, TIFFScanlineSize(local_out), sizeof(unsigned char),
         "output scanline buffer");
@@ -168,7 +171,7 @@ int quant_fsdither(TIFF *local_in, TIFF *local_out)
     }
 
     GetInputLine(local_in, 0, goto bad); /* get first line */
-    for (i = 0; i < imagelength; ++i)
+    for (i = 0; i < tiffmedian_imagelength; ++i)
     {
         SWAP(short *, thisline, nextline);
         lastline = (i == imax);
@@ -179,7 +182,7 @@ int quant_fsdither(TIFF *local_in, TIFF *local_out)
         thisptr = thisline;
         nextptr = nextline;
         outptr = outline;
-        for (j = 0; j < imagewidth; ++j)
+        for (j = 0; j < tiffmedian_imagewidth; ++j)
         {
             int red, green, blue;
             int oval, r2, g2, b2;
@@ -188,31 +191,31 @@ int quant_fsdither(TIFF *local_in, TIFF *local_out)
             GetComponent(*thisptr++, r2, red);
             GetComponent(*thisptr++, g2, green);
             GetComponent(*thisptr++, b2, blue);
-            oval = (int)histogram[r2][g2][b2];
+            oval = (int)tiffmedian_histogram[r2][g2][b2];
             if (oval == -1)
             {
                 int ci;
                 int cj, tmp, d2, dist;
                 C_cell *cell;
 
-                cell = *(ColorCells +
+                cell = *(tiffmedian_ColorCells +
                          (((r2 >> (B_DEPTH - C_DEPTH)) << C_DEPTH * 2) +
                           ((g2 >> (B_DEPTH - C_DEPTH)) << C_DEPTH) +
                           (b2 >> (B_DEPTH - C_DEPTH))));
                 if (cell == NULL)
                 {
-                    cell = create_colorcell(red, green, blue);
+                    cell = tiffmedian_create_colorcell(red, green, blue);
                 }
                 dist = 9999999;
                 for (ci = 0; ci < cell->num_ents && dist > cell->entries[ci][1];
                      ++ci)
                 {
                     cj = cell->entries[ci][0];
-                    d2 = (rm[cj] >> COLOR_SHIFT) - r2;
+                    d2 = (tiffmedian_rm[cj] >> COLOR_SHIFT) - r2;
                     d2 *= d2;
-                    tmp = (gm[cj] >> COLOR_SHIFT) - g2;
+                    tmp = (tiffmedian_gm[cj] >> COLOR_SHIFT) - g2;
                     d2 += tmp * tmp;
-                    tmp = (bm[cj] >> COLOR_SHIFT) - b2;
+                    tmp = (tiffmedian_bm[cj] >> COLOR_SHIFT) - b2;
                     d2 += tmp * tmp;
                     if (d2 < dist)
                     {
@@ -220,14 +223,14 @@ int quant_fsdither(TIFF *local_in, TIFF *local_out)
                         oval = cj;
                     }
                 }
-                histogram[r2][g2][b2] = (uint32_t)oval;
+                tiffmedian_histogram[r2][g2][b2] = (uint32_t)oval;
             }
             *outptr++ = (unsigned char)oval;
             /* Every colour cell holds at least one colour, so oval is set. */
             /* NOLINTNEXTLINE(clang-analyzer-security.ArrayBound) */
-            red -= rm[oval];
-            green -= gm[oval];
-            blue -= bm[oval];
+            red -= tiffmedian_rm[oval];
+            green -= tiffmedian_gm[oval];
+            blue -= tiffmedian_bm[oval];
             if (!lastpixel)
             {
                 thisptr[0] = (short)(thisptr[0] + blue * 7 / 16);

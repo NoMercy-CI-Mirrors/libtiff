@@ -94,7 +94,7 @@ testing::AssertionResult usageError(const ToolResult &result,
     return ranExactly(result, 1, "", before + usageText());
 }
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__CYGWIN__)
 /* A 4 by 2 image of one colour. */
 Image plainRgb() { return colours(4, std::vector<Rgb>(8, Rgb{64, 128, 192})); }
 
@@ -149,9 +149,9 @@ TEST(TiffmedianArgs, ColourCountsWhichAreRefused)
 
 /* -r is a decimal number from -1 to 2^32 - 1.  0, and every value which is
  * negative as 32 bits, -1 among them, ask for the default, 8 KiB a strip: the
- * input's RowsPerStrip is not used.  The text at the top of tiffmedian.c says
- * that it is.
- * TODO(maintainer): cite the issue number once filed. */
+ * input's RowsPerStrip is not used.  The text at the top of the tool's sources
+ * says that it is.
+ * See issue #1328. */
 TEST(TiffmedianArgs, RowsPerStrip)
 {
     const Files files;
@@ -257,7 +257,7 @@ TEST_P(TiffmedianScheme, StripsOfOneRow)
  * What follows lzw or zip up to a colon is ignored, as is what follows a
  * predictor after another colon, and a predictor given for one -c stays for a
  * later one which gives none.
- * TODO(maintainer): cite the issue number once filed.
+ * See issue #1328.
  */
 INSTANTIATE_TEST_SUITE_P(
     Options, TiffmedianScheme,
@@ -310,7 +310,7 @@ TEST(TiffmedianArgs, LzwAndPackBitsOfSeveralRows)
  * compresses the first row as the whole strip and refuses the second without
  * a message.  The tool exits with status 1, without a message either, and
  * removes the output.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1328. */
 TEST(TiffmedianArgs, DeflateStripsOfSeveralRows)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
@@ -349,13 +349,13 @@ TEST(TiffmedianArgs, PredictorWhichTheCodecRefuses)
     }
 }
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__CYGWIN__)
 /* Not built on Windows, where a mapped file cannot be truncated. */
 
 /* Naming the input as the output, an invalid invocation, destroys the input:
  * the run succeeds, with and without mmap, and leaves the output in its
  * place.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1328. */
 TEST(TiffmedianArgs, InputNamedAsOutput)
 {
     const Files files;
@@ -371,7 +371,7 @@ TEST(TiffmedianArgs, InputNamedAsOutput)
 /* The same with an image of several pages of memory kills the tool with
  * SIGBUS where the input is mapped: tiffmedian f.tif f.tif, f.tif being a
  * 200 by 200 RGB image.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * TODO(maintainer): enable once issue #1328 is fixed. */
 TEST(TiffmedianArgs, DISABLED_LargeInputNamedAsOutput)
 {
     const Files files;

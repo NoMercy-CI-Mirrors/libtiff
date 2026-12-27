@@ -13,6 +13,7 @@
 #include <fstream>
 #include <set>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -20,16 +21,22 @@ namespace toolstate
 {
 
 /* The value of a variable as it can be held and compared: a copy of it, or a
- * std::array of the elements of an array. */
+ * std::array of the values of the elements of an array, which may itself be
+ * multidimensional. */
 template <class T> constexpr T valueOf(const T &value) noexcept
 {
     return value;
 }
 
 template <class T, size_t N>
-constexpr std::array<T, N> valueOf(const T (&value)[N]) noexcept
+constexpr auto valueOf(const T (&value)[N]) noexcept
 {
-    return std::to_array(value);
+    std::array<decltype(valueOf(value[0])), N> copy{};
+    for (size_t i = 0; i < N; i++)
+    {
+        copy[i] = valueOf(value[i]);
+    }
+    return copy;
 }
 
 /* Give a variable, which may be an array, the value @p value. */
@@ -38,18 +45,67 @@ template <class T, class U> void restore(T &variable, const U &value)
     variable = value;
 }
 
-template <class T, size_t N>
-void restore(T (&variable)[N], const std::array<T, N> &value)
+template <class T, class U, size_t N>
+void restore(T (&variable)[N], const std::array<U, N> &value)
 {
-    std::copy(value.begin(), value.end(), variable);
+    for (size_t i = 0; i < N; i++)
+    {
+        restore(variable[i], value[i]);
+    }
 }
 
-/* The name of the variable which a line of a module defines, or "".  This
- * reads the layout clang-format gives the tool: a definition at the start of
- * a line, or an indented "static" one, on a single line.  It does not see a
+/* The name which ends the declarator @p left, without any initialiser:
+ * what comes after the type, the '*'s and, for an array, before the
+ * dimensions. */
+inline std::string declaratorName(std::string left)
+{
+    left = left.substr(0, left.find('='));
+    /* The dimensions of an array, with any size, follow the name. */
+    while (!left.empty() && (left.back() == ' ' || left.back() == ']'))
+    {
+        const size_t open =
+            left.back() == ']' ? left.rfind('[') : left.size() - 1;
+        left.erase(open == std::string::npos ? 0 : open);
+    }
+    size_t begin = left.size();
+    while (begin > 0 &&
+           (std::isalnum(static_cast<unsigned char>(left[begin - 1])) ||
+            left[begin - 1] == '_'))
+    {
+        begin--;
+    }
+    return left.substr(begin);
+}
+
+/* The parts of @p text between the commas which are not inside brackets,
+ * braces or parentheses. */
+inline std::vector<std::string> declarators(const std::string &text)
+{
+    std::vector<std::string> parts(1);
+    int depth = 0;
+    for (const char c : text)
+    {
+        depth += c == '(' || c == '[' || c == '{'   ? 1
+                 : c == ')' || c == ']' || c == '}' ? -1
+                                                    : 0;
+        if (c == ',' && depth == 0)
+        {
+            parts.emplace_back();
+        }
+        else
+        {
+            parts.back() += c;
+        }
+    }
+    return parts;
+}
+
+/* The names of the variables which a line of a module defines.  This reads
+ * the layout clang-format gives the tool: a definition at the start of a
+ * line, or an indented "static" one, on a single line.  It does not see a
  * definition which spans lines or one made by a macro, and it passes over a
  * const object. */
-inline std::string definedVariable(const std::string &line)
+inline std::vector<std::string> definedVariables(const std::string &line)
 {
     const size_t first = line.find_first_not_of(' ');
     if (first == std::string::npos)
@@ -67,7 +123,8 @@ inline std::string definedVariable(const std::string &line)
     {
         return {};
     }
-    std::string left = text.substr(0, std::min(semicolon, text.find('=')));
+    const std::string declaration = text.substr(0, semicolon);
+    std::string left = declaration.substr(0, declaration.find('='));
     for (const char *skip :
          {"typedef ", "extern ", "return ", "goto ", "const struct"})
     {
@@ -89,21 +146,23 @@ inline std::string definedVariable(const std::string &line)
     {
         return {};
     }
-    /* The dimensions of an array, with any size, follow the name. */
-    while (!left.empty() && (left.back() == ' ' || left.back() == ']'))
+    std::vector<std::string> names;
+    for (const std::string &part : declarators(declaration))
     {
-        const size_t open =
-            left.back() == ']' ? left.rfind('[') : left.size() - 1;
-        left.erase(open == std::string::npos ? 0 : open);
+        const std::string name = declaratorName(part);
+        if (!name.empty())
+        {
+            names.push_back(name);
+        }
     }
-    size_t begin = left.size();
-    while (begin > 0 &&
-           (std::isalnum(static_cast<unsigned char>(left[begin - 1])) ||
-            left[begin - 1] == '_'))
-    {
-        begin--;
-    }
-    return left.substr(begin);
+    return names;
+}
+
+/* The last of definedVariables(), or "" when the line defines none. */
+inline std::string definedVariable(const std::string &line)
+{
+    const std::vector<std::string> names = definedVariables(line);
+    return names.empty() ? std::string() : names.back();
 }
 
 /* The variables which the modules of the tool in @p dir define: those of
@@ -126,8 +185,7 @@ inline std::set<std::string> moduleVariables(const std::string &dir)
         std::string line;
         while (std::getline(source, line))
         {
-            const std::string name = definedVariable(line);
-            if (!name.empty())
+            for (const std::string &name : definedVariables(line))
             {
                 found.insert(name);
             }
@@ -152,13 +210,10 @@ inline std::set<std::string> declaredVariables(const std::string &header)
         {
             continue;
         }
-        const std::string name =
-            definedVariable(line.substr(at + std::string("extern ").size()));
-        EXPECT_FALSE(name.empty()) << line;
-        if (!name.empty())
-        {
-            declared.insert(name);
-        }
+        const std::vector<std::string> names =
+            definedVariables(line.substr(at + std::string("extern ").size()));
+        EXPECT_FALSE(names.empty()) << line;
+        declared.insert(names.begin(), names.end());
     }
     return declared;
 }
