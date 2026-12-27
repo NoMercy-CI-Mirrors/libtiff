@@ -105,7 +105,7 @@ TEST(Rgb2YCbCrRefused, ImageOfNoRows)
 
 /* A file with a header and no directory fails the run without a message:
  * TIFFOpen() reports nothing.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1316. */
 TEST(Rgb2YCbCrRefused, FileWithoutADirectoryFailsSilently)
 {
     const Files files;
@@ -140,20 +140,12 @@ TEST(Rgb2YCbCrRefused, FailingSecondInputRemovesAnExistingOutput)
 
 /* A second directory which cannot be read ends the input, and the run
  * succeeds with the directories before it.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1316. */
 TEST(Rgb2YCbCrRefused, UnreadableSecondDirectoryIsDropped)
 {
     const Files files;
-    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
-    toolinputs::addImage(raw, rgbImage(4, 2, pattern(4, 2)));
-    /* The offset of the one directory, from the header. */
-    uint32_t first = 0;
-    for (int i = 0; i < 4; i++)
-    {
-        first |= uint32_t{raw.bytes()[4 + static_cast<size_t>(i)]} << (8 * i);
-    }
-    raw.setNextIfd(first, 0x7FFFFFF0U);
-    tifftest::writeBytes(files.in, raw.bytes());
+    tifftest::writeBytes(
+        files.in, unreadableSecondDirectory(rgbImage(4, 2, pattern(4, 2))));
     EXPECT_TRUE(
         failsWith(files.run(uncompressed()), 0, "Failed to read directory"));
     EXPECT_EQ(directoryCount(files.out), 1U);
@@ -172,7 +164,7 @@ TEST(Rgb2YCbCrRefused, FirstRowWhichCannotBeRead)
 
 /* A later strip which cannot be read is reported, but the run succeeds, with
  * that row black.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1316. */
 TEST(Rgb2YCbCrRefused, LaterRowsWhichCannotBeReadAreBlack)
 {
     const Files files;

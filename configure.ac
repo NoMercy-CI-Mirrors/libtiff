@@ -1854,6 +1854,7 @@ AC_CONFIG_FILES([Makefile \
 		 tools/Makefile \
 		 tools/pal2rgb/Makefile \
 		 tools/rgb2ycbcr/Makefile \
+		 tools/thumbnail/Makefile \
 		 tools/tiff2bw/Makefile \
 		 tools/tiff2pdf/Makefile \
 		 tools/tiff2rgba/Makefile \

@@ -288,6 +288,22 @@ inline Bytes tiledFileBytes(const Image &image, uint32_t tileWidth,
     return raw.bytes();
 }
 
+/* A file of @p image whose directory links to a second one which is past the
+ * end of the file. */
+inline Bytes unreadableSecondDirectory(const Image &image)
+{
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    toolinputs::addImage(raw, image);
+    /* The offset of the one directory, from the header. */
+    uint32_t first = 0;
+    for (size_t i = 0; i < 4; i++)
+    {
+        first |= uint32_t{raw.bytes()[4 + i]} << (8 * i);
+    }
+    raw.setNextIfd(first, 0x7FFFFFF0U);
+    return raw.bytes();
+}
+
 /* A RATIONAL entry of the fractions @p parts, given as numerator and
  * denominator in turn. */
 inline Entry rationalsEntry(uint16_t tag, const std::vector<uint32_t> &parts)

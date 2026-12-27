@@ -7,7 +7,6 @@
 #ifndef TIFF_TEST_TOOL_RGB2YCBCR_H
 #define TIFF_TEST_TOOL_RGB2YCBCR_H
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -81,36 +80,12 @@ inline std::string usageText()
 inline Bytes clumps(const std::string &path, int directory = 0)
 {
     const Output output(path);
-    TIFF *const tif = output.tif;
-    uint32_t length = 0;
-    uint32_t rows = 0;
-    if (tif == nullptr ||
-        TIFFSetDirectory(tif, static_cast<tdir_t>(directory)) != 1 ||
-        TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &length) != 1 ||
-        TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &rows) != 1 || rows == 0)
+    if (output.tif == nullptr ||
+        TIFFSetDirectory(output.tif, static_cast<tdir_t>(directory)) != 1)
     {
         return {};
     }
-    const uint32_t strips = TIFFNumberOfStrips(tif);
-    size_t total = 0;
-    for (uint32_t strip = 0; strip < strips; strip++)
-    {
-        total += static_cast<size_t>(
-            TIFFVStripSize(tif, std::min(rows, length - strip * rows)));
-    }
-    Bytes all(total);
-    size_t at = 0;
-    for (uint32_t strip = 0; strip < strips; strip++)
-    {
-        const tmsize_t size =
-            TIFFVStripSize(tif, std::min(rows, length - strip * rows));
-        if (TIFFReadEncodedStrip(tif, strip, all.data() + at, size) != size)
-        {
-            return {};
-        }
-        at += static_cast<size_t>(size);
-    }
-    return all;
+    return decodedStrips(output.tif);
 }
 
 /* The float array tag @p tag of @p count values of the directory

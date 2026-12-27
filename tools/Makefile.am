@@ -32,7 +32,7 @@ EXTRA_DIST = \
 
 # A tool which has been split into modules has a directory of its own, built
 # after this one, as it links libtool_common.la.
-SUBDIRS = . pal2rgb rgb2ycbcr tiff2bw tiff2pdf tiff2rgba tiffcmp tiffcp tiffdither tiffdump tiffinfo tiffset tiffsplit
+SUBDIRS = . pal2rgb rgb2ycbcr thumbnail tiff2bw tiff2pdf tiff2rgba tiffcmp tiffcp tiffdither tiffdump tiffinfo tiffset tiffsplit
 
 if TIFF_TOOLS
 bin_PROGRAMS = \
@@ -50,16 +50,8 @@ endif
 
 # The functions shared by the tools, for the tools which have been split into
 # modules (the others compile tiff_tools.c themselves).  Built even without
-# the tools, as the tests build rgb2ycbcr.
+# the tools, as the tests build rgb2ycbcr and thumbnail.
 noinst_LTLIBRARIES = libtool_common.la
-
-EXTRA_PROGRAMS = thumbnail
-
-# Executable programs which need to be built in order to support tests
-if TIFF_TESTS
-check_PROGRAMS = \
-	thumbnail
-endif
 
 if HAVE_RPATH
 AM_LDFLAGS = $(LIBDIR)
@@ -78,9 +70,6 @@ ppm2tiff_LDADD = $(LIBTIFF) $(LIBPORT)
 
 raw2tiff_SOURCES = raw2tiff.c $(TIFF_TOOLS_COMMON)
 raw2tiff_LDADD = $(LIBTIFF) $(LIBPORT)
-
-thumbnail_SOURCES = thumbnail.c $(TIFF_TOOLS_COMMON)
-thumbnail_LDADD = $(LIBTIFF) $(LIBPORT)
 
 tiff2ps_SOURCES = tiff2ps.c $(TIFF_TOOLS_COMMON)
 tiff2ps_LDADD = $(LIBTIFF) $(LIBPORT)

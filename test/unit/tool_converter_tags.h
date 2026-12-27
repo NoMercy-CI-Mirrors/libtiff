@@ -2,7 +2,7 @@
  * The inputs of the tests of the copying of tags by the tools which convert
  * one colour image into another: a small image, the tags of copyableTags() by
  * name, and tables of values.  The in-process tests of tiff2bw and pal2rgb and
- * the child-process tests of rgb2ycbcr include it.
+ * the child-process tests of rgb2ycbcr and thumbnail include it.
  */
 #ifndef TIFF_TEST_TOOL_CONVERTER_TAGS_H
 #define TIFF_TEST_TOOL_CONVERTER_TAGS_H
@@ -26,10 +26,11 @@ constexpr uint16_t kAsTheTable = static_cast<uint16_t>(-1);
 /* A 4 by 2 RGB image. */
 inline Image plain() { return rgbImage(4, 2, Bytes(24)); }
 
-/* The tag of copyableTags() called @p name. */
-inline TagValue named(const std::string &name)
+/* The tag of copyableTags() called @p name, for an image of @p perPixel
+ * samples. */
+inline TagValue named(const std::string &name, size_t perPixel = 3)
 {
-    for (const TagValue &what : copyableTags())
+    for (const TagValue &what : copyableTags(perPixel))
     {
         if (name == what.name)
         {
@@ -37,7 +38,7 @@ inline TagValue named(const std::string &name)
         }
     }
     ADD_FAILURE() << "no tag " << name;
-    return copyableTags().front();
+    return copyableTags(perPixel).front();
 }
 
 /* plain() with the tag @p what. */

@@ -254,7 +254,7 @@ Tools
     * - ``tool:rgb2ycbcr``
       - rgb2ycbcr (RGB to YCbCr; tools/rgb2ycbcr/, doc/tools/rgb2ycbcr.rst)
     * - ``tool:thumbnail``
-      - thumbnail (make thumbnail; tools/thumbnail.c, doc/tools/thumbnail.rst)
+      - thumbnail (make thumbnail; tools/thumbnail/, doc/tools/thumbnail.rst)
     * - ``tool:tiff2bw``
       - tiff2bw (to greyscale; tools/tiff2bw/, doc/tools/tiff2bw.rst)
     * - ``tool:tiff2pdf``

@@ -13,6 +13,7 @@
 #include <cstring>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "tiffio.h"
 #include "tool_converter_inputs.h"
@@ -147,6 +148,42 @@ inline Bytes scanlines(TIFF *tif)
     return all;
 }
 
+/* The decoded strips of the current directory of @p tif, one after another,
+ * for the codecs which do not decode scanlines and for subsampled images.
+ * Empty when a strip cannot be read. */
+inline Bytes decodedStrips(TIFF *tif)
+{
+    uint32_t length = 0;
+    uint32_t rows = 0;
+    if (tif == nullptr ||
+        TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &length) != 1 ||
+        TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rows) != 1 ||
+        rows == 0)
+    {
+        return {};
+    }
+    const uint32_t strips = TIFFNumberOfStrips(tif);
+    size_t total = 0;
+    for (uint32_t strip = 0; strip < strips; strip++)
+    {
+        total += static_cast<size_t>(
+            TIFFVStripSize(tif, std::min(rows, length - strip * rows)));
+    }
+    Bytes all(total);
+    size_t at = 0;
+    for (uint32_t strip = 0; strip < strips; strip++)
+    {
+        const tmsize_t size =
+            TIFFVStripSize(tif, std::min(rows, length - strip * rows));
+        if (TIFFReadEncodedStrip(tif, strip, all.data() + at, size) != size)
+        {
+            return {};
+        }
+        at += static_cast<size_t>(size);
+    }
+    return all;
+}
+
 /* The bytes of the first strip of @p path as they are in the file. */
 inline Bytes rawStrip(const std::string &path)
 {
@@ -163,6 +200,24 @@ inline Bytes rawStrip(const std::string &path)
         return {};
     }
     return bytes;
+}
+
+/* The strips of the current directory of @p tif as they are in the
+ * file. */
+inline std::vector<Bytes> rawStrips(TIFF *tif)
+{
+    std::vector<Bytes> strips(tif == nullptr ? 0 : TIFFNumberOfStrips(tif));
+    for (uint32_t i = 0; i < strips.size(); i++)
+    {
+        const auto size = static_cast<tmsize_t>(TIFFGetStrileByteCount(tif, i));
+        Bytes bytes(static_cast<size_t>(size));
+        if (TIFFReadRawStrip(tif, i, bytes.data(), size) != size)
+        {
+            return {};
+        }
+        strips[i] = bytes;
+    }
+    return strips;
 }
 
 /* A 16-bit tag of @p tif, or 0xFFFF when it lacks it. */
