@@ -35,8 +35,8 @@
  * Convert a strip of RGB data to YCbCr and
  * sample to generate the output data.
  */
-static int checkedRoundup32(TIFF *tif, uint32_t *result, uint32_t value,
-                            uint16_t multiple, const char *where)
+int rgb2ycbcr_checkedRoundup32(TIFF *tif, uint32_t *result, uint32_t value,
+                               uint16_t multiple, const char *where)
 {
     uint64_t rounded64;
     uint32_t rounded32;
@@ -60,12 +60,12 @@ static int checkedRoundup32(TIFF *tif, uint32_t *result, uint32_t value,
     return 1;
 }
 
-static tmsize_t computeYCbCrStripSize(TIFF *tif, uint32_t rows, uint32_t width,
-                                      const char *where)
+tmsize_t rgb2ycbcr_computeYCbCrStripSize(TIFF *tif, uint32_t rows,
+                                         uint32_t width, const char *where)
 {
     uint64_t luma64 = _TIFFMultiply64(tif, rows, width, where);
-    uint64_t subsampling64 =
-        _TIFFMultiply64(tif, horizSubSampling, vertSubSampling, where);
+    uint64_t subsampling64 = _TIFFMultiply64(tif, rgb2ycbcr_horizSubSampling,
+                                             rgb2ycbcr_vertSubSampling, where);
     uint64_t chroma_samples64;
     uint64_t chroma64;
     uint64_t total64;
@@ -88,32 +88,35 @@ static tmsize_t computeYCbCrStripSize(TIFF *tif, uint32_t rows, uint32_t width,
     return total;
 }
 
-static int cvtStrip(TIFF *tif, unsigned char *op, uint32_t *raster,
-                    uint32_t nrows, uint32_t width)
+int rgb2ycbcr_cvtStrip(TIFF *tif, unsigned char *op, uint32_t *raster,
+                       uint32_t nrows, uint32_t width)
 {
     uint32_t x;
-    int clumpSize = vertSubSampling * horizSubSampling + 2;
+    int clumpSize = rgb2ycbcr_vertSubSampling * rgb2ycbcr_horizSubSampling + 2;
     uint32_t *tp;
-    tmsize_t row_advance =
-        _TIFFComputeRowOffset(tif, width, vertSubSampling, "raster row offset");
+    tmsize_t row_advance = _TIFFComputeRowOffset(
+        tif, width, rgb2ycbcr_vertSubSampling, "raster row offset");
 
-    if (row_advance == 0 && width != 0 && vertSubSampling != 0)
+    if (row_advance == 0 && width != 0 && rgb2ycbcr_vertSubSampling != 0)
     {
         return 0;
     }
 
-    for (; nrows >= vertSubSampling; nrows -= vertSubSampling)
+    for (; nrows >= rgb2ycbcr_vertSubSampling;
+         nrows -= rgb2ycbcr_vertSubSampling)
     {
         tp = raster;
-        for (x = width; x >= horizSubSampling; x -= horizSubSampling)
+        for (x = width; x >= rgb2ycbcr_horizSubSampling;
+             x -= rgb2ycbcr_horizSubSampling)
         {
-            cvtClump(op, tp, vertSubSampling, horizSubSampling, width);
+            rgb2ycbcr_cvtClump(op, tp, rgb2ycbcr_vertSubSampling,
+                               rgb2ycbcr_horizSubSampling, width);
             op += clumpSize;
-            tp += horizSubSampling;
+            tp += rgb2ycbcr_horizSubSampling;
         }
         if (x > 0)
         {
-            cvtClump(op, tp, vertSubSampling, x, width);
+            rgb2ycbcr_cvtClump(op, tp, rgb2ycbcr_vertSubSampling, x, width);
             op += clumpSize;
         }
         raster -= row_advance;
@@ -121,21 +124,24 @@ static int cvtStrip(TIFF *tif, unsigned char *op, uint32_t *raster,
     if (nrows > 0)
     {
         tp = raster;
-        for (x = width; x >= horizSubSampling; x -= horizSubSampling)
+        for (x = width; x >= rgb2ycbcr_horizSubSampling;
+             x -= rgb2ycbcr_horizSubSampling)
         {
-            cvtClump(op, tp, nrows, horizSubSampling, width);
+            rgb2ycbcr_cvtClump(op, tp, nrows, rgb2ycbcr_horizSubSampling,
+                               width);
             op += clumpSize;
-            tp += horizSubSampling;
+            tp += rgb2ycbcr_horizSubSampling;
         }
         if (x > 0)
         {
-            cvtClump(op, tp, nrows, x, width);
+            rgb2ycbcr_cvtClump(op, tp, nrows, x, width);
         }
     }
     return 1;
 }
 
-int cvtRaster(TIFF *tif, uint32_t *raster, uint32_t width, uint32_t height)
+int rgb2ycbcr_cvtRaster(TIFF *tif, uint32_t *raster, uint32_t width,
+                        uint32_t height)
 {
     uint32_t y;
     tstrip_t strip = 0;
@@ -146,25 +152,30 @@ int cvtRaster(TIFF *tif, uint32_t *raster, uint32_t width, uint32_t height)
     uint32_t nrows;
     uint32_t rnrows;
 
-    if (!checkedRoundup32(tif, &rwidth, width, horizSubSampling,
-                          "rounded raster width") ||
-        !checkedRoundup32(tif, &rheight, height, vertSubSampling,
-                          "rounded raster height"))
+    if (!rgb2ycbcr_checkedRoundup32(tif, &rwidth, width,
+                                    rgb2ycbcr_horizSubSampling,
+                                    "rounded raster width") ||
+        !rgb2ycbcr_checkedRoundup32(tif, &rheight, height,
+                                    rgb2ycbcr_vertSubSampling,
+                                    "rounded raster height"))
     {
         return 0;
     }
-    nrows = (rowsperstrip > rheight ? rheight : rowsperstrip);
+    nrows =
+        (rgb2ycbcr_rowsperstrip > rheight ? rheight : rgb2ycbcr_rowsperstrip);
     if (nrows == 0)
     {
         return 0;
     }
-    if (!checkedRoundup32(tif, &rnrows, nrows, vertSubSampling,
-                          "rounded strip height"))
+    if (!rgb2ycbcr_checkedRoundup32(tif, &rnrows, nrows,
+                                    rgb2ycbcr_vertSubSampling,
+                                    "rounded strip height"))
     {
         return 0;
     }
 
-    cc = computeYCbCrStripSize(tif, rnrows, rwidth, "YCbCr strip size");
+    cc = rgb2ycbcr_computeYCbCrStripSize(tif, rnrows, rwidth,
+                                         "YCbCr strip size");
     if (cc == 0)
     {
         return 0;
@@ -181,18 +192,19 @@ int cvtRaster(TIFF *tif, uint32_t *raster, uint32_t width, uint32_t height)
         tmsize_t raster_offset =
             _TIFFComputeRowOffset(tif, width, y - 1, "raster row offset");
         if ((raster_offset == 0 && y != 1 && width != 0) ||
-            !cvtStrip(tif, buf, raster + raster_offset, nr, width))
+            !rgb2ycbcr_cvtStrip(tif, buf, raster + raster_offset, nr, width))
         {
             _TIFFfree(buf);
             return 0;
         }
-        if (!checkedRoundup32(tif, &nr, nr, vertSubSampling,
-                              "rounded strip height"))
+        if (!rgb2ycbcr_checkedRoundup32(tif, &nr, nr, rgb2ycbcr_vertSubSampling,
+                                        "rounded strip height"))
         {
             _TIFFfree(buf);
             return 0;
         }
-        acc = computeYCbCrStripSize(tif, nr, rwidth, "YCbCr strip size");
+        acc = rgb2ycbcr_computeYCbCrStripSize(tif, nr, rwidth,
+                                              "YCbCr strip size");
         if (acc == 0)
         {
             _TIFFfree(buf);

@@ -6,6 +6,7 @@
 #define TIFF_TEST_TOOL_STATE_SCAN_H
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
@@ -17,6 +18,31 @@
 
 namespace toolstate
 {
+
+/* The value of a variable as it can be held and compared: a copy of it, or a
+ * std::array of the elements of an array. */
+template <class T> constexpr T valueOf(const T &value) noexcept
+{
+    return value;
+}
+
+template <class T, size_t N>
+constexpr std::array<T, N> valueOf(const T (&value)[N]) noexcept
+{
+    return std::to_array(value);
+}
+
+/* Give a variable, which may be an array, the value @p value. */
+template <class T, class U> void restore(T &variable, const U &value)
+{
+    variable = value;
+}
+
+template <class T, size_t N>
+void restore(T (&variable)[N], const std::array<T, N> &value)
+{
+    std::copy(value.begin(), value.end(), variable);
+}
 
 /* The name of the variable which a line of a module defines, or "".  This
  * reads the layout clang-format gives the tool: a definition at the start of
@@ -63,10 +89,12 @@ inline std::string definedVariable(const std::string &line)
     {
         return {};
     }
-    while (!left.empty() &&
-           (left.back() == ' ' || left.back() == ']' || left.back() == '['))
+    /* The dimensions of an array, with any size, follow the name. */
+    while (!left.empty() && (left.back() == ' ' || left.back() == ']'))
     {
-        left.pop_back();
+        const size_t open =
+            left.back() == ']' ? left.rfind('[') : left.size() - 1;
+        left.erase(open == std::string::npos ? 0 : open);
     }
     size_t begin = left.size();
     while (begin > 0 &&
@@ -137,7 +165,8 @@ inline std::set<std::string> declaredVariables(const std::string &header)
 
 } // namespace toolstate
 
-#define TOOLSTATE_MEMBER(name, value) decltype(name) member_##name = name;
+#define TOOLSTATE_MEMBER(name, value)                                          \
+    decltype(toolstate::valueOf(name)) member_##name = toolstate::valueOf(name);
 #define TOOLSTATE_NAME(name, value) #name,
 #define TOOLSTATE_CHECK(name, value) EXPECT_EQ(kAtStart.member_##name, value);
 

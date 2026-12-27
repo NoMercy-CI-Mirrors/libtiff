@@ -40,7 +40,7 @@
     if (TIFFGetField(in, tag, &(v)))                                           \
     TIFFSetField(out, tag, (double)(v))
 
-int tiffcvt(TIFF *in, TIFF *out)
+int rgb2ycbcr_tiffcvt(TIFF *in, TIFF *out)
 {
     uint32_t width, height; /* image width & height */
     uint32_t *raster;       /* retrieve RGBA image */
@@ -92,9 +92,9 @@ int tiffcvt(TIFF *in, TIFF *out)
     TIFFSetField(out, TIFFTAG_IMAGEWIDTH, width);
     TIFFSetField(out, TIFFTAG_IMAGELENGTH, height);
     TIFFSetField(out, TIFFTAG_BITSPERSAMPLE, 8);
-    TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
+    TIFFSetField(out, TIFFTAG_COMPRESSION, rgb2ycbcr_compression);
     TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
-    if (compression == COMPRESSION_JPEG)
+    if (rgb2ycbcr_compression == COMPRESSION_JPEG)
     {
         TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RAW);
     }
@@ -115,15 +115,15 @@ int tiffcvt(TIFF *in, TIFF *out)
     TIFFSetField(out, TIFFTAG_SOFTWARE, TIFFGetVersion());
     CopyField(TIFFTAG_DOCUMENTNAME, stringv);
 
-    TIFFSetField(out, TIFFTAG_REFERENCEBLACKWHITE, refBlackWhite);
-    TIFFSetField(out, TIFFTAG_YCBCRSUBSAMPLING, horizSubSampling,
-                 vertSubSampling);
+    TIFFSetField(out, TIFFTAG_REFERENCEBLACKWHITE, rgb2ycbcr_refBlackWhite);
+    TIFFSetField(out, TIFFTAG_YCBCRSUBSAMPLING, rgb2ycbcr_horizSubSampling,
+                 rgb2ycbcr_vertSubSampling);
     TIFFSetField(out, TIFFTAG_YCBCRPOSITIONING, YCBCRPOSITION_CENTERED);
-    TIFFSetField(out, TIFFTAG_YCBCRCOEFFICIENTS, ycbcrCoeffs);
-    rowsperstrip = TIFFDefaultStripSize(out, rowsperstrip);
-    TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, rowsperstrip);
+    TIFFSetField(out, TIFFTAG_YCBCRCOEFFICIENTS, rgb2ycbcr_ycbcrCoeffs);
+    rgb2ycbcr_rowsperstrip = TIFFDefaultStripSize(out, rgb2ycbcr_rowsperstrip);
+    TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, rgb2ycbcr_rowsperstrip);
 
-    result = cvtRaster(out, raster, width, height);
+    result = rgb2ycbcr_cvtRaster(out, raster, width, height);
     _TIFFfree(raster);
     return result;
 }

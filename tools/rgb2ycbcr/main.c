@@ -57,77 +57,80 @@ int main(int argc, char *argv[])
             case 'c':
                 if (streq(optarg, "none"))
                 {
-                    compression = COMPRESSION_NONE;
+                    rgb2ycbcr_compression = COMPRESSION_NONE;
                 }
                 else if (streq(optarg, "packbits"))
                 {
-                    compression = COMPRESSION_PACKBITS;
+                    rgb2ycbcr_compression = COMPRESSION_PACKBITS;
                 }
                 else if (streq(optarg, "lzw"))
                 {
-                    compression = COMPRESSION_LZW;
+                    rgb2ycbcr_compression = COMPRESSION_LZW;
                 }
                 else if (streq(optarg, "jpeg"))
                 {
-                    compression = COMPRESSION_JPEG;
+                    rgb2ycbcr_compression = COMPRESSION_JPEG;
                 }
                 else if (streq(optarg, "zip"))
                 {
-                    compression = COMPRESSION_ADOBE_DEFLATE;
+                    rgb2ycbcr_compression = COMPRESSION_ADOBE_DEFLATE;
                 }
                 else
                 {
-                    usage(EXIT_FAILURE);
+                    rgb2ycbcr_usage(EXIT_FAILURE);
                 }
                 break;
             case 'h':
                 if (!TIFFToolsParseUInt16(optarg, NULL, 0, UINT16_MAX,
-                                          &horizSubSampling) ||
-                    (horizSubSampling != 1 && horizSubSampling != 2 &&
-                     horizSubSampling != 4))
+                                          &rgb2ycbcr_horizSubSampling) ||
+                    (rgb2ycbcr_horizSubSampling != 1 &&
+                     rgb2ycbcr_horizSubSampling != 2 &&
+                     rgb2ycbcr_horizSubSampling != 4))
                 {
-                    usage(EXIT_FAILURE);
+                    rgb2ycbcr_usage(EXIT_FAILURE);
                 }
                 break;
             case 'v':
                 if (!TIFFToolsParseUInt16(optarg, NULL, 0, UINT16_MAX,
-                                          &vertSubSampling) ||
-                    (vertSubSampling != 1 && vertSubSampling != 2 &&
-                     vertSubSampling != 4))
+                                          &rgb2ycbcr_vertSubSampling) ||
+                    (rgb2ycbcr_vertSubSampling != 1 &&
+                     rgb2ycbcr_vertSubSampling != 2 &&
+                     rgb2ycbcr_vertSubSampling != 4))
                 {
-                    usage(EXIT_FAILURE);
+                    rgb2ycbcr_usage(EXIT_FAILURE);
                 }
                 break;
             case 'r':
-                if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
+                if (!TIFFToolsParseRowsPerStrip(optarg,
+                                                &rgb2ycbcr_rowsperstrip))
                 {
-                    usage(EXIT_FAILURE);
+                    rgb2ycbcr_usage(EXIT_FAILURE);
                 }
                 break;
             case 'z': /* CCIR Rec 601-1 w/ headroom/footroom */
-                refBlackWhite[0] = 16.0f;
-                refBlackWhite[1] = 235.0f;
-                refBlackWhite[2] = 128.0f;
-                refBlackWhite[3] = 240.0f;
-                refBlackWhite[4] = 128.0f;
-                refBlackWhite[5] = 240.0f;
+                rgb2ycbcr_refBlackWhite[0] = 16.0f;
+                rgb2ycbcr_refBlackWhite[1] = 235.0f;
+                rgb2ycbcr_refBlackWhite[2] = 128.0f;
+                rgb2ycbcr_refBlackWhite[3] = 240.0f;
+                rgb2ycbcr_refBlackWhite[4] = 128.0f;
+                rgb2ycbcr_refBlackWhite[5] = 240.0f;
                 break;
             case '?':
-                usage(EXIT_FAILURE);
+                rgb2ycbcr_usage(EXIT_FAILURE);
             default:
                 break;
         }
     }
     if (argc - optind < 2)
     {
-        usage(EXIT_FAILURE);
+        rgb2ycbcr_usage(EXIT_FAILURE);
     }
     out = TIFFToolsOpenOutput(argv[argc - 1], "w", NULL, &outremovable);
     if (out == NULL)
     {
         return (EXIT_FAILURE);
     }
-    setupLumaTables();
+    rgb2ycbcr_setupLumaTables();
     for (; optind < argc - 1; optind++)
     {
         in = TIFFOpen(argv[optind], "r");
@@ -143,7 +146,7 @@ int main(int argc, char *argv[])
         }
         do
         {
-            if (!tiffcvt(in, out) || !TIFFWriteDirectory(out))
+            if (!rgb2ycbcr_tiffcvt(in, out) || !TIFFWriteDirectory(out))
             {
                 TIFFClose(out);
                 TIFFClose(in);

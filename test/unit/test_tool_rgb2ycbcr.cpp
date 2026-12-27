@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the rgb2ycbcr command-line tool (tools/rgb2ycbcr.c),
+ * Black-box tests of the rgb2ycbcr command-line tool (tools/rgb2ycbcr/),
  * run as a child process through tool_runner.h.
  *
  * rgb2ycbcr has no help option: -h sets the horizontal subsampling, so a

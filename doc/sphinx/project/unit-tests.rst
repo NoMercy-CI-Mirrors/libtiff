@@ -253,8 +253,8 @@ Command-line tools are being split, one at a time, from a single source
 file into modules which tests can call.  ``tiffsplit`` was the first,
 ``tiff2pdf`` the second, ``tiffcp`` the third, ``tiffinfo`` the fourth,
 ``tiffdump`` the fifth, ``tiffset`` the sixth, ``tiffcmp`` the seventh,
-``tiff2bw`` the eighth, ``pal2rgb`` the ninth, ``tiff2rgba`` the tenth and
-``tiffdither`` the eleventh.
+``tiff2bw`` the eighth, ``pal2rgb`` the ninth, ``tiff2rgba`` the tenth,
+``tiffdither`` the eleventh and ``rgb2ycbcr`` the twelfth.
 ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
@@ -344,6 +344,15 @@ the tags it sets and its loop over the directories are inline in ``main()``,
 so they are tested through the command line; ``options.c`` holds the parsing
 of ``-c``, the usage function and the compression variables.
 
+``tools/rgb2ycbcr/`` has, besides ``main.c``, ``options.c`` and
+``rgb2ycbcr.h``: ``luma.c`` (the luma tables and the conversion of a clump of
+pixels), ``raster.c`` (the sizes of the strips and the conversion of the
+raster into them) and ``convert.c`` (converting one directory).  Its option
+loop, its opening of the files and its loop over the inputs and their
+directories are inline in ``main()``, so they are tested through the command
+line; ``options.c`` holds the usage function and the option variables.  The
+tool is for testing and is not installed.
+
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
 build tree, because a file and a directory cannot both be named
@@ -427,7 +436,9 @@ A split tool follows these rules:
   variables in ``options.c``, including ``rowsperstrip``, which ``main()``
   and two modules use.  ``tiffdither`` keeps its compression variables in
   ``options.c``, and the image size and the threshold, which ``main()`` sets,
-  in ``dither.c``.  The three
+  in ``dither.c``.  ``rgb2ycbcr`` keeps its option variables in
+  ``options.c`` and its luma tables with ``luma.c``, which alone uses them.
+  The three
   ``t2p_jpeg_*_marker`` arrays of ``tiff2pdf`` are in ``jpeg.c``, which does
   not use them: ``image.c`` writes them and ``read.c`` counts the size of one.
 - Every module keeps ``libport.h``, ``tif_config.h`` and, where the unsplit
@@ -648,7 +659,10 @@ checked in the same way:
 - ``tiff2bw``: ``TIFF2BW_STATE`` in ``tiff2bw_internals.h``;
 - ``pal2rgb``: ``PAL2RGB_STATE`` in ``pal2rgb_internals.h``;
 - ``tiff2rgba``: ``TIFF2RGBA_STATE`` in ``tiff2rgba_internals.h``;
-- ``tiffdither``: ``TIFFDITHER_STATE`` in ``tiffdither_internals.h``.
+- ``tiffdither``: ``TIFFDITHER_STATE`` in ``tiffdither_internals.h``;
+- ``rgb2ycbcr``: ``RGB2YCBCR_STATE`` in ``rgb2ycbcr_internals.h``.  Its
+  state includes arrays, which ``TOOLSTATE_TESTS()`` compares and
+  ``toolstate::restore()`` gives their values.
 
 A function which keeps state in function-local statics, or which calls
 ``exit()``, is tested with a GoogleTest `death test

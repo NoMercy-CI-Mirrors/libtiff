@@ -33,14 +33,14 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-uint16_t compression = COMPRESSION_PACKBITS;
-uint32_t rowsperstrip = (uint32_t)-1;
+uint16_t rgb2ycbcr_compression = COMPRESSION_PACKBITS;
+uint32_t rgb2ycbcr_rowsperstrip = (uint32_t)-1;
 
-uint16_t horizSubSampling = 2; /* YCbCr horizontal subsampling */
-uint16_t vertSubSampling = 2;  /* YCbCr vertical subsampling */
-float ycbcrCoeffs[3] = {.299f, .587f, .114f};
+uint16_t rgb2ycbcr_horizSubSampling = 2; /* YCbCr horizontal subsampling */
+uint16_t rgb2ycbcr_vertSubSampling = 2;  /* YCbCr vertical subsampling */
+float rgb2ycbcr_ycbcrCoeffs[3] = {.299f, .587f, .114f};
 /* default coding range is CCIR Rec 601-1 with no headroom/footroom */
-float refBlackWhite[6] = {0.f, 255.f, 128.f, 255.f, 128.f, 255.f};
+float rgb2ycbcr_refBlackWhite[6] = {0.f, 255.f, 128.f, 255.f, 128.f, 255.f};
 
 static const char *usage_info[] = {
     /* Help information format modified for the sake of consistency with the
@@ -73,7 +73,7 @@ static const char *usage_info[] = {
     " -r   rows/strip", " -h   horizontal sampling factor (1,2,4)",
     " -v   vertical sampling factor (1,2,4)", NULL};
 
-void usage(int code)
+void rgb2ycbcr_usage(int code)
 {
     int i;
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
