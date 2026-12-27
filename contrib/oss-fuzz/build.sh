@@ -70,11 +70,21 @@
 # OUT=/out
 # SRC=/src
 
-printf "SANITIZER=%s\n" "${SANITIZER}"
-printf "ARCHITECTURE=%s\n" "${ARCHITECTURE}"
-printf "FUZZING_ENGINE=%s\n" "${FUZZING_ENGINE}"
+#env | sort | grep -E '^(SANITIZER|ARCHITECTURE|FUZZING_ENGINE|LIB_FUZZING_ENGINE|FUZZER_LDFLAGS|WORK|OUT|SRC)='
+
+if [[ -v SANITIZER ]] ; then
+    printf "SANITIZER=%s\n" "${SANITIZER}"
+fi
+if [[ -v ARCHITECTURE ]] ; then
+    printf "ARCHITECTURE=%s\n" "${ARCHITECTURE}"
+fi
+if [[ -v FUZZING_ENGINE ]] ; then
+    printf "FUZZING_ENGINE=%s\n" "${FUZZING_ENGINE}"
+fi
 printf "LIB_FUZZING_ENGINE=%s\n" "${LIB_FUZZING_ENGINE}"
-printf "FUZZER_LDFLAGS=%s\n" "${FUZZER_LDFLAGS}"
+if [[ -v FUZZER_LDFLAGS ]] ; then
+    printf "FUZZER_LDFLAGS=%s\n" "${FUZZER_LDFLAGS}"
+fi
 printf "WORK=%s\n" "${WORK}"
 printf "OUT=%s\n" "${OUT}"
 printf "SRC=%s\n" "${SRC}"
@@ -129,13 +139,16 @@ fi
 #    or
 #
 #  foo=$(tv_on_off [ -f "/path/to/expected/file" ])
+# CMake suports true/false as well as yes/no
+# Autoconf supports yes/no
 function tv_on_off() {
   if "$@"; then
-    echo "on"
+    echo "yes"
   else
-    echo "off"
+    echo "no"
   fi
 }
+
 
 printf "SRC=%s\n" "${SRC}"
 printf "WORK=%s\n" "${WORK}"
@@ -577,17 +590,44 @@ then
                           LIBS="${LIBTIFF_EXTRA_LIBS}" \
                           --disable-contrib \
                           --disable-ld-version-script \
-                          --enable-old-jpeg \
-                          --enable-jbig \
                           --disable-docs \
                           --disable-contrib \
                           --disable-shared \
                           --disable-silent-rules \
                           --disable-tests \
                           --disable-hardening \
-                          --enable-static \
-                          --enable-tools \
-                          --enable-cxx \
+                          --enable-static=yes \
+                          --enable-tools=yes \
+                          --enable-ccitt=yes \
+                          --enable-packbits=yes \
+                          --enable-lzw=yes \
+                          --enable-thunder=yes \
+                          --enable-next=yes \
+                          --enable-logluv=yes \
+                          --enable-mdi=yes \
+                          --enable-zlib="$(tv_on_off $enable_zlib)" \
+                          --enable-libdeflate="$(tv_on_off $enable_libdeflate)" \
+                          --enable-pixarlog="$(tv_on_off $enable_pixarlog)" \
+                          --enable-jpeg="$(tv_on_off $enable_jpeg)" \
+                          --enable-old-jpeg="$(tv_on_off $enable_oldjpeg)" \
+                          --enable-jbig="$(tv_on_off $enable_jbig)" \
+                          --enable-lerc="$(tv_on_off $enable_lerc)" \
+                          --enable-lzma="$(tv_on_off $enable_xz)" \
+                          --enable-zstd="$(tv_on_off $enable_zstd)" \
+                          --enable-webp="$(tv_on_off $enable_webp)" \
+                          --enable-jpeg2000="$(tv_on_off $enable_openjpeg)" \
+                          --enable-jxl="$(tv_on_off $enable_jxl)" \
+                          --enable-jpeg12=no \
+                          --enable-cxx=yes \
+                          --enable-unit-tests=no \
+                          --enable-opengl=no \
+                          --enable-win32-io=no \
+                          --enable-strip-chopping=yes \
+                          --enable-defer-strile-load=no \
+                          --enable-chunky-strip-read=no \
+                          --enable-extrasample-as-alpha=yes \
+                          --enable-check-ycbcr-subsampling=yes \
+                          --enable-sphinx=no \
                           --prefix="${WORK}"
             make -j"$(nproc)"
             make install
