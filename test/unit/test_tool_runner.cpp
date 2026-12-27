@@ -54,9 +54,9 @@ TEST(ToolRunnerSplitToolDir, EmptyTableAndEmptyEntries)
 /* The build's table gives each split tool its own directory. */
 TEST(ToolRunnerSplitToolDir, SplitToolsHaveADirectoryOfTheirOwn)
 {
-    for (const char *tool :
-         {"pal2rgb", "tiff2bw", "tiff2pdf", "tiff2rgba", "tiffcmp", "tiffcp",
-          "tiffdither", "tiffdump", "tiffinfo", "tiffset", "tiffsplit"})
+    for (const char *tool : {"pal2rgb", "rgb2ycbcr", "tiff2bw", "tiff2pdf",
+                             "tiff2rgba", "tiffcmp", "tiffcp", "tiffdither",
+                             "tiffdump", "tiffinfo", "tiffset", "tiffsplit"})
     {
         EXPECT_NE(tifftest::toolDir(tool), std::string(TIFFTEST_TOOLS_DIR))
             << tool;

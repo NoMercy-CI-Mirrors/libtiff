@@ -252,7 +252,7 @@ Tools
     * - ``tool:raw2tiff``
       - raw2tiff (raw data to TIFF; tools/raw2tiff.c, doc/tools/raw2tiff.rst)
     * - ``tool:rgb2ycbcr``
-      - rgb2ycbcr (RGB to YCbCr; tools/rgb2ycbcr.c, doc/tools/rgb2ycbcr.rst)
+      - rgb2ycbcr (RGB to YCbCr; tools/rgb2ycbcr/, doc/tools/rgb2ycbcr.rst)
     * - ``tool:thumbnail``
       - thumbnail (make thumbnail; tools/thumbnail.c, doc/tools/thumbnail.rst)
     * - ``tool:tiff2bw``

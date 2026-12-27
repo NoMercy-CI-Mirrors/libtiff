@@ -103,24 +103,6 @@ inline std::vector<std::string> bitRows(const std::string &path,
     return bitRows(output.tif);
 }
 
-/* The bytes of the first strip of @p path as they are in the file. */
-inline Bytes rawStrip(const std::string &path)
-{
-    const Output output(path);
-    if (output.tif == nullptr)
-    {
-        return {};
-    }
-    const auto size = TIFFRawStripSize(output.tif, 0);
-    Bytes bytes(static_cast<size_t>(size > 0 ? size : 0));
-    if (size <= 0 ||
-        TIFFReadRawStrip(output.tif, 0, bytes.data(), size) != size)
-    {
-        return {};
-    }
-    return bytes;
-}
-
 } // namespace tiffdithertool
 
 #endif /* TIFF_TEST_TOOL_TIFFDITHER_H */

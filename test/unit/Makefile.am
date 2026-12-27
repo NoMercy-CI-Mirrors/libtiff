@@ -381,6 +381,8 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiff2bw_output.cpp \
 	test_tool_pal2rgb_args.cpp test_tool_pal2rgb_convert.cpp \
 	test_tool_pal2rgb_output.cpp \
+	test_tool_rgb2ycbcr_args.cpp test_tool_rgb2ycbcr_convert.cpp \
+	test_tool_rgb2ycbcr_refused.cpp test_tool_rgb2ycbcr_tags.cpp \
 	test_tool_tiff2rgba_args.cpp test_tool_tiff2rgba_errors.cpp \
 	test_tool_tiff2rgba_layout.cpp test_tool_tiff2rgba_output.cpp \
 	test_tool_tiff2rgba_paths.cpp \
@@ -406,7 +408,8 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_tiffset.h tool_tiffcmp.h tiffcmp_inputs.h tool_inputs.h \
 	tool_tiff2bw.h tool_converter_inputs.h \
 	tool_converter_outputs.h tool_converter_readback.h tool_pal2rgb.h \
-	tool_sanitizers.h tool_tiff2rgba.h tool_tiffdither.h tiffdither_inputs.h
+	tool_sanitizers.h tool_tiff2rgba.h tool_tiffdither.h tiffdither_inputs.h \
+	tool_rgb2ycbcr.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -416,6 +419,7 @@ endif
 # each: <tool>=<directory>, separated by '|' (see tool_runner.h).
 split_tool_dirs = \
 	pal2rgb=$(abs_top_builddir)/tools/pal2rgb | \
+	rgb2ycbcr=$(abs_top_builddir)/tools/rgb2ycbcr | \
 	tiff2bw=$(abs_top_builddir)/tools/tiff2bw | \
 	tiff2pdf=$(abs_top_builddir)/tools/tiff2pdf | \
 	tiff2rgba=$(abs_top_builddir)/tools/tiff2rgba | \
@@ -669,8 +673,9 @@ unit_api_pin_completeness: Makefile
 	chmod +x $@-t && mv $@-t $@
 
 # The tiffcp suite drives the thumbnail tool and the rgb2ycbcr suite
-# drives rgb2ycbcr; both are EXTRA_PROGRAMS members of tools/ that only
-# its own "make check" reaches, so build them from here too.
+# drives rgb2ycbcr; both are EXTRA_PROGRAMS members, of tools/ and of
+# tools/rgb2ycbcr/, that only their own "make check" reaches, so build them
+# from here too.
 # check_SCRIPTS is made before check-TESTS runs (check-local is not); the
 # phony target is never up to date, which keeps the recursive make
 # current when tools/ sources change.
@@ -678,7 +683,8 @@ if TIFF_TOOLS
 check_SCRIPTS += tools-extra
 .PHONY: tools-extra
 tools-extra:
-	$(MAKE) -C $(top_builddir)/tools thumbnail$(EXEEXT) rgb2ycbcr$(EXEEXT)
+	$(MAKE) -C $(top_builddir)/tools libtool_common.la thumbnail$(EXEEXT)
+	$(MAKE) -C $(top_builddir)/tools/rgb2ycbcr rgb2ycbcr$(EXEEXT)
 endif
 
 TESTS = $(check_PROGRAMS) unit_api_pin_completeness

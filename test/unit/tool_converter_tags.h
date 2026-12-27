@@ -1,7 +1,8 @@
 /*
- * The inputs of the in-process tests of the copying of tags by the tools
- * which convert one colour image into another (tiff2bw and pal2rgb): a small
- * image, the tags of copyableTags() by name, and tables of values.
+ * The inputs of the tests of the copying of tags by the tools which convert
+ * one colour image into another: a small image, the tags of copyableTags() by
+ * name, and tables of values.  The in-process tests of tiff2bw and pal2rgb and
+ * the child-process tests of rgb2ycbcr include it.
  */
 #ifndef TIFF_TEST_TOOL_CONVERTER_TAGS_H
 #define TIFF_TEST_TOOL_CONVERTER_TAGS_H

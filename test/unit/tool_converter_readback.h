@@ -147,6 +147,24 @@ inline Bytes scanlines(TIFF *tif)
     return all;
 }
 
+/* The bytes of the first strip of @p path as they are in the file. */
+inline Bytes rawStrip(const std::string &path)
+{
+    const Output output(path);
+    if (output.tif == nullptr)
+    {
+        return {};
+    }
+    const auto size = TIFFRawStripSize(output.tif, 0);
+    Bytes bytes(static_cast<size_t>(size > 0 ? size : 0));
+    if (size <= 0 ||
+        TIFFReadRawStrip(output.tif, 0, bytes.data(), size) != size)
+    {
+        return {};
+    }
+    return bytes;
+}
+
 /* A 16-bit tag of @p tif, or 0xFFFF when it lacks it. */
 inline uint16_t tag16(TIFF *tif, uint32_t tag)
 {

@@ -46,7 +46,7 @@ tools/fax2tiff
 tools/pal2rgb/pal2rgb
 tools/ppm2tiff
 tools/raw2tiff
-tools/rgb2ycbcr
+tools/rgb2ycbcr/rgb2ycbcr
 tools/thumbnail
 tools/tiff2bw/tiff2bw
 tools/tiff2pdf/tiff2pdf

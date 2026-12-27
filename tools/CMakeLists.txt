@@ -51,10 +51,6 @@ add_executable(raw2tiff ../placeholder.h)
 target_sources(raw2tiff PRIVATE raw2tiff.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(raw2tiff PRIVATE tiff tiff_port ${CMath_LIBRARIES})
 
-add_executable(rgb2ycbcr ../placeholder.h)
-target_sources(rgb2ycbcr PRIVATE rgb2ycbcr.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(rgb2ycbcr PRIVATE tiff tiff_port)
-
 add_executable(thumbnail ../placeholder.h)
 target_sources(thumbnail PRIVATE thumbnail.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(thumbnail PRIVATE tiff tiff_port ${CMath_LIBRARIES})
@@ -80,6 +76,7 @@ target_link_libraries(tool_common PUBLIC tiff tiff_port)
 # A tool which has been split into modules has a directory of its own, which
 # builds, installs and sets the options of its targets.
 add_subdirectory(pal2rgb)
+add_subdirectory(rgb2ycbcr)
 add_subdirectory(tiff2bw)
 add_subdirectory(tiff2pdf)
 add_subdirectory(tiff2rgba)
@@ -95,7 +92,6 @@ foreach(target fax2ps
                fax2tiff
                ppm2tiff
                raw2tiff
-               rgb2ycbcr
                thumbnail
                tiff2ps
                tiffcrop
@@ -119,8 +115,8 @@ if(NOT CMAKE_CROSSCOMPILING)
           COMMAND tiff_mkg3states -b -c const "${PROJECT_SOURCE_DIR}/libtiff/tif_fax3sm.c")
 endif()
 
-# rgb2ycbcr and thumbnail are intended to *NOT* be installed. They are for
-# testing purposes only.
+# thumbnail is intended to *NOT* be installed (nor is rgb2ycbcr, see
+# rgb2ycbcr/). It is for testing purposes only.
 set(libtiff_tools
     fax2ps
     fax2tiff
@@ -155,7 +151,6 @@ foreach(target fax2ps
                fax2tiff
                ppm2tiff
                raw2tiff
-               rgb2ycbcr
                thumbnail
                tiff2ps
                tiffcrop
@@ -179,7 +174,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
                  fax2tiff
                  ppm2tiff
                  raw2tiff
-                 rgb2ycbcr
                  thumbnail
                  tiff2ps
                  tiffcrop
