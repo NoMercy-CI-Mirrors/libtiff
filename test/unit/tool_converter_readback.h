@@ -1,8 +1,9 @@
 /*
  * The reading of what the tools which convert one image into another
- * (tiff2bw, pal2rgb, tiff2rgba and tiffdither) wrote: the samples of an output
- * file, and the values of the tags which tool_converter_inputs.h writes.  Both
- * the child-process tests and the in-process tests can include this header.
+ * (tiff2bw, pal2rgb, tiff2rgba, tiffdither and tiffmedian) wrote: the samples
+ * of an output file, and the values of the tags which tool_converter_inputs.h
+ * writes.  Both the child-process tests and the in-process tests can include
+ * this header.
  */
 #ifndef TIFF_TEST_TOOL_CONVERTER_READBACK_H
 #define TIFF_TEST_TOOL_CONVERTER_READBACK_H
@@ -247,6 +248,27 @@ inline uint32_t tag32(TIFF *tif, uint32_t tag)
         return 0;
     }
     return value;
+}
+
+/* The colour map of the current directory of @p tif; empty tables when it has
+ * none.  For a map of 8-bit indices, 256 entries to a table. */
+inline ColourMap colourMap(TIFF *tif)
+{
+    uint16_t bits = 0;
+    uint16_t *red = nullptr;
+    uint16_t *green = nullptr;
+    uint16_t *blue = nullptr;
+    if (tif == nullptr ||
+        TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bits) != 1 ||
+        bits > 16 ||
+        TIFFGetField(tif, TIFFTAG_COLORMAP, &red, &green, &blue) != 1)
+    {
+        return {};
+    }
+    const size_t entries = size_t{1} << bits;
+    return {std::vector<uint32_t>(red, red + entries),
+            std::vector<uint32_t>(green, green + entries),
+            std::vector<uint32_t>(blue, blue + entries)};
 }
 
 /* The value of the tag @p what of the open file @p tif; empty when it

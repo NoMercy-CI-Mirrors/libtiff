@@ -57,7 +57,7 @@ TEST(ToolRunnerSplitToolDir, SplitToolsHaveADirectoryOfTheirOwn)
     for (const char *tool :
          {"pal2rgb", "rgb2ycbcr", "thumbnail", "tiff2bw", "tiff2pdf",
           "tiff2rgba", "tiffcmp", "tiffcp", "tiffdither", "tiffdump",
-          "tiffinfo", "tiffset", "tiffsplit"})
+          "tiffinfo", "tiffmedian", "tiffset", "tiffsplit"})
     {
         EXPECT_NE(tifftest::toolDir(tool), std::string(TIFFTEST_TOOLS_DIR))
             << tool;

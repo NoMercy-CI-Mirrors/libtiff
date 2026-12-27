@@ -278,7 +278,7 @@ Tools
     * - ``tool:tiffinfo``
       - tiffinfo (print info; tools/tiffinfo/, doc/tools/tiffinfo.rst)
     * - ``tool:tiffmedian``
-      - tiffmedian (median-cut quantise; tools/tiffmedian.c, doc/tools/tiffmedian.rst)
+      - tiffmedian (median-cut quantise; tools/tiffmedian/, doc/tools/tiffmedian.rst)
     * - ``tool:tiffset``
       - tiffset (set tags; tools/tiffset/, doc/tools/tiffset.rst)
     * - ``tool:tiffsplit``

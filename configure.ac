@@ -1863,6 +1863,7 @@ AC_CONFIG_FILES([Makefile \
 		 tools/tiffdither/Makefile \
 		 tools/tiffdump/Makefile \
 		 tools/tiffinfo/Makefile \
+		 tools/tiffmedian/Makefile \
 		 tools/tiffset/Makefile \
 		 tools/tiffsplit/Makefile])
 AC_OUTPUT

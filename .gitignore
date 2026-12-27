@@ -59,7 +59,7 @@ tools/tiffdither/tiffdither
 tools/tiffdump/tiffdump
 tools/tiffgt
 tools/tiffinfo/tiffinfo
-tools/tiffmedian
+tools/tiffmedian/tiffmedian
 tools/tiffset/tiffset
 tools/tiffsplit/tiffsplit
 test/ascii_tag

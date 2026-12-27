@@ -116,16 +116,7 @@ inline void expectInOrder(const std::string &text,
     }
 }
 
-inline size_t countOf(const std::string &text, const std::string &piece)
-{
-    size_t count = 0;
-    for (size_t pos = text.find(piece); pos != std::string::npos;
-         pos = text.find(piece, pos + piece.size()))
-    {
-        count++;
-    }
-    return count;
-}
+using tifftest::countOf;
 
 /* Set the tags of an 8-bit single-sample greyscale image. */
 inline void setGreyFields(TIFF *tif, uint32_t width, uint32_t length,

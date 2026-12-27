@@ -20,6 +20,7 @@
 #ifndef TIFF_TEST_TOOL_CLI_H
 #define TIFF_TEST_TOOL_CLI_H
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -63,6 +64,19 @@ enum class Stream
 inline bool contains(const std::string &text, const std::string &phrase)
 {
     return text.find(phrase) != std::string::npos;
+}
+
+/* The number of times @p piece, which is not empty, occurs in @p text,
+ * without overlap. */
+inline size_t countOf(const std::string &text, const std::string &piece)
+{
+    size_t count = 0;
+    for (size_t pos = text.find(piece); pos != std::string::npos;
+         pos = text.find(piece, pos + piece.size()))
+    {
+        count++;
+    }
+    return count;
 }
 
 inline bool fileExists(const std::string &path)
