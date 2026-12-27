@@ -44,9 +44,19 @@ int keepError(TIFF *, void *data, const char *, const char *format,
     return 1;
 }
 
-/* The message of a strip which cannot be read goes on "on strip" where the
- * library maps the file and "at scanline" where it reads it. */
-const char *const kReadError = "Read error";
+/* The run failed to read strip @p strip, of one row, and left no output.  The
+ * message names the strip where the library maps the file and the scanline,
+ * of the same number, where it reads it; before the first row has been read
+ * that number is -1, unsigned. */
+testing::AssertionResult unreadStrip(const ToolResult &result,
+                                     const Files &files, int strip)
+{
+    const bool scanline = contains(result.errors, "at scanline ");
+    const std::string number =
+        scanline && strip == 0 ? "4294967295" : std::to_string(strip);
+    const char *const form = scanline ? "at scanline " : "on strip ";
+    return failed(result, files, "Read error " + (form + number + ";"));
+}
 const char *const kNotBw = ": Not a b&w image.\n";
 const char *const kNot8Bit = ": Sorry, only handle 8-bit samples.\n";
 
@@ -167,7 +177,7 @@ TEST(TiffditherInput, AnUnreadableStripFails)
         const Files files;
         const Image image = truncated(grey(4, Bytes(12, 0)), bad);
         EXPECT_TRUE(
-            failed(files.convert(image, uncompressed()), files, kReadError))
+            unreadStrip(files.convert(image, uncompressed()), files, bad))
             << bad;
     }
 }
@@ -185,9 +195,9 @@ TEST(TiffditherInput, EveryDirectoryIsConverted)
     EXPECT_EQ(bitRows(files.out, 3), std::vector<std::string>{});
 }
 
-/* Only the first directory is checked.  Of a later RGB image the first
- * width bytes of each row are dithered as grey: here the red and green of a
- * yellow pixel, for the second, black, pixel too.
+/* SamplesPerPixel and BitsPerSample are checked for the first directory only.
+ * Of a later RGB image the first width bytes of each row are dithered as grey:
+ * here the red and green of a yellow pixel, for the second, black, pixel too.
  * TODO(maintainer): cite the issue number once filed. */
 TEST(TiffditherInput, LaterRgbDirectoryIsDitheredFromItsFirstBytes)
 {
@@ -254,7 +264,7 @@ TEST(TiffditherInput, LaterTruncatedDirectoryRemovesTheOutput)
 {
     const Files files;
     files.write({gradient(), truncated(grey(2, {1, 2}), 0)});
-    EXPECT_TRUE(failed(files.run(uncompressed()), files, kReadError));
+    EXPECT_TRUE(unreadStrip(files.run(uncompressed()), files, 0));
 }
 
 /* A later directory which cannot be read ends the input: the error is

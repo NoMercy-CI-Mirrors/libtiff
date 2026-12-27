@@ -1,6 +1,7 @@
 /*
  * TIFF handles held in memory for the in-process tests of the tools which
- * convert one colour image into another (tiff2bw and pal2rgb).
+ * convert one image into another (tiff2bw, pal2rgb, tiff2rgba and
+ * tiffdither).
  */
 #ifndef TIFF_TEST_TOOL_CONVERTER_INTERNALS_H
 #define TIFF_TEST_TOOL_CONVERTER_INTERNALS_H
@@ -54,6 +55,9 @@ class MemoryInput
     MemoryInput &operator=(const MemoryInput &) = delete;
 
     TIFF *get() const { return tif_; }
+
+    /* The file, whose reads a test can make fail. */
+    tifftest::MemoryTiff &memory() { return memory_; }
 
     /* What the library reported through the handle. */
     tifftest::ErrorCapture &library() { return library_; }

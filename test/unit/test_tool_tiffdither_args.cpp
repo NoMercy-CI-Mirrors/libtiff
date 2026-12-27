@@ -13,6 +13,7 @@
 #include "tool_tiffdither.h"
 
 using namespace tiffdithertool;
+using tifftest::contains;
 using tifftest::fileExists;
 using tifftest::ranExactly;
 using tifftest::runTool;
@@ -148,6 +149,7 @@ TEST(TiffditherArgs, SmallInputNamedAsOutputLosesItsImage)
     else
     {
         EXPECT_EQ(result.exitCode, 1) << result.errors;
+        EXPECT_TRUE(contains(result.errors, "Read error")) << result.errors;
         EXPECT_FALSE(fileExists(files.in));
     }
 }

@@ -3,13 +3,13 @@
  * output bits of small images, the threshold, the row padding and the error
  * carried from one row to the next.
  *
- * The arithmetic of fsdither() (tools/tiffdither.c), from which the expected
- * bits are derived: each sample, with the error carried into it, is limited
- * to 0..255; if it exceeds the threshold the output bit is set and 255 is
- * subtracted; the remainder e is carried as e*7/16 to the next sample of the
- * row and e*3/16, e*5/16 and e/16 to the three samples of the next row below
- * it, each quotient truncated towards zero.  Nothing is carried out of the
- * image.
+ * The arithmetic of tiffdither_fsdither() (tools/tiffdither/dither.c), from
+ * which the expected bits are derived: each sample, with the error carried into
+ * it, is limited to 0..255; if it exceeds the threshold the output bit is set
+ * and 255 is subtracted; the remainder e is carried as e*7/16 to the next
+ * sample of the row and e*3/16, e*5/16 and e/16 to the three samples of the
+ * next row below it, each quotient truncated towards zero.  Nothing is carried
+ * out of the image.
  *
  * The rows which are dithered are not the input rows: output row 0 is made
  * from input row 0, and output row k > 0 from input row k-1.
@@ -178,7 +178,7 @@ TEST(TiffditherDither, ErrorCarriedToTheSecondRowForEachWidth)
 /* In an image of two or more rows the last input row is never used: a black
  * row above a white one gives two black rows, and a white row above a black one
  * two white rows.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherDither, TheLastInputRowIsIgnored)
 {
     EXPECT_EQ(dithered(grey(2, {0, 0, 255, 255})), (Rows{"00", "00"}));
@@ -193,7 +193,7 @@ TEST(TiffditherDither, TheLastInputRowIsIgnored)
  * input row 1 into 200 236 274 255.
  * Output row 2: values 200, 236-24 = 212, 274-18 = 256 (limited to 255) and
  * 255, all set.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherDither, OutputRowsAreShiftedDownByOne)
 {
     const Image image =

@@ -1,7 +1,7 @@
 /*
  * Helpers shared by the files of the tests of the tiffdither command-line tool
- * (test_tool_tiffdither_*.cpp).  The inputs which they convert are built by
- * tool_converter_inputs.h, and the outputs are read with
+ * (test_tool_tiffdither_*.cpp).  The inputs which they convert are those of
+ * tiffdither_inputs.h, and the outputs are read with
  * tool_converter_outputs.h.
  */
 #ifndef TIFF_TEST_TOOL_TIFFDITHER_H
@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include "tiffdither_inputs.h"
 #include "tiffio.h"
 #include "tool_cli.h"
 #include "tool_converter_outputs.h"
@@ -89,52 +90,7 @@ inline std::string usageText()
     return text;
 }
 
-/* A grey image of @p width samples a row, of 8 bits, with the samples of
- * @p data row by row. */
-inline Image grey(uint32_t width, const Bytes &data)
-{
-    return greyImage(width, static_cast<uint32_t>(data.size() / width), data);
-}
-
-/* A grey gradient of 8 samples from 0 to 255 in one row. */
-inline Image gradient()
-{
-    return grey(8, {0, 36, 73, 109, 146, 182, 219, 255});
-}
-
-/* The bits of gradient() after dithering at the default threshold; the
- * derivation is at TiffditherDither.DefaultThresholdOnAGradient. */
-inline const char *const kGradientBits = "00010111";
-
-/* The rows of the current directory of the bilevel image @p tif, one string
- * of '0' and '1' a row; the padding bits are left out.  Empty when a row
- * cannot be read. */
-inline std::vector<std::string> bitRows(TIFF *tif)
-{
-    const Bytes packed = scanlines(tif);
-    if (packed.empty())
-    {
-        return {};
-    }
-    const uint32_t width = convertertool::tag32(tif, TIFFTAG_IMAGEWIDTH);
-    const auto rowSize = static_cast<size_t>(TIFFScanlineSize(tif));
-    std::vector<std::string> rows(packed.size() / rowSize);
-    for (size_t y = 0; y < rows.size(); y++)
-    {
-        std::string bits(width, '0');
-        for (size_t x = 0; x < width; x++)
-        {
-            if (packed[y * rowSize + x / 8] & (0x80U >> (x % 8)))
-            {
-                bits[x] = '1';
-            }
-        }
-        rows[y] = bits;
-    }
-    return rows;
-}
-
-/* The same for the directory @p directory of the file @p path. */
+/* bitRows() of the directory @p directory of the file @p path. */
 inline std::vector<std::string> bitRows(const std::string &path,
                                         int directory = 0)
 {

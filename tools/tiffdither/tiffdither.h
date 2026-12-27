@@ -49,37 +49,44 @@ extern "C"
 #endif
 
     /** @brief Width of the image being dithered. */
-    extern uint32_t imagewidth;
+    extern uint32_t tiffdither_imagewidth;
 
     /** @brief Length of the image being dithered. */
-    extern uint32_t imagelength;
+    extern uint32_t tiffdither_imagelength;
 
     /** @brief A sample above this value is set (-t), 0 to 255. */
-    extern int threshold;
+    extern int tiffdither_threshold;
 
     /** @brief Compression of the output (-c). */
-    extern uint16_t compression;
+    extern uint16_t tiffdither_compression;
 
     /** @brief Predictor of LZW and Deflate (-c), or 0 for none. */
-    extern uint16_t predictor;
+    extern uint16_t tiffdither_predictor;
 
     /** @brief Group3Options of CCITT Group 3 (-c g3). */
-    extern uint32_t group3options;
+    extern uint32_t tiffdither_group3options;
 
     /**
      * @brief Dither the current image of in into out with Floyd-Steinberg error
      * diffusion; 0 on success, 1 on failure.
      */
-    int fsdither(TIFF *in, TIFF *out);
+    int tiffdither_fsdither(TIFF *in, TIFF *out);
+
+    /**
+     * @brief Set the Group3Options from the options which follow "g3" in a -c
+     * argument, each introduced by ':'.  Exits with the usage text on one which
+     * is not known.
+     */
+    void tiffdither_processG3Options(char *cp);
 
     /**
      * @brief Set the output's compression from a -c argument; 0 if it is not
      * one.
      */
-    int processCompressOptions(char *opt);
+    int tiffdither_processCompressOptions(char *opt);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void tiffdither_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 #ifdef __cplusplus
 }

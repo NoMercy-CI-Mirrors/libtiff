@@ -273,6 +273,11 @@ if(tiff-tools)
   # The test of the reset of the tool's variables reads its sources.
   target_compile_definitions(unit_tool_tiff2rgba_internals PRIVATE
       TIFFTEST_TIFF2RGBA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiff2rgba")
+  tiff_tool_internals_test(tiffdither
+                           test_tool_tiffdither_internals_dither.cpp)
+  # The test of the reset of the tool's variables reads its sources.
+  target_compile_definitions(unit_tool_tiffdither_internals PRIVATE
+      TIFFTEST_TIFFDITHER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiffdither")
   tiff_tool_internals_test(tiff2pdf
                            test_tool_tiff2pdf_internals_jpeg.cpp
                            test_tool_tiff2pdf_internals_page.cpp

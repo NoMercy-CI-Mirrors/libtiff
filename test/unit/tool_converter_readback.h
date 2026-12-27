@@ -1,8 +1,8 @@
 /*
- * The reading of what the tools which convert one colour image into another
- * (tiff2bw, pal2rgb and tiff2rgba) wrote: the samples of an output file, and
- * the values of the tags which tool_converter_inputs.h writes.  Both the
- * child-process tests and the in-process tests can include this header.
+ * The reading of what the tools which convert one image into another
+ * (tiff2bw, pal2rgb, tiff2rgba and tiffdither) wrote: the samples of an output
+ * file, and the values of the tags which tool_converter_inputs.h writes.  Both
+ * the child-process tests and the in-process tests can include this header.
  */
 #ifndef TIFF_TEST_TOOL_CONVERTER_READBACK_H
 #define TIFF_TEST_TOOL_CONVERTER_READBACK_H

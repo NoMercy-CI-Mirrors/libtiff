@@ -31,15 +31,15 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-uint32_t imagewidth;
-uint32_t imagelength;
-int threshold = 128;
+uint32_t tiffdither_imagewidth;
+uint32_t tiffdither_imagelength;
+int tiffdither_threshold = 128;
 
 /*
  * Floyd-Steinberg error propragation with threshold.
  * This code is stolen from tiffmedian.
  */
-int fsdither(TIFF *in, TIFF *out)
+int tiffdither_fsdither(TIFF *in, TIFF *out)
 {
     unsigned char *outline, *inputline, *inptr;
     short *thisline, *nextline, *tmpptr;
@@ -52,13 +52,13 @@ int fsdither(TIFF *in, TIFF *out)
     tsize_t outlinesize;
     int errcode = 0;
 
-    imax = imagelength - 1;
-    jmax = imagewidth - 1;
+    imax = tiffdither_imagelength - 1;
+    jmax = tiffdither_imagewidth - 1;
     inputline = (unsigned char *)_TIFFmalloc(TIFFScanlineSize(in));
     thisline = (short *)_TIFFmalloc(
-        TIFFSafeMultiply(tmsize_t, imagewidth, sizeof(short)));
+        TIFFSafeMultiply(tmsize_t, tiffdither_imagewidth, sizeof(short)));
     nextline = (short *)_TIFFmalloc(
-        TIFFSafeMultiply(tmsize_t, imagewidth, sizeof(short)));
+        TIFFSafeMultiply(tmsize_t, tiffdither_imagewidth, sizeof(short)));
     outlinesize = TIFFScanlineSize(out);
     outline = (unsigned char *)_TIFFmalloc(outlinesize);
     if (!(inputline && thisline && nextline && outline))
@@ -66,7 +66,7 @@ int fsdither(TIFF *in, TIFF *out)
         fprintf(stderr, "Out of memory.\n");
         goto skip_on_error;
     }
-    if (imagewidth > TIFFScanlineSize(in))
+    if (tiffdither_imagewidth > TIFFScanlineSize(in))
     {
         fprintf(stderr, "Image width exceeds scanline size.\n");
         goto skip_on_error;
@@ -82,11 +82,11 @@ int fsdither(TIFF *in, TIFF *out)
 
     inptr = inputline;
     nextptr = nextline;
-    for (j = 0; j < imagewidth; ++j)
+    for (j = 0; j < tiffdither_imagewidth; ++j)
     {
         *nextptr++ = *inptr++;
     }
-    for (i = 0; i < imagelength; ++i)
+    for (i = 0; i < tiffdither_imagelength; ++i)
     {
         tmpptr = thisline;
         thisline = nextline;
@@ -98,7 +98,7 @@ int fsdither(TIFF *in, TIFF *out)
         }
         inptr = inputline;
         nextptr = nextline;
-        for (j = 0; j < imagewidth; ++j)
+        for (j = 0; j < tiffdither_imagewidth; ++j)
         {
             *nextptr++ = *inptr++;
         }
@@ -106,7 +106,7 @@ int fsdither(TIFF *in, TIFF *out)
         nextptr = nextline;
         _TIFFmemset(outptr = outline, 0, outlinesize);
         bit = 0x80;
-        for (j = 0; j < imagewidth; ++j)
+        for (j = 0; j < tiffdither_imagewidth; ++j)
         {
             int v;
 
@@ -120,7 +120,7 @@ int fsdither(TIFF *in, TIFF *out)
             {
                 v = 255;
             }
-            if (v > threshold)
+            if (v > tiffdither_threshold)
             {
                 *outptr |= (unsigned char)bit;
                 v -= 255;

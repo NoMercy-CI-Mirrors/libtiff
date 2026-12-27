@@ -1,6 +1,6 @@
 /*
- * Inputs for the tests of the tools which convert one colour image into
- * another (tiff2bw, pal2rgb and tiff2rgba): RGB, RGBA, grey, YCbCr and
+ * Inputs for the tests of the tools which convert one image into another
+ * (tiff2bw, pal2rgb, tiff2rgba and tiffdither): RGB, RGBA, grey, YCbCr and
  * palette images, tiled and oriented ones, and an image carrying the tags
  * which those tools copy.
  *

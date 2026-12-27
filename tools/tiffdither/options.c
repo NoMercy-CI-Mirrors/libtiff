@@ -35,11 +35,11 @@
 
 #define strneq(a, b, n) (strncmp(a, b, n) == 0)
 
-uint16_t compression = COMPRESSION_PACKBITS;
-uint16_t predictor = 0;
-uint32_t group3options = 0;
+uint16_t tiffdither_compression = COMPRESSION_PACKBITS;
+uint16_t tiffdither_predictor = 0;
+uint32_t tiffdither_group3options = 0;
 
-static void processG3Options(char *cp)
+void tiffdither_processG3Options(char *cp)
 {
     cp = strchr(cp, ':');
     if (cp)
@@ -49,62 +49,62 @@ static void processG3Options(char *cp)
             cp++;
             if (strneq(cp, "1d", 2))
             {
-                group3options &= ~(uint32_t)GROUP3OPT_2DENCODING;
+                tiffdither_group3options &= ~(uint32_t)GROUP3OPT_2DENCODING;
             }
             else if (strneq(cp, "2d", 2))
             {
-                group3options |= GROUP3OPT_2DENCODING;
+                tiffdither_group3options |= GROUP3OPT_2DENCODING;
             }
             else if (strneq(cp, "fill", 4))
             {
-                group3options |= GROUP3OPT_FILLBITS;
+                tiffdither_group3options |= GROUP3OPT_FILLBITS;
             }
             else
             {
-                usage(EXIT_FAILURE);
+                tiffdither_usage(EXIT_FAILURE);
             }
         } while ((cp = strchr(cp, ':')));
     }
 }
 
-int processCompressOptions(char *opt)
+int tiffdither_processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
     {
-        compression = COMPRESSION_NONE;
+        tiffdither_compression = COMPRESSION_NONE;
     }
     else if (streq(opt, "packbits"))
     {
-        compression = COMPRESSION_PACKBITS;
+        tiffdither_compression = COMPRESSION_PACKBITS;
     }
     else if (strneq(opt, "g3", 2))
     {
-        processG3Options(opt);
-        compression = COMPRESSION_CCITTFAX3;
+        tiffdither_processG3Options(opt);
+        tiffdither_compression = COMPRESSION_CCITTFAX3;
     }
     else if (streq(opt, "g4"))
     {
-        compression = COMPRESSION_CCITTFAX4;
+        tiffdither_compression = COMPRESSION_CCITTFAX4;
     }
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp &&
-            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
+        if (cp && !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX,
+                                              &tiffdither_predictor))
         {
-            usage(EXIT_FAILURE);
+            tiffdither_usage(EXIT_FAILURE);
         }
-        compression = COMPRESSION_LZW;
+        tiffdither_compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp &&
-            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
+        if (cp && !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX,
+                                              &tiffdither_predictor))
         {
-            usage(EXIT_FAILURE);
+            tiffdither_usage(EXIT_FAILURE);
         }
-        compression = COMPRESSION_ADOBE_DEFLATE;
+        tiffdither_compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
     {
@@ -151,7 +151,7 @@ static const char usage_info[] =
 #endif
     "\n";
 
-void usage(int code)
+void tiffdither_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 

@@ -64,9 +64,9 @@ int main(int argc, char *argv[])
         switch (c)
         {
             case 'c': /* compression scheme */
-                if (!processCompressOptions(optarg))
+                if (!tiffdither_processCompressOptions(optarg))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffdither_usage(EXIT_FAILURE);
                 }
                 break;
             case 'f': /* fill order */
@@ -80,41 +80,41 @@ int main(int argc, char *argv[])
                 }
                 else
                 {
-                    usage(EXIT_FAILURE);
+                    tiffdither_usage(EXIT_FAILURE);
                 }
                 break;
             case 'r': /* rows/strip */
                 if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffdither_usage(EXIT_FAILURE);
                 }
                 break;
             case 't':
                 if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
-                                       &threshold))
+                                       &tiffdither_threshold))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffdither_usage(EXIT_FAILURE);
                 }
-                if (threshold < 0)
+                if (tiffdither_threshold < 0)
                 {
-                    threshold = 0;
+                    tiffdither_threshold = 0;
                 }
-                else if (threshold > 255)
+                else if (tiffdither_threshold > 255)
                 {
-                    threshold = 255;
+                    tiffdither_threshold = 255;
                 }
                 break;
             case 'h':
-                usage(EXIT_SUCCESS);
+                tiffdither_usage(EXIT_SUCCESS);
             case '?':
-                usage(EXIT_FAILURE);
+                tiffdither_usage(EXIT_FAILURE);
             default:
                 break;
         }
     }
     if (argc - optind != 2)
     {
-        usage(EXIT_FAILURE);
+        tiffdither_usage(EXIT_FAILURE);
     }
     in = TIFFOpen(argv[optind], "r");
     if (in == NULL)
@@ -144,13 +144,13 @@ int main(int argc, char *argv[])
 
     do
     {
-        CopyField(TIFFTAG_IMAGEWIDTH, imagewidth);
-        TIFFGetField(in, TIFFTAG_IMAGELENGTH, &imagelength);
-        TIFFSetField(out, TIFFTAG_IMAGELENGTH, imagelength - 1);
+        CopyField(TIFFTAG_IMAGEWIDTH, tiffdither_imagewidth);
+        TIFFGetField(in, TIFFTAG_IMAGELENGTH, &tiffdither_imagelength);
+        TIFFSetField(out, TIFFTAG_IMAGELENGTH, tiffdither_imagelength - 1);
         TIFFSetField(out, TIFFTAG_BITSPERSAMPLE, 1);
         TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, 1);
         TIFFSetField(out, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
-        TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
+        TIFFSetField(out, TIFFTAG_COMPRESSION, tiffdither_compression);
         if (fillorder)
         {
             TIFFSetField(out, TIFFTAG_FILLORDER, fillorder);
@@ -169,23 +169,24 @@ int main(int argc, char *argv[])
         CopyField(TIFFTAG_RESOLUTIONUNIT, shortv);
         rowsperstrip = TIFFDefaultStripSize(out, rowsperstrip);
         TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, rowsperstrip);
-        switch (compression)
+        switch (tiffdither_compression)
         {
             case COMPRESSION_CCITTFAX3:
-                TIFFSetField(out, TIFFTAG_GROUP3OPTIONS, group3options);
+                TIFFSetField(out, TIFFTAG_GROUP3OPTIONS,
+                             tiffdither_group3options);
                 break;
             case COMPRESSION_LZW:
             case COMPRESSION_ADOBE_DEFLATE:
             case COMPRESSION_DEFLATE:
-                if (predictor)
+                if (tiffdither_predictor)
                 {
-                    TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                    TIFFSetField(out, TIFFTAG_PREDICTOR, tiffdither_predictor);
                 }
                 break;
             default:
                 break;
         }
-        if (fsdither(in, out) != 0 || !TIFFWriteDirectory(out))
+        if (tiffdither_fsdither(in, out) != 0 || !TIFFWriteDirectory(out))
         {
             TIFFClose(in);
             TIFFClose(out);
