@@ -87,14 +87,14 @@ The image is built by `build/oss-scanner`, with three CMake trees in
 `cmake-build-oss-scanner/` at the top of the source tree (`/src`):
 
 - `cmake-build-oss-scanner/release`: RelWithDebInfo, as maintainers
-  build it. The tools are in `cmake-build-oss-scanner/release/tools/`,
-  except `tiff2rgba`, `tiffcp`, `tiffdither`, `tiff2pdf` and `tiffsplit`,
-  each in `tools/<tool>/`.
+  build it. The tools are in `cmake-build-oss-scanner/release/tools/`. A
+  tool whose source is `tools/<tool>.c` is built as `tools/<tool>` there;
+  one whose source is a directory `tools/<tool>/` is built as
+  `tools/<tool>/<tool>`.
 - `cmake-build-oss-scanner/asan`: Debug, with AddressSanitizer and
   UndefinedBehaviorSanitizer (all reports fatal). Use the tools in
-  `cmake-build-oss-scanner/asan/tools/` (`tiff2rgba`, `tiffcp`,
-  `tiffdither`, `tiff2pdf` and `tiffsplit` are in `tools/<tool>/` there) to
-  reproduce a problem on a crafted file, for example
+  `cmake-build-oss-scanner/asan/tools/` (laid out as in the release tree)
+  to reproduce a problem on a crafted file, for example
   `cmake-build-oss-scanner/asan/tools/tiffinfo/tiffinfo -D -j -c -r -s -w file.tif`,
   `cmake-build-oss-scanner/asan/tools/tiffcp/tiffcp file.tif out.tif`, or
   `cmake-build-oss-scanner/asan/tools/tiff2rgba/tiff2rgba file.tif out.tif`.

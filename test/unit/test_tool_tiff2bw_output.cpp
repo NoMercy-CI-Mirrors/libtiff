@@ -98,7 +98,7 @@ class Tiff2BwTagCopy : public testing::TestWithParam<TagValue>
  * by the tool's own.  Neither Orientation nor PageNumber is in the tool's
  * table.  Without Orientation the output is shown the other way up; one
  * image of the input is converted, so its page number is not needed.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 std::string copied(const TagValue &what, const std::string &input)
 {
     switch (what.tag)
@@ -157,7 +157,7 @@ TEST(Tiff2BwOutput, PaletteInputKeepsItsTagsButNotItsColourMap)
 
 /* The extra sample of an RGB input is declared on the single sample of the
  * output, which then has no colour channel.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwOutput, ExtraSampleIsDeclaredOnTheOnlySample)
 {
     const Files files;
@@ -290,7 +290,7 @@ TEST(Tiff2BwCompression, NoneIsUncompressed)
 /* The input's compression is not carried over. */
 TEST(Tiff2BwCompression, InputCompressionIsNotKept)
 {
-    SKIP_WITHOUT(COMPRESSION_LZW);
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
     const Files files;
     files.write({flat()});
     tifftest::ScratchNames names{"tool_tiff2bw_"};
@@ -305,7 +305,7 @@ TEST(Tiff2BwCompression, InputCompressionIsNotKept)
 
 TEST(Tiff2BwCompression, PackBits)
 {
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const Files files;
     EXPECT_TRUE(compresses(files, {"-c", "packbits"}, COMPRESSION_PACKBITS));
 }
@@ -320,7 +320,7 @@ uint16_t predictorOf(const Files &files)
  * and the forms of the option's value which are accepted: any text after the
  * name, and a second number after the first.  Text after the name, as in
  * "lzwfoo", is ignored, though "nonex" and "packbitsx" are refused.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwCompression, LzwAndZipWithAndWithoutPredictor)
 {
     const struct
@@ -360,7 +360,7 @@ TEST(Tiff2BwCompression, LzwAndZipWithAndWithoutPredictor)
  * three conversion loops. */
 TEST(Tiff2BwCompression, FailedRowWriteFailsForEveryKindOfInput)
 {
-    SKIP_WITHOUT(COMPRESSION_LZW);
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
     const std::vector<Image> inputs = {
         flat(), rgbImage(4, 2, eightPixels(), PLANARCONFIG_SEPARATE),
         paletteImage(4, 2, rampMap(257, 257, 257, 65536), Bytes(8))};
@@ -378,8 +378,8 @@ TEST(Tiff2BwCompression, FailedRowWriteFailsForEveryKindOfInput)
  * later scheme which takes one, and is not written otherwise. */
 TEST(Tiff2BwCompression, RepeatedOption)
 {
-    SKIP_WITHOUT(COMPRESSION_LZW);
-    SKIP_WITHOUT(COMPRESSION_ADOBE_DEFLATE);
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
     const Files files;
     EXPECT_TRUE(compresses(files, {"-c", "lzw:2", "-c", "zip"},
                            COMPRESSION_ADOBE_DEFLATE));
@@ -440,7 +440,7 @@ std::string tables(const Files &files)
  * last number given is the one used. */
 TEST(Tiff2BwCompression, JpegQuality)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     jpeg(files, {"-c", "jpeg"});
     const std::string standard = tables(files);
@@ -459,7 +459,7 @@ TEST(Tiff2BwCompression, JpegQuality)
 /* A quality over 100 is passed on to the library, which accepts it. */
 TEST(Tiff2BwCompression, JpegQualityOverOneHundredIsAccepted)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     jpeg(files, {"-c", "jpeg:100"});
     const std::string best = tables(files);
@@ -469,10 +469,10 @@ TEST(Tiff2BwCompression, JpegQualityOverOneHundredIsAccepted)
 
 /* r asks for raw colour conversion, which changes nothing for a greyscale
  * output; any text after the r, or after the name, is ignored.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwCompression, JpegRawAndTrailingText)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     const std::string standard = jpeg(files, {"-c", "jpeg"});
     for (const char *value : {"jpeg:r", "jpeg:raw", "jpeg:rgb", "jpegfoo",
@@ -486,7 +486,7 @@ TEST(Tiff2BwCompression, JpegRawAndTrailingText)
  * than the image's length. */
 TEST(Tiff2BwCompression, JpegRoundsRowsPerStrip)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     const auto rows = [&files](const char *value)
     {

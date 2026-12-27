@@ -21,14 +21,6 @@ namespace convertertool
 
 using tifftest::ToolResult;
 
-/* Skip the test when the codec is missing. */
-#define SKIP_WITHOUT(compression)                                              \
-    do                                                                         \
-    {                                                                          \
-        if (!TIFFIsCODECConfigured(compression))                               \
-            GTEST_SKIP() << "codec " << (compression) << " is not configured"; \
-    } while (0)
-
 /* The input and output files of one test of @p tool, removed when it ends.
  * Their names depend only on the test, so a test has one of these at a
  * time. */

@@ -137,4 +137,62 @@ inline std::set<std::string> declaredVariables(const std::string &header)
 
 } // namespace toolstate
 
+#define TOOLSTATE_MEMBER(name, value) decltype(name) member_##name = name;
+#define TOOLSTATE_NAME(name, value) #name,
+#define TOOLSTATE_CHECK(name, value) EXPECT_EQ(kAtStart.member_##name, value);
+
+/*
+ * The variables of a tool and their reset.  @p STATE is the tool's list of
+ * X(name, start-up value), @p sourceDir the directory of its sources and
+ * @p header its header there.  Any further arguments are the names, as
+ * strings, of variables which the modules define and the list leaves out.
+ *
+ * Defines listedVariables(), the names in the list, and three tests of
+ * @p suite: that the values listed are those at the start of the program,
+ * and that every variable which the modules define, and every one which the
+ * header declares, is listed, so that none carries over from one test to the
+ * next.  Use it in an unnamed namespace of the file.
+ */
+#define TOOLSTATE_TESTS(suite, STATE, sourceDir, header, ...)                  \
+    /* Each variable as it was when the program started:                       \
+     * constant-initialised variables have their values before any dynamic     \
+     * initialisation. */                                                      \
+    struct Snapshot                                                            \
+    {                                                                          \
+        STATE(TOOLSTATE_MEMBER)                                                \
+    };                                                                         \
+    const Snapshot kAtStart;                                                   \
+                                                                               \
+    std::set<std::string> listedVariables()                                    \
+    {                                                                          \
+        return {STATE(TOOLSTATE_NAME)};                                        \
+    }                                                                          \
+                                                                               \
+    TEST(suite, ListedValuesAreTheStartUpValues){STATE(TOOLSTATE_CHECK)}       \
+                                                                               \
+    TEST(suite, EveryVariableOfTheModulesIsReset)                              \
+    {                                                                          \
+        const std::string dir = sourceDir;                                     \
+        if (!std::ifstream(dir + "/" header))                                  \
+        {                                                                      \
+            GTEST_SKIP() << "the sources are not at " << dir;                  \
+        }                                                                      \
+        std::set<std::string> expected = listedVariables();                    \
+        const std::set<std::string> unlisted = {__VA_ARGS__};                  \
+        expected.insert(unlisted.begin(), unlisted.end());                     \
+        EXPECT_EQ(toolstate::moduleVariables(dir), expected);                  \
+    }                                                                          \
+                                                                               \
+    TEST(suite, EveryDeclaredVariableIsReset)                                  \
+    {                                                                          \
+        const std::string dir = sourceDir;                                     \
+        if (!std::ifstream(dir + "/" header))                                  \
+        {                                                                      \
+            GTEST_SKIP() << "the sources are not at " << dir;                  \
+        }                                                                      \
+        EXPECT_EQ(toolstate::declaredVariables(dir + "/" header),              \
+                  listedVariables());                                          \
+    }                                                                          \
+    static_assert(true, "a semicolon follows the macro")
+
 #endif /* TIFF_TEST_TOOL_STATE_SCAN_H */

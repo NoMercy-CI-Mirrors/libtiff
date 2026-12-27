@@ -14,7 +14,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <set>
 #include <string>
 
@@ -28,8 +27,6 @@ using tiffsetinternals::FakeField;
 using tiffsetinternals::Output;
 using tiffsetinternals::TiffsetImage;
 using tiffsetinternals::TiffsetState;
-using toolstate::declaredVariables;
-using toolstate::moduleVariables;
 
 namespace
 {
@@ -37,55 +34,8 @@ namespace
 /* -------------------------------------------------------------------- */
 /* The variables of the tool and their reset                             */
 
-/* Each variable as it was when the program started: constant-initialised
- * variables have their values before any dynamic initialisation. */
-struct Snapshot
-{
-#define TIFFSET_MEMBER(name, value) decltype(name) member_##name = name;
-    TIFFSET_STATE(TIFFSET_MEMBER)
-#undef TIFFSET_MEMBER
-};
-
-const Snapshot kAtStart;
-
-std::set<std::string> listedVariables()
-{
-    return {
-#define TIFFSET_NAME(name, value) #name,
-        TIFFSET_STATE(TIFFSET_NAME)
-#undef TIFFSET_NAME
-    };
-}
-
-TEST(TiffsetInternalsState, ListedValuesAreTheStartUpValues)
-{
-#define TIFFSET_CHECK(name, value) EXPECT_EQ(kAtStart.member_##name, value);
-    TIFFSET_STATE(TIFFSET_CHECK)
-#undef TIFFSET_CHECK
-}
-
-/* A variable added to the tool must be added to TIFFSET_STATE, or it would
- * carry over from one test to the next. */
-TEST(TiffsetInternalsState, EveryVariableOfTheModulesIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFSET_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffset.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(moduleVariables(dir), listedVariables());
-}
-
-/* Every variable which the header declares is in the list too. */
-TEST(TiffsetInternalsState, EveryDeclaredVariableIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFSET_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffset.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(declaredVariables(dir + "/tiffset.h"), listedVariables());
-}
+TOOLSTATE_TESTS(TiffsetInternalsState, TIFFSET_STATE,
+                TIFFTEST_TIFFSET_SOURCE_DIR, "tiffset.h");
 
 /* -------------------------------------------------------------------- */
 /* options.c                                                             */

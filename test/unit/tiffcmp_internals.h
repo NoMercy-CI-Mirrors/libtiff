@@ -26,6 +26,7 @@
 #include "tiffcmp.h"
 #include "tiffcmp_inputs.h"
 #include "tiffio.h"
+#include "tool_memory_input.h"
 
 /* X(name, start-up value) for every variable which tiffcmp.h declares. */
 #define TIFFCMP_STATE(X)                                                       \
@@ -43,6 +44,9 @@ namespace tiffcmpinternals
 {
 
 using tiffcmptool::Image;
+/* What the library reports for one goes to library(), so that standard error
+ * holds only what the tool wrote. */
+using Input = toolinputs::MemoryInput;
 using tifftest::capture;
 using tifftest::Output;
 
@@ -52,50 +56,6 @@ inline void resetState()
     TIFFCMP_STATE(TIFFCMP_RESET)
 #undef TIFFCMP_RESET
 }
-
-/*
- * A file of images held in memory and open for reading under the name given,
- * which the tool prints.  What the library reports for it goes to library_,
- * so that standard error holds only what the tool wrote.
- */
-class Input
-{
-  public:
-    Input(const char *name, const std::vector<Image> &images)
-    {
-        memory_.data() = tiffcmptool::fileBytes(images);
-        tif_ = memory_.open("r", library_.options());
-        if (tif_ != nullptr)
-        {
-            TIFFSetFileName(tif_, name);
-        }
-        else
-        {
-            ADD_FAILURE() << "cannot open " << name;
-        }
-    }
-    ~Input()
-    {
-        if (tif_ != nullptr)
-        {
-            TIFFClose(tif_);
-        }
-    }
-    Input(const Input &) = delete;
-    Input &operator=(const Input &) = delete;
-
-    TIFF *get() const { return tif_; }
-
-    bool libraryReported(const char *text) const
-    {
-        return library_.errorsContain(text);
-    }
-
-  private:
-    tifftest::MemoryTiff memory_;
-    tifftest::ErrorCapture library_;
-    TIFF *tif_ = nullptr;
-};
 
 /* The two files of one test, "a.tif" and "b.tif". */
 struct Inputs

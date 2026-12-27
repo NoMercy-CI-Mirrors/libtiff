@@ -64,7 +64,7 @@ TEST_F(Tiff2rgbaInternalsBlocks, StripsAreThoseOfTheInput)
 
 /* -n does not change what is written by blocks: four bytes to a pixel, into
  * an output of three samples.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1321. */
 TEST_F(Tiff2rgbaInternalsBlocks, NoAlphaStillWritesFourBytesToAPixel)
 {
     tiff2rgba_no_alpha = 1;
@@ -104,7 +104,7 @@ TEST_F(Tiff2rgbaInternalsBlocks, AnInputWithoutRowsPerStripIsRefusedByStrip)
     /* "c": the library gives a chopped strip a RowsPerStrip */
     Image image = rgbImage(4, 5, rampRgb(20));
     image.omit = {TIFFTAG_ROWSPERSTRIP};
-    MemoryInput in("in.tif", tiffcmptool::fileBytes({image}), "rc");
+    MemoryInput in("in.tif", toolinputs::fileBytes({image}), "rc");
     Written out(4, 5);
     convert(tiff2rgba_cvt_by_strip, in.get(), out, 0,
             "in.tif: Source image not in strips.\n");

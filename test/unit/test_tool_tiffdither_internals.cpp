@@ -13,9 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <initializer_list>
-#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -24,8 +22,6 @@
 #include "tool_state_scan.h"
 
 using namespace tiffditherinternals;
-using toolstate::declaredVariables;
-using toolstate::moduleVariables;
 
 namespace
 {
@@ -33,55 +29,8 @@ namespace
 /* -------------------------------------------------------------------- */
 /* The variables of the tool and their reset                             */
 
-/* Each variable as it was when the program started: constant-initialised
- * variables have their values before any dynamic initialisation. */
-struct Snapshot
-{
-#define TIFFDITHER_MEMBER(name, value) decltype(name) member_##name = name;
-    TIFFDITHER_STATE(TIFFDITHER_MEMBER)
-#undef TIFFDITHER_MEMBER
-};
-
-const Snapshot kAtStart;
-
-std::set<std::string> listedVariables()
-{
-    return {
-#define TIFFDITHER_NAME(name, value) #name,
-        TIFFDITHER_STATE(TIFFDITHER_NAME)
-#undef TIFFDITHER_NAME
-    };
-}
-
-TEST(TiffditherInternalsState, ListedValuesAreTheStartUpValues)
-{
-#define TIFFDITHER_CHECK(name, value) EXPECT_EQ(kAtStart.member_##name, value);
-    TIFFDITHER_STATE(TIFFDITHER_CHECK)
-#undef TIFFDITHER_CHECK
-}
-
-/* A variable added to the tool must be added to TIFFDITHER_STATE, or it would
- * carry over from one test to the next. */
-TEST(TiffditherInternalsState, EveryVariableOfTheModulesIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFDITHER_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffdither.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(moduleVariables(dir), listedVariables());
-}
-
-/* Every variable which the header declares is in the list too. */
-TEST(TiffditherInternalsState, EveryDeclaredVariableIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFDITHER_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffdither.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(declaredVariables(dir + "/tiffdither.h"), listedVariables());
-}
+TOOLSTATE_TESTS(TiffditherInternalsState, TIFFDITHER_STATE,
+                TIFFTEST_TIFFDITHER_SOURCE_DIR, "tiffdither.h");
 
 /* -------------------------------------------------------------------- */
 /* options.c                                                              */

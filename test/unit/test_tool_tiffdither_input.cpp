@@ -84,7 +84,7 @@ TEST(TiffditherInput, OtherDepthsAreRefused)
 /* SamplesPerPixel is read without its default of 1, so a file without the
  * tag leaves the variable unset.  On macOS arm64 the image is refused as
  * "Not a b&w image."; what happens depends on what the variable holds.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherInput, DISABLED_MissingSamplesPerPixelMeansOne)
 {
     const Files files;
@@ -97,7 +97,7 @@ TEST(TiffditherInput, DISABLED_MissingSamplesPerPixelMeansOne)
 /* A palette image has one sample of 8 bits, so it is converted, its indices
  * as grey values; the output says it is a palette image and has no colour
  * map, which the library cannot open.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherInput, PaletteImageWritesAnOutputWhichCannotBeOpened)
 {
     const Files files;
@@ -198,7 +198,7 @@ TEST(TiffditherInput, EveryDirectoryIsConverted)
 /* SamplesPerPixel and BitsPerSample are checked for the first directory only.
  * Of a later RGB image the first width bytes of each row are dithered as grey:
  * here the red and green of a yellow pixel, for the second, black, pixel too.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherInput, LaterRgbDirectoryIsDitheredFromItsFirstBytes)
 {
     const Files files;
@@ -213,7 +213,7 @@ TEST(TiffditherInput, LaterRgbDirectoryIsDitheredFromItsFirstBytes)
 
 /* The same for a 16-bit image: the two bytes of its first sample, 65535,
  * stand for the two pixels.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherInput, Later16BitDirectoryIsDitheredFromItsFirstBytes)
 {
     const Files files;
@@ -240,13 +240,7 @@ TEST(TiffditherInput, LaterDirectoryWithShortRowsFails)
  * are kept to 1 GiB each, for heaps which fill what they allocate. */
 TEST(TiffditherInput, LaterDirectoryWithUnallocatableRowsFails)
 {
-#ifdef TIFFTEST_SANITIZER_ALLOCATOR
-    GTEST_SKIP() << "sanitizers abort on an allocation this large";
-#else
-    if (sizeof(tmsize_t) < 8)
-    {
-        GTEST_SKIP() << "needs a 64-bit tmsize_t";
-    }
+    SKIP_UNLESS_ALLOCATION_CAN_FAIL();
     Image huge;
     huge.width = 0x20000000U;
     huge.length = 1;
@@ -256,7 +250,6 @@ TEST(TiffditherInput, LaterDirectoryWithUnallocatableRowsFails)
     const Files files;
     files.write({grey(2, {0, 0}), huge});
     EXPECT_TRUE(failed(files.run(uncompressed()), files, "Out of memory.\n"));
-#endif
 }
 
 /* A later directory which fails removes the whole output. */
@@ -269,7 +262,7 @@ TEST(TiffditherInput, LaterTruncatedDirectoryRemovesTheOutput)
 
 /* A later directory which cannot be read ends the input: the error is
  * written, but the run succeeds with the earlier images only.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherInput, UnreadableLaterDirectoryIsDroppedWithSuccess)
 {
     const Files files;

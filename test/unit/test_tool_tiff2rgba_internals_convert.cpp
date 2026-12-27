@@ -29,8 +29,8 @@ Image tagged()
         shortEntry(TIFFTAG_ORIENTATION, {ORIENTATION_TOPLEFT}),
         asciiEntry(TIFFTAG_DOCUMENTNAME, "a document"),
         asciiEntry(TIFFTAG_IMAGEDESCRIPTION, "a picture"),
-        tiffcmptool::rationalEntry(TIFFTAG_XRESOLUTION, 300),
-        tiffcmptool::rationalEntry(TIFFTAG_YRESOLUTION, 145, 2),
+        toolinputs::rationalEntry(TIFFTAG_XRESOLUTION, 300),
+        toolinputs::rationalEntry(TIFFTAG_YRESOLUTION, 145, 2),
         shortEntry(TIFFTAG_RESOLUTIONUNIT, {RESUNIT_CENTIMETER}),
     };
     for (const Entry &entry : tags)

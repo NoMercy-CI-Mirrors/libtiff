@@ -13,9 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <ostream>
-#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -27,8 +25,6 @@
 using pal2rgbinternals::Pal2rgbState;
 using tifftest::capture;
 using tifftest::Output;
-using toolstate::declaredVariables;
-using toolstate::moduleVariables;
 
 namespace
 {
@@ -36,55 +32,8 @@ namespace
 /* -------------------------------------------------------------------- */
 /* The variables of the tool and their reset                             */
 
-/* Each variable as it was when the program started: constant-initialised
- * variables have their values before any dynamic initialisation. */
-struct Snapshot
-{
-#define PAL2RGB_MEMBER(name, value) decltype(name) member_##name = name;
-    PAL2RGB_STATE(PAL2RGB_MEMBER)
-#undef PAL2RGB_MEMBER
-};
-
-const Snapshot kAtStart;
-
-std::set<std::string> listedVariables()
-{
-    return {
-#define PAL2RGB_NAME(name, value) #name,
-        PAL2RGB_STATE(PAL2RGB_NAME)
-#undef PAL2RGB_NAME
-    };
-}
-
-TEST(Pal2rgbInternalsState, ListedValuesAreTheStartUpValues)
-{
-#define PAL2RGB_CHECK(name, value) EXPECT_EQ(kAtStart.member_##name, value);
-    PAL2RGB_STATE(PAL2RGB_CHECK)
-#undef PAL2RGB_CHECK
-}
-
-/* A variable added to the tool must be added to PAL2RGB_STATE, or it would
- * carry over from one test to the next. */
-TEST(Pal2rgbInternalsState, EveryVariableOfTheModulesIsReset)
-{
-    const std::string dir = TIFFTEST_PAL2RGB_SOURCE_DIR;
-    if (!std::ifstream(dir + "/pal2rgb.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(moduleVariables(dir), listedVariables());
-}
-
-/* Every variable which the header declares is in the list too. */
-TEST(Pal2rgbInternalsState, EveryDeclaredVariableIsReset)
-{
-    const std::string dir = TIFFTEST_PAL2RGB_SOURCE_DIR;
-    if (!std::ifstream(dir + "/pal2rgb.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(declaredVariables(dir + "/pal2rgb.h"), listedVariables());
-}
+TOOLSTATE_TESTS(Pal2rgbInternalsState, PAL2RGB_STATE,
+                TIFFTEST_PAL2RGB_SOURCE_DIR, "pal2rgb.h");
 
 /* -------------------------------------------------------------------- */
 /* options.c                                                              */
@@ -129,11 +78,11 @@ TEST_P(Pal2rgbInternalsOptions, SetsTheCompressionVariables)
 constexpr int kRgb = JPEGCOLORMODE_RGB;
 constexpr int kRaw = JPEGCOLORMODE_RAW;
 
-/* TODO(maintainer): cite the issue number once filed.  Text after "lzw",
+/* See issue #1313.  Text after "lzw",
  * "zip" and "jpeg" is ignored, though "nonex" and "packbitsx" are refused:
  * the last three rows.
  *
- * TODO(maintainer): cite the issue number once filed.  A JPEG quality above
+ * See issue #1313.  A JPEG quality above
  * 100 is accepted: the row "jpegQualityAbove100". */
 INSTANTIATE_TEST_SUITE_P(
     Forms, Pal2rgbInternalsOptions,

@@ -176,10 +176,10 @@ TEST(Tiff2RgbaOutput, BigTiffOnlyWithMinusEight)
 /* ---------------------------- compression ---------------------------- */
 
 /* The manual page says that no compression is the default.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1321. */
 TEST(Tiff2RgbaOutput, DefaultCompressionIsPackBits)
 {
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const Files files;
     ASSERT_TRUE(quiet(files.convert(eight())));
     EXPECT_EQ(tag16(files.out, TIFFTAG_COMPRESSION), COMPRESSION_PACKBITS);
@@ -196,7 +196,7 @@ TEST_P(Tiff2RgbaCompression, LosslessSchemeKeepsTheSamples)
 {
     const char *const scheme = GetParam().first;
     const uint16_t code = GetParam().second;
-    SKIP_WITHOUT(code);
+    SKIP_WITHOUT_CODEC(code, scheme);
     const Files files;
     files.write({flat()});
     for (const std::vector<std::string> &more :
@@ -247,7 +247,7 @@ testing::AssertionResult nearFlat(const Bytes &got, size_t perPixel)
 
 TEST(Tiff2RgbaOutput, JpegCompression)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     files.write({flat()});
     for (const bool noAlpha : {false, true})
@@ -271,7 +271,7 @@ TEST(Tiff2RgbaOutput, JpegCompression)
  * take. */
 TEST(Tiff2RgbaOutput, JpegByStripsNeedsRowsPerStripWhichJpegTakes)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     Image image = flat();
     image.rowsPerStrip = 4;
@@ -285,7 +285,7 @@ TEST(Tiff2RgbaOutput, JpegByStripsNeedsRowsPerStripWhichJpegTakes)
     EXPECT_TRUE(nearFlat(samples(files.out), 4));
     /* -n writes the four-byte raster to three samples (see the paths
      * tests): JPEG refuses the extra rows.
-     * TODO(maintainer): cite the issue number once filed. */
+     * See issue #1321. */
     EXPECT_TRUE(failsWith(files.run({"-c", "jpeg", "-b", "-n"}), 1,
                           "Application transferred too many scanlines"));
     EXPECT_FALSE(fileExists(files.out));
@@ -305,7 +305,7 @@ TEST(Tiff2RgbaOutput, EveryDirectoryIsConverted)
 
 /* A later directory which cannot be read ends the input: the error is
  * written, but the run succeeds with the earlier images only.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1321. */
 TEST(Tiff2RgbaOutput, UnreadableLaterDirectoryIsDroppedWithSuccess)
 {
     const Files files;

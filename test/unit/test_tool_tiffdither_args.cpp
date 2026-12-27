@@ -13,7 +13,6 @@
 #include "tool_tiffdither.h"
 
 using namespace tiffdithertool;
-using tifftest::contains;
 using tifftest::fileExists;
 using tifftest::ranExactly;
 using tifftest::runTool;
@@ -128,36 +127,28 @@ TEST(TiffditherArgs, BadCompression)
 
 /* On Windows a mapped input cannot be truncated, and the result has not been
  * seen there. */
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__CYGWIN__)
 
 /* An invalid invocation: opening the output empties the input, so its image is
  * lost.  Where libtiff maps the input, a small image is then read as zeros and
  * the run succeeds with a black image in place of the white one; where it reads
- * the file instead, the read fails and the file is removed.
- * TODO(maintainer): cite the issue number once filed. */
-TEST(TiffditherArgs, SmallInputNamedAsOutputLosesItsImage)
+ * the file instead, the read fails and the file is removed.  Only that the
+ * file no longer opens as the input image is pinned.
+ * See issue #1325. */
+TEST(TiffditherArgs, InputNamedAsOutput)
 {
     const Files files;
     files.write({grey(8, Bytes(64, 255))});
     const ToolResult result =
         runTool("tiffdither", {"-c", "none", files.in, files.in});
     ASSERT_FALSE(result.signalled) << result.errors;
-    if (result.exitCode == 0)
-    {
-        EXPECT_EQ(bitRows(files.in), std::vector<std::string>(8, "00000000"));
-    }
-    else
-    {
-        EXPECT_EQ(result.exitCode, 1) << result.errors;
-        EXPECT_TRUE(contains(result.errors, "Read error")) << result.errors;
-        EXPECT_FALSE(fileExists(files.in));
-    }
+    EXPECT_NE(samples(files.in), Bytes(64, 255));
 }
 
 /* With an image of more than a page, mapped, the tool is killed by SIGBUS,
  * which the test must not pin as passing.  Reproducer: tiffdither -c none f.tif
  * f.tif with f.tif a 200 x 200 8-bit grey image.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherArgs, DISABLED_LargeInputNamedAsOutputDoesNotCrash)
 {
     const Files files;

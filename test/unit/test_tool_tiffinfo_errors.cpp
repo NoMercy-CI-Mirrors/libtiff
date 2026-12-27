@@ -12,26 +12,12 @@
 
 #include "raw_tiff.h"
 #include "tiffio.h"
+#include "tool_sanitizers.h"
 #include "tool_tiffinfo.h"
 
 using namespace tiffinfotool;
 using tifftest::RawTiff;
 using tifftest::ToolResult;
-
-/* The tool is built with the flags of the tests, so a sanitizer here means
- * one there.  A sanitizer with an allocator of its own (AddressSanitizer,
- * MemorySanitizer, which CI's msan job uses, and their relatives) ends a
- * process which asks for more memory than it can give, where malloc() would
- * return NULL.  GCC names them with macros, Clang with __has_feature(). */
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_HWADDRESS__) ||        \
-    defined(__SANITIZE_THREAD__)
-#define TIFFINFO_TEST_SANITIZER_ALLOCATOR 1
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(hwaddress_sanitizer) ||  \
-    __has_feature(memory_sanitizer) || __has_feature(thread_sanitizer)
-#define TIFFINFO_TEST_SANITIZER_ALLOCATOR 1
-#endif
-#endif
 
 namespace
 {
@@ -119,7 +105,7 @@ TEST(TiffinfoReadErrors, ContiguousStripsStopAtTheFirstError)
     EXPECT_EQ(listing.errors, "");
 }
 
-/* TODO(maintainer): cite the issue number once filed.  Without -i, an error
+/* See issue #1327.  Without -i, an error
  * ends only the samples of the row it is in: later rows are still read. */
 TEST(TiffinfoReadErrors, SeparateStripsGoOnToTheNextRow)
 {
@@ -153,7 +139,7 @@ void writeTiles(const std::string &path, uint16_t spp, size_t bad)
                {bad});
 }
 
-/* TODO(maintainer): cite the issue number once filed.  Without -i, an error
+/* See issue #1327.  Without -i, an error
  * ends only the row of tiles it is in. */
 TEST(TiffinfoReadErrors, ContiguousTilesGoOnToTheNextRow)
 {
@@ -170,7 +156,7 @@ TEST(TiffinfoReadErrors, ContiguousTilesGoOnToTheNextRow)
               (Lines{"Tile (0,16):", "Tile (16,0):", "Tile (16,16):"}));
 }
 
-/* TODO(maintainer): cite the issue number once filed.  Without -i, an error
+/* See issue #1327.  Without -i, an error
  * ends only the samples of the tile position it is in. */
 TEST(TiffinfoReadErrors, SeparateTilesGoOnToTheNextPosition)
 {
@@ -306,7 +292,7 @@ TEST(TiffinfoReadErrors, TruncatedFile)
     EXPECT_EQ(failingDump({"-d"}, tail.path()), Lines{});
 }
 
-/* TODO(maintainer): cite the issue number once filed.  When the library
+/* See issue #1327.  When the library
  * refuses to open a file with no more than a warning, tiffinfo prints
  * nothing and succeeds. */
 TEST(TiffinfoReadErrors, SilentOpenFailureExitsZero)
@@ -451,13 +437,7 @@ TEST(TiffinfoMemory, RawReadersStopAtTheRefusedChunk)
  * that the buffer is 2^56 bytes. */
 TEST(TiffinfoMemory, FailedBufferAllocationIsReported)
 {
-#ifdef TIFFINFO_TEST_SANITIZER_ALLOCATOR
-    GTEST_SKIP() << "the sanitizer ends a process asking for this much";
-#else
-    if (sizeof(tmsize_t) < 8)
-    {
-        GTEST_SKIP() << "the sizes do not fit in 32 bits";
-    }
+    SKIP_UNLESS_ALLOCATION_CAN_FAIL();
     struct Case
     {
         const char *name;
@@ -494,7 +474,6 @@ TEST(TiffinfoMemory, FailedBufferAllocationIsReported)
                                                c.bytes + " bytes."))
             << c.name << ": " << result.errors;
     }
-#endif
 }
 
 /* A BigTIFF with one strip or tile which declares `count` bytes. */
@@ -548,13 +527,7 @@ TEST(TiffinfoMemory, RawByteCountBeyondTheSignedRange)
 
 TEST(TiffinfoMemory, FailedRawBufferAllocationIsReported)
 {
-#ifdef TIFFINFO_TEST_SANITIZER_ALLOCATOR
-    GTEST_SKIP() << "the sanitizer ends a process asking for this much";
-#else
-    if (sizeof(tmsize_t) < 8)
-    {
-        GTEST_SKIP() << "the size does not fit in 32 bits";
-    }
+    SKIP_UNLESS_ALLOCATION_CAN_FAIL();
     const TempFile file("tiffinfo-mem-count56.tif");
     for (const bool tiled : {false, true})
     {
@@ -569,7 +542,6 @@ TEST(TiffinfoMemory, FailedRawBufferAllocationIsReported)
                                 (tiled ? "tile" : "strip") + " 0"))
             << result.errors;
     }
-#endif
 }
 
 /* A tile one bit wide of 1x4 subsampled YCbCr has a row size of 0, though

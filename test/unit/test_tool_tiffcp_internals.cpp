@@ -10,8 +10,6 @@
  */
 
 #include <cstdlib>
-#include <fstream>
-#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -21,9 +19,7 @@
 
 using tcptest::contains;
 using tcptest::TiffcpState;
-using toolstate::declaredVariables;
 using toolstate::definedVariable;
-using toolstate::moduleVariables;
 
 namespace
 {
@@ -31,32 +27,10 @@ namespace
 /* -------------------------------------------------------------------- */
 /* The variables of the tool and their reset                             */
 
-/* Each variable as it was when the program started: constant-initialised
- * variables have their values before any dynamic initialisation. */
-struct Snapshot
-{
-#define TIFFCP_MEMBER(name, value) decltype(name) member_##name = name;
-    TIFFCP_STATE(TIFFCP_MEMBER)
-#undef TIFFCP_MEMBER
-};
-
-const Snapshot kAtStart;
-
-std::set<std::string> listedVariables()
-{
-    return {
-#define TIFFCP_NAME(name, value) #name,
-        TIFFCP_STATE(TIFFCP_NAME)
-#undef TIFFCP_NAME
-    };
-}
-
-TEST(TiffcpInternalsState, ListedValuesAreTheStartUpValues)
-{
-#define TIFFCP_CHECK(name, value) EXPECT_EQ(kAtStart.member_##name, value);
-    TIFFCP_STATE(TIFFCP_CHECK)
-#undef TIFFCP_CHECK
-}
+TOOLSTATE_TESTS(TiffcpInternalsState, TIFFCP_STATE, TIFFTEST_TIFFCP_SOURCE_DIR,
+                "tiffcp.h",
+                /* Assigned before every use; see tiffcp_internals.h. */
+                "orientation");
 
 TEST(TiffcpInternalsState, TheScanSeesDefinitions)
 {
@@ -72,32 +46,6 @@ TEST(TiffcpInternalsState, TheScanSeesDefinitions)
     EXPECT_EQ(definedVariable("static const char *name;"), "name");
     EXPECT_EQ(definedVariable("static const char *const names[] = {0};"), "");
     EXPECT_EQ(definedVariable("static const int widths[] = {1, 2};"), "");
-}
-
-/* A variable added to the tool must be added to TIFFCP_STATE, or it would
- * carry over from one test to the next. */
-TEST(TiffcpInternalsState, EveryVariableOfTheModulesIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFCP_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffcp.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    std::set<std::string> expected = listedVariables();
-    /* Assigned before every use; see tiffcp_internals.h. */
-    expected.insert("orientation");
-    EXPECT_EQ(moduleVariables(dir), expected);
-}
-
-/* Every variable which the header declares is in the list too. */
-TEST(TiffcpInternalsState, EveryDeclaredVariableIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFCP_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffcp.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(declaredVariables(dir + "/tiffcp.h"), listedVariables());
 }
 
 /* -------------------------------------------------------------------- */

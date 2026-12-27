@@ -40,13 +40,6 @@ namespace
 const char *const kUsage = "usage: fax2ps [options] [input.tif ...]";
 const char *const kFax = "testfax4.tiff";
 
-#define SKIP_WITHOUT_FAX4()                                                    \
-    do                                                                         \
-    {                                                                          \
-        if (!TIFFIsCODECConfigured(COMPRESSION_CCITTFAX4))                     \
-            GTEST_SKIP() << "CCITT Group 4 support is not configured";         \
-    } while (0)
-
 size_t countOccurrences(const std::string &text, const std::string &phrase)
 {
     size_t count = 0;
@@ -122,7 +115,7 @@ TEST(Fax2PsCli, NonFaxInputIsReported)
 
 TEST(Fax2PsCli, MissingPageFails)
 {
-    SKIP_WITHOUT_FAX4();
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT Group 4");
     const ToolResult result = runTool("fax2ps", {"-p", "9", imagePath(kFax)});
     EXPECT_EQ(result.exitCode, 1);
     EXPECT_FALSE(result.signalled);
@@ -132,7 +125,7 @@ TEST(Fax2PsCli, MissingPageFails)
 
 TEST(Fax2PsCli, GoodAndMissingInputFails)
 {
-    SKIP_WITHOUT_FAX4();
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT Group 4");
     const ToolResult result =
         runTool("fax2ps", {imagePath(kFax), "tool_fax2ps_no_such.tif"});
     EXPECT_EQ(result.exitCode, 1);
@@ -148,7 +141,7 @@ TEST(Fax2PsCli, GoodAndMissingInputFails)
 
 TEST(Fax2PsConvert, ProducesPostScript)
 {
-    SKIP_WITHOUT_FAX4();
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT Group 4");
     const ToolResult result = runTool("fax2ps", {imagePath(kFax)});
     ASSERT_EQ(result.exitCode, 0) << result.errors;
     EXPECT_TRUE(result.errors.empty()) << result.errors;
@@ -162,7 +155,7 @@ TEST(Fax2PsConvert, ProducesPostScript)
 
 TEST(Fax2PsConvert, PageSelection)
 {
-    SKIP_WITHOUT_FAX4();
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT Group 4");
     const ToolResult result = runTool("fax2ps", {"-p", "1", imagePath(kFax)});
     ASSERT_EQ(result.exitCode, 0) << result.errors;
     EXPECT_TRUE(result.errors.empty()) << result.errors;
@@ -171,7 +164,7 @@ TEST(Fax2PsConvert, PageSelection)
 
 TEST(Fax2PsConvert, MultipleInputsMakeOneDocument)
 {
-    SKIP_WITHOUT_FAX4();
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT Group 4");
     const ToolResult result =
         runTool("fax2ps", {imagePath(kFax), imagePath(kFax)});
     ASSERT_EQ(result.exitCode, 0) << result.errors;
@@ -207,7 +200,7 @@ TEST(Fax2PsCli, InvalidNumbersShowUsageAndFail)
 /* Standard output cannot be written, part way through and at the end. */
 TEST(Fax2PsCli, FailedWriteFails)
 {
-    SKIP_WITHOUT_FAX4();
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT Group 4");
     if (!tifftest::canLimitFileSize())
     {
         GTEST_SKIP() << "file sizes cannot be limited";

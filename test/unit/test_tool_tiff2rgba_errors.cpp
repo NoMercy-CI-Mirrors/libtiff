@@ -91,7 +91,7 @@ TEST(Tiff2RgbaErrors, FirstStripTruncated)
 
 /* Without -b a later strip which cannot be read is left black, and the run
  * succeeds after writing the error; with -b it fails.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1321. */
 TEST(Tiff2RgbaErrors, LaterStripTruncatedSucceedsWithoutDashB)
 {
     const Files files;
@@ -107,7 +107,7 @@ TEST(Tiff2RgbaErrors, LaterStripTruncatedSucceedsWithoutDashB)
 }
 
 /* The same for the second of two tiles.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1321. */
 TEST(Tiff2RgbaErrors, LaterTileTruncatedSucceedsWithoutDashB)
 {
     const Files files;
@@ -163,7 +163,7 @@ TEST(Tiff2RgbaErrors, DefaultLimitIsTwoHundredAndFiftySixMiB)
         greyImage(16384, 16384, Bytes(16, 0), PHOTOMETRIC_MINISBLACK, 1);
     image.entries = {shortEntry(TIFFTAG_COMPRESSION, {COMPRESSION_PACKBITS})};
     files.write({image});
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     EXPECT_TRUE(failed(files.run(uncompressed()), files,
                        files.in + ": Raster size 1073741824 over memory limit "
                                   "(268435456), try -b option..\n"));
@@ -173,7 +173,7 @@ TEST(Tiff2RgbaErrors, DefaultLimitIsTwoHundredAndFiftySixMiB)
  * checked against the limit, in every path. */
 TEST(Tiff2RgbaErrors, StripOverTheMemoryLimit)
 {
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const Files files;
     Image image = greyImage(1024, 1025, Bytes(16, 0));
     image.entries = {shortEntry(TIFFTAG_COMPRESSION, {COMPRESSION_PACKBITS})};
@@ -189,14 +189,14 @@ TEST(Tiff2RgbaErrors, StripOverTheMemoryLimit)
 
 /* Grey images too wide, or in tiles too big, for a raster's size to fit.
  * The tool exits there and leaves the output, which holds only a header.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1321. */
 TEST(Tiff2RgbaErrors, RasterSizeOverflowExitsAndLeavesTheOutput)
 {
     if (sizeof(tmsize_t) < 8)
     {
         GTEST_SKIP() << "the sizes overflow earlier with a 32-bit tmsize_t";
     }
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const std::string message = "raster buffer: Integer overflow in raster "
                                 "buffer.\n";
     /* strips: 2^30 pixels by 2^32 - 1 rows of 4 bytes */
@@ -221,17 +221,11 @@ TEST(Tiff2RgbaErrors, RasterSizeOverflowExitsAndLeavesTheOutput)
 /* The raster of a strip is sized by RowsPerStrip, not by the rows in the
  * image, so -b refuses a valid file whose RowsPerStrip is 2^32 - 1, and a
  * tile of 2^24 by 2^24 has no room either.  Without -b the first converts.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1321. */
 TEST(Tiff2RgbaErrors, BlockRasterWhichCannotBeAllocated)
 {
-#ifdef TIFFTEST_SANITIZER_ALLOCATOR
-    GTEST_SKIP() << "the sanitizer aborts on an allocation this large";
-#else
-    if (sizeof(tmsize_t) < 8)
-    {
-        GTEST_SKIP() << "the sizes overflow with a 32-bit tmsize_t";
-    }
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_UNLESS_ALLOCATION_CAN_FAIL();
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const Files files;
     /* 65536 pixels of 2 rows, the data 2 literal runs of zeros */
     Image image = greyImage(65536, 2, Bytes());
@@ -255,7 +249,6 @@ TEST(Tiff2RgbaErrors, BlockRasterWhichCannotBeAllocated)
     files.write({giant});
     EXPECT_TRUE(failed(files.run(uncompressed({"-b"})), files,
                        files.in + ": No space for raster buffer.\n"));
-#endif
 }
 
 /* The exits which no input reaches: these are refused when the file is
@@ -303,7 +296,7 @@ TEST(Tiff2RgbaErrors, WholeImageRasterWhichCannotBeAllocated)
     {
         GTEST_SKIP() << "the sizes overflow earlier with a 32-bit tmsize_t";
     }
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const Files files;
     const auto giant = [&files](uint32_t side)
     {
@@ -327,14 +320,8 @@ TEST(Tiff2RgbaErrors, WholeImageRasterWhichCannotBeAllocated)
 
 TEST(Tiff2RgbaErrors, WholeImageRasterTooBigToAllocate)
 {
-#ifdef TIFFTEST_SANITIZER_ALLOCATOR
-    GTEST_SKIP() << "the sanitizer aborts on an allocation this large";
-#else
-    if (sizeof(tmsize_t) < 8)
-    {
-        GTEST_SKIP() << "the sizes overflow with a 32-bit tmsize_t";
-    }
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_UNLESS_ALLOCATION_CAN_FAIL();
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const Files files;
     Image image =
         greyImage(1U << 24, 1U << 24, Bytes(16, 0), PHOTOMETRIC_MINISBLACK, 1);
@@ -347,7 +334,6 @@ TEST(Tiff2RgbaErrors, WholeImageRasterTooBigToAllocate)
         files.in + ": Failed to allocate buffer (281474976710656 elements "
                    "of 4 each).\n"));
     EXPECT_FALSE(fileExists(files.out));
-#endif
 }
 
 /* ---------------------------- failed writes -------------------------- */

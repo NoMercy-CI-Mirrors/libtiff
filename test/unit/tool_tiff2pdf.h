@@ -46,15 +46,6 @@ using tifftest::runToolRaw;
 using tifftest::ToolImage;
 using tifftest::ToolResult;
 
-/* GTEST_SKIP() only returns from the function it appears in, so the
- * guard must be a macro used directly in the test body. */
-#define SKIP_WITHOUT_CODEC(compression, name)                                  \
-    do                                                                         \
-    {                                                                          \
-        if (!TIFFIsCODECConfigured(compression))                               \
-            GTEST_SKIP() << (name) << " support is not configured";            \
-    } while (0)
-
 inline std::string slurpFile(const std::string &path)
 {
     return tifftest::readFile(path);

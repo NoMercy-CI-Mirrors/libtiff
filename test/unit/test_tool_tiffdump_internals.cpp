@@ -12,8 +12,6 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
-#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -24,8 +22,6 @@
 using tiffdumptool::capture;
 using tiffdumptool::Output;
 using tiffdumptool::TiffdumpState;
-using toolstate::declaredVariables;
-using toolstate::moduleVariables;
 
 namespace
 {
@@ -33,55 +29,8 @@ namespace
 /* -------------------------------------------------------------------- */
 /* The variables of the tool and their reset                             */
 
-/* Each variable as it was when the program started: constant-initialised
- * variables have their values before any dynamic initialisation. */
-struct Snapshot
-{
-#define TIFFDUMP_MEMBER(name, value) decltype(name) member_##name = name;
-    TIFFDUMP_STATE(TIFFDUMP_MEMBER)
-#undef TIFFDUMP_MEMBER
-};
-
-const Snapshot kAtStart;
-
-std::set<std::string> listedVariables()
-{
-    return {
-#define TIFFDUMP_NAME(name, value) #name,
-        TIFFDUMP_STATE(TIFFDUMP_NAME)
-#undef TIFFDUMP_NAME
-    };
-}
-
-TEST(TiffdumpInternalsState, ListedValuesAreTheStartUpValues)
-{
-#define TIFFDUMP_CHECK(name, value) EXPECT_EQ(kAtStart.member_##name, value);
-    TIFFDUMP_STATE(TIFFDUMP_CHECK)
-#undef TIFFDUMP_CHECK
-}
-
-/* A variable added to the tool must be added to TIFFDUMP_STATE, or it would
- * carry over from one test to the next. */
-TEST(TiffdumpInternalsState, EveryVariableOfTheModulesIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFDUMP_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffdump.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(moduleVariables(dir), listedVariables());
-}
-
-/* Every variable which the header declares is in the list too. */
-TEST(TiffdumpInternalsState, EveryDeclaredVariableIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFDUMP_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffdump.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(declaredVariables(dir + "/tiffdump.h"), listedVariables());
-}
+TOOLSTATE_TESTS(TiffdumpInternalsState, TIFFDUMP_STATE,
+                TIFFTEST_TIFFDUMP_SOURCE_DIR, "tiffdump.h");
 
 /* -------------------------------------------------------------------- */
 /* error.c                                                               */

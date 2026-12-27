@@ -4,7 +4,7 @@
  * palette images, tiled and oriented ones, and an image carrying the tags
  * which those tools copy.
  *
- * The files are built with RawTiff through tiffcmp_inputs.h, so that each
+ * The files are built with RawTiff through tool_inputs.h, so that each
  * holds exactly the tags which a test gives it, whatever codecs the build
  * has and whatever the host's byte order.  Both the child-process tests and
  * the in-process tests can include this header.
@@ -20,22 +20,22 @@
 #include <string>
 #include <vector>
 
-#include "tiffcmp_inputs.h"
 #include "tiffio.h"
+#include "tool_inputs.h"
 
 namespace convertertool
 {
 
-using tiffcmptool::arrayEntry;
-using tiffcmptool::asciiEntry;
-using tiffcmptool::Bytes;
-using tiffcmptool::Entry;
-using tiffcmptool::fileBytes;
-using tiffcmptool::Image;
-using tiffcmptool::littleEndian;
-using tiffcmptool::longEntry;
-using tiffcmptool::shortEntry;
 using tifftest::RawTiff;
+using toolinputs::arrayEntry;
+using toolinputs::asciiEntry;
+using toolinputs::Bytes;
+using toolinputs::Entry;
+using toolinputs::fileBytes;
+using toolinputs::Image;
+using toolinputs::littleEndian;
+using toolinputs::longEntry;
+using toolinputs::shortEntry;
 
 /* The three tables of a colour map, as a ColorMap tag holds them. */
 struct ColourMap

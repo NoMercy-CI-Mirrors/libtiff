@@ -14,59 +14,12 @@
 #include "tiff_test_support.h"
 #include "tiffio.h"
 #include "tool_converter_inputs.h"
+#include "tool_memory_input.h"
 
 namespace convertertool
 {
 
-/*
- * A file of images held in memory and open for reading under the name given,
- * which the tool prints.  What the library reports for it through the handle
- * is kept out of standard error.
- */
-class MemoryInput
-{
-  public:
-    MemoryInput(const char *name, const std::vector<Image> &images)
-        : MemoryInput(name, fileBytes(images))
-    {
-    }
-    /* The same for the bytes of a file, opened with @p mode. */
-    MemoryInput(const char *name, const Bytes &file, const char *mode = "r")
-    {
-        memory_.data() = file;
-        tif_ = memory_.open(mode, library_.options());
-        if (tif_ != nullptr)
-        {
-            TIFFSetFileName(tif_, name);
-        }
-        else
-        {
-            ADD_FAILURE() << "cannot open " << name;
-        }
-    }
-    ~MemoryInput()
-    {
-        if (tif_ != nullptr)
-        {
-            TIFFClose(tif_);
-        }
-    }
-    MemoryInput(const MemoryInput &) = delete;
-    MemoryInput &operator=(const MemoryInput &) = delete;
-
-    TIFF *get() const { return tif_; }
-
-    /* The file, whose reads a test can make fail. */
-    tifftest::MemoryTiff &memory() { return memory_; }
-
-    /* What the library reported through the handle. */
-    tifftest::ErrorCapture &library() { return library_; }
-
-  private:
-    tifftest::MemoryTiff memory_;
-    tifftest::ErrorCapture library_;
-    TIFF *tif_ = nullptr;
-};
+using toolinputs::MemoryInput;
 
 /*
  * A new file in memory, open for writing.  After finish(), the directory is

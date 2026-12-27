@@ -160,7 +160,7 @@ TEST_F(TiffditherInternalsDither, ErrorCarriedOverThreeRows)
 }
 
 /* In an image of two or more rows the last input row is never used.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST_F(TiffditherInternalsDither, TheLastInputRowIsIgnored)
 {
     EXPECT_EQ(dithered(grey(2, {0, 0, 255, 255})), (Rows{"00", "00"}));
@@ -168,7 +168,7 @@ TEST_F(TiffditherInternalsDither, TheLastInputRowIsIgnored)
 }
 
 /* Output row k > 0 is made from input row k-1.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST_F(TiffditherInternalsDither, OutputRowsAreShiftedDownByOne)
 {
     const Image image =
@@ -256,7 +256,7 @@ TEST_F(TiffditherInternalsDither, AFailedReadFails)
         resetState();
         tiffdither_imagewidth = 4;
         tiffdither_imagelength = 3;
-        MemoryInput in("in.tif", tiffcmptool::fileBytes({image}), "rc");
+        MemoryInput in("in.tif", toolinputs::fileBytes({image}), "rc");
         BilevelOutput out(4, 3);
         /* With deferred strile loading the arrays of the strips are read at
          * their first use: read them now, so that only the reads of the

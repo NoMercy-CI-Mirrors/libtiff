@@ -94,9 +94,9 @@ inline Image threeStrips()
     Image image = rgbImage(4, 5, rampRgb(20));
     image.rowsPerStrip = 2;
     image.entries = {
-        tiffcmptool::arrayEntry(TIFFTAG_STRIPOFFSETS, TIFF_LONG, {8, 32, 56}),
-        tiffcmptool::arrayEntry(TIFFTAG_STRIPBYTECOUNTS, TIFF_LONG,
-                                {24, 24, 12})};
+        toolinputs::arrayEntry(TIFFTAG_STRIPOFFSETS, TIFF_LONG, {8, 32, 56}),
+        toolinputs::arrayEntry(TIFFTAG_STRIPBYTECOUNTS, TIFF_LONG,
+                               {24, 24, 12})};
     return image;
 }
 

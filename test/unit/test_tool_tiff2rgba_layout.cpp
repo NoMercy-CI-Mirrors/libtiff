@@ -120,7 +120,7 @@ class Tiff2RgbaOrientation : public testing::TestWithParam<uint16_t>
 /* Without -b the output is mirrored as a whole, and says it is top left.
  * For 5 to 8 it is not transposed as the input tag asks, though the output's
  * tag says top left.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1321. */
 TEST_P(Tiff2RgbaOrientation, WholeImageIsMirrored)
 {
     const uint16_t orientation = GetParam();
@@ -138,7 +138,7 @@ TEST_P(Tiff2RgbaOrientation, WholeImageIsMirrored)
 /* By strips the rows are mirrored within each strip and the strips stay in
  * place, so an input with its first row at the bottom comes out in neither
  * order when it has more than one strip.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1321. */
 TEST_P(Tiff2RgbaOrientation, ByStripsMirrorsEachStrip)
 {
     const uint16_t orientation = GetParam();
@@ -154,7 +154,7 @@ TEST_P(Tiff2RgbaOrientation, ByStripsMirrorsEachStrip)
 }
 
 /* By tiles the columns and rows are mirrored within each tile.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1321. */
 TEST_P(Tiff2RgbaOrientation, ByTilesMirrorsEachTile)
 {
     const uint16_t orientation = GetParam();
@@ -329,10 +329,10 @@ TEST(Tiff2RgbaLayout, DefaultRowsPerStripOfTheFirstImageIsKept)
 
 /* -b needs RowsPerStrip in the file: a compressed input without it, one
  * strip, is converted without -b and refused with it.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1321. */
 TEST(Tiff2RgbaLayout, ByStripsRefusesAnInputWithoutRowsPerStrip)
 {
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const Files files;
     Image image = eight();
     image.data.assign(26, 0);

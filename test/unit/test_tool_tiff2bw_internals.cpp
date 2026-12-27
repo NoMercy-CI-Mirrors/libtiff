@@ -13,9 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <ostream>
-#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -27,8 +25,6 @@
 using tiff2bwinternals::Tiff2bwState;
 using tifftest::capture;
 using tifftest::Output;
-using toolstate::declaredVariables;
-using toolstate::moduleVariables;
 
 namespace
 {
@@ -36,55 +32,8 @@ namespace
 /* -------------------------------------------------------------------- */
 /* The variables of the tool and their reset                             */
 
-/* Each variable as it was when the program started: constant-initialised
- * variables have their values before any dynamic initialisation. */
-struct Snapshot
-{
-#define TIFF2BW_MEMBER(name, value) decltype(name) member_##name = name;
-    TIFF2BW_STATE(TIFF2BW_MEMBER)
-#undef TIFF2BW_MEMBER
-};
-
-const Snapshot kAtStart;
-
-std::set<std::string> listedVariables()
-{
-    return {
-#define TIFF2BW_NAME(name, value) #name,
-        TIFF2BW_STATE(TIFF2BW_NAME)
-#undef TIFF2BW_NAME
-    };
-}
-
-TEST(Tiff2bwInternalsState, ListedValuesAreTheStartUpValues)
-{
-#define TIFF2BW_CHECK(name, value) EXPECT_EQ(kAtStart.member_##name, value);
-    TIFF2BW_STATE(TIFF2BW_CHECK)
-#undef TIFF2BW_CHECK
-}
-
-/* A variable added to the tool must be added to TIFF2BW_STATE, or it would
- * carry over from one test to the next. */
-TEST(Tiff2bwInternalsState, EveryVariableOfTheModulesIsReset)
-{
-    const std::string dir = TIFFTEST_TIFF2BW_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiff2bw.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(moduleVariables(dir), listedVariables());
-}
-
-/* Every variable which the header declares is in the list too. */
-TEST(Tiff2bwInternalsState, EveryDeclaredVariableIsReset)
-{
-    const std::string dir = TIFFTEST_TIFF2BW_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiff2bw.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(declaredVariables(dir + "/tiff2bw.h"), listedVariables());
-}
+TOOLSTATE_TESTS(Tiff2bwInternalsState, TIFF2BW_STATE,
+                TIFFTEST_TIFF2BW_SOURCE_DIR, "tiff2bw.h");
 
 /* -------------------------------------------------------------------- */
 /* options.c                                                              */
@@ -129,11 +78,11 @@ TEST_P(Tiff2bwInternalsOptions, SetsTheCompressionVariables)
 constexpr int kRgb = JPEGCOLORMODE_RGB;
 constexpr int kRaw = JPEGCOLORMODE_RAW;
 
-/* TODO(maintainer): cite the issue number once filed.  Text after "lzw",
+/* See issue #1318.  Text after "lzw",
  * "zip" and "jpeg" is ignored, though "nonex" and "packbitsx" are refused:
  * the last three rows.
  *
- * TODO(maintainer): cite the issue number once filed.  A JPEG quality above
+ * See issue #1318.  A JPEG quality above
  * 100 is accepted: the row "jpegQualityAbove100". */
 INSTANTIATE_TEST_SUITE_P(
     Forms, Tiff2bwInternalsOptions,

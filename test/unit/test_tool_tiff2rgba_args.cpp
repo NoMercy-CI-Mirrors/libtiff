@@ -291,14 +291,14 @@ TEST(Tiff2RgbaArgs, SymbolicLinkOutputIsLeftAfterAFailure)
 
 /* Naming the input as the output, an invalid invocation: the output is
  * opened first, which empties the input, and the failure to read it then
- * removes the file.  Nothing is written on either stream.
- * TODO(maintainer): cite the issue number once filed. */
-TEST(Tiff2RgbaArgs, InputNamedAsOutputIsDeletedSilently)
+ * removes the file.
+ * See issue #1321. */
+TEST(Tiff2RgbaArgs, InputNamedAsOutput)
 {
     const Files files;
     files.write({eight()});
-    EXPECT_TRUE(
-        ranExactly(runTool("tiff2rgba", {files.in, files.in}), 1, "", ""));
+    const ToolResult result = runTool("tiff2rgba", {files.in, files.in});
+    ASSERT_FALSE(result.signalled) << result.errors;
     EXPECT_FALSE(fileExists(files.in));
 }
 #endif

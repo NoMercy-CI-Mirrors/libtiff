@@ -180,7 +180,7 @@ INSTANTIATE_TEST_SUITE_P(Table, Pal2RgbTagCopy,
 /* MinSampleValue, MaxSampleValue and SampleFormat of the indices are copied
  * to the RGB output, whose samples are not indices: here they are said to
  * be signed and to lie between 0 and 7, but some are over 7.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1313. */
 TEST(Pal2RgbOutput, TagsWhichDescribeTheIndicesAreCopied)
 {
     const Bytes in = {0, 1, 2, 3, 4, 5, 6, 7};
@@ -301,7 +301,7 @@ TEST(Pal2RgbCompression, NoneIsUncompressed)
 
 TEST(Pal2RgbCompression, PackBits)
 {
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const Files files;
     EXPECT_TRUE(compresses(files, {"-c", "packbits"}, COMPRESSION_PACKBITS));
 }
@@ -360,7 +360,7 @@ TEST(Pal2RgbCompression, InputCompressionIsKept)
  * be asked for that code, so only such an input reaches it. */
 TEST(Pal2RgbCompression, InputWithTheOldDeflateCodeKeepsIt)
 {
-    SKIP_WITHOUT(COMPRESSION_DEFLATE);
+    SKIP_WITHOUT_CODEC(COMPRESSION_DEFLATE, "old-style Deflate");
     const Files files;
     const ColourMap map = map16();
     const std::vector<uint16_t> red(map.red.begin(), map.red.end());
@@ -399,7 +399,7 @@ TEST(Pal2RgbCompression, InputWithTheOldDeflateCodeKeepsIt)
  * and the forms of the option's value which are accepted: any text after the
  * name, and a second number after the first.  Text after the name, as in
  * "lzwfoo", is ignored, though "nonex" and "packbitsx" are refused.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1313. */
 TEST(Pal2RgbCompression, LzwAndZipWithAndWithoutPredictor)
 {
     const struct
@@ -439,7 +439,7 @@ TEST(Pal2RgbCompression, LzwAndZipWithAndWithoutPredictor)
  * configurations. */
 TEST(Pal2RgbCompression, FailedRowWriteFailsAndRemovesTheOutput)
 {
-    SKIP_WITHOUT(COMPRESSION_LZW);
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
     for (const char *planar : {"contig", "separate"})
     {
         for (const char *value : {"lzw:3", "lzw:4"})
@@ -458,8 +458,8 @@ TEST(Pal2RgbCompression, FailedRowWriteFailsAndRemovesTheOutput)
  * later scheme which takes one, and is not written otherwise. */
 TEST(Pal2RgbCompression, RepeatedOption)
 {
-    SKIP_WITHOUT(COMPRESSION_LZW);
-    SKIP_WITHOUT(COMPRESSION_ADOBE_DEFLATE);
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
     const Files files;
     EXPECT_TRUE(compresses(files, {"-c", "lzw:2", "-c", "zip"},
                            COMPRESSION_ADOBE_DEFLATE));
@@ -512,7 +512,7 @@ TEST(Pal2RgbCompression, SchemeWhoseCodecIsMissingFails)
 
 /* Without the JPEG codec -c jpeg fails with a message about the image size,
  * not about the codec.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1313. */
 TEST(Pal2RgbCompression, JpegWithoutItsCodecReportsTheImageSize)
 {
     if (TIFFIsCODECConfigured(COMPRESSION_JPEG))
@@ -588,7 +588,7 @@ std::string tables(const Files &files)
 /* The output is YCbCr, or with "r" RGB. */
 TEST(Pal2RgbJpeg, YCbCrUnlessRaw)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     jpeg(files, {"-c", "jpeg"}, PHOTOMETRIC_YCBCR);
     jpeg(files, {"-c", "jpeg:r"}, PHOTOMETRIC_RGB);
@@ -602,7 +602,7 @@ TEST(Pal2RgbJpeg, YCbCrUnlessRaw)
  * last number given is the one used. */
 TEST(Pal2RgbJpeg, Quality)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     const auto run =
         [&files](const std::vector<std::string> &options, int limit, bool warns)
@@ -622,10 +622,10 @@ TEST(Pal2RgbJpeg, Quality)
 }
 
 /* A quality over 100 is passed on to the library, which accepts it.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1313. */
 TEST(Pal2RgbJpeg, QualityOverOneHundredIsAccepted)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     jpeg(files, {"-c", "jpeg:100"}, PHOTOMETRIC_YCBCR);
     const std::string best = tables(files);
@@ -634,10 +634,10 @@ TEST(Pal2RgbJpeg, QualityOverOneHundredIsAccepted)
 }
 
 /* Any text after the name, or after the "r", is ignored.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1313. */
 TEST(Pal2RgbJpeg, TrailingText)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     const std::string standard = jpeg(files, {"-c", "jpeg"}, PHOTOMETRIC_YCBCR);
     EXPECT_EQ(jpeg(files, {"-c", "jpegfoo"}, PHOTOMETRIC_YCBCR), standard);
@@ -652,7 +652,7 @@ TEST(Pal2RgbJpeg, TrailingText)
  * than the image's length. */
 TEST(Pal2RgbJpeg, RowsPerStripIsRounded)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     for (const char *value : {"jpeg", "jpeg:r"})
     {
@@ -672,7 +672,7 @@ TEST(Pal2RgbJpeg, RowsPerStripIsRounded)
 /* Raw JPEG with separate planes writes each plane as a grey image. */
 TEST(Pal2RgbJpeg, RawWithSeparatePlanes)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     jpeg(files, {"-c", "jpeg:r", "-p", "separate"}, PHOTOMETRIC_RGB);
     EXPECT_EQ(tag16(files.out, TIFFTAG_PLANARCONFIG), PLANARCONFIG_SEPARATE);
@@ -680,10 +680,10 @@ TEST(Pal2RgbJpeg, RawWithSeparatePlanes)
 
 /* -p separate with the default YCbCr JPEG fails for a 16 by 24 image,
  * with the codec's message.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1313. */
 TEST(Pal2RgbJpeg, SeparatePlanesFail)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     const Files files;
     const ToolResult result =
         files.convert(flat(), {"-c", "jpeg", "-p", "separate"});

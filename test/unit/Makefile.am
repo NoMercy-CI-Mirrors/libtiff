@@ -403,7 +403,7 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_cli.h tool_runner.h tool_test_images.h \
 	tool_tiff2pdf.h tool_tiff2pdf_jpeg.h tool_tiffcp.h tool_tiffcp_image.h \
 	tool_tiffdump.h tiffdump_format.h tool_tiffinfo.h tiffinfo_images.h \
-	tool_tiffset.h tool_tiffcmp.h tiffcmp_inputs.h \
+	tool_tiffset.h tool_tiffcmp.h tiffcmp_inputs.h tool_inputs.h \
 	tool_tiff2bw.h tool_converter_inputs.h \
 	tool_converter_outputs.h tool_converter_readback.h tool_pal2rgb.h \
 	tool_sanitizers.h tool_tiff2rgba.h tool_tiffdither.h tiffdither_inputs.h
@@ -463,9 +463,10 @@ unit_tool_tiff2rgba_internals_SOURCES = \
 	tiff2rgba_internals.h \
 	tool_sanitizers.h \
 	tool_converter_internals.h \
+	tool_memory_input.h \
 	tool_converter_inputs.h \
 	tool_converter_readback.h \
-	tiffcmp_inputs.h \
+	tool_inputs.h \
 	raw_tiff.h \
 	tool_state_scan.h
 unit_tool_tiff2rgba_internals_CPPFLAGS = $(AM_CPPFLAGS) \
@@ -483,9 +484,10 @@ unit_tool_tiffdither_internals_SOURCES = \
 	tiffdither_internals.h \
 	tiffdither_inputs.h \
 	tool_converter_internals.h \
+	tool_memory_input.h \
 	tool_converter_inputs.h \
 	tool_converter_readback.h \
-	tiffcmp_inputs.h \
+	tool_inputs.h \
 	raw_tiff.h \
 	tool_state_scan.h
 unit_tool_tiffdither_internals_CPPFLAGS = $(AM_CPPFLAGS) \
@@ -503,10 +505,11 @@ unit_tool_pal2rgb_internals_SOURCES = \
 	test_tool_pal2rgb_internals_tags.cpp \
 	pal2rgb_internals.h \
 	tool_converter_internals.h \
+	tool_memory_input.h \
 	tool_converter_inputs.h \
 	tool_converter_readback.h \
 	tool_converter_tags.h \
-	tiffcmp_inputs.h \
+	tool_inputs.h \
 	raw_tiff.h \
 	tool_state_scan.h
 unit_tool_pal2rgb_internals_CPPFLAGS = $(AM_CPPFLAGS) \
@@ -524,10 +527,11 @@ unit_tool_tiff2bw_internals_SOURCES = \
 	test_tool_tiff2bw_internals_tags.cpp \
 	tiff2bw_internals.h \
 	tool_converter_internals.h \
+	tool_memory_input.h \
 	tool_converter_inputs.h \
 	tool_converter_readback.h \
 	tool_converter_tags.h \
-	tiffcmp_inputs.h \
+	tool_inputs.h \
 	raw_tiff.h \
 	tool_state_scan.h
 unit_tool_tiff2bw_internals_CPPFLAGS = $(AM_CPPFLAGS) \
@@ -561,6 +565,8 @@ unit_tool_tiffcmp_internals_SOURCES = \
 	test_tool_tiffcmp_internals_compare.cpp \
 	tiffcmp_internals.h \
 	tiffcmp_inputs.h \
+	tool_memory_input.h \
+	tool_inputs.h \
 	raw_tiff.h \
 	tool_state_scan.h
 unit_tool_tiffcmp_internals_CPPFLAGS = $(AM_CPPFLAGS) \

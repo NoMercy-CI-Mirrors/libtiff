@@ -168,7 +168,7 @@ TEST(Pal2RgbColourMap, ForcedSizeMayHaveSignSpaceAndZeros)
 }
 
 /* Any integer is taken: other than 16 and -1, as 8, with no message.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1313. */
 TEST(Pal2RgbColourMap, OtherSizesAreTakenAsEight)
 {
     const Files files;
@@ -183,7 +183,7 @@ TEST(Pal2RgbColourMap, OtherSizesAreTakenAsEight)
 }
 
 /* -1 is the value which means "not given": the map is inspected.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1313. */
 TEST(Pal2RgbColourMap, MinusOneInspectsTheMap)
 {
     const Files files;
@@ -280,7 +280,7 @@ TEST(Pal2RgbLayout, MissingSamplesPerPixelIsOne)
 /* Three samples to a pixel, contiguous: the row's first width bytes are
  * taken as the indices, so the pixels after the first are not those of the
  * image.  The extra samples are not written.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1313. */
 TEST(Pal2RgbLayout, ContiguousExtraSamplesAreReadAsPixels)
 {
     const ColourMap map = rampMap(1, 1, 1, 256);
@@ -423,15 +423,10 @@ TEST(Pal2RgbRefused, IndicesOfOtherThanEightBits)
  * fills what it allocates would write it. */
 TEST(Pal2RgbRefused, ScanlinesWhichCannotBeAllocated)
 {
-#ifdef TIFFTEST_SANITIZER_ALLOCATOR
-    GTEST_SKIP() << "sanitizers abort on an allocation this large";
-#elif defined(_WIN32)
+    SKIP_UNLESS_ALLOCATION_CAN_FAIL();
+#ifdef _WIN32
     GTEST_SKIP() << "the output row of 4 GiB might be written";
 #else
-    if (sizeof(tmsize_t) < 8)
-    {
-        GTEST_SKIP() << "needs a 64-bit tmsize_t";
-    }
     Image image = paletteImage(0xFFFFFFFFU, 1, map16(), Bytes(4));
     image.samples = 65535;
     const Files files;
@@ -483,7 +478,7 @@ TEST(Pal2RgbRefused, TiledImage)
 /* An input which claims JPEG but does not hold JPEG data is refused. */
 TEST(Pal2RgbRefused, InputWhichDoesNotDecode)
 {
-    SKIP_WITHOUT(COMPRESSION_JPEG);
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     Image image = paletteImage(16, 16, map16(), Bytes(256, 3));
     image.entries = {colourMapEntry(map16()),
                      shortEntry(TIFFTAG_COMPRESSION, {COMPRESSION_JPEG})};
@@ -499,7 +494,7 @@ TEST(Pal2RgbRefused, FaxCompressedPalette)
     for (const uint16_t codec :
          {uint16_t{COMPRESSION_CCITTFAX3}, uint16_t{COMPRESSION_CCITTFAX4}})
     {
-        SKIP_WITHOUT(codec);
+        SKIP_WITHOUT_CODEC(codec, "CCITT fax");
         Image image = eight();
         image.entries = {
             colourMapEntry(map16()),

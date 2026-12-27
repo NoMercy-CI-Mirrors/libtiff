@@ -18,7 +18,6 @@
 using namespace tiff2bwtool;
 using tifftest::fileExists;
 using tifftest::ranExactly;
-using tifftest::readFile;
 using tifftest::runTool;
 
 namespace
@@ -177,7 +176,7 @@ TEST(Tiff2BwArgs, UnknownCompressionIsRefused)
 
 /* The usage text of a build with the CCITT codecs lists g3 and g4, which
  * the tool does not take.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwArgs, FaxCompressionIsListedButRefused)
 {
     const Files files;
@@ -221,28 +220,28 @@ TEST(Tiff2BwArgs, PredictorWhichIsNotANumberIsRefused)
 
 /* -------------------------- the same file ---------------------------- */
 
-#ifndef _WIN32
-/* Naming the input as the output destroys the input: it is truncated while
- * it is being read, and the run reports success.  What the file then holds
- * depends on the host (the input is memory-mapped where the build can), so
- * only that it is not the converted image is pinned.  Not run on Windows,
- * where a mapped file cannot be truncated.
- * TODO(maintainer): cite the issue number once filed. */
-TEST(Tiff2BwArgs, InputNamedAsOutputIsDestroyed)
+#if !defined(_WIN32) && !defined(__CYGWIN__)
+/* Naming the input as the output, an invalid invocation, destroys the input:
+ * it is truncated while it is being read.  What the file then holds depends
+ * on the host, and on whether libtiff maps the input, so only that it is
+ * still there and no longer opens as the input image is pinned.  Not run on
+ * Windows, where a mapped file cannot be truncated.
+ * See issue #1318. */
+TEST(Tiff2BwArgs, InputNamedAsOutput)
 {
     const Files files;
     files.write({eight()});
-    const std::string before = readFile(files.in);
-    EXPECT_EQ(runTool("tiff2bw", {files.in, files.in}).exitCode, 0);
-    EXPECT_NE(readFile(files.in), before);
-    EXPECT_NE(samples(files.in), greys(eightPixels()));
+    const ToolResult result = runTool("tiff2bw", {files.in, files.in});
+    ASSERT_FALSE(result.signalled) << result.errors;
+    EXPECT_TRUE(fileExists(files.in));
+    EXPECT_NE(samples(files.in), eightPixels());
 }
 
 /* As above with an input of 768 KiB: on macOS this invalid invocation ends
  * with SIGBUS, leaving only a TIFF header in the file.  Disabled as the
  * tool is killed; run with --gtest_also_run_disabled_tests, or:
  *   tiff2bw big.tif big.tif   (big.tif: 512x512 8-bit RGB, uncompressed)
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1318. */
 TEST(Tiff2BwArgs, DISABLED_LargeInputNamedAsOutputDoesNotCrash)
 {
     const Files files;

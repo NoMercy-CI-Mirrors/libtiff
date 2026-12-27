@@ -185,7 +185,7 @@ TEST(TiffditherOutput, RowsPerStrip)
 
 /* The default chosen for the first directory is used for the later ones: the
  * second image, twice as wide, would have 4096 rows of its own.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherOutput, DefaultRowsPerStripIsCarriedToLaterDirectories)
 {
     const Files files;
@@ -209,10 +209,10 @@ void checkCompression(const std::vector<std::string> &options,
 
 /* The input here is uncompressed, but the output is PackBits: the manual page
  * says the input's Compression is used by default.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherOutput, DefaultCompressionIsPackBits)
 {
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     const Files files;
     checkCompression({}, COMPRESSION_PACKBITS, files);
 }
@@ -221,7 +221,7 @@ TEST(TiffditherOutput, NoneAndPackBits)
 {
     const Files files;
     checkCompression({"-c", "none"}, COMPRESSION_NONE, files);
-    SKIP_WITHOUT(COMPRESSION_PACKBITS);
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     checkCompression({"-c", "packbits"}, COMPRESSION_PACKBITS, files);
     checkCompression({"-c", "none", "-c", "packbits"}, COMPRESSION_PACKBITS,
                      files);
@@ -230,10 +230,10 @@ TEST(TiffditherOutput, NoneAndPackBits)
 /* Every form of -c g3 and the Group3Options which it gives.  Only the start
  * of the name and of each option is compared, so trailing characters are
  * taken.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherOutput, Group3Options)
 {
-    SKIP_WITHOUT(COMPRESSION_CCITTFAX3);
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
     const uint32_t twoD = GROUP3OPT_2DENCODING;
     const uint32_t fill = GROUP3OPT_FILLBITS;
     const struct
@@ -267,7 +267,7 @@ TEST(TiffditherOutput, Group3Options)
 
 TEST(TiffditherOutput, Group4)
 {
-    SKIP_WITHOUT(COMPRESSION_CCITTFAX4);
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT Group 4");
     const Files files;
     checkCompression({"-c", "g4"}, COMPRESSION_CCITTFAX4, files);
     checkCompression({"-c", "g3:2d", "-c", "g4"}, COMPRESSION_CCITTFAX4, files);
@@ -275,7 +275,7 @@ TEST(TiffditherOutput, Group4)
 
 /* Predictor 0 writes no tag, 1 does.  Trailing characters after the name are
  * taken.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherOutput, LzwAndZip)
 {
     const struct
@@ -319,10 +319,10 @@ void checkRefusedByCodec(const std::vector<std::string> &options,
 
 /* Horizontal differencing, which the usage text gives as its example of -c
  * lzw:2, is not possible with 1-bit samples.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1325. */
 TEST(TiffditherOutput, PredictorTwoAlwaysFails)
 {
-    SKIP_WITHOUT(COMPRESSION_LZW);
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
     checkRefusedByCodec({"-c", "lzw:2"}, "not supported with 1-bit samples");
     /* the predictor is kept for a later -c zip */
     if (TIFFIsCODECConfigured(COMPRESSION_ADOBE_DEFLATE))
@@ -334,14 +334,14 @@ TEST(TiffditherOutput, PredictorTwoAlwaysFails)
 
 TEST(TiffditherOutput, ZipPredictorIsRefusedByTheCodec)
 {
-    SKIP_WITHOUT(COMPRESSION_ADOBE_DEFLATE);
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
     checkRefusedByCodec({"-c", "zip:9"}, "\"Predictor\" value 9 not supported");
 }
 
 /* A predictor given for another compression is ignored. */
 TEST(TiffditherOutput, PredictorIsIgnoredWithoutLzwOrZip)
 {
-    SKIP_WITHOUT(COMPRESSION_LZW);
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
     const Files files;
     checkCompression({"-c", "lzw:2", "-c", "none"}, COMPRESSION_NONE, files);
 }

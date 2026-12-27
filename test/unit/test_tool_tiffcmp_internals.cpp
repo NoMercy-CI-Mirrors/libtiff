@@ -12,8 +12,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
-#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -31,8 +29,6 @@ using tiffcmptool::asciiEntry;
 using tiffcmptool::longEntry;
 using tiffcmptool::rationalEntry;
 using tiffcmptool::shortEntry;
-using toolstate::declaredVariables;
-using toolstate::moduleVariables;
 
 namespace
 {
@@ -40,55 +36,8 @@ namespace
 /* -------------------------------------------------------------------- */
 /* The variables of the tool and their reset                             */
 
-/* Each variable as it was when the program started: constant-initialised
- * variables have their values before any dynamic initialisation. */
-struct Snapshot
-{
-#define TIFFCMP_MEMBER(name, value) decltype(name) member_##name = name;
-    TIFFCMP_STATE(TIFFCMP_MEMBER)
-#undef TIFFCMP_MEMBER
-};
-
-const Snapshot kAtStart;
-
-std::set<std::string> listedVariables()
-{
-    return {
-#define TIFFCMP_NAME(name, value) #name,
-        TIFFCMP_STATE(TIFFCMP_NAME)
-#undef TIFFCMP_NAME
-    };
-}
-
-TEST(TiffcmpInternalsState, ListedValuesAreTheStartUpValues)
-{
-#define TIFFCMP_CHECK(name, value) EXPECT_EQ(kAtStart.member_##name, value);
-    TIFFCMP_STATE(TIFFCMP_CHECK)
-#undef TIFFCMP_CHECK
-}
-
-/* A variable added to the tool must be added to TIFFCMP_STATE, or it would
- * carry over from one test to the next. */
-TEST(TiffcmpInternalsState, EveryVariableOfTheModulesIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFCMP_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffcmp.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(moduleVariables(dir), listedVariables());
-}
-
-/* Every variable which the header declares is in the list too. */
-TEST(TiffcmpInternalsState, EveryDeclaredVariableIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFCMP_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffcmp.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(declaredVariables(dir + "/tiffcmp.h"), listedVariables());
-}
+TOOLSTATE_TESTS(TiffcmpInternalsState, TIFFCMP_STATE,
+                TIFFTEST_TIFFCMP_SOURCE_DIR, "tiffcmp.h");
 
 /* -------------------------------------------------------------------- */
 /* tags.c: each routine on two files which are equal, which differ, and   */

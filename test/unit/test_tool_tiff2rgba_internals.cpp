@@ -12,8 +12,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
-#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -22,8 +20,6 @@
 #include "tool_state_scan.h"
 
 using namespace tiff2rgbainternals;
-using toolstate::declaredVariables;
-using toolstate::moduleVariables;
 
 namespace
 {
@@ -31,55 +27,8 @@ namespace
 /* -------------------------------------------------------------------- */
 /* The variables of the tool and their reset                             */
 
-/* Each variable as it was when the program started: constant-initialised
- * variables have their values before any dynamic initialisation. */
-struct Snapshot
-{
-#define TIFF2RGBA_MEMBER(name, value) decltype(name) member_##name = name;
-    TIFF2RGBA_STATE(TIFF2RGBA_MEMBER)
-#undef TIFF2RGBA_MEMBER
-};
-
-const Snapshot kAtStart;
-
-std::set<std::string> listedVariables()
-{
-    return {
-#define TIFF2RGBA_NAME(name, value) #name,
-        TIFF2RGBA_STATE(TIFF2RGBA_NAME)
-#undef TIFF2RGBA_NAME
-    };
-}
-
-TEST(Tiff2rgbaInternalsState, ListedValuesAreTheStartUpValues)
-{
-#define TIFF2RGBA_CHECK(name, value) EXPECT_EQ(kAtStart.member_##name, value);
-    TIFF2RGBA_STATE(TIFF2RGBA_CHECK)
-#undef TIFF2RGBA_CHECK
-}
-
-/* A variable added to the tool must be added to TIFF2RGBA_STATE, or it would
- * carry over from one test to the next. */
-TEST(Tiff2rgbaInternalsState, EveryVariableOfTheModulesIsReset)
-{
-    const std::string dir = TIFFTEST_TIFF2RGBA_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiff2rgba.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(moduleVariables(dir), listedVariables());
-}
-
-/* Every variable which the header declares is in the list too. */
-TEST(Tiff2rgbaInternalsState, EveryDeclaredVariableIsReset)
-{
-    const std::string dir = TIFFTEST_TIFF2RGBA_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiff2rgba.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(declaredVariables(dir + "/tiff2rgba.h"), listedVariables());
-}
+TOOLSTATE_TESTS(Tiff2rgbaInternalsState, TIFF2RGBA_STATE,
+                TIFFTEST_TIFF2RGBA_SOURCE_DIR, "tiff2rgba.h");
 
 /* -------------------------------------------------------------------- */
 /* options.c                                                              */

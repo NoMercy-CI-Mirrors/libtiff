@@ -13,8 +13,6 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
-#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -25,8 +23,6 @@
 using tinfotest::capture;
 using tinfotest::Output;
 using tinfotest::TiffinfoState;
-using toolstate::declaredVariables;
-using toolstate::moduleVariables;
 
 namespace
 {
@@ -34,55 +30,8 @@ namespace
 /* -------------------------------------------------------------------- */
 /* The variables of the tool and their reset                             */
 
-/* Each variable as it was when the program started: constant-initialised
- * variables have their values before any dynamic initialisation. */
-struct Snapshot
-{
-#define TIFFINFO_MEMBER(name, value) decltype(name) member_##name = name;
-    TIFFINFO_STATE(TIFFINFO_MEMBER)
-#undef TIFFINFO_MEMBER
-};
-
-const Snapshot kAtStart;
-
-std::set<std::string> listedVariables()
-{
-    return {
-#define TIFFINFO_NAME(name, value) #name,
-        TIFFINFO_STATE(TIFFINFO_NAME)
-#undef TIFFINFO_NAME
-    };
-}
-
-TEST(TiffinfoInternalsState, ListedValuesAreTheStartUpValues)
-{
-#define TIFFINFO_CHECK(name, value) EXPECT_EQ(kAtStart.member_##name, value);
-    TIFFINFO_STATE(TIFFINFO_CHECK)
-#undef TIFFINFO_CHECK
-}
-
-/* A variable added to the tool must be added to TIFFINFO_STATE, or it would
- * carry over from one test to the next. */
-TEST(TiffinfoInternalsState, EveryVariableOfTheModulesIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFINFO_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffinfo.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(moduleVariables(dir), listedVariables());
-}
-
-/* Every variable which the header declares is in the list too. */
-TEST(TiffinfoInternalsState, EveryDeclaredVariableIsReset)
-{
-    const std::string dir = TIFFTEST_TIFFINFO_SOURCE_DIR;
-    if (!std::ifstream(dir + "/tiffinfo.h"))
-    {
-        GTEST_SKIP() << "the sources are not at " << dir;
-    }
-    EXPECT_EQ(declaredVariables(dir + "/tiffinfo.h"), listedVariables());
-}
+TOOLSTATE_TESTS(TiffinfoInternalsState, TIFFINFO_STATE,
+                TIFFTEST_TIFFINFO_SOURCE_DIR, "tiffinfo.h");
 
 /* -------------------------------------------------------------------- */
 /* error.c                                                               */

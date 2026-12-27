@@ -82,15 +82,6 @@ inline bool readScanlines(const std::string &path, std::vector<uint8_t> &data,
     return true;
 }
 
-/* GTEST_SKIP() only returns from the function it appears in, so the
- * guard must be a macro used directly in the test body. */
-#define SKIP_WITHOUT_CODEC(compression, name)                                  \
-    do                                                                         \
-    {                                                                          \
-        if (!TIFFIsCODECConfigured(compression))                               \
-            GTEST_SKIP() << (name) << " support is not configured";            \
-    } while (0)
-
 inline ToolResult runTiffcp(const std::vector<std::string> &args)
 {
     return runTool("tiffcp", args);

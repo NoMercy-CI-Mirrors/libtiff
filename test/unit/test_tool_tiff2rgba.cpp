@@ -47,15 +47,6 @@ using tifftest::ToolResult;
 namespace
 {
 
-/* GTEST_SKIP() only returns from the function it appears in, so the
- * guard must be a macro used directly in the test body. */
-#define SKIP_WITHOUT_CODEC(compression, name)                                  \
-    do                                                                         \
-    {                                                                          \
-        if (!TIFFIsCODECConfigured(compression))                               \
-            GTEST_SKIP() << (name) << " support is not configured";            \
-    } while (0)
-
 /* Read a single uint16 tag; 0 when absent. */
 uint16_t readTag16(const std::string &path, uint32_t tag)
 {

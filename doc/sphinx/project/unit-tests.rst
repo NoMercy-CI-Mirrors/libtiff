@@ -430,6 +430,14 @@ A split tool follows these rules:
   in ``dither.c``.  The three
   ``t2p_jpeg_*_marker`` arrays of ``tiff2pdf`` are in ``jpeg.c``, which does
   not use them: ``image.c`` writes them and ``read.c`` counts the size of one.
+- Every module keeps ``libport.h``, ``tif_config.h`` and, where the unsplit
+  file had it, ``tiffiop.h``, in their original order.  The split commit
+  drops from a new file only a standard header which that file does not use.
+- The split removes ``static`` only for what another module needs.  Where it
+  must be removed only so that a test can call a function, do that in the
+  commit which adds the test: give the function the tool's prefix and a
+  declaration in the header, change nothing in its body, and list it in the
+  merge request description.
 - The module list follows how the tool's functions already group.  No
   common layout is imposed beyond ``main.c``, ``options.c`` and the private
   header.
@@ -500,10 +508,7 @@ receive most of its code (``copy`` for ``tiffsplit``).
 
 #. In ``tools/CMakeLists.txt``, replace the tool's targets with
    ``add_subdirectory(<tool>)``, and remove the tool from every list of
-   tools in that file.  Afterwards this prints the ``add_subdirectory``
-   line and nothing else::
-
-      grep -n '<tool>' tools/CMakeLists.txt
+   tools in that file.
 
 #. Add ``tools/<tool>/Makefile.am``, following
    ``tools/tiffsplit/Makefile.am``:
@@ -565,6 +570,13 @@ receive most of its code (``copy`` for ``tiffsplit``).
      process is seen even when its test passes.  On macOS,
      ``malloc_context_size=0`` in ``ASAN_OPTIONS`` avoids a fault inside
      ``fork()`` in the test runner's child;
+   - the tool's own test programs and suites pass in three further builds
+     of the library: ``-Dstrip-chopping=OFF``,
+     ``-Ddefer-strile-load=ON``, and without ``mmap`` (give
+     ``-DHAVE_MMAP=OFF`` when a fresh build tree is first configured, and
+     check that ``HAVE_MMAP`` is not defined in ``tif_config.h``);
+   - ``leaks --atExit`` (macOS) on the in-process program, and on the tool
+     itself for one successful and one failing run;
    - death tests, if the tool's tests have any, are compiled only where
      ``GTEST_HAS_DEATH_TEST`` is defined;
    - the tool's tests follow the rules on vectors and on sanitizer skips
@@ -625,8 +637,9 @@ tool but ``main.c`` is read.  The last test is a simple reading of the
 text: it does not see a definition which spans lines or is made by a macro,
 so a new variable is best declared on one line.
 
-The reading is in ``tool_state_scan.h``.  The other tools which have such a
-list are checked in the same way:
+Those tests are made by ``TOOLSTATE_TESTS()`` in ``tool_state_scan.h``,
+which holds the reading too.  The other tools which have such a list are
+checked in the same way:
 
 - ``tiffinfo``: ``TIFFINFO_STATE`` in ``tiffinfo_internals.h``;
 - ``tiffdump``: ``TIFFDUMP_STATE`` in ``tiffdump_internals.h``;
@@ -659,6 +672,10 @@ running the exit handlers, and its coverage data is then lost.
 Put death tests, and the functions which only they use, inside
 ``#ifdef GTEST_HAS_DEATH_TEST``: some platforms, such as iOS, have no death
 tests, and the functions would then be unused.
+
+A sanitizer report or a crash which only an in-process test can produce,
+from a state which ``main()`` cannot set up, is not a defect of the tool: do
+not keep a test which produces it, or report it as a finding.
 
 On macOS, ``leaks --atExit`` stops responding when the program forks, so
 exclude the death tests from a leak check with
@@ -715,6 +732,20 @@ removes every registered file however the test ends.
 and test name, so that no two tests share one.  The same header has
 ``ranExactly()``, which compares the exit status and the whole of both
 streams of a run, and ``readFile()`` and ``writeBytes()``.
+
+Naming a tool's input as its output is an invalid invocation, which each
+tool treats in its own way, and differently with and without ``mmap``.  Test
+it once, as ``<Suite>Args.InputNamedAsOutput``, on a small image, and assert
+only what is the same in both builds: whether the file still exists, and
+whether it still opens as the input image.  Record the exit status of each
+build in the merge request description.  Add a ``DISABLED_`` variant with a
+large input only where a crash has been reproduced, with its command line.
+
+``tool_cli.h`` also has ``SKIP_WITHOUT_CODEC()`` for a test which needs a
+codec, and ``tool_sanitizers.h`` has ``SKIP_UNLESS_ALLOCATION_CAN_FAIL()``
+for a test of an allocation which must fail.  The hand-built input images are
+in ``tool_inputs.h``, and ``tool_memory_input.h`` holds one in memory for an
+in-process test.
 
 ``make distcheck`` fails if a test leaves files in the build tree.  It also
 builds from a read-only copy of the source tree, so a copy of a distributed
