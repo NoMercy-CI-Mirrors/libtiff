@@ -72,9 +72,7 @@
 
 #env | sort | grep -E '^(SANITIZER|ARCHITECTURE|FUZZING_ENGINE|LIB_FUZZING_ENGINE|FUZZER_LDFLAGS|WORK|OUT|SRC)='
 
-if [[ -v SANITIZER ]] ; then
-    printf "SANITIZER=%s\n" "${SANITIZER}"
-fi
+printf "SANITIZER=%s\n" "${SANITIZER}"
 if [[ -v ARCHITECTURE ]] ; then
     printf "ARCHITECTURE=%s\n" "${ARCHITECTURE}"
 fi
@@ -112,6 +110,27 @@ enable_pixarlog=$enable_zlib
 
 # Set to true to build libtiff using Cmake, otherwise Autotools are used.
 enable_libtiff_cmake=true
+
+# Possible SANITIZER values are:
+#
+# address, coverage, hwaddress, introspector, memory, none, thread, undefined
+#
+# Oss-fuzz only seems to use address, memory, undefined, and coverage
+case "${SANITIZER}" in
+    memory )
+        ;;
+    undefined )
+        # Disable LERC if SANITIZER is undefined
+        # LERC requires C++ and libtiff's configuration does not
+        # handle linkage beyond the baseline C++ runtime library.
+        enable_lerc=false
+
+        # Disable jxl
+        # JXL uses C++ and its build fails to find LCMS2 symbols.
+        enable_jxl=false
+        ;;
+esac
+
 
 export PKG_CONFIG_PATH="${WORK}/lib/pkgconfig"
 export PKG_CONFIG='pkg-config --static'
