@@ -70,19 +70,16 @@
 # OUT=/out
 # SRC=/src
 
-#env | sort | grep -E '^(SANITIZER|ARCHITECTURE|FUZZING_ENGINE|LIB_FUZZING_ENGINE|FUZZER_LDFLAGS|WORK|OUT|SRC)='
-
+# It is part of the oss-fuzz interface contract that the execution
+# environment provides definitions for the shell variables SANITIZER,
+# ARCHITECTURE, FUZZING_ENGINE, LIB_FUZZING_ENGINE, FUZZER_LDFLAGS,
+# WORK, OUT, and SRC, so it is expected that the script will exit with
+# a failure if one of these is not defined.
 printf "SANITIZER=%s\n" "${SANITIZER}"
-if [[ -v ARCHITECTURE ]] ; then
-    printf "ARCHITECTURE=%s\n" "${ARCHITECTURE}"
-fi
-if [[ -v FUZZING_ENGINE ]] ; then
-    printf "FUZZING_ENGINE=%s\n" "${FUZZING_ENGINE}"
-fi
+printf "ARCHITECTURE=%s\n" "${ARCHITECTURE}"
+printf "FUZZING_ENGINE=%s\n" "${FUZZING_ENGINE}"
 printf "LIB_FUZZING_ENGINE=%s\n" "${LIB_FUZZING_ENGINE}"
-if [[ -v FUZZER_LDFLAGS ]] ; then
-    printf "FUZZER_LDFLAGS=%s\n" "${FUZZER_LDFLAGS}"
-fi
+printf "FUZZER_LDFLAGS=%s\n" "${FUZZER_LDFLAGS}"
 printf "WORK=%s\n" "${WORK}"
 printf "OUT=%s\n" "${OUT}"
 printf "SRC=%s\n" "${SRC}"
@@ -537,8 +534,15 @@ fi
 # PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libtiff-4 --libs
 #  -L/work/lib -L/usr/local/lib -L/work/lib -ltiff -lwebp -lzstd -llzma -ljpeg -lz -lm -lwebp -lm -lsharpyuv -lm -lzstd -pthread -llzma -pthread -lpthread -ljpeg -lz
 #
+LIBTIFF_EXTRA_LIBS=''
+# Add lcms2 libraries for libjxl.
+if ($enable_lcms)
+then
+    LIBTIFF_EXTRA_LIBS="${LIBTIFF_EXTRA_LIBS} $(pkg-config --static --libs-only-L lcms2) $(pkg-config --static --libs-only-l lcms2)"
+fi
 # Force LIBS=-lc++ so that test for C++ library Lerc works
-LIBTIFF_EXTRA_LIBS="$(pkg-config --static --libs-only-l lcms2) -lc++"
+LIBTIFF_EXTRA_LIBS="${LIBTIFF_EXTRA_LIBS} -lc++"
+   
 if ($enable_tiff) && [ -d "${SRC}"/libtiff ]
 then
     printf "\n\n=== Building libtiff...\n"
