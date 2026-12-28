@@ -36,7 +36,7 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-void swapBytesInScanline(void *buf, uint32_t width, TIFFDataType dtype)
+void raw2tiff_swapBytesInScanline(void *buf, uint32_t width, TIFFDataType dtype)
 {
     switch (dtype)
     {

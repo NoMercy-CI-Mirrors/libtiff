@@ -1,5 +1,5 @@
 /*
- * The -c option of raw2tiff (tools/raw2tiff.c): each scheme of the build, its
+ * The -c option of raw2tiff (tools/raw2tiff/): each scheme of the build, its
  * ':' forms, and what it refuses.
  */
 
@@ -56,7 +56,7 @@ class Raw2TiffCompression : public testing::TestWithParam<CompressionCase>
 
 /* The names are matched as prefixes: "lzw", "zip" and "jpeg" begin them, and
  * what follows their suboptions is ignored.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST_P(Raw2TiffCompression, IsWrittenAndDecodesToTheInput)
 {
     const CompressionCase &c = GetParam();
@@ -97,7 +97,7 @@ INSTANTIATE_TEST_SUITE_P(
         CompressionCase{
             "ZipTrailing", {"-c", "zip:2:junk"}, COMPRESSION_ADOBE_DEFLATE, 2},
         /* A predictor stays set for a later -c.
-         * TODO(maintainer): cite the issue number once filed. */
+         * See issue #1315. */
         CompressionCase{"PredictorKept",
                         {"-c", "lzw:2", "-c", "zip"},
                         COMPRESSION_ADOBE_DEFLATE,
@@ -195,7 +195,7 @@ TEST(Raw2TiffJpeg, TheQualityIs75ByDefault)
 
 /* A quality above 100 is accepted and is written as 100 is (the library
  * does not check it).
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffJpeg, AQualityAboveOneHundredIsAccepted)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
@@ -208,7 +208,7 @@ TEST(Raw2TiffJpeg, AQualityAboveOneHundredIsAccepted)
 
 /* Anything that begins with r selects the raw colour mode, which stays for a
  * later -c, and so does the quality.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffJpeg, RawColourModeAndQualityAreKept)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
@@ -247,7 +247,7 @@ TEST(Raw2TiffJpeg, OnlyThreeBandRgbBecomesYCbCr)
 
 /* With -p ycbcr the input is taken to be RGB: the file is the one which
  * -p rgb gives for the same bytes.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffJpeg, YCbCrInputIsConvertedAsThoughItWereRgb)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");

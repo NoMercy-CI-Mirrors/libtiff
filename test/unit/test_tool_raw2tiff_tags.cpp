@@ -1,5 +1,5 @@
 /*
- * The tags which raw2tiff (tools/raw2tiff.c) writes: the photometric
+ * The tags which raw2tiff (tools/raw2tiff/) writes: the photometric
  * interpretation of -p, the number of samples of -b, and the images which
  * these describe wrongly.
  */
@@ -51,7 +51,7 @@ class Raw2TiffPhotometric : public testing::TestWithParam<PhotometricCase>
 };
 
 /* The names of -p are matched as prefixes.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST_P(Raw2TiffPhotometric, IsSetFromTheName)
 {
     const PhotometricCase &c = GetParam();
@@ -84,7 +84,7 @@ INSTANTIATE_TEST_SUITE_P(
 /* -p is not checked against -b.  A photometric interpretation of one sample
  * and three bands, or the reverse, is written as asked for, and no
  * ExtraSamples tag says what the other samples are.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffTags, PhotometricIsNotCheckedAgainstTheBands)
 {
     const Files files;
@@ -111,7 +111,7 @@ TEST(Raw2TiffTags, TheLargestNumberOfBandsIsWritten)
 /* The number of bands is given to a tag of 16 bits.  65536 is refused by the
  * library, and the tool continues and succeeds with a file of one sample
  * which holds the first byte of the row only.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffTags, SixtyFiveThousandFiveHundredAndThirtySixBandsSucceed)
 {
     const Files files;
@@ -127,7 +127,7 @@ TEST(Raw2TiffTags, SixtyFiveThousandFiveHundredAndThirtySixBandsSucceed)
 }
 
 /* 65537 wraps to 1 without any message.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffTags, SixtyFiveThousandFiveHundredAndThirtySevenBandsBecomeOne)
 {
     const Files files;
@@ -140,7 +140,7 @@ TEST(Raw2TiffTags, SixtyFiveThousandFiveHundredAndThirtySevenBandsBecomeOne)
 /* Uncompressed YCbCr is written with the library's default subsampling of
  * 2 x 2, while the input holds every sample.  The library takes the first
  * half of each row, so the other half of the input is lost.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffTags, UncompressedYCbCrLosesHalfTheInput)
 {
     const Files files;

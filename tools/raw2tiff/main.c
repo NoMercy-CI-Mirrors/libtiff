@@ -94,15 +94,15 @@ int main(int argc, char *argv[])
         switch (c)
         {
             case 'c': /* compression scheme */
-                if (!processCompressOptions(optarg))
+                if (!raw2tiff_processCompressOptions(optarg))
                 {
-                    usage(EXIT_FAILURE);
+                    raw2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 'r': /* rows/strip */
                 if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
                 {
-                    usage(EXIT_FAILURE);
+                    raw2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 'H': /* size of input image file header */
@@ -110,7 +110,7 @@ int main(int argc, char *argv[])
                 int size;
                 if (!TIFFToolsParseInt(optarg, NULL, 0, INT_MAX, &size))
                 {
-                    usage(EXIT_FAILURE);
+                    raw2tiff_usage(EXIT_FAILURE);
                 }
                 hdr_size = size;
                 break;
@@ -118,19 +118,19 @@ int main(int argc, char *argv[])
             case 'w': /* input image width */
                 if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX, &width))
                 {
-                    usage(EXIT_FAILURE);
+                    raw2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 'l': /* input image length */
                 if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX, &length))
                 {
-                    usage(EXIT_FAILURE);
+                    raw2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 'b': /* number of bands in input image */
                 if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX, &nbands))
                 {
-                    usage(EXIT_FAILURE);
+                    raw2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 'd': /* type of samples in input image */
@@ -168,7 +168,7 @@ int main(int argc, char *argv[])
                 }
                 else
                 {
-                    usage(EXIT_FAILURE);
+                    raw2tiff_usage(EXIT_FAILURE);
                 }
                 depth = (int16_t)TIFFDataWidth(dtype);
                 break;
@@ -213,7 +213,7 @@ int main(int argc, char *argv[])
                 }
                 else
                 {
-                    usage(EXIT_FAILURE);
+                    raw2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 's': /* do we need to swap bytes? */
@@ -230,16 +230,16 @@ int main(int argc, char *argv[])
                 }
                 else
                 {
-                    usage(EXIT_FAILURE);
+                    raw2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 'o':
                 outfilename = optarg;
                 break;
             case 'h':
-                usage(EXIT_SUCCESS);
+                raw2tiff_usage(EXIT_SUCCESS);
             case '?':
-                usage(EXIT_FAILURE);
+                raw2tiff_usage(EXIT_FAILURE);
             default:
                 break;
         }
@@ -247,7 +247,7 @@ int main(int argc, char *argv[])
 
     if (argc - optind < 2)
     {
-        usage(EXIT_FAILURE);
+        raw2tiff_usage(EXIT_FAILURE);
     }
 
     fd = open(argv[optind], O_RDONLY | O_BINARY, 0);
@@ -265,7 +265,8 @@ int main(int argc, char *argv[])
         return (-1);
     }
 
-    if (guessSize(fd, dtype, hdr_size, nbands, swab, &width, &length) < 0)
+    if (raw2tiff_guessSize(fd, dtype, hdr_size, nbands, swab, &width, &length) <
+        0)
     {
         close(fd);
         return EXIT_FAILURE;
@@ -363,30 +364,30 @@ int main(int argc, char *argv[])
             TIFFSetField(out, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_VOID);
             break;
     }
-    if (compression == (uint16_t)-1)
+    if (raw2tiff_compression == (uint16_t)-1)
     {
-        compression = COMPRESSION_PACKBITS;
+        raw2tiff_compression = COMPRESSION_PACKBITS;
     }
-    TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
-    switch (compression)
+    TIFFSetField(out, TIFFTAG_COMPRESSION, raw2tiff_compression);
+    switch (raw2tiff_compression)
     {
         case COMPRESSION_JPEG:
             if (photometric == PHOTOMETRIC_RGB && nbands == 3 &&
-                jpegcolormode == JPEGCOLORMODE_RGB)
+                raw2tiff_jpegcolormode == JPEGCOLORMODE_RGB)
             {
                 /* Write YCbCr: the codec converts the RGB input. */
                 photometric = PHOTOMETRIC_YCBCR;
                 TIFFSetField(out, TIFFTAG_PHOTOMETRIC, photometric);
             }
-            TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
-            TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, jpegcolormode);
+            TIFFSetField(out, TIFFTAG_JPEGQUALITY, raw2tiff_quality);
+            TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, raw2tiff_jpegcolormode);
             break;
         case COMPRESSION_LZW:
         case COMPRESSION_ADOBE_DEFLATE:
         case COMPRESSION_DEFLATE:
-            if (predictor != 0)
+            if (raw2tiff_predictor != 0)
             {
-                TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                TIFFSetField(out, TIFFTAG_PREDICTOR, raw2tiff_predictor);
             }
             break;
         default:
@@ -508,7 +509,7 @@ int main(int argc, char *argv[])
                     }
                     if (swab) /* Swap bytes if needed */
                     {
-                        swapBytesInScanline(buf, width, dtype);
+                        raw2tiff_swapBytesInScanline(buf, width, dtype);
                     }
                     for (col = 0; col < width; col++)
                     {
@@ -558,7 +559,7 @@ int main(int argc, char *argv[])
                 }
                 if (swab) /* Swap bytes if needed */
                 {
-                    swapBytesInScanline(buf1, width, dtype);
+                    raw2tiff_swapBytesInScanline(buf1, width, dtype);
                 }
                 break;
         }

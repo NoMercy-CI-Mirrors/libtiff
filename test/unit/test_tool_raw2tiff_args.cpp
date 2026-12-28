@@ -1,5 +1,5 @@
 /*
- * The command line of raw2tiff (tools/raw2tiff.c): its usage text, the values
+ * The command line of raw2tiff (tools/raw2tiff/): its usage text, the values
  * of the numeric options and of -d, -p and -i, the operands and -o, and the
  * input named as the output.
  */
@@ -53,7 +53,7 @@ TEST(Raw2TiffArgs, UsageAfterAnErrorGoesToStderr)
 
 /* -o names the output, but two operands are still required, and the second
  * is not used.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffArgs, OutputOptionStillNeedsASecondOperand)
 {
     Files files;
@@ -92,7 +92,7 @@ class Raw2TiffRowsPerStrip : public testing::TestWithParam<RowsCase>
 /* 100 x 200 samples of one byte: the library's default strip holds 81 rows.
  * -1, which TIFFToolsParseRowsPerStrip() documents as one strip, gives the
  * default, as 0 and a value above INT32_MAX do.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST_P(Raw2TiffRowsPerStrip, IsTheValueGivenToTheStripSize)
 {
     const Files files;
@@ -167,7 +167,7 @@ class Raw2TiffDataTypeName : public testing::TestWithParam<TypeCase>
 };
 
 /* The names of -d are matched as prefixes.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST_P(Raw2TiffDataTypeName, IsMatchedByItsFirstLetters)
 {
     const Files files;
@@ -213,7 +213,7 @@ TEST(Raw2TiffArgs, PhotometricRefused)
 }
 
 /* "pixel" is matched by its first four letters, "band" only whole.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffArgs, InterleavingNames)
 {
     const Bytes input = counting(12);
@@ -238,7 +238,7 @@ TEST(Raw2TiffArgs, InterleavingNames)
 
 /* The input is also the output: the tool truncates it when it opens the
  * output and then reads what it has written there itself.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffArgs, InputNamedAsOutput)
 {
     const Files files;

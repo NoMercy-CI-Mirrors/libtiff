@@ -1,5 +1,5 @@
 /*
- * What raw2tiff (tools/raw2tiff.c) refuses, and what it does when a read
+ * What raw2tiff (tools/raw2tiff/) refuses, and what it does when a read
  * fails: the messages, the exit status and whether an output is left.
  */
 
@@ -17,7 +17,6 @@
 #ifndef _WIN32
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <unistd.h>
 #endif
 
 #include "tiffio.h"
@@ -164,13 +163,13 @@ TEST(Raw2TiffRefused, AMissingInput)
 #ifndef _WIN32
 TEST(Raw2TiffRefused, AnInputWithoutReadPermission)
 {
-    if (::geteuid() == 0)
-    {
-        GTEST_SKIP() << "the permissions do not stop root";
-    }
     const Files files;
     files.write(counting(4));
     ASSERT_EQ(::chmod(files.in.c_str(), 0), 0);
+    if (tifftest::canBeRead(files.in))
+    {
+        GTEST_SKIP() << "the file can still be read";
+    }
     const ToolResult result = files.run({"-w", "2", "-l", "2"});
     ASSERT_EQ(::chmod(files.in.c_str(), 0600), 0);
     EXPECT_EQ(result.exitCode, 1);
@@ -228,6 +227,12 @@ TEST(Raw2TiffRefused, AReadErrorIsReportedAndTheRunSucceeds)
     Files files;
     const std::string directory = files.other("input");
     const UnreadableInput input(directory);
+    const off_t size = tifftest::directorySize(directory);
+    if (size < 2)
+    {
+        GTEST_SKIP() << "the size of the directory is " << size
+                     << ", less than the 2 bytes asked for";
+    }
     for (const char *interleaving : {"pixel", "band"})
     {
         const ToolResult result =
@@ -250,6 +255,11 @@ TEST(Raw2TiffRefused, AReadErrorInTheGuessFails)
     Files files;
     const std::string directory = files.other("input");
     const UnreadableInput input(directory);
+    const off_t size = tifftest::directorySize(directory);
+    if (size == 0)
+    {
+        GTEST_SKIP() << "the size of the directory is " << size;
+    }
     const ToolResult result = runTool("raw2tiff", {directory, files.out});
     EXPECT_EQ(result.exitCode, 1);
     EXPECT_TRUE(contains(result.errors, "read error.\n")) << result.errors;

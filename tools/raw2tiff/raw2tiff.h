@@ -54,38 +54,47 @@ extern "C"
     /**
      * @brief Compression of the output (-c); (uint16_t)-1 before one is chosen.
      */
-    extern uint16_t compression;
+    extern uint16_t raw2tiff_compression;
 
     /** @brief JPEG colour mode (-c jpeg:r). */
-    extern int jpegcolormode;
+    extern int raw2tiff_jpegcolormode;
 
     /** @brief JPEG quality (-c jpeg:#). */
-    extern int quality;
+    extern int raw2tiff_quality;
 
     /** @brief Predictor of the output, from -c; 0 for none. */
-    extern uint16_t predictor;
+    extern uint16_t raw2tiff_predictor;
 
     /**
      * @brief Reverse the bytes of the first width samples of a buffer of the
      * given type; floats are left alone.
      */
-    void swapBytesInScanline(void *buf, uint32_t width, TIFFDataType dtype);
+    void raw2tiff_swapBytesInScanline(void *buf, uint32_t width,
+                                      TIFFDataType dtype);
 
     /**
      * @brief Fill in the width and length of the input which were not given, or
      * check those given; -1 on failure.
      */
-    int guessSize(int fd, TIFFDataType dtype, _TIFF_off_t hdr_size,
-                  uint32_t nbands, int swab, uint32_t *width, uint32_t *length);
+    int raw2tiff_guessSize(int fd, TIFFDataType dtype, _TIFF_off_t hdr_size,
+                           uint32_t nbands, int swab, uint32_t *width,
+                           uint32_t *length);
+
+    /**
+     * @brief The correlation coefficient of two rows of n_elem samples of the
+     * given type; 0 if either row is constant.
+     */
+    double raw2tiff_correlation(void *buf1, void *buf2, uint32_t n_elem,
+                                TIFFDataType dtype);
 
     /**
      * @brief Set the compression variables from the argument of -c; 0 if it is
      * not a scheme.
      */
-    int processCompressOptions(char *opt);
+    int raw2tiff_processCompressOptions(char *opt);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void raw2tiff_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 #ifdef __cplusplus
 }

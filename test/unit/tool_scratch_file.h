@@ -13,7 +13,9 @@
 #include <cstdio>
 #include <string>
 
+#include <fcntl.h>
 #ifdef _WIN32
+#include <io.h>
 #include <process.h>
 #else
 #include <unistd.h>
@@ -58,6 +60,47 @@ class ScratchFile
 
   private:
     std::string path_;
+};
+
+/* A descriptor of a file opened as a tool which reads with read() opens it,
+ * closed with the object: for reading and in binary mode, unless @p flags says
+ * otherwise.  get() is negative when the file did not open. */
+class Descriptor
+{
+  public:
+#ifdef _WIN32
+    static constexpr int kRead = _O_RDONLY | _O_BINARY;
+
+    explicit Descriptor(const std::string &path, int flags = kRead)
+        : fd_(_open(path.c_str(), flags))
+    {
+    }
+#else
+    static constexpr int kRead = O_RDONLY;
+
+    explicit Descriptor(const std::string &path, int flags = kRead)
+        : fd_(open(path.c_str(), flags))
+    {
+    }
+#endif
+    ~Descriptor()
+    {
+        if (fd_ >= 0)
+        {
+#ifdef _WIN32
+            (void)_close(fd_);
+#else
+            (void)::close(fd_);
+#endif
+        }
+    }
+    Descriptor(const Descriptor &) = delete;
+    Descriptor &operator=(const Descriptor &) = delete;
+
+    int get() const { return fd_; }
+
+  private:
+    const int fd_;
 };
 
 } // namespace toolscratch

@@ -84,6 +84,7 @@ check_PROGRAMS += unit_tools unit_tools_common
 check_PROGRAMS += unit_tool_tiffsplit_internals
 check_PROGRAMS += unit_tool_pal2rgb_internals
 check_PROGRAMS += unit_tool_ppm2tiff_internals
+check_PROGRAMS += unit_tool_raw2tiff_internals
 check_PROGRAMS += unit_tool_rgb2ycbcr_internals
 check_PROGRAMS += unit_tool_thumbnail_internals
 check_PROGRAMS += unit_tool_tiffmedian_internals
@@ -488,6 +489,25 @@ unit_tool_ppm2tiff_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_PPM2TIFF_SOURCE_DIR='"$(abs_top_srcdir)/tools/ppm2tiff"'
 unit_tool_ppm2tiff_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/tools/ppm2tiff/libtool_ppm2tiff.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_raw2tiff_internals_SOURCES = \
+	test_tool_raw2tiff_internals.cpp \
+	test_tool_raw2tiff_internals_guess.cpp \
+	test_tool_raw2tiff_internals_swab.cpp \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	raw2tiff_internals.h \
+	raw2tiff_inputs.h \
+	tool_scratch_file.h \
+	tool_state_scan.h
+unit_tool_raw2tiff_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/raw2tiff \
+	-DTIFFTEST_RAW2TIFF_SOURCE_DIR='"$(abs_top_srcdir)/tools/raw2tiff"'
+unit_tool_raw2tiff_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/raw2tiff/libtool_raw2tiff.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 

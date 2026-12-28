@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the raw2tiff command-line tool (tools/raw2tiff.c),
+ * Black-box tests of the raw2tiff command-line tool (tools/raw2tiff/),
  * run as a child process through tool_runner.h.
  *
  * The tests write small raw sample files, convert them, and read the

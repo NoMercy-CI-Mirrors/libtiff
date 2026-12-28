@@ -49,10 +49,9 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-static double correlation(void *, void *, uint32_t, TIFFDataType);
-
-int guessSize(int fd, TIFFDataType dtype, _TIFF_off_t hdr_size, uint32_t nbands,
-              int swab, uint32_t *width, uint32_t *length)
+int raw2tiff_guessSize(int fd, TIFFDataType dtype, _TIFF_off_t hdr_size,
+                       uint32_t nbands, int swab, uint32_t *width,
+                       uint32_t *length)
 {
     const float longt = 40.0f; /* maximum possible height/width ratio */
     char *buf1, *buf2;
@@ -189,8 +188,8 @@ int guessSize(int fd, TIFFDataType dtype, _TIFF_off_t hdr_size, uint32_t nbands,
                     }
                     if (swab)
                     {
-                        swapBytesInScanline(buf1, w, dtype);
-                        swapBytesInScanline(buf2, w, dtype);
+                        raw2tiff_swapBytesInScanline(buf1, w, dtype);
+                        raw2tiff_swapBytesInScanline(buf2, w, dtype);
                     }
                     if (0 == memcmp(buf1, buf2, scanlinesize))
                     {
@@ -199,7 +198,7 @@ int guessSize(int fd, TIFFDataType dtype, _TIFF_off_t hdr_size, uint32_t nbands,
                     }
                     else
                     {
-                        tmp = fabs(correlation(buf1, buf2, w, dtype));
+                        tmp = fabs(raw2tiff_correlation(buf1, buf2, w, dtype));
                         if (tmp > cor_coef)
                         {
                             cor_coef = tmp;
@@ -247,8 +246,8 @@ int guessSize(int fd, TIFFDataType dtype, _TIFF_off_t hdr_size, uint32_t nbands,
 }
 
 /* Calculate correlation coefficient between two numeric vectors */
-static double correlation(void *buf1, void *buf2, uint32_t n_elem,
-                          TIFFDataType dtype)
+double raw2tiff_correlation(void *buf1, void *buf2, uint32_t n_elem,
+                            TIFFDataType dtype)
 {
     double X, Y, M1 = 0.0, M2 = 0.0, D1 = 0.0, D2 = 0.0, K = 0.0;
     uint32_t i;

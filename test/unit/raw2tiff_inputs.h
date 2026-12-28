@@ -162,6 +162,37 @@ template <typename T> Bytes samplesOf(const std::vector<int32_t> &values)
     return hostBytes(samples);
 }
 
+/* 1,000 doubles, as the host holds them, which hold one image when read as
+ * they are and another with the bytes of each sample reversed.  Each sample is
+ * a finite number of moderate size read either way: its most and least
+ * significant bytes are both 0x40, so the value is in [2, 4) and 12 of its
+ * bits, either those of a or those of b, step it by 1/2048:
+ *
+ *   read as written: 0x40, b >> 8, b & 0xFF, 0, 0, a & 0xFF, a >> 8, 0x40
+ *   reversed:        0x40, a >> 8, a & 0xFF, 0, 0, b & 0xFF, b >> 8, 0x40
+ *
+ * (most significant byte first).  The other 12 bits move the value by less
+ * than 1e-8 of it.  a is a 20 x 50 image and b a 10 x 100 one, so of the rows
+ * which raw2tiff compares, those of width 10 read as written and of width 20
+ * reversed correlate to 1 within 1e-9, and those of every other width to less
+ * than 0.8.  Nothing underflows and the sums lose few digits, so the answer is
+ * the same with double and with extended precision. */
+inline Bytes twoByteOrderDoubles()
+{
+    const std::vector<int32_t> a = middleRowsImage(20, 50, 4000, 0);
+    std::vector<int32_t> b = noise(1000, 8, 4000, 0);
+    repeatAt(b, 49 * 10, 50 * 10, 10, 1);
+    std::vector<uint64_t> bits(1000);
+    for (size_t i = 0; i < bits.size(); i++)
+    {
+        const auto ua = static_cast<uint64_t>(a[i]);
+        const auto ub = static_cast<uint64_t>(b[i]);
+        bits[i] = 0x4000000000000040ULL | ((ub >> 8) << 48) |
+                  ((ub & 0xFF) << 40) | ((ua & 0xFF) << 16) | ((ua >> 8) << 8);
+    }
+    return hostBytes(bits);
+}
+
 } // namespace raw2tifftool
 
 #endif /* TIFF_TEST_RAW2TIFF_INPUTS_H */

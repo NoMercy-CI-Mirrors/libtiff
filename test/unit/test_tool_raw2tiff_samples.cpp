@@ -1,5 +1,5 @@
 /*
- * The samples which raw2tiff (tools/raw2tiff.c) writes for each -d type, with
+ * The samples which raw2tiff (tools/raw2tiff/) writes for each -d type, with
  * -L, -M and -s, and for pixel and band interleaved input.
  */
 
@@ -96,7 +96,7 @@ TEST_P(Raw2TiffSamples, LsbToMsbStripHoldsTheInputWithItsBitsReversed)
 /* -s reverses the bytes of each sample before it is written, so the strip
  * holds the input with them reversed whatever the byte order of the host.
  * The bytes of a float are not reversed (the case is commented out in
- * swapBytesInScanline()).
+ * raw2tiff_swapBytesInScanline()).
  * TODO(maintainer): cite the issue number once filed. */
 TEST_P(Raw2TiffSamples, SwabReversesTheBytesOfEachSample)
 {

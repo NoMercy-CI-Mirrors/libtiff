@@ -1,5 +1,5 @@
 /*
- * The size which raw2tiff (tools/raw2tiff.c) guesses when -w, -l or both are
+ * The size which raw2tiff (tools/raw2tiff/) guesses when -w, -l or both are
  * missing.  With both missing it compares two rows at each width which
  * divides the number of samples and keeps the widest correlation; the images
  * here are noise in which only the intended width has two rows which
@@ -96,33 +96,12 @@ INSTANTIATE_TEST_SUITE_P(
     [](const testing::TestParamInfo<GuessCase> &info)
     { return info.param.name; });
 
-/* Whether -s is given decides which bytes of a double are compared.  Each
- * sample here is a finite number of moderate size read either way: its most
- * and least significant bytes are both 0x40, so the value is in [2, 4) and 12
- * of its bits, either those of a or those of b, step it by 1/2048:
- *
- *   without -s: 0x40, b >> 8, b & 0xFF, 0, 0, a & 0xFF, a >> 8, 0x40
- *   with -s:    0x40, a >> 8, a & 0xFF, 0, 0, b & 0xFF, b >> 8, 0x40
- *
- * (most significant byte first).  The other 12 bits move the value by less
- * than 1e-8 of it.  a is a 20 x 50 image and b a 10 x 100 one, so the rows
- * compared at that width correlate to 1 within 1e-9 and those of every other
- * width to less than 0.8.  Nothing underflows and the sums lose few digits, so
- * the answer is the same with double and with extended precision. */
+/* Whether -s is given decides which bytes of a double are compared: the input
+ * holds a 10 x 100 image read as it is and a 20 x 50 one with the bytes of each
+ * sample reversed (see twoByteOrderDoubles()). */
 TEST(Raw2TiffGuess, SwabDecidesWhichBytesOfADoubleAreCompared)
 {
-    const std::vector<int32_t> a = middleRowsImage(20, 50, 4000, 0);
-    std::vector<int32_t> b = noise(1000, 8, 4000, 0);
-    repeatAt(b, 49 * 10, 50 * 10, 10, 1);
-    std::vector<uint64_t> bits(1000);
-    for (size_t i = 0; i < bits.size(); i++)
-    {
-        const auto ua = static_cast<uint64_t>(a[i]);
-        const auto ub = static_cast<uint64_t>(b[i]);
-        bits[i] = 0x4000000000000040ULL | ((ub >> 8) << 48) |
-                  ((ub & 0xFF) << 40) | ((ua & 0xFF) << 16) | ((ua >> 8) << 8);
-    }
-    const Bytes input = hostBytes(bits);
+    const Bytes input = raw2tifftool::twoByteOrderDoubles();
     const Files files;
     expectGuess(files, files.convert(input, plain({"-d", "double"})), 10, 100,
                 input);
@@ -164,7 +143,7 @@ TEST(Raw2TiffGuess, BandSequentialBandsAreGuessed)
  * image of 3 bands the rows 24 and 25 correlate exactly, and so do the bytes
  * 480 to 519 and 520 to 559, which are part of row 8.  The tool picks
  * 40 x 25.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffGuess, PixelInterleavedBandsAreGuessedFromTheWrongBytes)
 {
     std::vector<int32_t> values = noise(3000, 11, 200, 0);
@@ -181,7 +160,7 @@ TEST(Raw2TiffGuess, PixelInterleavedBandsAreGuessedFromTheWrongBytes)
 /* Two identical rows are taken at once, but the best correlation is not
  * raised, so a later width with any correlation replaces them.  Here rows 99
  * and 100 of a 5 x 200 image are identical, and the tool picks 8 x 125.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffGuess, IdenticalRowsAreOvertakenByALaterWidth)
 {
     std::vector<int32_t> values = middleRowsImage(5, 200, 200, 0);
@@ -212,7 +191,7 @@ TEST(Raw2TiffGuess, AFlatImageGetsTheWidestSize)
 
 /* 41 has no divisor to try but 1, whose rows of one sample have no
  * correlation: no size is found.  The message about the bands is wrong.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffGuess, APrimeNumberOfSamplesGivesNoSize)
 {
     const Files files;
@@ -302,7 +281,7 @@ INSTANTIATE_TEST_SUITE_P(
     { return info.param.name; });
 
 /* A dimension guessed as 0 is reported as too many bands.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffGuess, AGuessedDimensionOfZeroBlamesTheBands)
 {
     const Files files;

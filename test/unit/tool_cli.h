@@ -131,6 +131,36 @@ inline bool writeTextFile(const std::string &path, const std::string &text)
     return std::fclose(f) == 0 && ok;
 }
 
+/* @p path can be opened for reading.  A test which has taken the read
+ * permission from a file asks this, as the superuser, and a process with a
+ * privilege which overrides the permissions, can open it all the same. */
+inline bool canBeRead(const std::string &path)
+{
+    std::FILE *f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr)
+    {
+        return false;
+    }
+    (void)std::fclose(f);
+    return true;
+}
+
+#ifndef _WIN32
+/* The size which stat() reports for the directory @p path.  A test which
+ * reads a directory as an input needs one which is not 0, and some file
+ * systems, and Cygwin, report 0.  A failure of stat() is a test failure. */
+inline off_t directorySize(const std::string &path)
+{
+    struct stat status = {};
+    if (::stat(path.c_str(), &status) != 0)
+    {
+        ADD_FAILURE() << "cannot stat " << path;
+        return 0;
+    }
+    return status.st_size;
+}
+#endif
+
 /* The contents of @p path; empty when it cannot be read. */
 inline std::string readFile(const std::string &path)
 {
