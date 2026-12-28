@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 namespace toolbits
@@ -27,6 +28,18 @@ inline std::vector<uint8_t> reverseEachByte(const std::vector<uint8_t> &bytes)
         reversed[i] = static_cast<uint8_t>(value);
     }
     return reversed;
+}
+
+/* @p values as the host holds them. */
+template <typename T>
+std::vector<uint8_t> hostBytes(const std::vector<T> &values)
+{
+    std::vector<uint8_t> bytes(values.size() * sizeof(T));
+    if (!bytes.empty())
+    {
+        std::memcpy(bytes.data(), values.data(), bytes.size());
+    }
+    return bytes;
 }
 
 } // namespace toolbits

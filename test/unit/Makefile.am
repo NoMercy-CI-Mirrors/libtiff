@@ -395,6 +395,12 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_fax2tiff_tags.cpp \
 	test_tool_fax2ps_args.cpp test_tool_fax2ps_convert.cpp \
 	test_tool_fax2ps_pages.cpp test_tool_fax2ps_refused.cpp \
+	test_tool_tiff2ps_args.cpp test_tool_tiff2ps_compression.cpp \
+	test_tool_tiff2ps_data_refused.cpp test_tool_tiff2ps_dsc.cpp \
+	test_tool_tiff2ps_layout.cpp test_tool_tiff2ps_level1.cpp \
+	test_tool_tiff2ps_level2.cpp test_tool_tiff2ps_pages.cpp \
+	test_tool_tiff2ps_palette.cpp test_tool_tiff2ps_reader.cpp \
+	test_tool_tiff2ps_refused.cpp \
 	test_tool_ppm2tiff_args.cpp test_tool_ppm2tiff_compression.cpp \
 	test_tool_ppm2tiff_header.cpp test_tool_ppm2tiff_samples.cpp \
 	test_tool_ppm2tiff_stdin.cpp \
@@ -440,7 +446,7 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_raw2tiff.h raw2tiff_inputs.h tool_fax2tiff.h fax2tiff_inputs.h \
 	tool_postscript.h tool_bits.h tool_unreadable_input.h \
 	tool_fax2ps.h fax2ps_inputs.h \
-	tool_fax2ps_reader.h
+	tool_fax2ps_reader.h tool_tiff2ps.h tiff2ps_inputs.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -458,6 +464,7 @@ split_tool_dirs = \
 	thumbnail=$(abs_top_builddir)/tools/thumbnail | \
 	tiff2bw=$(abs_top_builddir)/tools/tiff2bw | \
 	tiff2pdf=$(abs_top_builddir)/tools/tiff2pdf | \
+	tiff2ps=$(abs_top_builddir)/tools/tiff2ps | \
 	tiff2rgba=$(abs_top_builddir)/tools/tiff2rgba | \
 	tiffcmp=$(abs_top_builddir)/tools/tiffcmp | \
 	tiffcp=$(abs_top_builddir)/tools/tiffcp | \

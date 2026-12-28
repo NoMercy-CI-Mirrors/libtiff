@@ -19,6 +19,7 @@ namespace raw2tifftool
 {
 
 using Bytes = std::vector<uint8_t>;
+using toolbits::hostBytes;
 using toolbits::reverseEachByte;
 
 /* A 16 x 4 greyscale ramp, one byte per sample. */
@@ -71,17 +72,6 @@ inline Bytes counting(size_t size, unsigned first = 1)
     for (size_t i = 0; i < size; i++)
     {
         bytes[i] = static_cast<uint8_t>(first + i);
-    }
-    return bytes;
-}
-
-/* @p values as the host holds them. */
-template <typename T> Bytes hostBytes(const std::vector<T> &values)
-{
-    Bytes bytes(values.size() * sizeof(T));
-    if (!bytes.empty())
-    {
-        std::memcpy(bytes.data(), values.data(), bytes.size());
     }
     return bytes;
 }

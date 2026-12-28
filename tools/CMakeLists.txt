@@ -35,10 +35,6 @@ set(TIFF_TOOLS_COMMON_SOURCES
 )
 
 
-add_executable(tiff2ps ../placeholder.h)
-target_sources(tiff2ps PRIVATE tiff2ps.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(tiff2ps PRIVATE tiff tiff_port ${CMath_LIBRARIES})
-
 add_executable(tiffcrop ../placeholder.h)
 target_sources(tiffcrop PRIVATE tiffcrop.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiffcrop PRIVATE tiff tiff_port ${CMath_LIBRARIES})
@@ -60,6 +56,7 @@ add_subdirectory(rgb2ycbcr)
 add_subdirectory(thumbnail)
 add_subdirectory(tiff2bw)
 add_subdirectory(tiff2pdf)
+add_subdirectory(tiff2ps)
 add_subdirectory(tiff2rgba)
 add_subdirectory(tiffcmp)
 add_subdirectory(tiffcp)
@@ -70,8 +67,7 @@ add_subdirectory(tiffmedian)
 add_subdirectory(tiffset)
 add_subdirectory(tiffsplit)
 
-foreach(target tiff2ps
-               tiffcrop)
+foreach(target tiffcrop)
   target_sources(${target} PRIVATE ${TIFF_TOOLS_COMMON_SOURCES})
 endforeach()
 
@@ -94,7 +90,6 @@ endif()
 # rgb2ycbcr and thumbnail are intended to *NOT* be installed (see
 # rgb2ycbcr/ and thumbnail/). They are for testing purposes only.
 set(libtiff_tools
-    tiff2ps
     tiffcrop
 )
 
@@ -118,8 +113,7 @@ if(OPENGL_SUPPORT)
 endif()
 
 # Apply C++ compatibility mode to all tool targets if enabled
-foreach(target tiff2ps
-               tiffcrop
+foreach(target tiffcrop
                tool_common)
   tiff_target_compile_as_cxx(${target})
 endforeach()
@@ -135,8 +129,7 @@ endif()
 if(WEBP_SUPPORT AND EMSCRIPTEN)
   # Emscripten is pretty finnicky about linker flags.
   # It needs --shared-memory if and only if atomics or bulk-memory is used.
-  foreach(target tiff2ps
-                 tiffcrop)
+  foreach(target tiffcrop)
     target_link_options(${target} PUBLIC "-Wl,--shared-memory")
   endforeach()
 endif()

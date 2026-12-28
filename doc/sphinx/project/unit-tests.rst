@@ -256,8 +256,8 @@ file into modules which tests can call.  ``tiffsplit`` was the first,
 ``tiff2bw`` the eighth, ``pal2rgb`` the ninth, ``tiff2rgba`` the tenth,
 ``tiffdither`` the eleventh, ``rgb2ycbcr`` the twelfth, ``thumbnail`` the
 thirteenth, ``tiffmedian`` the fourteenth, ``ppm2tiff`` the fifteenth,
-``raw2tiff`` the sixteenth, ``fax2tiff`` the seventeenth and ``fax2ps`` the
-eighteenth.
+``raw2tiff`` the sixteenth, ``fax2tiff`` the seventeenth, ``fax2ps`` the
+eighteenth and ``tiff2ps`` the nineteenth.
 ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
@@ -411,6 +411,23 @@ with ``-p``, or all of them).  Its option loop, its list of pages, its copying
 of standard input to a temporary file, the trailer and the check of the writes
 are inline in ``main()``, so they are tested through the command line;
 ``options.c`` holds the usage function and the option variables.
+
+``tools/tiff2ps/`` has, besides ``main.c``, ``options.c`` and
+``tiff2ps.h``: ``image.c`` (the tags of the current image and the check of
+whether it can be converted), ``convert.c`` (walking the directories of a
+file, reading their tags and the size of the image), ``layout.c`` (placing,
+rotating and scaling an image and splitting it over pages), ``dsc.c`` (the
+document header and trailer), ``level1.c`` (the image operators and data of
+PostScript level 1, and the Photoshop comment), ``level2.c`` (those of levels
+2 and 3) and ``ascii85.c`` (ASCII85 encoding).  Its option loop, its checks
+of the options together, its opening of the files and its loop over them are
+inline in ``main()``, so they are tested through the command line;
+``options.c`` holds the usage function, the size-limited allocation and the
+option variables which several modules use.  An option which only ``main()``
+and one module use is in that module.  A module is a subject, so a function
+may be in a module other than that of its only caller: the check of the tags
+is in ``image.c`` although only ``convert.c`` calls it, and likewise for the
+functions of ``layout.c`` and for the header and trailer of ``dsc.c``.
 
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
