@@ -59,7 +59,7 @@ TEST(ToolRunnerSplitToolDir, EmptyTableAndEmptyEntries)
 TEST(ToolRunnerSplitToolDir, SplitToolsHaveADirectoryOfTheirOwn)
 {
     for (const char *tool :
-         {"fax2tiff", "pal2rgb", "ppm2tiff", "raw2tiff", "rgb2ycbcr",
+         {"fax2ps", "fax2tiff", "pal2rgb", "ppm2tiff", "raw2tiff", "rgb2ycbcr",
           "thumbnail", "tiff2bw", "tiff2pdf", "tiff2rgba", "tiffcmp", "tiffcp",
           "tiffdither", "tiffdump", "tiffinfo", "tiffmedian", "tiffset",
           "tiffsplit"})

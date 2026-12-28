@@ -1852,6 +1852,7 @@ AC_CONFIG_FILES([Makefile \
 		 test/unit/Makefile \
 		 test/system/Makefile \
 		 tools/Makefile \
+		 tools/fax2ps/Makefile \
 		 tools/fax2tiff/Makefile \
 		 tools/pal2rgb/Makefile \
 		 tools/ppm2tiff/Makefile \

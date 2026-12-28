@@ -242,7 +242,7 @@ Tools
     * - Label
       - Use for
     * - ``tool:fax2ps``
-      - fax2ps (fax to PostScript; tools/fax2ps.c, doc/tools/fax2ps.rst)
+      - fax2ps (fax to PostScript; tools/fax2ps/, doc/tools/fax2ps.rst)
     * - ``tool:fax2tiff``
       - fax2tiff (fax to TIFF; tools/fax2tiff/, doc/tools/fax2tiff.rst)
     * - ``tool:pal2rgb``
