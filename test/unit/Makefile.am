@@ -85,6 +85,7 @@ check_PROGRAMS += unit_tools unit_tools_common
 check_PROGRAMS += unit_tool_tiffsplit_internals
 check_PROGRAMS += unit_tool_fax2tiff_internals
 check_PROGRAMS += unit_tool_fax2ps_internals
+check_PROGRAMS += unit_tool_tiff2ps_internals
 check_PROGRAMS += unit_tool_pal2rgb_internals
 check_PROGRAMS += unit_tool_ppm2tiff_internals
 check_PROGRAMS += unit_tool_raw2tiff_internals
@@ -446,7 +447,7 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_raw2tiff.h raw2tiff_inputs.h tool_fax2tiff.h fax2tiff_inputs.h \
 	tool_postscript.h tool_bits.h tool_unreadable_input.h \
 	tool_fax2ps.h fax2ps_inputs.h \
-	tool_fax2ps_reader.h tool_tiff2ps.h tiff2ps_inputs.h
+	tool_fax2ps_reader.h tool_tiff2ps.h tiff2ps_inputs.h tiff2ps_steps.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -572,6 +573,34 @@ unit_tool_fax2ps_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_FAX2PS_SOURCE_DIR='"$(abs_top_srcdir)/tools/fax2ps"'
 unit_tool_fax2ps_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/tools/fax2ps/libtool_fax2ps.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiff2ps_internals_SOURCES = \
+	test_tool_tiff2ps_internals.cpp \
+	test_tool_tiff2ps_internals_ascii85.cpp \
+	test_tool_tiff2ps_internals_dsc.cpp \
+	test_tool_tiff2ps_internals_failure.cpp \
+	test_tool_tiff2ps_internals_layout.cpp \
+	test_tool_tiff2ps_internals_level1.cpp \
+	test_tool_tiff2ps_internals_level2.cpp \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	tiff2ps_internals.h \
+	tiff2ps_inputs.h \
+	tiff2ps_steps.h \
+	raw_tiff.h \
+	tool_inputs.h \
+	tool_memory_input.h \
+	tool_postscript.h \
+	tool_scratch_file.h \
+	tool_state_scan.h
+unit_tool_tiff2ps_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiff2ps \
+	-DTIFFTEST_TIFF2PS_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiff2ps"'
+unit_tool_tiff2ps_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiff2ps/libtool_tiff2ps.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 

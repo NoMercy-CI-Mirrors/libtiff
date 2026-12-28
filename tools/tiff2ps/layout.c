@@ -39,8 +39,8 @@
 static int exportMaskedImage(FILE *, double, double, double, double, int, int,
                              double, double, double, int, int);
 
-double splitOverlap = 0;  /* amount for split pages to overlag */
-char pageOrientation[12]; /* set optional PageOrientation DSC to
+double tiff2ps_splitOverlap = 0;  /* amount for split pages to overlag */
+char tiff2ps_pageOrientation[12]; /* set optional PageOrientation DSC to
                              Landscape or Portrait */
 
 #define CHECK_DOUBLE_TO_INT32(functionName, paraString, val)                   \
@@ -61,22 +61,22 @@ char pageOrientation[12]; /* set optional PageOrientation DSC to
  * values read from the image if neither -h nor -w are used.
  * Imagewidth and imageheight are image size in points.
  * Ximages and Yimages are number of pages across and down.
- * Only one of maxPageHeight or maxPageWidth can be used.
+ * Only one of tiff2ps_maxPageHeight or tiff2ps_maxPageWidth can be used.
  * These are global variables unfortunately.
  */
-static int get_subimage_count(double pagewidth, double pageheight,
-                              double imagewidth, double imageheight,
-                              int *ximages, int *yimages, int rotation,
-                              double scale)
+int tiff2ps_get_subimage_count(double pagewidth, double pageheight,
+                               double imagewidth, double imageheight,
+                               int *ximages, int *yimages, int rotation,
+                               double scale)
 {
     int pages = 1;
     double splitheight = 0; /* Requested Max Height in points */
     double splitwidth = 0;  /* Requested Max Width in points */
     double overlap = 0;     /* Repeated edge width in points */
 
-    splitheight = maxPageHeight * (double)PS_UNIT_SIZE;
-    splitwidth = maxPageWidth * (double)PS_UNIT_SIZE;
-    overlap = splitOverlap * (double)PS_UNIT_SIZE;
+    splitheight = tiff2ps_maxPageHeight * (double)PS_UNIT_SIZE;
+    splitwidth = tiff2ps_maxPageWidth * (double)PS_UNIT_SIZE;
+    overlap = tiff2ps_splitOverlap * (double)PS_UNIT_SIZE;
     pagewidth *= (double)PS_UNIT_SIZE;
     pageheight *= (double)PS_UNIT_SIZE;
 
@@ -90,7 +90,7 @@ static int get_subimage_count(double pagewidth, double pageheight,
     {
         case 0:
         case 180:
-            if (splitheight > 0) /* -H maxPageHeight */
+            if (splitheight > 0) /* -H tiff2ps_maxPageHeight */
             {
                 if (imageheight >
                     splitheight) /* More than one vertical image segment */
@@ -125,7 +125,7 @@ static int get_subimage_count(double pagewidth, double pageheight,
             }
             else
             {
-                if (splitwidth > 0) /* -W maxPageWidth */
+                if (splitwidth > 0) /* -W tiff2ps_maxPageWidth */
                 {
                     if (imagewidth > splitwidth)
                     {
@@ -169,7 +169,7 @@ static int get_subimage_count(double pagewidth, double pageheight,
             break;
         case 90:
         case 270:
-            if (splitheight > 0) /* -H maxPageHeight */
+            if (splitheight > 0) /* -H tiff2ps_maxPageHeight */
             {
                 if (imagewidth >
                     splitheight) /* More than one vertical image segment */
@@ -205,7 +205,7 @@ static int get_subimage_count(double pagewidth, double pageheight,
             }
             else
             {
-                if (splitwidth > 0) /* -W maxPageWidth */
+                if (splitwidth > 0) /* -W tiff2ps_maxPageWidth */
                 {
                     if (imageheight > splitwidth)
                     {
@@ -278,9 +278,9 @@ static int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
     double overlap = 0;     /* Repeated edge width in points */
     double subimage_height = 0.0;
 
-    splitheight = maxPageHeight * (double)PS_UNIT_SIZE;
-    splitwidth = maxPageWidth * (double)PS_UNIT_SIZE;
-    overlap = splitOverlap * (double)PS_UNIT_SIZE;
+    splitheight = tiff2ps_maxPageHeight * (double)PS_UNIT_SIZE;
+    splitwidth = tiff2ps_maxPageWidth * (double)PS_UNIT_SIZE;
+    overlap = tiff2ps_splitOverlap * (double)PS_UNIT_SIZE;
     xscale = scale * imagewidth;
     yscale = scale * imageheight;
 
@@ -298,7 +298,7 @@ static int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
     {
         case 0:
         case 180:
-            if (splitheight > 0) /* -H maxPageHeight */
+            if (splitheight > 0) /* -H tiff2ps_maxPageHeight */
             {
                 if (splitheight <
                     imageheight) /* More than one vertical image segments */
@@ -321,7 +321,7 @@ static int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
             }
             else
             {
-                if (splitwidth > 0) /* maxPageWidth */
+                if (splitwidth > 0) /* tiff2ps_maxPageWidth */
                 {
                     if (splitwidth < imagewidth)
                     {
@@ -355,7 +355,7 @@ static int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
             break;
         case 90:
         case 270:
-            if (splitheight > 0) /* -H maxPageHeight */
+            if (splitheight > 0) /* -H tiff2ps_maxPageHeight */
             {
                 if (splitheight <
                     imagewidth) /* More than one vertical image segments */
@@ -382,7 +382,7 @@ static int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
             }
             else
             {
-                if (splitwidth > 0) /* maxPageWidth */
+                if (splitwidth > 0) /* tiff2ps_maxPageWidth */
                 {
                     if (splitwidth < imageheight)
                     {
@@ -440,8 +440,9 @@ static int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
 }
 
 /* Rotate an image without scaling or clipping */
-int psRotateImage(FILE *fd, int rotation, double pswidth, double psheight,
-                  double left_offset, double bottom_offset)
+int tiff2ps_psRotateImage(FILE *fd, int rotation, double pswidth,
+                          double psheight, double left_offset,
+                          double bottom_offset)
 {
     if ((!TIFF_DOUBLE_EQ(left_offset, 0.0)) ||
         (!TIFF_DOUBLE_EQ(bottom_offset, 0.0)))
@@ -476,9 +477,10 @@ int psRotateImage(FILE *fd, int rotation, double pswidth, double psheight,
 }
 
 /* Scale and rotate an image to a single output page. */
-int psScaleImage(FILE *fd, double scale, int rotation, int center,
-                 double reqwidth, double reqheight, double pswidth,
-                 double psheight, double left_offset, double bottom_offset)
+int tiff2ps_psScaleImage(FILE *fd, double scale, int rotation, int center,
+                         double reqwidth, double reqheight, double pswidth,
+                         double psheight, double left_offset,
+                         double bottom_offset)
 {
     double hcenter = 0.0, vcenter = 0.0;
 
@@ -567,11 +569,12 @@ int psScaleImage(FILE *fd, double scale, int rotation, int center,
 }
 
 /* This controls the visible portion of the page which is displayed.
- * N.B. Setting maxPageHeight no longer sets pageheight if not set explicitly
+ * N.B. Setting tiff2ps_maxPageHeight no longer sets pageheight if not set
+ * explicitly
  */
-int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
-               double reqwidth, double reqheight, double pswidth,
-               double psheight)
+int tiff2ps_psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
+                       double reqwidth, double reqheight, double pswidth,
+                       double psheight)
 {
     double xscale = 1.0, yscale = 1.0, scale = 1.0;
     double splitheight;
@@ -579,8 +582,8 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
     double new_width;
     double new_height;
 
-    splitheight = maxPageHeight * (double)PS_UNIT_SIZE;
-    splitwidth = maxPageWidth * (double)PS_UNIT_SIZE;
+    splitheight = tiff2ps_maxPageHeight * (double)PS_UNIT_SIZE;
+    splitwidth = tiff2ps_maxPageWidth * (double)PS_UNIT_SIZE;
 
     switch (rotation)
     {
@@ -611,9 +614,10 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                 CHECK_DOUBLE_TO_INT32("psPageSize", "new_width", new_width);
                 CHECK_DOUBLE_TO_INT32("psPageSize", "new_height", new_height);
 
-                if (strlen(pageOrientation))
+                if (strlen(tiff2ps_pageOrientation))
                 {
-                    fprintf(fd, "%%%%PageOrientation: %s\n", pageOrientation);
+                    fprintf(fd, "%%%%PageOrientation: %s\n",
+                            tiff2ps_pageOrientation);
                 }
                 else
                 {
@@ -639,10 +643,10 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                      * On error return(-1). */
                     CHECK_DOUBLE_TO_INT32("psPageSize", "pswidth", pswidth);
                     CHECK_DOUBLE_TO_INT32("psPageSize", "psheight", psheight);
-                    if (strlen(pageOrientation))
+                    if (strlen(tiff2ps_pageOrientation))
                     {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
-                                pageOrientation);
+                                tiff2ps_pageOrientation);
                     }
                     else
                     {
@@ -666,10 +670,10 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                      * On error return(-1). */
                     CHECK_DOUBLE_TO_INT32("psPageSize", "reqwidth", reqwidth);
                     CHECK_DOUBLE_TO_INT32("psPageSize", "reqheight", reqheight);
-                    if (strlen(pageOrientation))
+                    if (strlen(tiff2ps_pageOrientation))
                     {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
-                                pageOrientation);
+                                tiff2ps_pageOrientation);
                     }
                     else
                     {
@@ -715,9 +719,10 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                 CHECK_DOUBLE_TO_INT32("psPageSize", "new_width", new_width);
                 CHECK_DOUBLE_TO_INT32("psPageSize", "new_height", new_height);
 
-                if (strlen(pageOrientation))
+                if (strlen(tiff2ps_pageOrientation))
                 {
-                    fprintf(fd, "%%%%PageOrientation: %s\n", pageOrientation);
+                    fprintf(fd, "%%%%PageOrientation: %s\n",
+                            tiff2ps_pageOrientation);
                 }
                 else
                 {
@@ -743,10 +748,10 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                      * On error return(-1). */
                     CHECK_DOUBLE_TO_INT32("psPageSize", "pswidth", pswidth);
                     CHECK_DOUBLE_TO_INT32("psPageSize", "psheight", psheight);
-                    if (strlen(pageOrientation))
+                    if (strlen(tiff2ps_pageOrientation))
                     {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
-                                pageOrientation);
+                                tiff2ps_pageOrientation);
                     }
                     else
                     {
@@ -770,10 +775,10 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                      * On error return(-1). */
                     CHECK_DOUBLE_TO_INT32("psPageSize", "reqwidth", reqwidth);
                     CHECK_DOUBLE_TO_INT32("psPageSize", "reqheight", reqheight);
-                    if (strlen(pageOrientation))
+                    if (strlen(tiff2ps_pageOrientation))
                     {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
-                                pageOrientation);
+                                tiff2ps_pageOrientation);
                     }
                     else
                     {
@@ -799,15 +804,16 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
     fputs("<<\n  /Policies <<\n    /PageSize 3\n  >>\n>> setpagedevice\n", fd);
 
     return (0);
-} /* end psPageSize */
+} /* end tiff2ps_psPageSize */
 
 /* Mask an image as a series of pages, each only showing a section defined
- * by the maxPageHeight or maxPageWidth options.
+ * by the tiff2ps_maxPageHeight or tiff2ps_maxPageWidth options.
  */
-int psMaskImage(FILE *fd, TIFF *tif, int rotation, int center, int *npages,
-                double pixwidth, double pixheight, double left_margin,
-                double bottom_margin, double pgwidth, double pgheight,
-                double pswidth, double psheight, double scale)
+int tiff2ps_psMaskImage(FILE *fd, TIFF *tif, int rotation, int center,
+                        int *npages, double pixwidth, double pixheight,
+                        double left_margin, double bottom_margin,
+                        double pgwidth, double pgheight, double pswidth,
+                        double psheight, double scale)
 {
     int i, j;
     int ximages = 1, yimages = 1;
@@ -815,15 +821,15 @@ int psMaskImage(FILE *fd, TIFF *tif, int rotation, int center, int *npages,
     double view_width = 0;
     double view_height = 0;
 
-    if (get_viewport(pgwidth, pgheight, pswidth, psheight, &view_width,
-                     &view_height, rotation))
+    if (tiff2ps_get_viewport(pgwidth, pgheight, pswidth, psheight, &view_width,
+                             &view_height, rotation))
     {
         TIFFError("get_viewport", "Unable to set image viewport");
         return (-1);
     }
 
-    if (get_subimage_count(pgwidth, pgheight, pswidth, psheight, &ximages,
-                           &yimages, rotation, scale) < 1)
+    if (tiff2ps_get_subimage_count(pgwidth, pgheight, pswidth, psheight,
+                                   &ximages, &yimages, rotation, scale) < 1)
     {
         TIFFError("get_subimage_count",
                   "Invalid image count: %d columns, %d rows", ximages, yimages);
@@ -839,9 +845,9 @@ int psMaskImage(FILE *fd, TIFF *tif, int rotation, int center, int *npages,
             fprintf(fd, "%%%%Page: %d %d\n", pages, pages);
 
             /* Write out the PageSize info for non EPS files */
-            if (!generateEPSF && (level2 || level3) &&
-                psPageSize(fd, rotation, pgwidth, pgheight, view_width,
-                           view_height, pswidth, psheight))
+            if (!tiff2ps_generateEPSF && (tiff2ps_level2 || tiff2ps_level3) &&
+                tiff2ps_psPageSize(fd, rotation, pgwidth, pgheight, view_width,
+                                   view_height, pswidth, psheight))
             {
                 return (-1);
             }
@@ -857,7 +863,7 @@ int psMaskImage(FILE *fd, TIFF *tif, int rotation, int center, int *npages,
                 return (-1);
             }
             /* NOLINTEND(readability-suspicious-call-argument) */
-            PSpage(fd, tif, (uint32_t)pixwidth, (uint32_t)pixheight);
+            tiff2ps_PSpage(fd, tif, (uint32_t)pixwidth, (uint32_t)pixheight);
             fprintf(fd, "end\n");
             fprintf(fd, "grestore\n");
             fprintf(fd, "showpage\n");
@@ -868,10 +874,11 @@ int psMaskImage(FILE *fd, TIFF *tif, int rotation, int center, int *npages,
 }
 
 /* Compute scale factor and write out file header */
-int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
-            double ox, double oy, double pgwidth, double pgheight,
-            double reqwidth, double reqheight, double pswidth, double psheight,
-            double left_offset, double bottom_offset)
+int tiff2ps_psStart(FILE *fd, int npages, int auto_rotate, int *rotation,
+                    double *scale, double ox, double oy, double pgwidth,
+                    double pgheight, double reqwidth, double reqheight,
+                    double pswidth, double psheight, double left_offset,
+                    double bottom_offset)
 {
     double maxsource = 0.0; /* Used for auto rotations */
     double maxtarget = 0.0;
@@ -882,8 +889,8 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
     double page_width = 0.0, page_height = 0.0;
 
     /* Splitheight and splitwidth are in inches */
-    splitheight = maxPageHeight * (double)PS_UNIT_SIZE;
-    splitwidth = maxPageWidth * (double)PS_UNIT_SIZE;
+    splitheight = tiff2ps_maxPageHeight * (double)PS_UNIT_SIZE;
+    splitwidth = tiff2ps_maxPageWidth * (double)PS_UNIT_SIZE;
 
     page_width = pgwidth * (double)PS_UNIT_SIZE;
     page_height = pgheight * (double)PS_UNIT_SIZE;
@@ -892,7 +899,7 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
      * image to be auto-rotated to fit on that media, we match the
      * longest dimension of the image to the longest dimension of the
      * target media but we have to ignore auto rotate if user specified
-     * maxPageHeight since this makes life way too complicated. */
+     * tiff2ps_maxPageHeight since this makes life way too complicated. */
     if (auto_rotate)
     {
         if ((!TIFF_DOUBLE_EQ(splitheight, 0.0)) ||
@@ -935,19 +942,19 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
         if (!npages)
         {
             /* Check for resonable range of double parameters representing
-             * integer values, before casting to int32_t within PSHead().
-             * On error return(-1). */
+             * integer values, before casting to int32_t within
+             * tiff2ps_PSHead(). On error return(-1). */
             CHECK_DOUBLE_TO_INT32("psStart", "reqwidth", reqwidth);
             CHECK_DOUBLE_TO_INT32("psStart", "reqheight", reqheight);
             CHECK_DOUBLE_TO_INT32("psStart", "ox", ox);
             CHECK_DOUBLE_TO_INT32("psStart", "oy", oy);
-            PSHead(fd, reqwidth, reqheight, ox, oy);
+            tiff2ps_PSHead(fd, reqwidth, reqheight, ox, oy);
         }
 
         return (0);
     }
 
-    /* N.B. If pgwidth or pgheight are set from maxPageHeight/Width,
+    /* N.B. If pgwidth or pgheight are set from tiff2ps_maxPageHeight/Width,
      * we have a problem with the tests below under splitheight.
      */
 
@@ -957,7 +964,8 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
         case 180:
             if ((!TIFF_DOUBLE_EQ(splitheight, 0.0)) ||
                 (!TIFF_DOUBLE_EQ(splitwidth, 0.0)))
-            { /* Viewport clipped to maxPageHeight or maxPageWidth */
+            { /* Viewport clipped to tiff2ps_maxPageHeight or
+                 tiff2ps_maxPageWidth */
                 if ((!TIFF_DOUBLE_EQ(page_width, 0.0)) ||
                     (!TIFF_DOUBLE_EQ(page_height, 0.0))) /* Image scaled */
                 {
@@ -985,7 +993,8 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
                                   ? splitheight
                                   : *scale * psheight;
             }
-            else /* Viewport not clipped to maxPageHeight or maxPageWidth */
+            else /* Viewport not clipped to tiff2ps_maxPageHeight or
+                    tiff2ps_maxPageWidth */
             {
                 if ((!TIFF_DOUBLE_EQ(page_width, 0.0)) ||
                     (!TIFF_DOUBLE_EQ(page_height, 0.0)))
@@ -1010,7 +1019,8 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
         case 270:
             if ((!TIFF_DOUBLE_EQ(splitheight, 0.0)) ||
                 (!TIFF_DOUBLE_EQ(splitwidth, 0.0)))
-            { /* Viewport clipped to maxPageHeight or maxPageWidth */
+            { /* Viewport clipped to tiff2ps_maxPageHeight or
+                 tiff2ps_maxPageWidth */
                 if ((!TIFF_DOUBLE_EQ(page_width, 0.0)) ||
                     (!TIFF_DOUBLE_EQ(page_height, 0.0))) /* Image scaled */
                 {
@@ -1033,7 +1043,8 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
                                   ? splitheight
                                   : *scale * pswidth;
             }
-            else /* Viewport not clipped to maxPageHeight or maxPageWidth */
+            else /* Viewport not clipped to tiff2ps_maxPageHeight or
+                    tiff2ps_maxPageWidth */
             {
                 if ((!TIFF_DOUBLE_EQ(page_width, 0.0)) ||
                     (!TIFF_DOUBLE_EQ(page_height, 0.0))) /* Image scaled */
@@ -1071,13 +1082,13 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
             ((!TIFF_DOUBLE_EQ(page_height, 0.0)) ? "page_height"
                                                  : "view_height");
         /* Check for resonable range of double parameters representing
-         * integer values, before casting to int32_t within PSHead().
+         * integer values, before casting to int32_t within tiff2ps_PSHead().
          * On error return(-1). */
         CHECK_DOUBLE_TO_INT32("psStart", pwStr, pw);
         CHECK_DOUBLE_TO_INT32("psStart", phStr, ph);
         CHECK_DOUBLE_TO_INT32("psStart", "ox", ox);
         CHECK_DOUBLE_TO_INT32("psStart", "oy", oy);
-        PSHead(fd, pw, ph, ox, oy);
+        tiff2ps_PSHead(fd, pw, ph, ox, oy);
     }
 
     *scale = (xscale < yscale) ? xscale : yscale;
@@ -1089,25 +1100,26 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
     return (0);
 }
 
-int get_viewport(double pgwidth, double pgheight, double pswidth,
-                 double psheight, double *view_width, double *view_height,
-                 int rotation)
+int tiff2ps_get_viewport(double pgwidth, double pgheight, double pswidth,
+                         double psheight, double *view_width,
+                         double *view_height, int rotation)
 {
-    /* Only one of maxPageHeight or maxPageWidth can be specified */
+    /* Only one of tiff2ps_maxPageHeight or tiff2ps_maxPageWidth can be
+     * specified */
     if (!TIFF_DOUBLE_EQ(
-            maxPageHeight,
-            0.0)) /* Clip the viewport to maxPageHeight on each page */
+            tiff2ps_maxPageHeight,
+            0.0)) /* Clip the viewport to tiff2ps_maxPageHeight on each page */
     {
-        if (!TIFF_DOUBLE_EQ(pgheight, 0.0) && pgheight < maxPageHeight)
+        if (!TIFF_DOUBLE_EQ(pgheight, 0.0) && pgheight < tiff2ps_maxPageHeight)
         {
             *view_height = pgheight * (double)PS_UNIT_SIZE;
         }
         else
         {
-            *view_height = maxPageHeight * (double)PS_UNIT_SIZE;
+            *view_height = tiff2ps_maxPageHeight * (double)PS_UNIT_SIZE;
         }
         /*
-         * if (res_unit == RESUNIT_CENTIMETER)
+         * if (tiff2ps_res_unit == RESUNIT_CENTIMETER)
          * *view_height /= 2.54f;
          */
     }
@@ -1119,7 +1131,7 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
             *view_height =
                 pgheight * (double)PS_UNIT_SIZE; /* Postscript size for Page
                                                     Height in inches */
-            /* if (res_unit == RESUNIT_CENTIMETER)
+            /* if (tiff2ps_res_unit == RESUNIT_CENTIMETER)
              *  *view_height /= 2.54f;
              */
         }
@@ -1142,18 +1154,18 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
     }
 
     if (!TIFF_DOUBLE_EQ(
-            maxPageWidth,
-            0.0)) /* Clip the viewport to maxPageWidth on each page */
+            tiff2ps_maxPageWidth,
+            0.0)) /* Clip the viewport to tiff2ps_maxPageWidth on each page */
     {
-        if (!TIFF_DOUBLE_EQ(pgwidth, 0.0) && pgwidth < maxPageWidth)
+        if (!TIFF_DOUBLE_EQ(pgwidth, 0.0) && pgwidth < tiff2ps_maxPageWidth)
         {
             *view_width = pgwidth * (double)PS_UNIT_SIZE;
         }
         else
         {
-            *view_width = maxPageWidth * (double)PS_UNIT_SIZE;
+            *view_width = tiff2ps_maxPageWidth * (double)PS_UNIT_SIZE;
         }
-        /* if (res_unit == RESUNIT_CENTIMETER)
+        /* if (tiff2ps_res_unit == RESUNIT_CENTIMETER)
          *  *view_width /= 2.54f;
          */
     }
@@ -1166,7 +1178,7 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
                 pgwidth *
                 (double)
                     PS_UNIT_SIZE; /* Postscript size for Page Width in inches */
-            /* if (res_unit == RESUNIT_CENTIMETER)
+            /* if (tiff2ps_res_unit == RESUNIT_CENTIMETER)
              * *view_width /= 2.54f;
              */
         }

@@ -74,7 +74,7 @@
  *    it. The auto opption rotates the image 90 degrees ccw to
  *    produce landscape if that is a better fit than portrait.
  *
- *    Cleaned up code in TIFF2PS and broke into smaller functions
+ *    Cleaned up code in tiff2ps_TIFF2PS and broke into smaller functions
  *    to simplify rotations.
  *
  *    Identified incompatible options and returned errors, eg
@@ -84,7 +84,7 @@
  *    and there is no function to provide the Level1 version.
  *    -H was not handled properly if -h and/or -w were specified.
  *    It should only clip the masked images if the scaled image
- *    exceeds the maxPageHeight specified with -H.
+ *    exceeds the tiff2ps_maxPageHeight specified with -H.
  *
  *    New design allows for all of the following combinations:
  *    Conversion of TIFF to Postscript with optional rotations
@@ -101,10 +101,10 @@
  *    image is presented in an output viewport clipped by -H height.
  *    The same rotations apply.
  *
- *    Added maxPageWidth option using -W flag. MaxPageHeight and
+ *    Added tiff2ps_maxPageWidth option using -W flag. MaxPageHeight and
  *    MaxPageWidth are mutually exclusive since the aspect ratio
  *    cannot be maintained if you set both.
- *    Rewrote PlaceImage to allow maxPageHeight and maxPageWidth
+ *    Rewrote PlaceImage to allow tiff2ps_maxPageHeight and tiff2ps_maxPageWidth
  *    options to work with values smaller or larger than the
  *    physical paper size and still preserve the aspect ratio.
  *    This is accomplished by creating multiple pages across
@@ -113,7 +113,7 @@
  * 2001-Mar-21
  *    I (Bruce A. Mallett) added this revision history comment ;)
  *
- *    Fixed PS_Lvl2page() code which outputs non-ASCII85 raw
+ *    Fixed tiff2ps_PS_Lvl2page() code which outputs non-ASCII85 raw
  *    data.  Moved test for when to output a line break to
  *    *after* the output of a character.  This just serves
  *    to fix an eye-nuisance where the first line of raw
@@ -126,7 +126,7 @@
  *    overhead of the byte-by-byte version.  To use this version
  *    you need to define EXP_ASCII85ENCODER (experimental ...).
  *
- *    Added bug fix given by Michael Schmidt to PS_Lvl2page()
+ *    Added bug fix given by Michael Schmidt to tiff2ps_PS_Lvl2page()
  *    in which an end-of-data marker ('>') was not being output
  *    when producing non-ASCII85 encoded PostScript Level 2
  *    data.
@@ -170,10 +170,11 @@ int main(int argc, char *argv[])
 #endif
     FILE *output = stdout;
 
-    pageOrientation[0] = '\0';
+    tiff2ps_pageOrientation[0] = '\0';
 
-    /* A second -O leaves the first stream open until the process ends, which
-     * the analyser reports now that it reads main() alone. */
+    /* A second -O leaves the first stream open until the process ends.
+     * Kept as it was when the tool was one file: closing it is a change of
+     * behaviour.  See issue #1320. */
     /* NOLINTNEXTLINE(clang-analyzer-unix.Stream) */
     while ((c = getopt(argc, argv,
                        "b:d:h:H:W:L:M:i:w:l:o:O:P:C:r:t:acemxyzps1238DT")) !=
@@ -182,79 +183,79 @@ int main(int argc, char *argv[])
         switch (c)
         {
             case 'M':
-                if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
+                if (!TIFFToolsParseMemoryLimitMiB(optarg, &tiff2ps_maxMalloc))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'b':
                 if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
                                           &bottommargin))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'c':
                 centered = 1;
                 break;
             case 'C':
-                creator = optarg;
+                tiff2ps_creator = optarg;
                 break;
             case 'd': /* without -a, this only processes one image at this IFD
                        */
                 if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX, &dirnum))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'D':
-                PSduplex = TRUE;
+                tiff2ps_PSduplex = TRUE;
                 break;
             case 'i':
                 if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
-                                       &interpolate))
+                                       &tiff2ps_interpolate))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2ps_usage(EXIT_FAILURE);
                 }
-                interpolate = interpolate ? TRUE : FALSE;
+                tiff2ps_interpolate = tiff2ps_interpolate ? TRUE : FALSE;
                 break;
             case 'T':
-                PStumble = TRUE;
+                tiff2ps_PStumble = TRUE;
                 break;
             case 'e':
-                PSavoiddeadzone = FALSE;
-                generateEPSF = TRUE;
+                tiff2ps_PSavoiddeadzone = FALSE;
+                tiff2ps_generateEPSF = TRUE;
                 break;
             case 'h':
                 if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
                                           &pageHeight))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'H':
                 if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
-                                          &maxPageHeight))
+                                          &tiff2ps_maxPageHeight))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'W':
                 if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
-                                          &maxPageWidth))
+                                          &tiff2ps_maxPageWidth))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'L':
                 if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
-                                          &splitOverlap))
+                                          &tiff2ps_splitOverlap))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'm':
-                useImagemask = TRUE;
+                tiff2ps_useImagemask = TRUE;
                 break;
             case 'o':
                 switch (optarg[0])
@@ -290,11 +291,11 @@ int main(int argc, char *argv[])
                 {
                     case 'l':
                     case 'L':
-                        strcpy(pageOrientation, "Landscape");
+                        strcpy(tiff2ps_pageOrientation, "Landscape");
                         break;
                     case 'p':
                     case 'P':
-                        strcpy(pageOrientation, "Portrait");
+                        strcpy(tiff2ps_pageOrientation, "Portrait");
                         break;
                     default:
                         TIFFError(
@@ -307,34 +308,34 @@ int main(int argc, char *argv[])
                 if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
                                           &leftmargin))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'a': /* removed fall through to generate warning below, R Nolde
                          09-01-2010 */
-                printAll = TRUE;
+                tiff2ps_printAll = TRUE;
                 break;
             case 'p':
-                generateEPSF = FALSE;
+                tiff2ps_generateEPSF = FALSE;
                 break;
             case 'r':
                 if (strcmp(optarg, "auto") == 0)
                 {
-                    rotation_g = 0;
-                    auto_rotate_g = TRUE;
+                    tiff2ps_rotation_g = 0;
+                    tiff2ps_auto_rotate_g = TRUE;
                 }
                 else
                 {
                     if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
-                                           &rotation_g))
+                                           &tiff2ps_rotation_g))
                     {
                         fprintf(stderr, "Rotation angle must be 90, 180, 270 "
                                         "(degrees ccw) or auto\n");
                         exit(EXIT_FAILURE);
                     }
-                    auto_rotate_g = FALSE;
+                    tiff2ps_auto_rotate_g = FALSE;
                 }
-                switch (rotation_g)
+                switch (tiff2ps_rotation_g)
                 {
                     case 0:
                     case 90:
@@ -348,53 +349,53 @@ int main(int argc, char *argv[])
                 }
                 break;
             case 's':
-                printAll = FALSE;
+                tiff2ps_printAll = FALSE;
                 break;
             case 't':
-                title = optarg;
+                tiff2ps_title = optarg;
                 break;
             case 'w':
                 if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
                                           &pageWidth))
                 {
-                    usage(EXIT_FAILURE);
+                    tiff2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'z':
-                PSavoiddeadzone = FALSE;
+                tiff2ps_PSavoiddeadzone = FALSE;
                 break;
             case '1':
-                level2 = FALSE;
-                level3 = FALSE;
-                ascii85_g = FALSE;
+                tiff2ps_level2 = FALSE;
+                tiff2ps_level3 = FALSE;
+                tiff2ps_ascii85_g = FALSE;
                 break;
             case '2':
-                level2 = TRUE;
-                ascii85_g = TRUE; /* default to yes */
+                tiff2ps_level2 = TRUE;
+                tiff2ps_ascii85_g = TRUE; /* default to yes */
                 break;
             case '3':
-                level3 = TRUE;
-                ascii85_g = TRUE; /* default to yes */
+                tiff2ps_level3 = TRUE;
+                tiff2ps_ascii85_g = TRUE; /* default to yes */
                 break;
             case '8':
-                ascii85_g = FALSE;
+                tiff2ps_ascii85_g = FALSE;
                 break;
             case 'x':
-                res_unit = RESUNIT_CENTIMETER;
+                tiff2ps_res_unit = RESUNIT_CENTIMETER;
                 break;
             case 'y':
-                res_unit = RESUNIT_INCH;
+                tiff2ps_res_unit = RESUNIT_INCH;
                 break;
             case '?':
-                usage(EXIT_FAILURE);
+                tiff2ps_usage(EXIT_FAILURE);
             default:
                 break;
         }
     }
 
-    if (useImagemask == TRUE)
+    if (tiff2ps_useImagemask == TRUE)
     {
-        if ((level2 == FALSE) && (level3 == FALSE))
+        if ((tiff2ps_level2 == FALSE) && (tiff2ps_level3 == FALSE))
         {
             TIFFError(
                 "-m ",
@@ -403,59 +404,59 @@ int main(int argc, char *argv[])
         }
     }
 
-    if ((!TIFF_DOUBLE_EQ(pageWidth, 0.0)) && (maxPageWidth > pageWidth))
+    if ((!TIFF_DOUBLE_EQ(pageWidth, 0.0)) && (tiff2ps_maxPageWidth > pageWidth))
     {
         TIFFError("-W", "Max viewport width cannot exceed page width");
         exit(EXIT_FAILURE);
     }
 
     /* auto rotate requires a specified page width and height */
-    if (auto_rotate_g == TRUE)
+    if (tiff2ps_auto_rotate_g == TRUE)
     {
         /*
       if ((pageWidth == 0) || (pageHeight == 0))
         TIFFWarning ("-r auto", " requires page height and width specified with
       -h and -w");
         */
-        if ((maxPageWidth > 0) || (maxPageHeight > 0))
+        if ((tiff2ps_maxPageWidth > 0) || (tiff2ps_maxPageHeight > 0))
         {
             TIFFError("-r auto", " is incompatible with maximum page "
                                  "width/height specified by -H or -W");
             exit(EXIT_FAILURE);
         }
     }
-    if ((maxPageWidth > 0) && (maxPageHeight > 0))
+    if ((tiff2ps_maxPageWidth > 0) && (tiff2ps_maxPageHeight > 0))
     {
         TIFFError("-H and -W",
                   " Use only one of -H or -W to define a viewport");
         exit(EXIT_FAILURE);
     }
 
-    if ((generateEPSF == TRUE) && (printAll == TRUE))
+    if ((tiff2ps_generateEPSF == TRUE) && (tiff2ps_printAll == TRUE))
     {
         TIFFError(" -e and -a", "Warning: Cannot generate Encapsulated "
                                 "Postscript for multiple images");
-        generateEPSF = FALSE;
+        tiff2ps_generateEPSF = FALSE;
     }
 
-    if ((generateEPSF == TRUE) && (PSduplex == TRUE))
+    if ((tiff2ps_generateEPSF == TRUE) && (tiff2ps_PSduplex == TRUE))
     {
         TIFFError(
             " -e and -D",
             "Warning: Encapsulated Postscript does not support Duplex option");
-        PSduplex = FALSE;
+        tiff2ps_PSduplex = FALSE;
     }
 
-    if ((generateEPSF == TRUE) && (PStumble == TRUE))
+    if ((tiff2ps_generateEPSF == TRUE) && (tiff2ps_PStumble == TRUE))
     {
         TIFFError(" -e and -T", "Warning: Encapsulated Postscript does not "
                                 "support Top Edge Binding option");
-        PStumble = FALSE;
+        tiff2ps_PStumble = FALSE;
     }
 
-    if ((generateEPSF == TRUE) && (PSavoiddeadzone == TRUE))
+    if ((tiff2ps_generateEPSF == TRUE) && (tiff2ps_PSavoiddeadzone == TRUE))
     {
-        PSavoiddeadzone = FALSE;
+        tiff2ps_PSavoiddeadzone = FALSE;
     }
 
     for (; argc - optind > 0; optind++)
@@ -465,8 +466,8 @@ int main(int argc, char *argv[])
         {
             return EXIT_FAILURE;
         }
-        TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
-        TIFF *tif = TIFFOpenExt(filename = argv[optind], "r", opts);
+        TIFFOpenOptionsSetMaxSingleMemAlloc(opts, tiff2ps_maxMalloc);
+        TIFF *tif = TIFFOpenExt(tiff2ps_filename = argv[optind], "r", opts);
         TIFFOpenOptionsFree(opts);
         if (tif != NULL)
         {
@@ -476,22 +477,22 @@ int main(int argc, char *argv[])
                 TIFFClose(tif);
                 return (EXIT_FAILURE);
             }
-            np = TIFF2PS(output, tif, pageWidth, pageHeight, leftmargin,
-                         bottommargin, centered);
+            np = tiff2ps_TIFF2PS(output, tif, pageWidth, pageHeight, leftmargin,
+                                 bottommargin, centered);
             if (np < 0)
             {
-                TIFFError("Error", "Unable to process %s", filename);
+                TIFFError("Error", "Unable to process %s", tiff2ps_filename);
             }
             TIFFClose(tif);
         }
     }
     if (np)
     {
-        PSTail(output, np);
+        tiff2ps_PSTail(output, np);
     }
     else
     {
-        usage(EXIT_FAILURE);
+        tiff2ps_usage(EXIT_FAILURE);
     }
     /* The write errors of the whole run are checked here. */
     int write_error = fflush(output) != 0 || ferror(output);

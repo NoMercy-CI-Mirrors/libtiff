@@ -10,11 +10,15 @@
  */
 
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
 
 #include "tiffcp_internals.h"
+#include "tool_scratch_file.h"
 #include "tool_state_scan.h"
 
 using tcptest::contains;
@@ -54,6 +58,27 @@ TEST(TiffcpInternalsState, TheScanSeesDefinitions)
               (Names{"r", "g", "b"}));
     EXPECT_EQ(definedVariables("int a = f(1, 2), b = {3}, c;"),
               (Names{"a", "b", "c"}));
+}
+
+/* A definition split after its '=' is joined to the next line; a comment line
+ * which ends in '=' is not, so the definition after it is still seen. */
+TEST(TiffcpInternalsState, TheScanJoinsOnlySplitDefinitions)
+{
+    const toolscratch::ScratchFile dir("tool_tiffcp_internals_scan_");
+    ASSERT_TRUE(std::filesystem::create_directory(dir.path()));
+    {
+        std::ofstream source(dir.path() + "/module.c");
+        source << "//====\n"
+                  "int first = 1;\n"
+                  "/* ====\n"
+                  "int second;\n"
+                  "double third =\n"
+                  "    0;\n";
+        ASSERT_TRUE(source.good());
+    }
+    EXPECT_EQ(toolstate::moduleVariables(dir.path()),
+              (std::set<std::string>{"first", "second", "third"}));
+    std::filesystem::remove_all(dir.path());
 }
 
 /* -------------------------------------------------------------------- */
@@ -162,7 +187,7 @@ TEST_F(TiffcpInternalsOptions, UnknownSchemesAreRefused)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  Most names are
+/* See issue #1323.  Most names are
  * matched as prefixes, so that misspelt ones are accepted. */
 TEST_F(TiffcpInternalsOptions, MostNamesAreMatchedAsPrefixes)
 {
@@ -249,7 +274,7 @@ TEST_F(TiffcpInternalsOptions, LzwPredictor)
     EXPECT_EQ(tiffcp_defpredictor, 65535);
 }
 
-/* TODO(maintainer): cite the issue number once filed.  Only the first LZW
+/* See issue #1323.  Only the first LZW
  * sub-option is read; the rest, valid or not, is silently ignored. */
 TEST_F(TiffcpInternalsOptions, FurtherLzwSubOptionsAreIgnored)
 {
@@ -319,7 +344,7 @@ TEST_F(TiffcpInternalsOptions, Group3Options)
     EXPECT_EQ(tiffcp_defg3opts, static_cast<uint32_t>(GROUP3OPT_FILLBITS));
 }
 
-/* TODO(maintainer): cite the issue number once filed.  The Group 3
+/* See issue #1323.  The Group 3
  * sub-options are matched as prefixes. */
 TEST_F(TiffcpInternalsOptions, Group3SubOptionsAreMatchedAsPrefixes)
 {

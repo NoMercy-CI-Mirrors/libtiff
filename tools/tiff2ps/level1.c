@@ -77,7 +77,7 @@ static void TIFF_ATTRIBUTE((__format__(__printf__, 6, 0)))
     fprintf(fd,
             "%%ImageData: %" PRIu32 " %" PRIu32 " %" PRIu16
             " %d 0 %" TIFF_SSIZE_FORMAT " 2 \"",
-            w, h, bitspersample, nc, bs);
+            w, h, tiff2ps_bitspersample, nc, bs);
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
@@ -94,48 +94,49 @@ static void TIFF_ATTRIBUTE((__format__(__printf__, 6, 0)))
     fprintf(fd, "\"\n");
 }
 
-tsize_t tf_bytesperrow;
+tsize_t tiff2ps_tf_bytesperrow;
 static tsize_t ps_bytesperrow;
-const char *hex = "0123456789abcdef";
+const char *tiff2ps_hex = "0123456789abcdef";
 
-void PSpage(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
+void tiff2ps_PSpage(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 {
     const char *imageOp = "image";
 
-    if (useImagemask && (bitspersample == 1))
+    if (tiff2ps_useImagemask && (tiff2ps_bitspersample == 1))
     {
         imageOp = "imagemask";
     }
 
-    if ((level2 || level3) && PS_Lvl2page(fd, tif, w, h))
+    if ((tiff2ps_level2 || tiff2ps_level3) &&
+        tiff2ps_PS_Lvl2page(fd, tif, w, h))
     {
         return;
     }
     {
-        uint64_t extra_sample_bits =
-            _TIFFMultiply64(tif, extrasamples, bitspersample, "PS row size");
+        uint64_t extra_sample_bits = _TIFFMultiply64(
+            tif, tiff2ps_extrasamples, tiff2ps_bitspersample, "PS row size");
         uint64_t extra_sample_bytes = extra_sample_bits / 8;
         uint64_t extra_row_bytes =
             _TIFFMultiply64(tif, extra_sample_bytes, w, "PS row size");
         tmsize_t extra_row_size =
             _TIFFCastUInt64ToSSize(tif, extra_row_bytes, "PS row size");
-        if ((extra_sample_bits == 0 && extrasamples != 0 &&
-             bitspersample != 0) ||
+        if ((extra_sample_bits == 0 && tiff2ps_extrasamples != 0 &&
+             tiff2ps_bitspersample != 0) ||
             (extra_row_bytes == 0 && extra_sample_bytes != 0 && w != 0) ||
             (extra_row_size == 0 && extra_row_bytes != 0) ||
-            extra_row_size > tf_bytesperrow)
+            extra_row_size > tiff2ps_tf_bytesperrow)
         {
             TIFFError(
                 TIFFFileName(tif),
                 "Integer overflow detected while calculating PS row size");
             return;
         }
-        ps_bytesperrow = tf_bytesperrow - extra_row_size;
+        ps_bytesperrow = tiff2ps_tf_bytesperrow - extra_row_size;
     }
-    switch (photometric)
+    switch (tiff2ps_photometric)
     {
         case PHOTOMETRIC_RGB:
-            if (planarconfiguration == PLANARCONFIG_CONTIG)
+            if (tiff2ps_planarconfiguration == PLANARCONFIG_CONTIG)
             {
                 fprintf(fd, "%s", RGBcolorimage);
                 PSColorContigPreamble(fd, w, h, 3);
@@ -149,7 +150,7 @@ void PSpage(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             break;
         case PHOTOMETRIC_SEPARATED:
             /* XXX should emit CMYKcolorimage */
-            if (planarconfiguration == PLANARCONFIG_CONTIG)
+            if (tiff2ps_planarconfiguration == PLANARCONFIG_CONTIG)
             {
                 PSColorContigPreamble(fd, w, h, 4);
                 PSDataColorContig(fd, tif, w, h, 4);
@@ -201,7 +202,7 @@ void PSpage(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             fprintf(fd, "/scanLine %" TIFF_SSIZE_FORMAT " string def\n",
                     ps_bytesperrow);
             fprintf(fd, "%" PRIu32 " %" PRIu32 " %" PRIu16 "\n", w, h,
-                    bitspersample);
+                    tiff2ps_bitspersample);
             fprintf(fd, "[%" PRIu32 " 0 0 -%" PRIu32 " 0 %" PRIu32 "]\n", w, h,
                     h);
             fprintf(fd, "{currentfile scanLine readhexstring pop} bind\n");
@@ -216,10 +217,11 @@ void PSpage(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 
 static void PSColorContigPreamble(FILE *fd, uint32_t w, uint32_t h, int nc)
 {
-    ps_bytesperrow = nc * (tf_bytesperrow / samplesperpixel);
+    ps_bytesperrow = nc * (tiff2ps_tf_bytesperrow / tiff2ps_samplesperpixel);
     PhotoshopBanner(fd, w, h, 1, nc, "false %d colorimage");
     fprintf(fd, "/line %" TIFF_SSIZE_FORMAT " string def\n", ps_bytesperrow);
-    fprintf(fd, "%" PRIu32 " %" PRIu32 " %" PRIu16 "\n", w, h, bitspersample);
+    fprintf(fd, "%" PRIu32 " %" PRIu32 " %" PRIu16 "\n", w, h,
+            tiff2ps_bitspersample);
     fprintf(fd, "[%" PRIu32 " 0 0 -%" PRIu32 " 0 %" PRIu32 "]\n", w, h, h);
     fprintf(fd, "{currentfile line readhexstring pop} bind\n");
     fprintf(fd, "false %d colorimage\n", nc);
@@ -234,7 +236,8 @@ static void PSColorSeparatePreamble(FILE *fd, uint32_t w, uint32_t h, int nc)
         fprintf(fd, "/line%d %" TIFF_SSIZE_FORMAT " string def\n", i,
                 ps_bytesperrow);
     }
-    fprintf(fd, "%" PRIu32 " %" PRIu32 " %" PRIu16 "\n", w, h, bitspersample);
+    fprintf(fd, "%" PRIu32 " %" PRIu32 " %" PRIu16 "\n", w, h,
+            tiff2ps_bitspersample);
     fprintf(fd, "[%" PRIu32 " 0 0 -%" PRIu32 " 0 %" PRIu32 "] \n", w, h, h);
     for (i = 0; i < nc; i++)
     {
@@ -254,17 +257,17 @@ static void PSColorSeparatePreamble(FILE *fd, uint32_t w, uint32_t h, int nc)
         }                                                                      \
     } while (0)
 
-static inline void puthex(unsigned int c, FILE *fd)
+void tiff2ps_puthex(unsigned int c, FILE *fd)
 {
-    putc(hex[((c) >> 4) & 0xf], fd);
-    putc(hex[(c) & 0xf], fd);
+    putc(tiff2ps_hex[((c) >> 4) & 0xf], fd);
+    putc(tiff2ps_hex[(c) & 0xf], fd);
 }
 
 static void PSDataColorContig(FILE *fd, TIFF *tif, uint32_t w, uint32_t h,
                               int nc)
 {
     uint32_t row;
-    int breaklen = MAXLINE, es = samplesperpixel - nc;
+    int breaklen = MAXLINE, es = tiff2ps_samplesperpixel - nc;
     tsize_t cc;
     unsigned char *tf_buf;
     unsigned char *cp, c;
@@ -272,16 +275,16 @@ static void PSDataColorContig(FILE *fd, TIFF *tif, uint32_t w, uint32_t h,
     (void)w;
     if (es < 0)
     {
-        TIFFError(filename,
+        TIFFError(tiff2ps_filename,
                   "Inconsistent value of es: %d (samplesperpixel=%" PRIu16
                   ", nc=%d)",
-                  es, samplesperpixel, nc);
+                  es, tiff2ps_samplesperpixel, nc);
         return;
     }
-    tf_buf = (unsigned char *)limitMalloc(tf_bytesperrow);
+    tf_buf = (unsigned char *)tiff2ps_limitMalloc(tiff2ps_tf_bytesperrow);
     if (tf_buf == NULL)
     {
-        TIFFError(filename, "No space for scanline buffer");
+        TIFFError(tiff2ps_filename, "No space for scanline buffer");
         return;
     }
     for (row = 0; row < h; row++)
@@ -295,18 +298,19 @@ static void PSDataColorContig(FILE *fd, TIFF *tif, uint32_t w, uint32_t h,
          * for 16 bits, the two bytes must be most significant
          * byte first
          */
-        if (bitspersample == 16 && !HOST_BIGENDIAN)
+        if (tiff2ps_bitspersample == 16 && !HOST_BIGENDIAN)
         {
-            PS_FlipBytes(cp, tf_bytesperrow);
+            tiff2ps_PS_FlipBytes(cp, tiff2ps_tf_bytesperrow);
         }
-        if (alpha)
+        if (tiff2ps_alpha)
         {
             int adjust;
             /*
              * the code inside this loop reads nc bytes + 1 extra byte (for
              * adjust)
              */
-            for (cc = 0; (cc + nc) < tf_bytesperrow; cc += samplesperpixel)
+            for (cc = 0; (cc + nc) < tiff2ps_tf_bytesperrow;
+                 cc += tiff2ps_samplesperpixel)
             {
                 DOBREAK(breaklen, nc, fd);
                 /*
@@ -319,7 +323,7 @@ static void PSDataColorContig(FILE *fd, TIFF *tif, uint32_t w, uint32_t h,
                 for (int i = 0; i < nc; ++i)
                 {
                     c = (unsigned char)(*cp++ + adjust);
-                    puthex(c, fd);
+                    tiff2ps_puthex(c, fd);
                 }
                 cp += es;
             }
@@ -329,13 +333,14 @@ static void PSDataColorContig(FILE *fd, TIFF *tif, uint32_t w, uint32_t h,
             /*
              * the code inside this loop reads nc bytes per iteration
              */
-            for (cc = 0; (cc + nc) <= tf_bytesperrow; cc += samplesperpixel)
+            for (cc = 0; (cc + nc) <= tiff2ps_tf_bytesperrow;
+                 cc += tiff2ps_samplesperpixel)
             {
                 DOBREAK(breaklen, nc, fd);
                 for (int i = 0; i < nc; ++i)
                 {
                     c = *cp++;
-                    puthex(c, fd);
+                    tiff2ps_puthex(c, fd);
                 }
                 cp += es;
             }
@@ -355,13 +360,14 @@ static void PSDataColorSeparate(FILE *fd, TIFF *tif, uint32_t w, uint32_t h,
     unsigned char *cp, c;
 
     (void)w;
-    tf_buf = (unsigned char *)limitMalloc(tf_bytesperrow);
+    tf_buf = (unsigned char *)tiff2ps_limitMalloc(tiff2ps_tf_bytesperrow);
     if (tf_buf == NULL)
     {
-        TIFFError(filename, "No space for scanline buffer");
+        TIFFError(tiff2ps_filename, "No space for scanline buffer");
         return;
     }
-    maxs = (uint16_t)(samplesperpixel > nc ? nc : samplesperpixel);
+    maxs =
+        (uint16_t)(tiff2ps_samplesperpixel > nc ? nc : tiff2ps_samplesperpixel);
     for (row = 0; row < h; row++)
     {
         for (s = 0; s < maxs; s++)
@@ -370,11 +376,11 @@ static void PSDataColorSeparate(FILE *fd, TIFF *tif, uint32_t w, uint32_t h,
             {
                 goto end_loop;
             }
-            for (cp = tf_buf, cc = 0; cc < tf_bytesperrow; cc++)
+            for (cp = tf_buf, cc = 0; cc < tiff2ps_tf_bytesperrow; cc++)
             {
                 DOBREAK(breaklen, 1, fd);
                 c = *cp++;
-                puthex(c, fd);
+                tiff2ps_puthex(c, fd);
             }
         }
     }
@@ -383,9 +389,9 @@ end_loop:
 }
 
 #define PUTRGBHEX(c, fd)                                                       \
-    puthex(rmap[c], fd);                                                       \
-    puthex(gmap[c], fd);                                                       \
-    puthex(bmap[c], fd)
+    tiff2ps_puthex(rmap[c], fd);                                               \
+    tiff2ps_puthex(gmap[c], fd);                                               \
+    tiff2ps_puthex(bmap[c], fd)
 
 static void PSDataPalette(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 {
@@ -399,10 +405,10 @@ static void PSDataPalette(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     (void)w;
     if (!TIFFGetField(tif, TIFFTAG_COLORMAP, &rmap, &gmap, &bmap))
     {
-        TIFFError(filename, "Palette image w/o \"Colormap\" tag");
+        TIFFError(tiff2ps_filename, "Palette image w/o \"Colormap\" tag");
         return;
     }
-    switch (bitspersample)
+    switch (tiff2ps_bitspersample)
     {
         case 8:
         case 4:
@@ -410,22 +416,23 @@ static void PSDataPalette(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         case 1:
             break;
         default:
-            TIFFError(filename, "Depth %" PRIu16 " not supported",
-                      bitspersample);
+            TIFFError(tiff2ps_filename, "Depth %" PRIu16 " not supported",
+                      tiff2ps_bitspersample);
             return;
     }
-    nc = 3 * (8 / bitspersample);
-    tf_buf = (unsigned char *)limitMalloc(tf_bytesperrow);
+    nc = 3 * (8 / tiff2ps_bitspersample);
+    tf_buf = (unsigned char *)tiff2ps_limitMalloc(tiff2ps_tf_bytesperrow);
     if (tf_buf == NULL)
     {
-        TIFFError(filename, "No space for scanline buffer");
+        TIFFError(tiff2ps_filename, "No space for scanline buffer");
         return;
     }
-    if (checkcmap(tif, 1 << bitspersample, rmap, gmap, bmap) == 16)
+    if (tiff2ps_checkcmap(tif, 1 << tiff2ps_bitspersample, rmap, gmap, bmap) ==
+        16)
     {
         int i;
 #define CVT(x) ((unsigned short)(((x) * 255) / ((1 << 16) - 1)))
-        for (i = (1 << bitspersample) - 1; i >= 0; i--)
+        for (i = (1 << tiff2ps_bitspersample) - 1; i >= 0; i--)
         {
             rmap[i] = CVT(rmap[i]);
             gmap[i] = CVT(gmap[i]);
@@ -439,10 +446,10 @@ static void PSDataPalette(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         {
             goto end_loop;
         }
-        for (cp = tf_buf, cc = 0; cc < tf_bytesperrow; cc++)
+        for (cp = tf_buf, cc = 0; cc < tiff2ps_tf_bytesperrow; cc++)
         {
             DOBREAK(breaklen, nc, fd);
-            switch (bitspersample)
+            switch (tiff2ps_bitspersample)
             {
                 case 8:
                     c = *cp++;
@@ -504,14 +511,14 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     uint8_t *ascii85_p = 0; /* Holds ASCII85 encoded data */
 #endif
     /* A local copy, which the calls below cannot change. */
-    const int ascii85 = ascii85_g;
+    const int ascii85 = tiff2ps_ascii85_g;
 
     (void)w;
     (void)h;
-    tf_buf = (unsigned char *)limitMalloc(stripsize);
+    tf_buf = (unsigned char *)tiff2ps_limitMalloc(stripsize);
     if (tf_buf == NULL)
     {
-        TIFFError(filename, "No space for scanline buffer");
+        TIFFError(tiff2ps_filename, "No space for scanline buffer");
         return;
     }
 
@@ -536,23 +543,26 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         if (ascii85_size == 0 && stripsize != 0)
         {
             _TIFFfree(tf_buf);
-            TIFFError(filename, "Cannot allocate ASCII85 encoding buffer.");
+            TIFFError(tiff2ps_filename,
+                      "Cannot allocate ASCII85 encoding buffer.");
             return;
         }
         ascii85_size = _TIFFAddSSize(tif, ascii85_size, 8, "ASCII85 buffer");
         if (ascii85_size == 0)
         {
             _TIFFfree(tf_buf);
-            TIFFError(filename, "Cannot allocate ASCII85 encoding buffer.");
+            TIFFError(tiff2ps_filename,
+                      "Cannot allocate ASCII85 encoding buffer.");
             return;
         }
-        ascii85_p = (uint8_t *)limitMalloc(ascii85_size);
+        ascii85_p = (uint8_t *)tiff2ps_limitMalloc(ascii85_size);
 
         if (!ascii85_p)
         {
             _TIFFfree(tf_buf);
 
-            TIFFError(filename, "Cannot allocate ASCII85 encoding buffer.");
+            TIFFError(tiff2ps_filename,
+                      "Cannot allocate ASCII85 encoding buffer.");
             return;
         }
     }
@@ -560,7 +570,7 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 
     if (ascii85)
     {
-        Ascii85Init();
+        tiff2ps_Ascii85Init();
     }
 
     for (s = 0; s < TIFFNumberOfStrips(tif); s++)
@@ -568,11 +578,11 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         tmsize_t cc = TIFFReadEncodedStrip(tif, s, tf_buf, stripsize);
         if (cc < 0)
         {
-            TIFFError(filename, "Can't read strip");
+            TIFFError(tiff2ps_filename, "Can't read strip");
             break;
         }
         cp = tf_buf;
-        if (photometric == PHOTOMETRIC_MINISWHITE)
+        if (tiff2ps_photometric == PHOTOMETRIC_MINISWHITE)
         {
             for (cp += cc; --cp >= tf_buf;)
             {
@@ -584,14 +594,14 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
          * for 16 bits, the two bytes must be most significant
          * byte first
          */
-        if (bitspersample == 16 && !HOST_BIGENDIAN)
+        if (tiff2ps_bitspersample == 16 && !HOST_BIGENDIAN)
         {
-            PS_FlipBytes(cp, cc);
+            tiff2ps_PS_FlipBytes(cp, cc);
         }
         if (ascii85)
         {
 #ifdef EXP_ASCII85ENCODER
-            if (alpha)
+            if (tiff2ps_alpha)
             {
                 int adjust, i;
                 for (i = 0; i < (cc - 1); i += 2)
@@ -602,7 +612,7 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                 cc /= 2;
             }
 
-            ascii85_l = Ascii85EncodeBlock(ascii85_p, 1, cp, cc);
+            ascii85_l = tiff2ps_Ascii85EncodeBlock(ascii85_p, 1, cp, cc);
 
             if (ascii85_l > 0)
             {
@@ -611,7 +621,7 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 #else
             while (cc-- > 0)
             {
-                Ascii85Put(*cp++, fd);
+                tiff2ps_Ascii85Put(*cp++, fd);
             }
 #endif /* EXP_ASCII85_ENCODER */
         }
@@ -619,7 +629,7 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         {
             unsigned char c;
 
-            if (alpha)
+            if (tiff2ps_alpha)
             {
                 int adjust;
                 while (cc-- > 1)
@@ -633,7 +643,7 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                      */
                     adjust = 255 - cp[1];
                     c = (unsigned char)(*cp++ + adjust);
-                    puthex(c, fd);
+                    tiff2ps_puthex(c, fd);
                     cp++;
                     cc--;
                 }
@@ -644,7 +654,7 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                 {
                     c = *cp++;
                     DOBREAK(breaklen, 1, fd);
-                    puthex(c, fd);
+                    tiff2ps_puthex(c, fd);
                 }
             }
         }
@@ -652,7 +662,7 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 
     if (!ascii85)
     {
-        if (level2 || level3)
+        if (tiff2ps_level2 || tiff2ps_level3)
         {
             fputs(">\n", fd);
         }
@@ -660,7 +670,7 @@ static void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 #ifndef EXP_ASCII85ENCODER
     else
     {
-        Ascii85Flush(fd);
+        tiff2ps_Ascii85Flush(fd);
     }
 #else
     if (ascii85_p)

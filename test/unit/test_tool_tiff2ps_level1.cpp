@@ -1,5 +1,5 @@
 /*
- * Tests of the image data which tiff2ps (tools/tiff2ps.c) writes at
+ * Tests of the image data which tiff2ps (tools/tiff2ps/) writes at
  * PostScript level 1: the banner, the procedures and the operator, and the
  * hexadecimal data decoded back to the samples of the input, for grey, RGB
  * and CMYK images of each depth, with each arrangement of the planes and

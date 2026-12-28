@@ -1,5 +1,5 @@
 /*
- * Tests of the images which tiff2ps (tools/tiff2ps.c) does not convert, of
+ * Tests of the images which tiff2ps (tools/tiff2ps/) does not convert, of
  * the strips and tiles which cannot be read, and of the memory limit, -M,
  * which leaves a page without all of its data.
  */
@@ -181,7 +181,7 @@ INSTANTIATE_TEST_SUITE_P(Strips, Tiff2PsBadStrip, testing::ValuesIn(kBad),
 
 /* A run over @p image with @p options, which succeeds although it says
  * something on standard error.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 ToolResult failedRun(const std::vector<std::string> &options,
                      const Image &image)
 {
@@ -277,7 +277,7 @@ TEST_P(Tiff2PsBadStrip, LevelTwoGoesOnWithAnEmptyBlock)
 }
 
 /* A bad strip of a 16-bit image: nothing to swap, and status 0.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsBadStripSixteen, LevelTwoWritesAnEmptyBlock)
 {
     Files files;
@@ -295,7 +295,7 @@ TEST(Tiff2PsBadStripSixteen, LevelTwoWritesAnEmptyBlock)
 }
 
 /* The same for tiles.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsBadTile, LevelTwoGoesOnWithAnEmptyBlock)
 {
     for (const int bad : {0, 1, 2})
@@ -325,7 +325,7 @@ TEST(Tiff2PsBadTile, LevelTwoGoesOnWithAnEmptyBlock)
 /* Strips whose byte counts are all zero, in a compressed image, have no
  * buffer: the allocation of 0 bytes fails, and level 1 follows "exec" as it
  * does past the memory limit.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsBadStripCount, ZeroBytesFallBackToLevelOne)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
@@ -345,7 +345,7 @@ TEST(Tiff2PsBadStripCount, ZeroBytesFallBackToLevelOne)
 /* A LogL image of two samples to a pixel is accepted, but the codec refuses
  * to decode it: the dictionary of two colour samples has no /Decode, and the
  * page has no data.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsBadLogL, TwoSamplesHaveNoDecodeArray)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_SGILOG, "SGILog");
@@ -399,7 +399,7 @@ class Tiff2PsRowOverTheLimit : public testing::TestWithParam<Wide>
 /* Level 1 reads rows of 8-bit contiguous and separate RGB and palette images
  * into a buffer of a row; refused, the page has its procedures and no
  * data.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST_P(Tiff2PsRowOverTheLimit, HasNoData)
 {
     const Wide &wide = GetParam();
@@ -442,7 +442,7 @@ Image padded(Image image, const Bytes &samples)
 /* When levels 2 and 3 cannot allocate for the strips, they have written the
  * colour space, the dictionary and "exec", and the page goes on as level 1
  * after them, which the interpreter cannot read.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLimitedLevelTwo, FallsBackToLevelOneAfterExec)
 {
     for (const bool ascii85 : {false, true})
@@ -475,7 +475,7 @@ TEST(Tiff2PsLimitedLevelTwo, FallsBackToLevelOneAfterExec)
 
 /* The level 1 which follows mats associated alpha and inverts MinIsWhite,
  * and names imagemask with -m.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLimitedLevelTwo, FallbackMatsAndInverts)
 {
     const Bytes pairs = {10, 255, 100, 200, 5, 128, 0, 0};
@@ -504,7 +504,7 @@ TEST(Tiff2PsLimitedLevelTwo, FallbackMatsAndInverts)
 }
 
 /* The fallback of a tiled image reads no data; the message is of tiles.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLimitedLevelTwo, FallbackOfATiledImageHasNoData)
 {
     Image image = padded(greyImage(16, 16, {}), ramp(256));
@@ -516,7 +516,7 @@ TEST(Tiff2PsLimitedLevelTwo, FallbackOfATiledImageHasNoData)
 }
 
 /* A YCbCr image has no level 1, so the fallback writes a blank line.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLimitedLevelTwo, FallbackOfYcbcrWritesNothing)
 {
     const ToolResult result = limitedRun(
@@ -527,7 +527,7 @@ TEST(Tiff2PsLimitedLevelTwo, FallbackOfYcbcrWritesNothing)
 /* The buffer of the ASCII85 text is one and a half times the strip and is
  * refused too, both by level 2 and by the level 1 which follows it: the page
  * has procedures and no data.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLimitedLevelTwo, Ascii85BufferOverTheLimit)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");

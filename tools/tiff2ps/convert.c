@@ -34,10 +34,10 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-int printAll = FALSE;  /* print all images in file */
-int rotation_g = 0;    /* optional value for rotation angle */
-int auto_rotate_g = 0; /* rotate image for best fit on the page */
-uint16_t res_unit = 0; /* Resolution units: 2 - inches, 3 - cm */
+int tiff2ps_printAll = FALSE;  /* print all images in file */
+int tiff2ps_rotation_g = 0;    /* optional value for rotation angle */
+int tiff2ps_auto_rotate_g = 0; /* rotate image for best fit on the page */
+uint16_t tiff2ps_res_unit = 0; /* Resolution units: 2 - inches, 3 - cm */
 #define PSUNITS(npix, res) ((float)(npix) * (PS_UNIT_SIZE / (float)(res)))
 
 /*   Convert pixel width and height pw, ph, to points pprw, pprh
@@ -55,10 +55,10 @@ static void setupPageState(TIFF *tif, uint32_t *pw, uint32_t *ph, double *pprw,
     TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, pw);
     TIFFGetField(tif, TIFFTAG_IMAGELENGTH, ph);
     /* Not specified as command line option */
-    if (res_unit == 0 &&
-        !TIFFGetFieldDefaulted(tif, TIFFTAG_RESOLUTIONUNIT, &res_unit))
+    if (tiff2ps_res_unit == 0 &&
+        !TIFFGetFieldDefaulted(tif, TIFFTAG_RESOLUTIONUNIT, &tiff2ps_res_unit))
     {
-        res_unit = RESUNIT_INCH;
+        tiff2ps_res_unit = RESUNIT_INCH;
     }
     /*
      * Calculate printable area.
@@ -73,7 +73,7 @@ static void setupPageState(TIFF *tif, uint32_t *pw, uint32_t *ph, double *pprw,
     {
         yres = PS_UNIT_SIZE;
     }
-    switch (res_unit)
+    switch (tiff2ps_res_unit)
     {
         case RESUNIT_CENTIMETER:
             xres *= 2.54f;
@@ -83,7 +83,7 @@ static void setupPageState(TIFF *tif, uint32_t *pw, uint32_t *ph, double *pprw,
             break;
         case RESUNIT_NONE: /* Subsequent code assumes we have converted to
                               inches! */
-            res_unit = RESUNIT_INCH;
+            tiff2ps_res_unit = RESUNIT_INCH;
             break;
         default: /* Last ditch guess for unspecified RESUNIT case
                   * check that the resolution is not inches before scaling it.
@@ -114,7 +114,7 @@ static void setupPageState(TIFF *tif, uint32_t *pw, uint32_t *ph, double *pprw,
     }
 }
 
-static int isCCITTCompression(TIFF *tif)
+int tiff2ps_isCCITTCompression(TIFF *tif)
 {
     uint16_t compress;
     TIFFGetField(tif, TIFFTAG_COMPRESSION, &compress);
@@ -123,8 +123,8 @@ static int isCCITTCompression(TIFF *tif)
             compress == COMPRESSION_CCITTRLE ||
             compress == COMPRESSION_CCITTRLEW);
 }
-uint32_t tf_rowsperstrip;
-uint32_t tf_numberstrips;
+uint32_t tiff2ps_tf_rowsperstrip;
+uint32_t tiff2ps_tf_numberstrips;
 
 /* pgwidth and pgheight specify page width and height in inches from -h and -w
  * flags lm and bm are the LeftMargin and BottomMargin in inches center causes
@@ -132,8 +132,8 @@ uint32_t tf_numberstrips;
  * image size returns the sequence number of the page processed or -1 on error
  */
 
-int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
-            double bm, int center)
+int tiff2ps_TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight,
+                    double lm, double bm, int center)
 {
     uint32_t pixwidth = 0, pixheight = 0; /* Image width and height in pixels */
     double ox = 0.0, oy = 0.0; /* Offset from current Postscript origin */
@@ -160,34 +160,39 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
      */
     do
     {
-        tf_numberstrips = TIFFNumberOfStrips(tif);
-        TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &tf_rowsperstrip);
-        TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bitspersample);
-        TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &samplesperpixel);
-        TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &planarconfiguration);
-        TIFFGetField(tif, TIFFTAG_COMPRESSION, &compression);
-        TIFFGetFieldDefaulted(tif, TIFFTAG_EXTRASAMPLES, &extrasamples,
+        tiff2ps_tf_numberstrips = TIFFNumberOfStrips(tif);
+        TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP,
+                              &tiff2ps_tf_rowsperstrip);
+        TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE,
+                              &tiff2ps_bitspersample);
+        TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL,
+                              &tiff2ps_samplesperpixel);
+        TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG,
+                              &tiff2ps_planarconfiguration);
+        TIFFGetField(tif, TIFFTAG_COMPRESSION, &tiff2ps_compression);
+        TIFFGetFieldDefaulted(tif, TIFFTAG_EXTRASAMPLES, &tiff2ps_extrasamples,
                               &sampleinfo);
-        alpha = (extrasamples == 1 && sampleinfo[0] == EXTRASAMPLE_ASSOCALPHA);
-        if (!TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &photometric))
+        tiff2ps_alpha = (tiff2ps_extrasamples == 1 &&
+                         sampleinfo[0] == EXTRASAMPLE_ASSOCALPHA);
+        if (!TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &tiff2ps_photometric))
         {
-            switch (samplesperpixel - extrasamples)
+            switch (tiff2ps_samplesperpixel - tiff2ps_extrasamples)
             {
                 case 1:
-                    if (isCCITTCompression(tif))
+                    if (tiff2ps_isCCITTCompression(tif))
                     {
-                        photometric = PHOTOMETRIC_MINISWHITE;
+                        tiff2ps_photometric = PHOTOMETRIC_MINISWHITE;
                     }
                     else
                     {
-                        photometric = PHOTOMETRIC_MINISBLACK;
+                        tiff2ps_photometric = PHOTOMETRIC_MINISBLACK;
                     }
                     break;
                 case 3:
-                    photometric = PHOTOMETRIC_RGB;
+                    tiff2ps_photometric = PHOTOMETRIC_RGB;
                     break;
                 case 4:
-                    photometric = PHOTOMETRIC_SEPARATED;
+                    tiff2ps_photometric = PHOTOMETRIC_SEPARATED;
                     break;
                 default:
                     break;
@@ -201,8 +206,8 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
         view_width = pswidth;
         view_height = psheight;
 
-        if (get_viewport(pgwidth, pgheight, pswidth, psheight, &view_width,
-                         &view_height, rotation_g))
+        if (tiff2ps_get_viewport(pgwidth, pgheight, pswidth, psheight,
+                                 &view_width, &view_height, tiff2ps_rotation_g))
         {
             TIFFError("get_viewport", "Unable to set image viewport");
             return (1);
@@ -210,36 +215,39 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
 
         /* Write the Postscript file header with Bounding Box and Page Size
          * definitions */
-        if (psStart(fd, npages, auto_rotate_g, &rotation_g, &scale, ox, oy,
-                    pgwidth, pgheight, view_width, view_height, pswidth,
-                    psheight, left_offset, bottom_offset))
+        if (tiff2ps_psStart(fd, npages, tiff2ps_auto_rotate_g,
+                            &tiff2ps_rotation_g, &scale, ox, oy, pgwidth,
+                            pgheight, view_width, view_height, pswidth,
+                            psheight, left_offset, bottom_offset))
         {
             return (-1);
         }
 
-        if (checkImage(tif)) /* Aborts if unsupported image parameters */
+        if (tiff2ps_checkImage(
+                tif)) /* Aborts if unsupported image parameters */
         {
-            tf_bytesperrow = TIFFScanlineSize(tif);
+            tiff2ps_tf_bytesperrow = TIFFScanlineSize(tif);
 
             /* Set viewport clipping and scaling options */
-            if ((!TIFF_DOUBLE_EQ(maxPageHeight, 0.0)) ||
-                (!TIFF_DOUBLE_EQ(maxPageWidth, 0.0)) ||
+            if ((!TIFF_DOUBLE_EQ(tiff2ps_maxPageHeight, 0.0)) ||
+                (!TIFF_DOUBLE_EQ(tiff2ps_maxPageWidth, 0.0)) ||
                 (!TIFF_DOUBLE_EQ(pgwidth, 0.0)) ||
                 (!TIFF_DOUBLE_EQ(pgheight, 0.0)))
             {
-                if ((!TIFF_DOUBLE_EQ(maxPageHeight, 0.0)) ||
-                    (!TIFF_DOUBLE_EQ(maxPageWidth,
+                if ((!TIFF_DOUBLE_EQ(tiff2ps_maxPageHeight, 0.0)) ||
+                    (!TIFF_DOUBLE_EQ(tiff2ps_maxPageWidth,
                                      0.0))) /* used -H or -W  option */
                 {
-                    if (psMaskImage(fd, tif, rotation_g, center, &npages,
-                                    pixwidth, pixheight, left_offset,
-                                    bottom_offset, pgwidth, pgheight, pswidth,
-                                    psheight, scale) < 0)
+                    if (tiff2ps_psMaskImage(
+                            fd, tif, tiff2ps_rotation_g, center, &npages,
+                            pixwidth, pixheight, left_offset, bottom_offset,
+                            pgwidth, pgheight, pswidth, psheight, scale) < 0)
                     {
                         return (-1);
                     }
                 }
-                else /* N.B. Setting maxPageHeight no longer sets pgheight */
+                else /* N.B. Setting tiff2ps_maxPageHeight no longer sets
+                        pgheight */
                 {
                     if (!TIFF_DOUBLE_EQ(pgwidth, 0.0) ||
                         !TIFF_DOUBLE_EQ(pgheight, 0.0))
@@ -252,23 +260,25 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
                         fprintf(fd, "%%%%Page: %d %d\n", npages, npages);
 
                         /* Write out the PageSize info for non EPS files */
-                        if (!generateEPSF && (level2 || level3) &&
-                            psPageSize(fd, rotation_g, pgwidth, pgheight,
-                                       view_width, view_height, pswidth,
-                                       psheight))
+                        if (!tiff2ps_generateEPSF &&
+                            (tiff2ps_level2 || tiff2ps_level3) &&
+                            tiff2ps_psPageSize(fd, tiff2ps_rotation_g, pgwidth,
+                                               pgheight, view_width,
+                                               view_height, pswidth, psheight))
                         {
                             return (-1);
                         }
                         fprintf(fd, "gsave\n");
                         fprintf(fd, "100 dict begin\n");
-                        if (psScaleImage(fd, scale, rotation_g, center,
-                                         view_width, view_height, pswidth,
-                                         psheight, left_offset, bottom_offset))
+                        if (tiff2ps_psScaleImage(fd, scale, tiff2ps_rotation_g,
+                                                 center, view_width,
+                                                 view_height, pswidth, psheight,
+                                                 left_offset, bottom_offset))
                         {
                             return (-1);
                         }
 
-                        PSpage(fd, tif, pixwidth, pixheight);
+                        tiff2ps_PSpage(fd, tif, pixwidth, pixheight);
                         fprintf(fd, "end\n");
                         fprintf(fd, "grestore\n");
                         fprintf(fd, "showpage\n");
@@ -281,36 +291,38 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
                 fprintf(fd, "%%%%Page: %d %d\n", npages, npages);
 
                 /* Write out the PageSize info for non EPS files */
-                if (!generateEPSF && (level2 || level3) &&
-                    psPageSize(fd, rotation_g, pgwidth, pgheight, view_width,
-                               view_height, pswidth, psheight))
+                if (!tiff2ps_generateEPSF &&
+                    (tiff2ps_level2 || tiff2ps_level3) &&
+                    tiff2ps_psPageSize(fd, tiff2ps_rotation_g, pgwidth,
+                                       pgheight, view_width, view_height,
+                                       pswidth, psheight))
                 {
                     return (-1);
                 }
                 fprintf(fd, "gsave\n");
                 fprintf(fd, "100 dict begin\n");
-                if (psRotateImage(fd, rotation_g, pswidth, psheight,
-                                  left_offset, bottom_offset))
+                if (tiff2ps_psRotateImage(fd, tiff2ps_rotation_g, pswidth,
+                                          psheight, left_offset, bottom_offset))
                 {
                     return (-1);
                 }
 
-                PSpage(fd, tif, pixwidth, pixheight);
+                tiff2ps_PSpage(fd, tif, pixwidth, pixheight);
                 fprintf(fd, "end\n");
                 fprintf(fd, "grestore\n");
                 fprintf(fd, "showpage\n");
             }
         }
-        if (generateEPSF)
+        if (tiff2ps_generateEPSF)
         {
             break;
         }
-        if (auto_rotate_g)
+        if (tiff2ps_auto_rotate_g)
         {
-            rotation_g = 0;
+            tiff2ps_rotation_g = 0;
         }
         TIFFGetFieldDefaulted(tif, TIFFTAG_SUBFILETYPE, &subfiletype);
-    } while (((subfiletype & FILETYPE_PAGE) || printAll) &&
+    } while (((subfiletype & FILETYPE_PAGE) || tiff2ps_printAll) &&
              TIFFReadDirectory(tif));
 
     return (npages);

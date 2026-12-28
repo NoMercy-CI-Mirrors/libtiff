@@ -1,6 +1,6 @@
 /*
  * Tests of the compression schemes of the inputs of tiff2ps
- * (tools/tiff2ps.c).  Levels 2 and 3 pass the strips of some schemes through
+ * (tools/tiff2ps/).  Levels 2 and 3 pass the strips of some schemes through
  * to a PostScript filter, as they are in the file; the others, and every
  * scheme at level 1, are decoded by the library and written as samples.
  */

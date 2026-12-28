@@ -1,5 +1,5 @@
 /*
- * Tests of the palette images of tiff2ps (tools/tiff2ps.c).  Level 1 writes
+ * Tests of the palette images of tiff2ps (tools/tiff2ps/).  Level 1 writes
  * each index as the red, green and blue of its entry of the colour map;
  * levels 2 and 3 write the map as the string of an Indexed colour space and
  * the indices as they are.
@@ -109,7 +109,7 @@ class Tiff2PsLevel1Palette : public testing::TestWithParam<Packed>
  * first and the padding of the row included, so the pixels of a byte come out
  * reversed and a row holds more than the width of pixels.  The banner keeps
  * the depth of the input but the image has 8 bits a sample.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST_P(Tiff2PsLevel1Palette, ExpandsEachByteLowBitsFirst)
 {
     const Packed &packed = GetParam();
@@ -290,7 +290,7 @@ TEST(Tiff2PsPalette, ShortLastGroupOfTheAscii85Map)
 
 /* -m makes a bilevel palette image an imagemask, which paints with the
  * current colour and not with the map.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsPalette, ImagemaskOfAOneBitPalette)
 {
     const std::string output = converted(
@@ -304,7 +304,7 @@ TEST(Tiff2PsPalette, ImagemaskOfAOneBitPalette)
 
 /* A 16-bit palette image has its banner and procedures and no data at level
  * 1, the status being 0.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsPalette, SixteenBitsHaveNoDataAtLevel1)
 {
     Image image = indexed(2, 1, 16, {1, 0, 2, 0}, sixteenBitMap(16));
@@ -322,7 +322,7 @@ TEST(Tiff2PsPalette, SixteenBitsHaveNoDataAtLevel1)
 
 /* Levels 2 and 3 write a 16-bit map of 65536 entries, which is beyond the
  * highest index PostScript allows, 4095.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsPalette, SixteenBitMapIsWrittenAtLevel2)
 {
     const std::string output =
@@ -339,7 +339,7 @@ TEST(Tiff2PsPalette, SixteenBitMapIsWrittenAtLevel2)
 
 /* The extra sample of a palette image is not skipped by level 1: every byte
  * is an index.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsPalette, ExtraSamplesAreTakenForIndices)
 {
     const Image image = tiff2psinputs::withExtra(

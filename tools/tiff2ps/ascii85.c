@@ -38,11 +38,11 @@
  */
 static unsigned char ascii85buf[10];
 static int ascii85count;
-int ascii85breaklen;
+int tiff2ps_ascii85breaklen;
 
-void Ascii85Init(void)
+void tiff2ps_Ascii85Init(void)
 {
-    ascii85breaklen = 2 * MAXLINE;
+    tiff2ps_ascii85breaklen = 2 * MAXLINE;
     ascii85count = 0;
 }
 
@@ -82,7 +82,7 @@ static char *Ascii85Encode(unsigned char *raw)
     return (encoded);
 }
 
-void Ascii85Put(unsigned char code, FILE *fd)
+void tiff2ps_Ascii85Put(unsigned char code, FILE *fd)
 {
     ascii85buf[ascii85count++] = code;
     if (ascii85count >= 4)
@@ -96,10 +96,10 @@ void Ascii85Put(unsigned char code, FILE *fd)
             for (cp = Ascii85Encode(p); *cp; cp++)
             {
                 putc(*cp, fd);
-                if (--ascii85breaklen == 0)
+                if (--tiff2ps_ascii85breaklen == 0)
                 {
                     putc('\n', fd);
-                    ascii85breaklen = 2 * MAXLINE;
+                    tiff2ps_ascii85breaklen = 2 * MAXLINE;
                 }
             }
         }
@@ -108,7 +108,7 @@ void Ascii85Put(unsigned char code, FILE *fd)
     }
 }
 
-void Ascii85Flush(FILE *fd)
+void tiff2ps_Ascii85Flush(FILE *fd)
 {
     if (ascii85count > 0)
     {
@@ -121,12 +121,12 @@ void Ascii85Flush(FILE *fd)
 }
 #ifdef EXP_ASCII85ENCODER
 
-#define A85BREAKCNTR ascii85breaklen
+#define A85BREAKCNTR tiff2ps_ascii85breaklen
 #define A85BREAKLEN (2 * MAXLINE)
 
 /*****************************************************************************
  *
- * Name:         Ascii85EncodeBlock( ascii85_p, f_eod, raw_p, raw_l )
+ * Name:         tiff2ps_Ascii85EncodeBlock( ascii85_p, f_eod, raw_p, raw_l )
  *
  * Description:  This routine will encode the raw data in the buffer described
  *               by raw_p and raw_l into ASCII85 format and store the encoding
@@ -162,8 +162,8 @@ void Ascii85Flush(FILE *fd)
  *
  *****************************************************************************/
 
-tsize_t Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
-                           const uint8_t *raw_p, tsize_t raw_l)
+tsize_t tiff2ps_Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
+                                   const uint8_t *raw_p, tsize_t raw_l)
 
 {
     char ascii85[5];   /* Encoded 5 tuple */
@@ -268,6 +268,6 @@ tsize_t Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
 
     return (ascii85_l);
 
-} /* Ascii85EncodeBlock() */
+} /* tiff2ps_Ascii85EncodeBlock() */
 
 #endif /* EXP_ASCII85ENCODER */

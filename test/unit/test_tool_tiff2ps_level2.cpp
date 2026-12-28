@@ -1,6 +1,6 @@
 /*
  * Tests of the images of PostScript levels 2 and 3 of tiff2ps
- * (tools/tiff2ps.c): the colour space, the image dictionary and the operator,
+ * (tools/tiff2ps/): the colour space, the image dictionary and the operator,
  * the procedures which read strips and tiles, and the data decoded from
  * ASCII85 or hexadecimal back to the samples of the input.  The compression
  * schemes are in test_tool_tiff2ps_compression.cpp and the palette images in

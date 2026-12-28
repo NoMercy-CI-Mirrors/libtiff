@@ -744,9 +744,10 @@ variables defined in the module files, which they read from the source
 tree (and are skipped where it is absent, as on an iOS device).
 Every C file of the
 tool but ``main.c`` is read.  The last test is a simple reading of the
-text: it sees every variable which a line declares, but not a definition
-which spans lines or is made by a macro, so a new variable is best declared
-on one line.
+text: it sees every variable which a line declares, and a file-scope one
+whose definition is split after its ``=``, but not one which spans lines
+otherwise or is made by a macro, so a new variable is best declared on one
+line.
 
 Those tests are made by ``TOOLSTATE_TESTS()`` in ``tool_state_scan.h``,
 which holds the reading too.  The other tools which have such a list are
@@ -771,6 +772,9 @@ checked in the same way:
 - ``raw2tiff``: ``RAW2TIFF_STATE`` in ``raw2tiff_internals.h``.
 - ``fax2tiff``: ``FAX2TIFF_STATE`` in ``fax2tiff_internals.h``.
 - ``fax2ps``: ``FAX2PS_STATE`` in ``fax2ps_internals.h``.
+- ``tiff2ps``: ``TIFF2PS_STATE`` in ``tiff2ps_internals.h``.  Some of its
+  variables are ``static`` in their module, so a fixture cannot reset them;
+  that header says how the tests are independent of them.
 
 An allocation which cannot be made to fail by its size can be refused with
 ``tool_allocation_refusal.h`` and ``.cpp``, whose weak definitions of

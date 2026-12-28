@@ -1,5 +1,5 @@
 /*
- * Tests of the DSC comments of the PostScript of tiff2ps (tools/tiff2ps.c):
+ * Tests of the DSC comments of the PostScript of tiff2ps (tools/tiff2ps/):
  * the header and the trailer of EPS and of other output, the levels, the
  * options which change the setup, the comments and page size of each page,
  * and what the options of the data encoding change before the data.  -t and
@@ -127,7 +127,7 @@ TEST(Tiff2PsHeader, LevelOfEachOption)
  * doubles: the float's bytes fill one half of the double, so the comment is
  * not the position.  Where the low-order bytes are at the low address it is
  * 0 0.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsHeader, OriginIsNotThePosition)
 {
     toolinputs::Image image = wide();
@@ -295,7 +295,7 @@ TEST(Tiff2PsHeader, PageOrientationComment)
 
 /* -P is written nowhere else than the pages of level 2 and 3 which are not
  * EPS, so it is silently ignored in the other output.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsHeader, PageOrientationIsIgnoredInEncapsulatedAndLevel1)
 {
     Files files;
@@ -314,7 +314,7 @@ TEST(Tiff2PsHeader, PageOrientationIsIgnoredInEncapsulatedAndLevel1)
 
 /* Level 2 data is ASCII85 unless -8, and the last of -2, -3 and -8 counts:
  * -8 before -2 is undone.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsEncoding, EightDisablesAscii85OnlyWhenItFollowsTheLevel)
 {
     Files files;

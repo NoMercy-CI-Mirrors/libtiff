@@ -32,18 +32,18 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-uint16_t samplesperpixel;
-uint16_t bitspersample;
-uint16_t planarconfiguration;
-uint16_t photometric;
-uint16_t compression;
-uint16_t extrasamples;
-int alpha;
+uint16_t tiff2ps_samplesperpixel;
+uint16_t tiff2ps_bitspersample;
+uint16_t tiff2ps_planarconfiguration;
+uint16_t tiff2ps_photometric;
+uint16_t tiff2ps_compression;
+uint16_t tiff2ps_extrasamples;
+int tiff2ps_alpha;
 
 /* The colour samples each photometric interpretation needs, once extra
  * samples are excluded; tiff2ps always emits four components for
  * separated (CMYK) data. */
-static uint16_t colourSamplesNeeded(uint16_t photometric_interp)
+uint16_t tiff2ps_colourSamplesNeeded(uint16_t photometric_interp)
 {
     switch (photometric_interp)
     {
@@ -57,7 +57,7 @@ static uint16_t colourSamplesNeeded(uint16_t photometric_interp)
     }
 }
 
-static const char *photometricName(uint16_t photometric_interp)
+const char *tiff2ps_photometricName(uint16_t photometric_interp)
 {
     switch (photometric_interp)
     {
@@ -74,37 +74,37 @@ static const char *photometricName(uint16_t photometric_interp)
     }
 }
 
-int checkImage(TIFF *tif)
+int tiff2ps_checkImage(TIFF *tif)
 {
-    switch (photometric)
+    switch (tiff2ps_photometric)
     {
         case PHOTOMETRIC_YCBCR:
-            if ((compression == COMPRESSION_JPEG ||
-                 compression == COMPRESSION_OJPEG) &&
-                planarconfiguration == PLANARCONFIG_CONTIG)
+            if ((tiff2ps_compression == COMPRESSION_JPEG ||
+                 tiff2ps_compression == COMPRESSION_OJPEG) &&
+                tiff2ps_planarconfiguration == PLANARCONFIG_CONTIG)
             {
                 /* can rely on libjpeg to convert to RGB */
                 TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
-                photometric = PHOTOMETRIC_RGB;
+                tiff2ps_photometric = PHOTOMETRIC_RGB;
             }
             else
             {
-                if (level2 || level3)
+                if (tiff2ps_level2 || tiff2ps_level3)
                 {
                     break;
                 }
-                TIFFError(filename, "Can not handle image with %s",
+                TIFFError(tiff2ps_filename, "Can not handle image with %s",
                           "PhotometricInterpretation=YCbCr");
                 return (0);
             }
             TIFF_FALLTHROUGH;
         case PHOTOMETRIC_RGB:
-            if (alpha && bitspersample != 8)
+            if (tiff2ps_alpha && tiff2ps_bitspersample != 8)
             {
-                TIFFError(filename,
+                TIFFError(tiff2ps_filename,
                           "Can not handle %" PRIu16
                           "-bit/sample RGB image with alpha",
-                          bitspersample);
+                          tiff2ps_bitspersample);
                 return (0);
             }
             TIFF_FALLTHROUGH;
@@ -115,44 +115,46 @@ int checkImage(TIFF *tif)
             break;
         case PHOTOMETRIC_LOGL:
         case PHOTOMETRIC_LOGLUV:
-            if (compression != COMPRESSION_SGILOG &&
-                compression != COMPRESSION_SGILOG24)
+            if (tiff2ps_compression != COMPRESSION_SGILOG &&
+                tiff2ps_compression != COMPRESSION_SGILOG24)
             {
                 TIFFError(
-                    filename,
+                    tiff2ps_filename,
                     "Can not handle %s data with compression other than SGILog",
-                    (photometric == PHOTOMETRIC_LOGL) ? "LogL" : "LogLuv");
+                    (tiff2ps_photometric == PHOTOMETRIC_LOGL) ? "LogL"
+                                                              : "LogLuv");
                 return (0);
             }
             /* rely on library to convert to RGB/greyscale */
             TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_8BIT);
-            photometric = (photometric == PHOTOMETRIC_LOGL)
-                              ? PHOTOMETRIC_MINISBLACK
-                              : PHOTOMETRIC_RGB;
-            bitspersample = 8;
+            tiff2ps_photometric = (tiff2ps_photometric == PHOTOMETRIC_LOGL)
+                                      ? PHOTOMETRIC_MINISBLACK
+                                      : PHOTOMETRIC_RGB;
+            tiff2ps_bitspersample = 8;
             break;
         case PHOTOMETRIC_CIELAB:
         default:
             TIFFError(
-                filename,
+                tiff2ps_filename,
                 "Can not handle image with PhotometricInterpretation=%" PRIu16,
-                photometric);
+                tiff2ps_photometric);
             return (0);
     }
-    if (extrasamples > samplesperpixel ||
-        samplesperpixel - extrasamples < colourSamplesNeeded(photometric))
+    if (tiff2ps_extrasamples > tiff2ps_samplesperpixel ||
+        tiff2ps_samplesperpixel - tiff2ps_extrasamples <
+            tiff2ps_colourSamplesNeeded(tiff2ps_photometric))
     {
-        TIFFError(filename,
+        TIFFError(tiff2ps_filename,
                   "Can not handle %s image with %d colour samples "
                   "(SamplesPerPixel=%" PRIu16 ", ExtraSamples=%" PRIu16 ")",
-                  photometricName(photometric),
-                  extrasamples > samplesperpixel
+                  tiff2ps_photometricName(tiff2ps_photometric),
+                  tiff2ps_extrasamples > tiff2ps_samplesperpixel
                       ? 0
-                      : (int)(samplesperpixel - extrasamples),
-                  samplesperpixel, extrasamples);
+                      : (int)(tiff2ps_samplesperpixel - tiff2ps_extrasamples),
+                  tiff2ps_samplesperpixel, tiff2ps_extrasamples);
         return (0);
     }
-    switch (bitspersample)
+    switch (tiff2ps_bitspersample)
     {
         case 1:
         case 2:
@@ -161,13 +163,15 @@ int checkImage(TIFF *tif)
         case 16:
             break;
         default:
-            TIFFError(filename, "Can not handle %" PRIu16 "-bit/sample image",
-                      bitspersample);
+            TIFFError(tiff2ps_filename,
+                      "Can not handle %" PRIu16 "-bit/sample image",
+                      tiff2ps_bitspersample);
             return (0);
     }
-    if (planarconfiguration == PLANARCONFIG_SEPARATE && extrasamples > 0)
+    if (tiff2ps_planarconfiguration == PLANARCONFIG_SEPARATE &&
+        tiff2ps_extrasamples > 0)
     {
-        TIFFWarning(filename, "Ignoring extra samples");
+        TIFFWarning(tiff2ps_filename, "Ignoring extra samples");
     }
     return (1);
 }

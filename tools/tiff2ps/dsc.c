@@ -36,11 +36,11 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-int PSduplex = FALSE;       /* enable duplex printing */
-int PStumble = FALSE;       /* enable top edge binding */
-int PSavoiddeadzone = TRUE; /* enable avoiding printer deadzone */
-char *title = NULL;         /* optional document title string */
-char *creator = NULL;       /* optional document creator string */
+int tiff2ps_PSduplex = FALSE;       /* enable duplex printing */
+int tiff2ps_PStumble = FALSE;       /* enable top edge binding */
+int tiff2ps_PSavoiddeadzone = TRUE; /* enable avoiding printer deadzone */
+char *tiff2ps_title = NULL;         /* optional document title string */
+char *tiff2ps_creator = NULL;       /* optional document creator string */
 
 static const char DuplexPreamble[] = "\
 %%BeginFeature: *Duplex True\n\
@@ -77,7 +77,7 @@ gsave newpath clippath pathbbox grestore\n\
 /* Keep a DSC header text byte?  Control characters other than TAB would
  * end or corrupt the comment line (DSC 3.0 limits raw text to printable
  * characters); anything else, 8-bit bytes included, is passed through. */
-static int PSDSCTextByteKept(unsigned char c)
+int tiff2ps_PSDSCTextByteKept(unsigned char c)
 {
     return c == '\t' || !(c < 0x20 || c == 0x7f);
 }
@@ -86,8 +86,8 @@ static int PSDSCTextByteKept(unsigned char c)
  * never splitting a UTF-8 character or an escape.  When @p quoted, the
  * string delimiters and backslash are escaped.  Returns the length, and
  * sets *has8bit when a byte of 0x80 or above was copied. */
-static size_t PSFormatDSCText(char *out, size_t avail, const char *value,
-                              int quoted, int *has8bit)
+size_t tiff2ps_PSFormatDSCText(char *out, size_t avail, const char *value,
+                               int quoted, int *has8bit)
 {
     size_t len = 0;
     *has8bit = 0;
@@ -96,7 +96,7 @@ static size_t PSFormatDSCText(char *out, size_t avail, const char *value,
         unsigned char c = (unsigned char)*value;
         size_t seq = 1; /* bytes copied as one unit */
         size_t need;
-        if (!PSDSCTextByteKept(c))
+        if (!tiff2ps_PSDSCTextByteKept(c))
         {
             value++;
             continue;
@@ -156,13 +156,13 @@ static int PSPutDSCTextLine(FILE *fd, const char *keyword, const char *value)
     const size_t avail = 255 - (strlen(keyword) + 4);
     int has8bit;
     int quoted;
-    size_t len = PSFormatDSCText(text, avail, value, 0, &has8bit);
+    size_t len = tiff2ps_PSFormatDSCText(text, avail, value, 0, &has8bit);
 
     quoted = len == 0 || text[0] == '(' || text[0] == ' ' || text[0] == '\t' ||
              text[len - 1] == ' ' || text[len - 1] == '\t';
     if (quoted)
     {
-        len = PSFormatDSCText(text, avail - 2, value, 1, &has8bit);
+        len = tiff2ps_PSFormatDSCText(text, avail - 2, value, 1, &has8bit);
     }
     fprintf(fd, "%%%%%s: %s", keyword, quoted ? "(" : "");
     fwrite(text, 1, len, fd);
@@ -170,16 +170,16 @@ static int PSPutDSCTextLine(FILE *fd, const char *keyword, const char *value)
     return has8bit;
 }
 
-void PSHead(FILE *fd, double pagewidth, double pageheight, double xoff,
-            double yoff)
+void tiff2ps_PSHead(FILE *fd, double pagewidth, double pageheight, double xoff,
+                    double yoff)
 {
     time_t t;
     int text_has_8bit;
-    const char *creator_text = creator ? creator : "tiff2ps";
-    const char *title_text = title ? title : filename;
+    const char *creator_text = tiff2ps_creator ? tiff2ps_creator : "tiff2ps";
+    const char *title_text = tiff2ps_title ? tiff2ps_title : tiff2ps_filename;
 
     t = time(0);
-    fprintf(fd, "%%!PS-Adobe-3.0%s\n", generateEPSF ? " EPSF-3.0" : "");
+    fprintf(fd, "%%!PS-Adobe-3.0%s\n", tiff2ps_generateEPSF ? " EPSF-3.0" : "");
     text_has_8bit = PSPutDSCTextLine(fd, "Creator", creator_text);
     text_has_8bit |= PSPutDSCTextLine(fd, "Title", title_text);
     fprintf(fd, "%%%%CreationDate: %s", ctime(&t));
@@ -193,8 +193,9 @@ void PSHead(FILE *fd, double pagewidth, double pageheight, double xoff,
     fprintf(fd, "%%%%BoundingBox: 0 0 %" PRId32 " %" PRId32 "\n",
             (int32_t)ceil(pagewidth), (int32_t)ceil(pageheight));
 
-    fprintf(fd, "%%%%LanguageLevel: %d\n", (level3 ? 3 : (level2 ? 2 : 1)));
-    if (generateEPSF == TRUE)
+    fprintf(fd, "%%%%LanguageLevel: %d\n",
+            (tiff2ps_level3 ? 3 : (tiff2ps_level2 ? 2 : 1)));
+    if (tiff2ps_generateEPSF == TRUE)
     {
         fprintf(fd, "%%%%Pages: 1 1\n");
     }
@@ -203,18 +204,18 @@ void PSHead(FILE *fd, double pagewidth, double pageheight, double xoff,
         fprintf(fd, "%%%%Pages: (atend)\n");
     }
     fprintf(fd, "%%%%EndComments\n");
-    if (generateEPSF == FALSE)
+    if (tiff2ps_generateEPSF == FALSE)
     {
         fprintf(fd, "%%%%BeginSetup\n");
-        if (PSduplex)
+        if (tiff2ps_PSduplex)
         {
             fprintf(fd, "%s", DuplexPreamble);
         }
-        if (PStumble)
+        if (tiff2ps_PStumble)
         {
             fprintf(fd, "%s", TumblePreamble);
         }
-        if (PSavoiddeadzone && (level2 || level3))
+        if (tiff2ps_PSavoiddeadzone && (tiff2ps_level2 || tiff2ps_level3))
         {
             fprintf(fd, "%s", AvoidDeadZonePreamble);
         }
@@ -222,10 +223,10 @@ void PSHead(FILE *fd, double pagewidth, double pageheight, double xoff,
     }
 }
 
-void PSTail(FILE *fd, int npages)
+void tiff2ps_PSTail(FILE *fd, int npages)
 {
     fprintf(fd, "%%%%Trailer\n");
-    if (generateEPSF == FALSE)
+    if (tiff2ps_generateEPSF == FALSE)
     {
         fprintf(fd, "%%%%Pages: %d\n", npages);
     }

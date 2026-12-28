@@ -1,5 +1,5 @@
 /*
- * Tests of the pages of tiff2ps (tools/tiff2ps.c): an image split over pages
+ * Tests of the pages of tiff2ps (tools/tiff2ps/): an image split over pages
  * by -H, -W and -L, the directories which -a, -s, -d and -o choose, several
  * files in one run, and what one image or file leaves behind for the next.
  */
@@ -110,7 +110,7 @@ TEST(Tiff2PsSplit, HeightWithRotation)
 
 /* -L repeats a part of each page on the next; the width is stretched by the
  * same length, so the aspect of the image is lost.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsSplit, OverlapStretchesTheWidth)
 {
     EXPECT_TRUE(split(
@@ -128,7 +128,7 @@ TEST(Tiff2PsSplit, OverlapAloneDoesNothing)
 
 /* With -c the offsets of the pages are halved, so that the pages do not show
  * the parts of the image which follow one another.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsSplit, CentringHalvesTheOffsetsOfTheSplitPages)
 {
     EXPECT_TRUE(
@@ -142,7 +142,7 @@ TEST(Tiff2PsSplit, CentringHalvesTheOffsetsOfTheSplitPages)
 /* With -w or -h the image is scaled by the ratio of the viewport to the
  * page, and placed by its size before the scaling: it lands outside the
  * page.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsSplit, HeightWithAPageSizePlacesTheImageOffThePage)
 {
     EXPECT_TRUE(split({"-H", "0.5", "-h", "2", "-w", "2"}, "0 0 144 144",
@@ -193,7 +193,7 @@ TEST(Tiff2PsSplit, WidthCutsTheImageIntoPages)
 /* The pages step by the whole width of -W, whatever -L, though the number of
  * pages is that of pages which overlap: the last is blank and nothing is
  * repeated.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsSplit, OverlapHasNoEffectOnWidthPages)
 {
     EXPECT_TRUE(split({"-W", "1", "-L", "0.25"}, "0 0 72 72",
@@ -219,7 +219,7 @@ TEST(Tiff2PsSplit, WidthWithAPageSize)
 }
 
 /* A negative -H or -W gives a BoundingBox of negative size.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsSplit, NegativeViewportsAreNotRefused)
 {
     EXPECT_TRUE(split({"-H", "-1"}, "0 0 144 -72", {at(0, -144)}));
@@ -319,7 +319,7 @@ TEST(Tiff2PsSplit, PageSizeOfSplitPages)
 
 /* The page size comes from -H and not from -h: the BoundingBox of the
  * document is 18 high, and each page 36.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsSplit, PageSizeDisagreesWithTheBoundingBox)
 {
     Files files;
@@ -363,7 +363,7 @@ TEST(Tiff2PsDirectories, AllWithA)
 }
 
 /* The document's BoundingBox is that of the first image.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsDirectories, BoundingBoxIsThatOfTheFirstImage)
 {
     Files files;
@@ -383,7 +383,7 @@ TEST(Tiff2PsDirectories, TheLastOfAAndSCounts)
 
 /* A directory with the page bit of SubfileType goes on to the next, even in
  * the single-page mode of -s; EPS stops after one page.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsDirectories, ThePageBitContinuesInSpiteOfS)
 {
     toolinputs::Image first = wide();
@@ -423,7 +423,7 @@ TEST(Tiff2PsDirectories, DOfMinusOneIsTheFirst)
 /* A directory which is not there ends the run with status 1 and no message;
  * in a run over several files, after what was written for the first, with no
  * trailer.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsDirectories, DirectoryWhichIsNotThereEndsTheRunSilently)
 {
     Files files;
@@ -477,7 +477,7 @@ TEST(Tiff2PsDirectories, OChoosesTheDirectoryAtAnOffset)
 }
 
 /* Characters after the number are ignored, and 0 is no offset at all.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsDirectories, OTakesTrailingCharactersAndZero)
 {
     Files files;
@@ -489,7 +489,7 @@ TEST(Tiff2PsDirectories, OTakesTrailingCharactersAndZero)
 }
 
 /* The number is cut to 32 bits, where unsigned long has more.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsDirectories, OWrapsAtThirtyTwoBits)
 {
     if (sizeof(unsigned long) < 8)
@@ -532,7 +532,7 @@ TEST(Tiff2PsFiles, EachIsAPageWithOneHeaderFromTheFirst)
 
 /* Two files make two pages of a document which calls itself one-page EPS,
  * without a warning.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsFiles, SeveralFilesInEncapsulatedPostScript)
 {
     Files files;
@@ -556,7 +556,7 @@ TEST(Tiff2PsFiles, DAppliesToEveryFile)
 
 /* A file which cannot be opened does not make the run fail when another
  * succeeded.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsFiles, MissingFileAmongOthersSucceeds)
 {
     Files files;
@@ -577,7 +577,7 @@ TEST(Tiff2PsFiles, MissingFileAmongOthersSucceeds)
 
 /* The resolution unit of the first image is that of all which follow,
  * whatever theirs.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsState, ResolutionUnitOfTheFirstImageStays)
 {
     const std::vector<Step> centimetres = {scale(56.692913, 28.346457)};
@@ -601,7 +601,7 @@ TEST(Tiff2PsState, ResolutionUnitOfTheFirstImageStays)
 /* An image without PhotometricInterpretation whose only sample is an extra
  * sample keeps that of the image before it: alone it is taken for grey, after
  * an RGB image for RGB.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsState, PhotometricOfAnImageWithoutOneIsThatOfTheLast)
 {
     toolinputs::Image rgb = greyAt(4, 2);
@@ -630,7 +630,7 @@ TEST(Tiff2PsState, PhotometricOfAnImageWithoutOneIsThatOfTheLast)
 
 /* -r auto turns a page or not by itself in other output, but in EPS, where
  * several files make several pages, the turn of one stays.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsState, AutoRotationStaysInEncapsulatedPostScript)
 {
     Files files;

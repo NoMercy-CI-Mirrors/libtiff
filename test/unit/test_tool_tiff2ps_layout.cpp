@@ -1,5 +1,5 @@
 /*
- * Tests of the page layout of tiff2ps (tools/tiff2ps.c) for one page: the
+ * Tests of the page layout of tiff2ps (tools/tiff2ps/) for one page: the
  * size of an image from its resolution, the page size and margins,
  * centring and rotation.  Sizes are read from the BoundingBox comment and
  * the placement from the translate, scale and rotate operators.  Images
@@ -117,7 +117,7 @@ TEST(Tiff2PsUnits, ResolutionOfOneOrLessIsIgnored)
 /* A resolution which is not given is 72 per unit of the file, so that with
  * centimetres, from the tag or from -x, the image is 2.54 times smaller than
  * the size which the manual promises for an image without resolution tags.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsUnits, MissingResolutionWithCentimetresShrinksTheImage)
 {
     EXPECT_TRUE(onePage(withUnit(bare(), RESUNIT_CENTIMETER), {}, "0 0 57 29",
@@ -168,7 +168,7 @@ TEST(Tiff2PsPageSize, ZeroWidthAndHeightAreAsNone)
 /* A negative height is taken, and gives an image of negative size on a page
  * of negative size.  A margin larger than the page does the same to the
  * image.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsPageSize, NegativeSizesAreNotRefused)
 {
     EXPECT_TRUE(onePage(wide(), {"-h", "-1"}, "0 0 144 -72",
@@ -194,7 +194,7 @@ TEST(Tiff2PsMargins, MoveAndShrinkTheImageOnAPage)
 
 /* Without a page size the margins move the image out of the BoundingBox,
  * which does not change.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsMargins, MoveTheImageOutOfTheBoundingBox)
 {
     EXPECT_TRUE(onePage(wide(), {"-l", "1"}, "0 0 144 72",
@@ -236,7 +236,7 @@ TEST(Tiff2PsCentre, HasNoEffectWithoutAPageSize)
 
 /* -c leaves -l and -b out of the position, though the usage text says that
  * they add to it.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsCentre, IgnoresTheMargins)
 {
     EXPECT_TRUE(onePage(
@@ -349,7 +349,7 @@ TEST(Tiff2PsRotation, AutoShrinksToThePageAndMargins)
 
 /* A square image is turned on any page which is not square, which gains no
  * room.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsRotation, AutoTurnsASquareImage)
 {
     EXPECT_TRUE(onePage(

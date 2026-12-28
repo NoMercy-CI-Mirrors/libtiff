@@ -34,9 +34,9 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-int interpolate = TRUE; /* interpolate level2 image */
+int tiff2ps_interpolate = TRUE; /* interpolate level2 image */
 
-int checkcmap(TIFF *tif, int n, uint16_t *r, uint16_t *g, uint16_t *b)
+int tiff2ps_checkcmap(TIFF *tif, int n, uint16_t *r, uint16_t *g, uint16_t *b)
 {
     (void)tif;
     while (n-- > 0)
@@ -46,7 +46,7 @@ int checkcmap(TIFF *tif, int n, uint16_t *r, uint16_t *g, uint16_t *b)
             return (16);
         }
     }
-    TIFFWarning(filename, "Assuming 8-bit colormap");
+    TIFFWarning(tiff2ps_filename, "Assuming 8-bit colormap");
     return (8);
 }
 
@@ -56,7 +56,7 @@ static void PS_Lvl2colorspace(FILE *fd, TIFF *tif)
     int i, num_colors;
     const char *colorspace_p;
 
-    switch (photometric)
+    switch (tiff2ps_photometric)
     {
         case PHOTOMETRIC_SEPARATED:
             colorspace_p = "CMYK";
@@ -75,9 +75,9 @@ static void PS_Lvl2colorspace(FILE *fd, TIFF *tif)
      * section 4.8 in the PostScript reference manual.
      */
     fputs("% PostScript Level 2 only.\n", fd);
-    if (photometric != PHOTOMETRIC_PALETTE)
+    if (tiff2ps_photometric != PHOTOMETRIC_PALETTE)
     {
-        if (photometric == PHOTOMETRIC_YCBCR)
+        if (tiff2ps_photometric == PHOTOMETRIC_YCBCR)
         {
             /* MORE CODE HERE */
         }
@@ -88,13 +88,13 @@ static void PS_Lvl2colorspace(FILE *fd, TIFF *tif)
     /*
      * Set up an indexed/palette colorspace
      */
-    num_colors = (1 << bitspersample);
+    num_colors = (1 << tiff2ps_bitspersample);
     if (!TIFFGetField(tif, TIFFTAG_COLORMAP, &rmap, &gmap, &bmap))
     {
-        TIFFError(filename, "Palette image w/o \"Colormap\" tag");
+        TIFFError(tiff2ps_filename, "Palette image w/o \"Colormap\" tag");
         return;
     }
-    if (checkcmap(tif, num_colors, rmap, gmap, bmap) == 16)
+    if (tiff2ps_checkcmap(tif, num_colors, rmap, gmap, bmap) == 16)
     {
         /*
          * Convert colormap to 8-bits values.
@@ -109,11 +109,11 @@ static void PS_Lvl2colorspace(FILE *fd, TIFF *tif)
 #undef CVT
     }
     fprintf(fd, "[ /Indexed /DeviceRGB %d", num_colors - 1);
-    if (ascii85_g)
+    if (tiff2ps_ascii85_g)
     {
-        Ascii85Init();
+        tiff2ps_Ascii85Init();
         fputs("\n<~", fd);
-        ascii85breaklen -= 2;
+        tiff2ps_ascii85breaklen -= 2;
     }
     else
     {
@@ -121,11 +121,11 @@ static void PS_Lvl2colorspace(FILE *fd, TIFF *tif)
     }
     for (i = 0; i < num_colors; i++)
     {
-        if (ascii85_g)
+        if (tiff2ps_ascii85_g)
         {
-            Ascii85Put((unsigned char)rmap[i], fd);
-            Ascii85Put((unsigned char)gmap[i], fd);
-            Ascii85Put((unsigned char)bmap[i], fd);
+            tiff2ps_Ascii85Put((unsigned char)rmap[i], fd);
+            tiff2ps_Ascii85Put((unsigned char)gmap[i], fd);
+            tiff2ps_Ascii85Put((unsigned char)bmap[i], fd);
         }
         else
         {
@@ -134,9 +134,9 @@ static void PS_Lvl2colorspace(FILE *fd, TIFF *tif)
                     gmap[i], bmap[i]);
         }
     }
-    if (ascii85_g)
+    if (tiff2ps_ascii85_g)
     {
-        Ascii85Flush(fd);
+        tiff2ps_Ascii85Flush(fd);
     }
     else
     {
@@ -154,7 +154,7 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     char im_h[64], im_x[64], im_y[64];
     const char *imageOp = "image";
 
-    if (useImagemask && (bitspersample == 1))
+    if (tiff2ps_useImagemask && (tiff2ps_bitspersample == 1))
     {
         imageOp = "imagemask";
     }
@@ -191,8 +191,8 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     }
     else
     {
-        repeat_count = tf_numberstrips;
-        tile_height = tf_rowsperstrip;
+        repeat_count = tiff2ps_tf_numberstrips;
+        tile_height = tiff2ps_tf_rowsperstrip;
         if (tile_height > h)
         {
             tile_height = h;
@@ -219,7 +219,7 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     /*
      * Output filter options and image dictionary.
      */
-    if (ascii85_g)
+    if (tiff2ps_ascii85_g)
     {
         fputs(" /im_stream currentfile /ASCII85Decode filter def\n", fd);
     }
@@ -236,7 +236,7 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
      * contain number of scanlines in tile (or image height in case of
      * one-stripped image).
      */
-    if (TIFFIsTiled(tif) || tf_numberstrips == 1)
+    if (TIFFIsTiled(tif) || tiff2ps_tf_numberstrips == 1)
     {
         fprintf(fd, "  /Height %" PRIu32 "\n", tile_height);
     }
@@ -245,25 +245,26 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         fprintf(fd, "  /Height im_h\n");
     }
 
-    if (planarconfiguration == PLANARCONFIG_SEPARATE && samplesperpixel > 1)
+    if (tiff2ps_planarconfiguration == PLANARCONFIG_SEPARATE &&
+        tiff2ps_samplesperpixel > 1)
     {
         fputs("  /MultipleDataSources true\n", fd);
     }
     fprintf(fd, "  /ImageMatrix [ %" PRIu32 " 0 0 %" PRId32 " %s %s ]\n", w,
             -(int32_t)h, im_x, im_y);
-    fprintf(fd, "  /BitsPerComponent %" PRIu16 "\n", bitspersample);
-    fprintf(fd, "  /Interpolate %s\n", interpolate ? "true" : "false");
+    fprintf(fd, "  /BitsPerComponent %" PRIu16 "\n", tiff2ps_bitspersample);
+    fprintf(fd, "  /Interpolate %s\n", tiff2ps_interpolate ? "true" : "false");
 
-    switch (samplesperpixel - extrasamples)
+    switch (tiff2ps_samplesperpixel - tiff2ps_extrasamples)
     {
         case 1:
-            switch (photometric)
+            switch (tiff2ps_photometric)
             {
                 case PHOTOMETRIC_MINISBLACK:
                     fputs("  /Decode [0 1]\n", fd);
                     break;
                 case PHOTOMETRIC_MINISWHITE:
-                    switch (compression)
+                    switch (tiff2ps_compression)
                     {
                         case COMPRESSION_CCITTRLE:
                         case COMPRESSION_CCITTRLEW:
@@ -315,11 +316,12 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             break;
     }
     fputs("  /DataSource", fd);
-    if (planarconfiguration == PLANARCONFIG_SEPARATE && samplesperpixel > 1)
+    if (tiff2ps_planarconfiguration == PLANARCONFIG_SEPARATE &&
+        tiff2ps_samplesperpixel > 1)
     {
         fputs(" [", fd);
     }
-    if (ascii85_g)
+    if (tiff2ps_ascii85_g)
     {
         fputs(" im_stream", fd);
     }
@@ -329,7 +331,7 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     }
 
     use_rawdata = TRUE;
-    switch (compression)
+    switch (tiff2ps_compression)
     {
         case COMPRESSION_NONE: /* 1: uncompressed */
             break;
@@ -338,7 +340,7 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         case COMPRESSION_CCITTFAX3: /* 3: CCITT Group 3 fax encoding */
         case COMPRESSION_CCITTFAX4: /* 4: CCITT Group 4 fax encoding */
             fputs("\n\t<<\n", fd);
-            if (compression == COMPRESSION_CCITTFAX3)
+            if (tiff2ps_compression == COMPRESSION_CCITTFAX3)
             {
                 uint32_t g3_options;
 
@@ -361,7 +363,7 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                     fputs("\t /EncodedByteAlign true\n", fd);
                 }
             }
-            if (compression == COMPRESSION_CCITTFAX4)
+            if (tiff2ps_compression == COMPRESSION_CCITTFAX4)
             {
                 uint32_t g4_options;
 
@@ -377,13 +379,13 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                 fprintf(fd, "\t /Columns %" PRIu32 "\n", tile_width);
             }
             fprintf(fd, "\t /Rows %s\n", im_h);
-            if (compression == COMPRESSION_CCITTRLE ||
-                compression == COMPRESSION_CCITTRLEW)
+            if (tiff2ps_compression == COMPRESSION_CCITTRLE ||
+                tiff2ps_compression == COMPRESSION_CCITTRLEW)
             {
                 fputs("\t /EncodedByteAlign true\n", fd);
                 fputs("\t /EndOfBlock false\n", fd);
             }
-            if (photometric == PHOTOMETRIC_MINISBLACK)
+            if (tiff2ps_photometric == PHOTOMETRIC_MINISBLACK)
             {
                 fputs("\t /BlackIs1 true\n", fd);
             }
@@ -396,16 +398,17 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                 fputs("\n\t<<\n", fd);
                 fprintf(fd, "\t /Predictor %" PRIu16 "\n", predictor);
                 fprintf(fd, "\t /Columns %" PRIu32 "\n", tile_width);
-                fprintf(fd, "\t /Colors %" PRIu16 "\n", samplesperpixel);
+                fprintf(fd, "\t /Colors %" PRIu16 "\n",
+                        tiff2ps_samplesperpixel);
                 fprintf(fd, "\t /BitsPerComponent %" PRIu16 "\n",
-                        bitspersample);
+                        tiff2ps_bitspersample);
                 fputs("\t>>", fd);
             }
             fputs(" /LZWDecode filter", fd);
             break;
         case COMPRESSION_DEFLATE: /* 5: ZIP */
         case COMPRESSION_ADOBE_DEFLATE:
-            if (level3)
+            if (tiff2ps_level3)
             {
                 TIFFGetFieldDefaulted(tif, TIFFTAG_PREDICTOR, &predictor);
                 if (predictor > 1)
@@ -414,9 +417,10 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                     fputs("\n\t<<\n", fd);
                     fprintf(fd, "\t /Predictor %" PRIu16 "\n", predictor);
                     fprintf(fd, "\t /Columns %" PRIu32 "\n", tile_width);
-                    fprintf(fd, "\t /Colors %" PRIu16 "\n", samplesperpixel);
+                    fprintf(fd, "\t /Colors %" PRIu16 "\n",
+                            tiff2ps_samplesperpixel);
                     fprintf(fd, "\t /BitsPerComponent %" PRIu16 "\n",
-                            bitspersample);
+                            tiff2ps_bitspersample);
                     fputs("\t>>", fd);
                 }
                 fputs(" /FlateDecode filter", fd);
@@ -460,14 +464,15 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             use_rawdata = FALSE;
             break;
     }
-    if (planarconfiguration == PLANARCONFIG_SEPARATE && samplesperpixel > 1)
+    if (tiff2ps_planarconfiguration == PLANARCONFIG_SEPARATE &&
+        tiff2ps_samplesperpixel > 1)
     {
         uint16_t i;
 
         /*
          * NOTE: This code does not work yet...
          */
-        for (i = 1; i < samplesperpixel; i++)
+        for (i = 1; i < tiff2ps_samplesperpixel; i++)
         {
             fputs(" dup", fd);
         }
@@ -475,7 +480,7 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     }
 
     fprintf(fd, "\n >> %s\n", imageOp);
-    if (ascii85_g)
+    if (tiff2ps_ascii85_g)
     {
         fputs(" im_stream status { im_stream flushfile } if\n", fd);
     }
@@ -513,12 +518,12 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 }
 
 /* Flip the byte order of buffers with 16 bit samples */
-void PS_FlipBytes(unsigned char *buf, tsize_t count)
+void tiff2ps_PS_FlipBytes(unsigned char *buf, tsize_t count)
 {
     int i;
     unsigned char temp;
 
-    if (count <= 0 || bitspersample <= 8)
+    if (count <= 0 || tiff2ps_bitspersample <= 8)
     {
         return;
     }
@@ -533,7 +538,7 @@ void PS_FlipBytes(unsigned char *buf, tsize_t count)
     }
 }
 
-int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
+int tiff2ps_PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 {
     uint16_t fillorder;
     int use_rawdata, tiled_image, breaklen = MAXLINE;
@@ -547,7 +552,7 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     uint8_t *ascii85_p = 0; /* Holds ASCII85 encoded data */
 #endif
     /* A local copy, which the calls below cannot change. */
-    const int ascii85 = ascii85_g;
+    const int ascii85 = tiff2ps_ascii85_g;
 
     PS_Lvl2colorspace(fd, tif);
     use_rawdata = PS_Lvl2ImageDict(fd, tif, w, h);
@@ -564,7 +569,7 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         num_chunks = TIFFNumberOfTiles(tif);
         if (!TIFFGetField(tif, TIFFTAG_TILEBYTECOUNTS, &bc))
         {
-            TIFFError(filename,
+            TIFFError(tiff2ps_filename,
                       "Can't read bytecounts of tiles at PS_Lvl2page()");
             return (FALSE);
         }
@@ -574,7 +579,7 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         num_chunks = TIFFNumberOfStrips(tif);
         if (!TIFFGetField(tif, TIFFTAG_STRIPBYTECOUNTS, &bc))
         {
-            TIFFError(filename,
+            TIFFError(tiff2ps_filename,
                       "Can't read bytecounts of strips at PS_Lvl2page()");
             return (FALSE);
         }
@@ -602,10 +607,11 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             chunk_size = TIFFStripSize(tif);
         }
     }
-    buf_data = (unsigned char *)limitMalloc(chunk_size);
+    buf_data = (unsigned char *)tiff2ps_limitMalloc(chunk_size);
     if (!buf_data)
     {
-        TIFFError(filename, "Can't alloc %" TIFF_SSIZE_FORMAT " bytes for %s.",
+        TIFFError(tiff2ps_filename,
+                  "Can't alloc %" TIFF_SSIZE_FORMAT " bytes for %s.",
                   chunk_size, tiled_image ? "tiles" : "strips");
         return (FALSE);
     }
@@ -628,23 +634,26 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         if (ascii85_size == 0 && chunk_size != 0)
         {
             _TIFFfree(buf_data);
-            TIFFError(filename, "Cannot allocate ASCII85 encoding buffer.");
+            TIFFError(tiff2ps_filename,
+                      "Cannot allocate ASCII85 encoding buffer.");
             return (FALSE);
         }
         ascii85_size = _TIFFAddSSize(tif, ascii85_size, 8, "ASCII85 buffer");
         if (ascii85_size == 0)
         {
             _TIFFfree(buf_data);
-            TIFFError(filename, "Cannot allocate ASCII85 encoding buffer.");
+            TIFFError(tiff2ps_filename,
+                      "Cannot allocate ASCII85 encoding buffer.");
             return (FALSE);
         }
-        ascii85_p = (uint8_t *)limitMalloc(ascii85_size);
+        ascii85_p = (uint8_t *)tiff2ps_limitMalloc(ascii85_size);
 
         if (!ascii85_p)
         {
             _TIFFfree(buf_data);
 
-            TIFFError(filename, "Cannot allocate ASCII85 encoding buffer.");
+            TIFFError(tiff2ps_filename,
+                      "Cannot allocate ASCII85 encoding buffer.");
             return (FALSE);
         }
     }
@@ -655,7 +664,7 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     {
         if (ascii85)
         {
-            Ascii85Init();
+            tiff2ps_Ascii85Init();
         }
         else
         {
@@ -693,20 +702,20 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         }
         if (byte_count < 0)
         {
-            TIFFError(filename, "Can't read %s %" PRIu32 ".",
+            TIFFError(tiff2ps_filename, "Can't read %s %" PRIu32 ".",
                       tiled_image ? "tile" : "strip", chunk_no);
             if (ascii85)
             {
-                Ascii85Put('\0', fd);
+                tiff2ps_Ascii85Put('\0', fd);
             }
         }
         /*
          * for 16 bits, the two bytes must be most significant
          * byte first
          */
-        if (bitspersample == 16 && !TIFFIsBigEndian(tif))
+        if (tiff2ps_bitspersample == 16 && !TIFFIsBigEndian(tif))
         {
-            PS_FlipBytes(buf_data, byte_count);
+            tiff2ps_PS_FlipBytes(buf_data, byte_count);
         }
         /*
          * For images with alpha, matte against a white background;
@@ -715,11 +724,11 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
          *
          * XXX: needs better solution
          */
-        if (alpha)
+        if (tiff2ps_alpha)
         {
             int adjust, i, j = 0;
-            int ncomps = samplesperpixel - extrasamples;
-            for (i = 0; (i + ncomps) < byte_count; i += samplesperpixel)
+            int ncomps = tiff2ps_samplesperpixel - tiff2ps_extrasamples;
+            for (i = 0; (i + ncomps) < byte_count; i += tiff2ps_samplesperpixel)
             {
                 adjust = 255 - buf_data[i + ncomps];
                 switch (ncomps)
@@ -749,7 +758,8 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         if (ascii85)
         {
 #ifdef EXP_ASCII85ENCODER
-            ascii85_l = Ascii85EncodeBlock(ascii85_p, 1, buf_data, byte_count);
+            ascii85_l =
+                tiff2ps_Ascii85EncodeBlock(ascii85_p, 1, buf_data, byte_count);
 
             if (ascii85_l > 0)
             {
@@ -758,7 +768,7 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 #else
             for (cp = buf_data; byte_count > 0; byte_count--)
             {
-                Ascii85Put(*cp++, fd);
+                tiff2ps_Ascii85Put(*cp++, fd);
             }
 #endif
         }
@@ -766,8 +776,8 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         {
             for (cp = buf_data; byte_count > 0; byte_count--)
             {
-                putc(hex[((*cp) >> 4) & 0xf], fd);
-                putc(hex[(*cp) & 0xf], fd);
+                putc(tiff2ps_hex[((*cp) >> 4) & 0xf], fd);
+                putc(tiff2ps_hex[(*cp) & 0xf], fd);
                 cp++;
 
                 if (--breaklen <= 0)
@@ -780,7 +790,7 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 
         if (!ascii85)
         {
-            if (level2 || level3)
+            if (tiff2ps_level2 || tiff2ps_level3)
             {
                 putc('>', fd);
             }
@@ -789,7 +799,7 @@ int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 #ifndef EXP_ASCII85ENCODER
         else
         {
-            Ascii85Flush(fd);
+            tiff2ps_Ascii85Flush(fd);
         }
 #endif
     }

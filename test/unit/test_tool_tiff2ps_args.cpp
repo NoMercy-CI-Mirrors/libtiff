@@ -1,5 +1,5 @@
 /*
- * Tests of the command line of tiff2ps (tools/tiff2ps.c): the values which
+ * Tests of the command line of tiff2ps (tools/tiff2ps/): the values which
  * its options refuse, the runs which end in main() before an image is read,
  * the memory limit and the output file.  The accepted values are tested by
  * what they change, in the other files of the suite.
@@ -231,7 +231,7 @@ TEST(Tiff2PsArgs, ViewportWiderThanThePageIsRefused)
 }
 
 /* A negative page width is refused in the name of -W, which was not given.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsArgs, NegativePageWidthIsRefusedAsAViewport)
 {
     EXPECT_TRUE(
@@ -300,7 +300,8 @@ TEST(Tiff2PsArgs, OutputFileHoldsTheStandardOutput)
 }
 
 /* The output is opened when the option is read: a second -O leaves the first
- * file empty. */
+ * file empty, without a message, and never closes its stream.
+ * See issue #1320. */
 TEST(Tiff2PsArgs, ASecondOutputLeavesTheFirstEmpty)
 {
     Files files;
@@ -338,7 +339,7 @@ TEST(Tiff2PsArgs, OutputWhichCannotBeOpenedEndsTheRun)
 
 /* The output is opened, and so emptied, before the input: an input named as
  * the output is destroyed, and the run fails.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsArgs, InputNamedAsOutput)
 {
     Files files;
@@ -364,7 +365,7 @@ toolinputs::Image large()
 
 /* The buffer of a strip is over a limit of 1 MiB.  The page is written
  * without its data, and the run succeeds.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsArgs, AllocationOverTheMemoryLimitLosesTheData)
 {
     Files files;

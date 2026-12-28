@@ -102,9 +102,10 @@ inline std::vector<std::string> declarators(const std::string &text)
 
 /* The names of the variables which a line of a module defines.  This reads
  * the layout clang-format gives the tool: a definition at the start of a
- * line, or an indented "static" one, on a single line.  It does not see a
- * definition which spans lines or one made by a macro, and it passes over a
- * const object. */
+ * line, or an indented "static" one, on a single line (moduleVariables() joins
+ * an unindented definition which is split after its '=').  It does not see a
+ * definition which spans lines otherwise or one made by a macro, and it passes
+ * over a const object. */
 inline std::vector<std::string> definedVariables(const std::string &line)
 {
     const size_t first = line.find_first_not_of(' ');
@@ -185,6 +186,24 @@ inline std::set<std::string> moduleVariables(const std::string &dir)
         std::string line;
         while (std::getline(source, line))
         {
+            /* A checkout on Windows may end its lines with CR LF. */
+            const auto withoutReturn = [](std::string &text)
+            {
+                if (!text.empty() && text.back() == '\r')
+                {
+                    text.pop_back();
+                }
+            };
+            withoutReturn(line);
+            std::string next;
+            /* A definition starts with a letter; a comment line does not. */
+            while (!line.empty() &&
+                   std::isalpha(static_cast<unsigned char>(line.front())) &&
+                   line.back() == '=' && std::getline(source, next))
+            {
+                withoutReturn(next);
+                line += ' ' + next;
+            }
             for (const std::string &name : definedVariables(line))
             {
                 found.insert(name);

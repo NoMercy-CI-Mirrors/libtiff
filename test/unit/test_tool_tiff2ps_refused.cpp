@@ -1,5 +1,5 @@
 /*
- * Tests of the runs of tiff2ps (tools/tiff2ps.c) which cannot convert an
+ * Tests of the runs of tiff2ps (tools/tiff2ps/) which cannot convert an
  * image: the layout which its arithmetic refuses, an image which it cannot
  * handle among others, and the DISABLED_ reproducers of the failures which
  * the sanitizers report.
@@ -29,7 +29,7 @@ toolinputs::Image thirtyTwoBits()
 
 /* The run fails to convert the image, says @p message and "Unable to
  * process", and succeeds.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 void expectFailedButSucceeded(const std::vector<std::string> &options,
                               const toolinputs::Image &image,
                               const std::string &message)
@@ -85,7 +85,7 @@ TEST(Tiff2PsFailed, OverlapLargerThanThePage)
 
 /* Margins larger than the page make the scale negative, which a split page
  * refuses after it has written the start of the page; the run succeeds.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsFailed, NegativeScaleOfASplitPage)
 {
     Files files;
@@ -102,7 +102,7 @@ TEST(Tiff2PsFailed, NegativeScaleOfASplitPage)
 
 /* After a page, the failure of a later image gives a trailer which counts -1
  * pages.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsFailed, TrailerAfterAFailureCountsMinusOnePages)
 {
     Files files;
@@ -117,7 +117,7 @@ TEST(Tiff2PsFailed, TrailerAfterAFailureCountsMinusOnePages)
 /* Only the first image is range checked before its page is started: a later
  * one is refused inside it, after its %%Page comment, in output which is not
  * EPS at level 2 or 3.  The run succeeds.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsFailed, ALaterImageIsRefusedInsideItsPage)
 {
     /* 30,000,000 pixels at just over 1 per inch: 2.16e9 points */
@@ -142,7 +142,7 @@ TEST(Tiff2PsFailed, ALaterImageIsRefusedInsideItsPage)
 
 /* With -h the later image is refused at the width of the page asked for, the
  * same way.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsFailed, ALaterImageWithAPageHeightIsRefusedInsideItsPage)
 {
     toolinputs::Image huge = tiff2psinputs::withResolution(
@@ -193,7 +193,7 @@ TEST(Tiff2PsFailed, AnUnhandledDirectoryIsLeftOutAndTheRunSucceeds)
 
 /* An image refused first has had the header written for it, which the next
  * image writes again.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsFailed, TheHeaderIsWrittenTwiceAfterARefusedFirstImage)
 {
     Files files;
@@ -236,7 +236,7 @@ void expectCountRefusedWithoutReport(const std::vector<std::string> &options,
 
 /* tiff2ps -H 0.5 -L 0.5 -h 1 -b 2 in.tif (144 by 72 at 72 per inch):
  * "division by zero" in get_subimage_count().
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * TODO(maintainer): enable once issue #1320 is fixed. */
 TEST(Tiff2PsSanitizer, DISABLED_OverlapOfTheSplitHeight)
 {
     expectCountRefusedWithoutReport(
@@ -244,7 +244,7 @@ TEST(Tiff2PsSanitizer, DISABLED_OverlapOfTheSplitHeight)
 }
 
 /* tiff2ps -W 1 -L 1 -h 1 -b 2 in.tif: the same for -W.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * TODO(maintainer): enable once issue #1320 is fixed. */
 TEST(Tiff2PsSanitizer, DISABLED_OverlapOfTheSplitWidth)
 {
     expectCountRefusedWithoutReport(
@@ -252,7 +252,7 @@ TEST(Tiff2PsSanitizer, DISABLED_OverlapOfTheSplitWidth)
 }
 
 /* tiff2ps -H 0.5 -w 1 -L 1 -h 1 -b 2 in.tif: the overlap is the page width.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * TODO(maintainer): enable once issue #1320 is fixed. */
 TEST(Tiff2PsSanitizer, DISABLED_OverlapOfThePageWidth)
 {
     expectCountRefusedWithoutReport(
@@ -261,7 +261,7 @@ TEST(Tiff2PsSanitizer, DISABLED_OverlapOfThePageWidth)
 
 /* tiff2ps -H 1e-12 -h 1 -b 2 in.tif: a count of -2e12, "outside the range of
  * representable values of type 'int'".
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * TODO(maintainer): enable once issue #1320 is fixed. */
 TEST(Tiff2PsSanitizer, DISABLED_PageCountOutsideAnInt)
 {
     expectCountRefusedWithoutReport({"-H", "1e-12", "-h", "1", "-b", "2"},

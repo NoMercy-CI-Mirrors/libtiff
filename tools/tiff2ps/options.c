@@ -38,32 +38,32 @@
 
 /* malloc size limit (in bytes)
  * disabled when set to 0 */
-tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
+tmsize_t tiff2ps_maxMalloc = DEFAULT_MAX_MALLOC;
 
-int ascii85_g = FALSE;   /* use ASCII85 encoding */
-int level2 = FALSE;      /* generate PostScript level 2 */
-int level3 = FALSE;      /* generate PostScript level 3 */
-int generateEPSF = TRUE; /* generate Encapsulated PostScript */
-double maxPageHeight =
+int tiff2ps_ascii85_g = FALSE;   /* use ASCII85 encoding */
+int tiff2ps_level2 = FALSE;      /* generate PostScript level 2 */
+int tiff2ps_level3 = FALSE;      /* generate PostScript level 3 */
+int tiff2ps_generateEPSF = TRUE; /* generate Encapsulated PostScript */
+double tiff2ps_maxPageHeight =
     0; /* maximum height to select from image and print per page */
-double maxPageWidth =
+double tiff2ps_maxPageWidth =
     0; /* maximum width  to select from image and print per page */
-char *filename = NULL;    /* input filename */
-int useImagemask = FALSE; /* Use imagemask instead of image operator */
+char *tiff2ps_filename = NULL;    /* input filename */
+int tiff2ps_useImagemask = FALSE; /* Use imagemask instead of image operator */
 
 /**
  * This custom malloc function enforce a maximum allocation size
  */
-void *limitMalloc(tmsize_t s)
+void *tiff2ps_limitMalloc(tmsize_t s)
 {
     /* tmsize_t is signed and _TIFFmalloc() converts s to size_t. Therefore
      * check for negative s. */
-    if (maxMalloc && ((s > maxMalloc) || (s < 0)))
+    if (tiff2ps_maxMalloc && ((s > tiff2ps_maxMalloc) || (s < 0)))
     {
         fprintf(stderr,
                 "MemoryLimitError: allocation of %" TIFF_SSIZE_FORMAT
                 " bytes is forbidden. Limit is %" TIFF_SSIZE_FORMAT ".\n",
-                s, maxMalloc);
+                s, tiff2ps_maxMalloc);
         fprintf(stderr, "                  use -M option to change limit.\n");
         return NULL;
     }
@@ -112,7 +112,7 @@ static const char usage_info[] =
     " -z            enable printing in the deadzone (only for PostScript Level "
     "2/3)\n";
 
-void usage(int code)
+void tiff2ps_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 
