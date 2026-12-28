@@ -43,10 +43,6 @@ add_executable(fax2tiff ../placeholder.h)
 target_sources(fax2tiff PRIVATE fax2tiff.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(fax2tiff PRIVATE tiff tiff_port)
 
-add_executable(raw2tiff ../placeholder.h)
-target_sources(raw2tiff PRIVATE raw2tiff.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(raw2tiff PRIVATE tiff tiff_port ${CMath_LIBRARIES})
-
 add_executable(tiff2ps ../placeholder.h)
 target_sources(tiff2ps PRIVATE tiff2ps.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiff2ps PRIVATE tiff tiff_port ${CMath_LIBRARIES})
@@ -65,6 +61,7 @@ target_link_libraries(tool_common PUBLIC tiff tiff_port)
 # builds, installs and sets the options of its targets.
 add_subdirectory(pal2rgb)
 add_subdirectory(ppm2tiff)
+add_subdirectory(raw2tiff)
 add_subdirectory(rgb2ycbcr)
 add_subdirectory(thumbnail)
 add_subdirectory(tiff2bw)
@@ -81,7 +78,6 @@ add_subdirectory(tiffsplit)
 
 foreach(target fax2ps
                fax2tiff
-               raw2tiff
                tiff2ps
                tiffcrop)
   target_sources(${target} PRIVATE ${TIFF_TOOLS_COMMON_SOURCES})
@@ -108,7 +104,6 @@ endif()
 set(libtiff_tools
     fax2ps
     fax2tiff
-    raw2tiff
     tiff2ps
     tiffcrop
 )
@@ -135,7 +130,6 @@ endif()
 # Apply C++ compatibility mode to all tool targets if enabled
 foreach(target fax2ps
                fax2tiff
-               raw2tiff
                tiff2ps
                tiffcrop
                tool_common)
@@ -155,7 +149,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
   # It needs --shared-memory if and only if atomics or bulk-memory is used.
   foreach(target fax2ps
                  fax2tiff
-                 raw2tiff
                  tiff2ps
                  tiffcrop)
     target_link_options(${target} PUBLIC "-Wl,--shared-memory")

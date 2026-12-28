@@ -389,6 +389,9 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_ppm2tiff_args.cpp test_tool_ppm2tiff_compression.cpp \
 	test_tool_ppm2tiff_header.cpp test_tool_ppm2tiff_samples.cpp \
 	test_tool_ppm2tiff_stdin.cpp \
+	test_tool_raw2tiff_args.cpp test_tool_raw2tiff_compression.cpp \
+	test_tool_raw2tiff_guess.cpp test_tool_raw2tiff_refused.cpp \
+	test_tool_raw2tiff_samples.cpp test_tool_raw2tiff_tags.cpp \
 	test_tool_rgb2ycbcr_args.cpp test_tool_rgb2ycbcr_convert.cpp \
 	test_tool_rgb2ycbcr_refused.cpp test_tool_rgb2ycbcr_tags.cpp \
 	test_tool_thumbnail_args.cpp test_tool_thumbnail_copy.cpp \
@@ -424,7 +427,8 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_pal2rgb.h \
 	tool_sanitizers.h rgb2ycbcr_inputs.h tool_tiff2rgba.h tool_tiffdither.h tiffdither_inputs.h \
 	tool_rgb2ycbcr.h tool_thumbnail.h thumbnail_inputs.h tool_tiffmedian.h \
-	tiffmedian_inputs.h tool_ppm2tiff.h ppm2tiff_inputs.h
+	tiffmedian_inputs.h tool_ppm2tiff.h ppm2tiff_inputs.h \
+	tool_raw2tiff.h raw2tiff_inputs.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -435,6 +439,7 @@ endif
 split_tool_dirs = \
 	pal2rgb=$(abs_top_builddir)/tools/pal2rgb | \
 	ppm2tiff=$(abs_top_builddir)/tools/ppm2tiff | \
+	raw2tiff=$(abs_top_builddir)/tools/raw2tiff | \
 	rgb2ycbcr=$(abs_top_builddir)/tools/rgb2ycbcr | \
 	thumbnail=$(abs_top_builddir)/tools/thumbnail | \
 	tiff2bw=$(abs_top_builddir)/tools/tiff2bw | \

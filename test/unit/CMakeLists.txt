@@ -368,6 +368,13 @@ if(tiff-tools)
       test_tool_ppm2tiff_header.cpp
       test_tool_ppm2tiff_samples.cpp
       test_tool_ppm2tiff_stdin.cpp)
+  set(tiff_tool_more_sources_raw2tiff
+      test_tool_raw2tiff_args.cpp
+      test_tool_raw2tiff_compression.cpp
+      test_tool_raw2tiff_guess.cpp
+      test_tool_raw2tiff_refused.cpp
+      test_tool_raw2tiff_samples.cpp
+      test_tool_raw2tiff_tags.cpp)
   set(tiff_tool_more_sources_rgb2ycbcr
       test_tool_rgb2ycbcr_args.cpp
       test_tool_rgb2ycbcr_convert.cpp
@@ -468,7 +475,7 @@ if(tiff-tools)
   # tools are application bundles (by default for iOS and the other
   # Apple embedded platforms), each is in its own <tool>.app directory,
   # so pass the directory holding the bundles instead.
-  set(tiff_split_tools pal2rgb ppm2tiff rgb2ycbcr thumbnail tiff2bw tiff2pdf tiff2rgba tiffcmp tiffcp tiffdither tiffdump tiffinfo tiffmedian tiffset tiffsplit)
+  set(tiff_split_tools pal2rgb ppm2tiff raw2tiff rgb2ycbcr thumbnail tiff2bw tiff2pdf tiff2rgba tiffcmp tiffcp tiffdither tiffdump tiffinfo tiffmedian tiffset tiffsplit)
   get_target_property(tiff_tools_bundle tiffcrop MACOSX_BUNDLE)
   if(tiff_tools_bundle)
     set(tiff_tools_dir "$<TARGET_BUNDLE_DIR:tiffcrop>/..")
