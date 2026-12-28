@@ -33,12 +33,12 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-float defxres = 204.0f; /* default x resolution (pixels/inch) */
-float defyres = 98.0f;  /* default y resolution (lines/inch) */
-float pageWidth = 0;    /* image page width (inches) */
-float pageHeight = 0;   /* image page length (inches) */
-int scaleToPage = 0;    /* if true, scale raster to page dimensions */
-int maxline = 512;      /* max output line of PostScript */
+float fax2ps_defxres = 204.0f; /* default x resolution (pixels/inch) */
+float fax2ps_defyres = 98.0f;  /* default y resolution (lines/inch) */
+float fax2ps_pageWidth = 0;    /* image page width (inches) */
+float fax2ps_pageHeight = 0;   /* image page length (inches) */
+int fax2ps_scaleToPage = 0;    /* if true, scale raster to page dimensions */
+int fax2ps_maxline = 512;      /* max output line of PostScript */
 
 static const char usage_info[] =
     "Convert a TIFF facsimile to compressed PostScript\n\n"
@@ -53,7 +53,7 @@ static const char usage_info[] =
     " -W width      set output page width (inches), default is 8.5\n"
     " -H height     set output page height (inches), default is 11\n";
 
-void usage(int code)
+void fax2ps_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 

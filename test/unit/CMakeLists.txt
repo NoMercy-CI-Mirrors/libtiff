@@ -273,6 +273,12 @@ if(tiff-tools)
   # The test of the reset of the tool's variables reads its sources.
   target_compile_definitions(unit_tool_fax2tiff_internals PRIVATE
       TIFFTEST_FAX2TIFF_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/fax2tiff")
+  tiff_tool_internals_test(fax2ps
+                           test_tool_fax2ps_internals_runs.cpp
+                           test_tool_fax2ps_internals_select.cpp)
+  # The test of the reset of the tool's variables reads its sources.
+  target_compile_definitions(unit_tool_fax2ps_internals PRIVATE
+      TIFFTEST_FAX2PS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/fax2ps")
   tiff_tool_internals_test(pal2rgb
                            test_tool_pal2rgb_internals_cmap.cpp
                            test_tool_pal2rgb_internals_tags.cpp)

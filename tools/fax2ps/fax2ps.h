@@ -47,60 +47,66 @@ extern "C"
 #endif
 
     /** @brief Horizontal resolution assumed for a file without one (-x). */
-    extern float defxres;
+    extern float fax2ps_defxres;
 
     /** @brief Vertical resolution assumed for a file without one (-y). */
-    extern float defyres;
+    extern float fax2ps_defyres;
 
     /**
      * @brief Width of the output page in inches (-W); 0 for that of the first
      * image.
      */
-    extern float pageWidth;
+    extern float fax2ps_pageWidth;
 
     /**
      * @brief Height of the output page in inches (-H); 0 for that of the first
      * image.
      */
-    extern float pageHeight;
+    extern float fax2ps_pageHeight;
 
     /** @brief Non-zero to scale the image to the page (-S). */
-    extern int scaleToPage;
+    extern int fax2ps_scaleToPage;
 
     /** @brief Pages written so far. */
-    extern int totalPages;
+    extern int fax2ps_totalPages;
 
     /** @brief Non-zero when the document header has been written. */
-    extern int headerDone;
+    extern int fax2ps_headerDone;
 
     /** @brief The exit status of the run. */
-    extern int status;
+    extern int fax2ps_status;
 
     /** @brief Number of the next row of the page. */
-    extern int row;
+    extern int fax2ps_row;
 
     /** @brief Characters of run data on an output line (-l). */
-    extern int maxline;
+    extern int fax2ps_maxline;
 
     /**
      * @brief Write one decoded row, given as run lengths, as PostScript text; a
      * fill function for TIFFTAG_FAXFILLFUNC.
      */
-    void printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
-                   uint32_t lastx);
+    void fax2ps_printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
+                          uint32_t lastx);
 
     /** @brief Write the current directory of tif as one page. */
-    void printTIF(TIFF *tif, const char *filename);
+    void fax2ps_printTIF(TIFF *tif, const char *filename);
+
+    /**
+     * @brief Make the page pageNumber, counted from 1, the current directory
+     * of tif, by its PageNumber tag if it has one; 0 if there is none.
+     */
+    int fax2ps_findPage(TIFF *tif, uint16_t pageNumber);
 
     /** @brief Write the pages of tif which are selected, or all of them. */
-    void fax2ps(TIFF *tif, uint16_t npages, uint16_t *pages,
-                const char *filename);
+    void fax2ps_fax2ps(TIFF *tif, uint16_t npages, uint16_t *pages,
+                       const char *filename);
 
     /** @brief Order two page numbers, for qsort(). */
-    int pcompar(const void *va, const void *vb);
+    int fax2ps_pcompar(const void *va, const void *vb);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void fax2ps_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 #ifdef __cplusplus
 }

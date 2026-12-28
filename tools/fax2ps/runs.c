@@ -33,7 +33,7 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-int row; /* current output row */
+int fax2ps_row; /* current output row */
 
 /*
  * Turn a bit-mapped scanline into the appropriate sequence
@@ -43,8 +43,8 @@ int row; /* current output row */
  * Florida State University Meteorology Department
  * March 13-15, 1995.
  */
-void printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
-               uint32_t lastx)
+void fax2ps_printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
+                      uint32_t lastx)
 {
     static struct
     {
@@ -58,12 +58,12 @@ void printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
         " !\"#$&'*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abc";
     int colormode = 1; /* 0 for white, 1 for black */
     uint32_t runlength = 0;
-    int n = maxline;
+    int n = fax2ps_maxline;
     uint32_t x = 0;
     int l;
 
     (void)buf;
-    printf("%d m(", row++);
+    printf("%d m(", fax2ps_row++);
     while (runs < erun)
     {
         if (runlength <= 0)
@@ -98,7 +98,7 @@ void printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
                 if (n == 0)
                 {
                     putchar('\n');
-                    n = maxline;
+                    n = fax2ps_maxline;
                 }
                 putchar(colormode ? WBarr[l].black : WBarr[l].white);
                 n--;
@@ -151,7 +151,7 @@ void printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
             if (n == 0)
             {
                 putchar('\n');
-                n = maxline;
+                n = fax2ps_maxline;
             }
             putchar(svalue[t]);
             n--;

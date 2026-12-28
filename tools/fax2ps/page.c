@@ -38,9 +38,9 @@
 
 static const float half = 0.5f;
 static const float points = 72.0f;
-int totalPages = 0;        /* total # pages printed */
-int headerDone = 0;        /* the document header is written */
-int status = EXIT_SUCCESS; /* the exit status */
+int fax2ps_totalPages = 0;        /* total # pages printed */
+int fax2ps_headerDone = 0;        /* the document header is written */
+int fax2ps_status = EXIT_SUCCESS; /* the exit status */
 
 /*
  * Create a special PostScript font for printing FAX documents.  By taking
@@ -95,8 +95,8 @@ static void printHeader(void)
     creation_time = time(0);
     printf("%%%%CreationDate: %s", ctime(&creation_time));
     printf("%%%%Origin: 0 0\n");
-    printf("%%%%BoundingBox: 0 0 %d %d\n", (int)(pageWidth * points),
-           (int)(pageHeight * points)); /* XXX */
+    printf("%%%%BoundingBox: 0 0 %d %d\n", (int)(fax2ps_pageWidth * points),
+           (int)(fax2ps_pageHeight * points)); /* XXX */
     printf("%%%%Pages: (atend)\n");
     printf("%%%%EndComments\n");
     printf("%%%%BeginProlog\n");
@@ -106,10 +106,10 @@ static void printHeader(void)
     printf("/s{show}d\n");
     printf("/p{showpage}d \n"); /* end page */
     printf("%%%%EndProlog\n");
-    headerDone = 1;
+    fax2ps_headerDone = 1;
 }
 
-void printTIF(TIFF *tif, const char *filename)
+void fax2ps_printTIF(TIFF *tif, const char *filename)
 {
     uint32_t w, h;
     uint16_t unit, compression;
@@ -124,22 +124,22 @@ void printTIF(TIFF *tif, const char *filename)
     {
         fprintf(stderr, "%s: directory %u is not a CCITT fax image, skipped\n",
                 filename, (unsigned)TIFFCurrentDirectory(tif));
-        status = EXIT_FAILURE;
+        fax2ps_status = EXIT_FAILURE;
         return;
     }
     if (!TIFFGetField(tif, TIFFTAG_XRESOLUTION, &xres) ||
         TIFF_FLOAT_EQ(xres, 0.0f))
     {
         TIFFWarning(TIFFFileName(tif), "No x-resolution, assuming %g dpi",
-                    (double)defxres);
-        xres = defxres;
+                    (double)fax2ps_defxres);
+        xres = fax2ps_defxres;
     }
     if (!TIFFGetField(tif, TIFFTAG_YRESOLUTION, &yres) ||
         TIFF_FLOAT_EQ(yres, 0.0f))
     {
         TIFFWarning(TIFFFileName(tif), "No y-resolution, assuming %g lpi",
-                    (double)defyres);
-        yres = defyres; /* XXX */
+                    (double)fax2ps_defyres);
+        yres = fax2ps_defyres; /* XXX */
     }
     if (TIFFGetField(tif, TIFFTAG_RESOLUTIONUNIT, &unit) &&
         unit == RESUNIT_CENTIMETER)
@@ -147,45 +147,48 @@ void printTIF(TIFF *tif, const char *filename)
         xres *= 2.54f;
         yres *= 2.54f;
     }
-    if (TIFF_FLOAT_EQ(pageWidth, 0.0f))
+    if (TIFF_FLOAT_EQ(fax2ps_pageWidth, 0.0f))
     {
-        pageWidth = (float)w / xres;
+        fax2ps_pageWidth = (float)w / xres;
     }
-    if (TIFF_FLOAT_EQ(pageHeight, 0.0f))
+    if (TIFF_FLOAT_EQ(fax2ps_pageHeight, 0.0f))
     {
-        pageHeight = (float)h / yres;
+        fax2ps_pageHeight = (float)h / yres;
     }
 
-    if (!headerDone)
+    if (!fax2ps_headerDone)
     {
         printHeader();
     }
-    printf("%%%%Page: %d %d\n", totalPages + 1, totalPages + 1);
+    printf("%%%%Page: %d %d\n", fax2ps_totalPages + 1, fax2ps_totalPages + 1);
     printf("/$pageTop save def gsave\n");
-    if (scaleToPage)
+    if (fax2ps_scaleToPage)
     {
-        scale = pageHeight / ((float)h / yres) < pageWidth / ((float)w / xres)
-                    ? pageHeight / ((float)h / yres)
-                    : pageWidth / ((float)w / xres);
+        scale = fax2ps_pageHeight / ((float)h / yres) <
+                        fax2ps_pageWidth / ((float)w / xres)
+                    ? fax2ps_pageHeight / ((float)h / yres)
+                    : fax2ps_pageWidth / ((float)w / xres);
     }
-    printf("%g %g translate\n",
-           (double)(points * (pageWidth - scale * (float)w / xres) * half),
-           (double)(points * (scale * (float)h / yres +
-                              (pageHeight - scale * (float)h / yres) * half)));
+    printf(
+        "%g %g translate\n",
+        (double)(points * (fax2ps_pageWidth - scale * (float)w / xres) * half),
+        (double)(points *
+                 (scale * (float)h / yres +
+                  (fax2ps_pageHeight - scale * (float)h / yres) * half)));
     printf("%g %g scale\n", (double)(points / xres * scale),
            (double)(-points / yres * scale));
     printf("0 setgray\n");
-    TIFFSetField(tif, TIFFTAG_FAXFILLFUNC, printruns);
+    TIFFSetField(tif, TIFFTAG_FAXFILLFUNC, fax2ps_printruns);
     ns = TIFFNumberOfStrips(tif);
-    row = 0;
+    fax2ps_row = 0;
     for (s = 0; s < ns; s++)
     {
         if (TIFFReadEncodedStrip(tif, s, NULL, -1) < 0)
         {
-            status = EXIT_FAILURE;
+            fax2ps_status = EXIT_FAILURE;
         }
     }
     printf("p\n");
     printf("grestore $pageTop restore\n");
-    totalPages++;
+    fax2ps_totalPages++;
 }

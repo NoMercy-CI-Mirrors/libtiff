@@ -241,7 +241,8 @@ TEST(Fax2PsRefused, ADirectoryWhichCannotBeReadSucceeds)
 }
 
 /* A resolution of 2.3e-10 pixels per inch gives a page too large for the int
- * of the BoundingBox: CI's sanitizers stop the tool at fax2ps.c, line 247, with
+ * of the BoundingBox: CI's sanitizers stop the tool in printHeader() of
+ * tools/fax2ps/page.c, with
  * "4.9478e+12 is outside the range of representable values of type 'int'".
  * Reproduce with a TIFF whose XResolution is 1/4294967295.
  * TODO(maintainer): cite the issue number once filed, and enable. */

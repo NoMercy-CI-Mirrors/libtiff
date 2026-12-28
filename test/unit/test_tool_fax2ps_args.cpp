@@ -141,10 +141,10 @@ TEST(Fax2PsArgs, ExtremeLineLengthsAreTaken)
 }
 
 /* -l takes INT_MIN, and the count of the characters left in the line is then
- * decremented below it: CI's sanitizers stop the tool (fax2ps.c, lines 135 and
- * 188, signed integer overflow).  Reproduce with
+ * decremented below it: CI's sanitizers stop the tool (fax2ps_printruns() in
+ * tools/fax2ps/runs.c, signed integer overflow).  Reproduce with
  * "fax2ps -l -2147483648 long.tif".
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * TODO(maintainer): enable once issue #1311 is fixed. */
 TEST(Fax2PsArgs, DISABLED_TheSmallestLineLengthDoesNotOverflow)
 {
     SKIP_WITHOUT_G3();
@@ -197,7 +197,7 @@ TEST(Fax2PsArgs, AResolutionOfZeroInTheFileIsTheDefault)
 
 /* The manual page gives -x and -y as the resolution of the image data, which
  * is taken from the file by default: a resolution in the file is not replaced.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsArgs, XAndYDoNotReplaceTheResolutionOfTheFile)
 {
     SKIP_WITHOUT_G3();
@@ -226,7 +226,7 @@ TEST(Fax2PsArgs, ResolutionsPerCentimetreAreMultiplied)
 
 /* The defaults, which -x and -y give in pixels per inch, are multiplied too
  * when the file's unit is the centimetre.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsArgs, TheDefaultsAreMultipliedByTheUnitToo)
 {
     SKIP_WITHOUT_G3();
@@ -241,7 +241,7 @@ TEST(Fax2PsArgs, TheDefaultsAreMultipliedByTheUnitToo)
 
 /* Negative default resolutions and page sizes are taken: the page is
  * mirrored, and its BoundingBox is negative.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsArgs, NegativeResolutionsAndSizesAreTaken)
 {
     SKIP_WITHOUT_G3();
@@ -259,9 +259,9 @@ TEST(Fax2PsArgs, NegativeResolutionsAndSizesAreTaken)
 }
 
 /* -x 0 and -y 0 divide by zero: the tool writes nan and inf, and CI's
- * sanitizers stop it (fax2ps.c, lines 301 and 305).  Reproduce with
- * "fax2ps -x 0 nores.tif", nores.tif having no resolution.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * sanitizers stop it (fax2ps_printTIF() in tools/fax2ps/page.c).  Reproduce
+ * with "fax2ps -x 0 nores.tif", nores.tif having no resolution.
+ * TODO(maintainer): enable once issue #1311 is fixed. */
 TEST(Fax2PsArgs, DISABLED_ResolutionsOfZeroDoNotDivideByZero)
 {
     SKIP_WITHOUT_G3();
@@ -306,7 +306,7 @@ TEST(Fax2PsArgs, WidthAndHeightCentreTheImageOnThePage)
 /* The usage text gives 8.5 by 11 inches as the default page, and the manual
  * page says the same: without -W and -H the page is the image, and -S has
  * nothing to fill.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsArgs, TheDefaultPageIsTheSizeOfTheImage)
 {
     SKIP_WITHOUT_G3();
@@ -343,9 +343,9 @@ TEST(Fax2PsArgs, ScaleFillsThePage)
 
 /* -W and -H which do not fit an int in points are converted to one all the
  * same: CI's sanitizers stop the tool with "inf is outside the range of
- * representable values of type 'int'", at fax2ps.c, line 247 for -W and line
- * 248 for -H.  Reproduce with "fax2ps -W 1e38 page.tif".
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * representable values of type 'int'", in printHeader() of
+ * tools/fax2ps/page.c.  Reproduce with "fax2ps -W 1e38 page.tif".
+ * TODO(maintainer): enable once issue #1311 is fixed. */
 TEST(Fax2PsArgs, DISABLED_PageTooLargeForTheBoundingBox)
 {
     SKIP_WITHOUT_G3();
@@ -370,7 +370,7 @@ TEST(Fax2PsArgs, WarningsAreNotShownByDefault)
 }
 
 /* The usage text says that -w suppresses the warnings: it shows them.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsArgs, WShowsTheWarnings)
 {
     SKIP_WITHOUT_G3();
@@ -410,7 +410,7 @@ TEST(Fax2PsArgs, WShowsTheWarningsOfTheDecoder)
 /* A line of the data holds at most -l characters; the number and "m(" before
  * the data and ")s" after it are not counted, so the first and the last line
  * of a row are longer than -l.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsArgs, LineLengthBreaksTheData)
 {
     SKIP_WITHOUT_G3();
@@ -472,7 +472,7 @@ TEST(Fax2PsArgs, LineLengthBreaksThePatterns)
 
 /* The number of characters before the first break is not limited when -l is 0
  * or less, and the data of each row is preceded by a break when it is 0.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsArgs, ALineLengthOfZeroBreaksBeforeTheDataOnly)
 {
     SKIP_WITHOUT_G3();
@@ -505,7 +505,7 @@ TEST(Fax2PsArgs, ThePageNumber65535IsTaken)
 #ifndef _WIN32
 /* The count of -p options is kept in 16 bits: with 65536 of them none is left,
  * and every page is printed.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsArgs, The65536thPageOptionForgetsThemAll)
 {
     SKIP_WITHOUT_G3();

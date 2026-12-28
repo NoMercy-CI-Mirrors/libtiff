@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the fax2ps command-line tool (tools/fax2ps.c), run as
+ * Black-box tests of the fax2ps command-line tool (tools/fax2ps/), run as
  * a child process through tool_runner.h.
  *
  * fax2ps writes PostScript for every bilevel page of its inputs to

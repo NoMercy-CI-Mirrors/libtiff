@@ -36,7 +36,7 @@
 
 #define GetPageNumber(tif) TIFFGetField(tif, TIFFTAG_PAGENUMBER, &pn, &ptotal)
 
-static int findPage(TIFF *tif, uint16_t pageNumber)
+int fax2ps_findPage(TIFF *tif, uint16_t pageNumber)
 {
     uint16_t pn = (uint16_t)-1;
     uint16_t ptotal = (uint16_t)-1;
@@ -53,7 +53,8 @@ static int findPage(TIFF *tif, uint16_t pageNumber)
     }
 }
 
-void fax2ps(TIFF *tif, uint16_t npages, uint16_t *pages, const char *filename)
+void fax2ps_fax2ps(TIFF *tif, uint16_t npages, uint16_t *pages,
+                   const char *filename)
 {
     if (npages > 0)
     {
@@ -67,14 +68,14 @@ void fax2ps(TIFF *tif, uint16_t npages, uint16_t *pages, const char *filename)
         }
         for (i = 0; i < npages; i++)
         {
-            if (findPage(tif, pages[i]))
+            if (fax2ps_findPage(tif, pages[i]))
             {
-                printTIF(tif, filename);
+                fax2ps_printTIF(tif, filename);
             }
             else
             {
                 fprintf(stderr, "%s: No page number %d\n", filename, pages[i]);
-                status = EXIT_FAILURE;
+                fax2ps_status = EXIT_FAILURE;
             }
         }
     }
@@ -82,14 +83,14 @@ void fax2ps(TIFF *tif, uint16_t npages, uint16_t *pages, const char *filename)
     {
         do
         {
-            printTIF(tif, filename);
+            fax2ps_printTIF(tif, filename);
         } while (TIFFReadDirectory(tif));
     }
 }
 
 #undef GetPageNumber
 
-int pcompar(const void *va, const void *vb)
+int fax2ps_pcompar(const void *va, const void *vb)
 {
     const uint16_t *pa = (const uint16_t *)va;
     const uint16_t *pb = (const uint16_t *)vb;

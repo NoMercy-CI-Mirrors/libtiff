@@ -61,21 +61,21 @@ int main(int argc, char **argv)
         {
             case 'H': /* page height */
                 if (!TIFFToolsParseFloat(optarg, NULL, -FLT_MAX, FLT_MAX,
-                                         &pageHeight))
+                                         &fax2ps_pageHeight))
                 {
                     free(pages);
-                    usage(EXIT_FAILURE);
+                    fax2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'S': /* scale to page */
-                scaleToPage = 1;
+                fax2ps_scaleToPage = 1;
                 break;
             case 'W': /* page width */
                 if (!TIFFToolsParseFloat(optarg, NULL, -FLT_MAX, FLT_MAX,
-                                         &pageWidth))
+                                         &fax2ps_pageWidth))
                 {
                     free(pages);
-                    usage(EXIT_FAILURE);
+                    fax2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'p': /* print specific page */
@@ -83,7 +83,7 @@ int main(int argc, char **argv)
                                           &pageNumber))
                 {
                     free(pages);
-                    usage(EXIT_FAILURE);
+                    fax2ps_usage(EXIT_FAILURE);
                 }
                 {
                     uint16_t *newpages = (uint16_t *)realloc(
@@ -103,41 +103,41 @@ int main(int argc, char **argv)
                 break;
             case 'x':
                 if (!TIFFToolsParseFloat(optarg, NULL, -FLT_MAX, FLT_MAX,
-                                         &defxres))
+                                         &fax2ps_defxres))
                 {
                     free(pages);
-                    usage(EXIT_FAILURE);
+                    fax2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'y':
                 if (!TIFFToolsParseFloat(optarg, NULL, -FLT_MAX, FLT_MAX,
-                                         &defyres))
+                                         &fax2ps_defyres))
                 {
                     free(pages);
-                    usage(EXIT_FAILURE);
+                    fax2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'l':
                 if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
-                                       &maxline))
+                                       &fax2ps_maxline))
                 {
                     free(pages);
-                    usage(EXIT_FAILURE);
+                    fax2ps_usage(EXIT_FAILURE);
                 }
                 break;
             case 'h':
                 free(pages);
-                usage(EXIT_SUCCESS);
+                fax2ps_usage(EXIT_SUCCESS);
             case '?':
                 free(pages);
-                usage(EXIT_FAILURE);
+                fax2ps_usage(EXIT_FAILURE);
             default:
                 break;
         }
     }
     if (npages > 0)
     {
-        qsort(pages, npages, sizeof(uint16_t), pcompar);
+        qsort(pages, npages, sizeof(uint16_t), fax2ps_pcompar);
     }
     if (!dowarnings)
     {
@@ -150,14 +150,14 @@ int main(int argc, char **argv)
             tif = TIFFOpen(argv[optind], "r");
             if (tif)
             {
-                fax2ps(tif, npages, pages, argv[optind]);
+                fax2ps_fax2ps(tif, npages, pages, argv[optind]);
                 TIFFClose(tif);
             }
             else
             {
                 fprintf(stderr, "%s: Can not open, or not a TIFF file.\n",
                         argv[optind]);
-                status = EXIT_FAILURE;
+                fax2ps_status = EXIT_FAILURE;
             }
         } while (++optind < argc);
     }
@@ -199,29 +199,29 @@ int main(int argc, char **argv)
 #endif
         if (tif)
         {
-            fax2ps(tif, npages, pages, "<stdin>");
+            fax2ps_fax2ps(tif, npages, pages, "<stdin>");
             TIFFClose(tif);
         }
         else
         {
             fprintf(stderr, "Can not open, or not a TIFF file.\n");
-            status = EXIT_FAILURE;
+            fax2ps_status = EXIT_FAILURE;
         }
         fclose(fd);
     }
-    if (headerDone)
+    if (fax2ps_headerDone)
     {
         printf("%%%%Trailer\n");
-        printf("%%%%Pages: %d\n", totalPages);
+        printf("%%%%Pages: %d\n", fax2ps_totalPages);
         printf("%%%%EOF\n");
     }
     /* The write errors of the whole run are checked here. */
     if (fflush(stdout) != 0 || ferror(stdout))
     {
         fprintf(stderr, "%s: Write error.\n", argv[0]);
-        status = EXIT_FAILURE;
+        fax2ps_status = EXIT_FAILURE;
     }
 
     free(pages);
-    return (status);
+    return (fax2ps_status);
 }
