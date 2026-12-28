@@ -255,8 +255,8 @@ file into modules which tests can call.  ``tiffsplit`` was the first,
 ``tiffdump`` the fifth, ``tiffset`` the sixth, ``tiffcmp`` the seventh,
 ``tiff2bw`` the eighth, ``pal2rgb`` the ninth, ``tiff2rgba`` the tenth,
 ``tiffdither`` the eleventh, ``rgb2ycbcr`` the twelfth, ``thumbnail`` the
-thirteenth, ``tiffmedian`` the fourteenth, ``ppm2tiff`` the fifteenth and
-``raw2tiff`` the sixteenth.
+thirteenth, ``tiffmedian`` the fourteenth, ``ppm2tiff`` the fifteenth,
+``raw2tiff`` the sixteenth and ``fax2tiff`` the seventeenth.
 ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
@@ -394,6 +394,14 @@ reading loop, which interleaves the bands, are inline in ``main()``, so they
 are tested through the command line; ``options.c`` holds the parsing of
 ``-c``, the usage function and the option variables.
 
+``tools/fax2tiff/`` has, besides ``main.c``, ``options.c`` and
+``fax2tiff.h``: ``copy.c`` (decoding one input and writing its rows to the
+output, with the row buffers, the handle through which the input is read and
+the counts of bad rows).  Its option loop, its allocation of the row buffers,
+its making of that handle, the tags of each page and its loop over the inputs
+are inline in ``main()``, so they are tested through the command line;
+``options.c`` holds the usage function and the option variables.
+
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
 build tree, because a file and a directory cannot both be named
@@ -491,7 +499,9 @@ A split tool follows these rules:
   ``ppm2tiff`` and ``raw2tiff`` keep their option variables in
   ``options.c``.  The three ``t2p_jpeg_*_marker`` arrays of ``tiff2pdf`` are
   in ``jpeg.c``, which does not use them: ``image.c`` writes them and
-  ``read.c`` counts the size of one.
+  ``read.c`` counts the size of one.  ``fax2tiff`` keeps its option variables
+  in ``options.c``, and in ``copy.c`` the row buffers, the counts of bad rows
+  and the input handle, though only ``main()`` uses the handle.
 - Every module keeps ``libport.h``, ``tif_config.h`` and, where the unsplit
   file had it, ``tiffiop.h``, in their original order.  The split commit
   drops from a new file only a standard header which that file does not use.
@@ -721,6 +731,7 @@ checked in the same way:
   the other arrays are.
 - ``ppm2tiff``: ``PPM2TIFF_STATE`` in ``ppm2tiff_internals.h``.
 - ``raw2tiff``: ``RAW2TIFF_STATE`` in ``raw2tiff_internals.h``.
+- ``fax2tiff``: ``FAX2TIFF_STATE`` in ``fax2tiff_internals.h``.
 
 An allocation which cannot be made to fail by its size can be refused with
 ``tool_allocation_refusal.h`` and ``.cpp``, whose weak definitions of

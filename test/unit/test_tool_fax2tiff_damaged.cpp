@@ -1,5 +1,5 @@
 /*
- * What fax2tiff (tools/fax2tiff.c) does with damaged, truncated, empty and
+ * What fax2tiff (tools/fax2tiff/) does with damaged, truncated, empty and
  * unreadable inputs, and with the end of a fax transmission: which rows are
  * counted as bad, which are added, and what is left behind.
  */
@@ -14,7 +14,6 @@
 
 #ifndef _WIN32
 #include <sys/stat.h>
-#include <unistd.h>
 #endif
 
 #include "tiff_image_compare.h"
@@ -43,6 +42,30 @@ TEST(Fax2TiffDamaged, AGivenUpRowIsARepeatOfTheLastAndIsCounted)
     EXPECT_EQ(out.badFaxLines, 1U);
     EXPECT_EQ(out.cleanFaxData, CLEANFAXDATA_REGENERATED);
     EXPECT_EQ(out.badFaxRun, 1U);
+}
+
+/* A row which fails between rows which do not: each is replaced by the last
+ * good row, and the run of bad rows is the longest one, not the last.  Only a
+ * two-dimensional row can fail before the end of the data here (see
+ * endlessRuns()). */
+TEST(Fax2TiffDamaged, GoodRowsAfterGivenUpRowsAreDecoded)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
+    Files files;
+    const std::string input = files.input(packBits(g3Lines(
+        {good2DLine(kBarCodes), failing2DLine(), failing2DLine(),
+         good2DLine(kBlackCodes), failing2DLine(), good2DLine(kWhiteCodes)})));
+    const ToolResult r = files.run(narrow({"-2", "-v"}), {input});
+    EXPECT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(contains(r.errors, "Buffer overflow at line 1 ")) << r.errors;
+    EXPECT_TRUE(contains(r.errors, verboseReport(input, 6, 3, 2))) << r.errors;
+    const Page out = page(files.out);
+    ASSERT_TRUE(out.opened);
+    EXPECT_EQ(out.pixels, pixelBytes({kBarRow, kBarRow, kBarRow, kBlackRow,
+                                      kBlackRow, kWhiteRow}));
+    EXPECT_EQ(out.badFaxLines, 3U);
+    EXPECT_EQ(out.cleanFaxData, CLEANFAXDATA_REGENERATED);
+    EXPECT_EQ(out.badFaxRun, 2U);
 }
 
 /* Without "-v" the library's warnings are not shown; the counts are the
@@ -241,14 +264,21 @@ TEST(Fax2TiffDamaged, AReadErrorGivesAnEmptyPageAndSuccess)
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
     Files files;
     const std::string directory = files.other("directory");
-    /* Some file systems give an empty directory the size 0. */
+    /* Some file systems give an empty directory the size 0, and some, as
+     * Cygwin, every directory. */
     std::filesystem::create_directory(directory);
     for (int i = 0; i < 8; i++)
     {
         tifftest::writeBytes(directory + "/" + std::to_string(i), {0});
     }
-    const ToolResult r = files.run(narrow(), {directory});
     std::error_code ec;
+    const off_t size = tifftest::directorySize(directory);
+    if (size == 0)
+    {
+        std::filesystem::remove_all(directory, ec);
+        GTEST_SKIP() << "the size of the directory is " << size;
+    }
+    const ToolResult r = files.run(narrow(), {directory});
     std::filesystem::remove_all(directory, ec);
     EXPECT_TRUE(tifftest::ranExactly(
         r, 0, "", directory + ": Read error at scanline 0.\n"));
@@ -257,13 +287,13 @@ TEST(Fax2TiffDamaged, AReadErrorGivesAnEmptyPageAndSuccess)
 
 TEST(Fax2TiffDamaged, AnUnreadableInputFailsAndRemovesTheOutput)
 {
-    if (::geteuid() == 0)
-    {
-        GTEST_SKIP() << "the superuser can read any file";
-    }
     Files files;
     const std::string input = files.input(handG3());
     ASSERT_EQ(::chmod(input.c_str(), 0), 0);
+    if (tifftest::canBeRead(input))
+    {
+        GTEST_SKIP() << "the file can still be read";
+    }
     const ToolResult r = files.run(narrow(), {input});
     ASSERT_EQ(::chmod(input.c_str(), 0600), 0);
     EXPECT_TRUE(tifftest::failsWith(r, 1, ": " + input + ": Can not open\n"));

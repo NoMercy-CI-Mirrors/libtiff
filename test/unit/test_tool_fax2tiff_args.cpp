@@ -1,5 +1,5 @@
 /*
- * The command line of fax2tiff (tools/fax2tiff.c): the usage text, the values
+ * The command line of fax2tiff (tools/fax2tiff/): the usage text, the values
  * of -X, -R and -r, the output named by -o and the default name, and an input
  * named as the output.
  */
@@ -157,7 +157,7 @@ INSTANTIATE_TEST_SUITE_P(
 /* A negative resolution is accepted by the parser and refused by the
  * library, twice, once for the input handle and once for the output; the run
  * succeeds and the output says 0.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffArgs, ANegativeResolutionIsReportedAndStoredAsZero)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -176,7 +176,7 @@ TEST(Fax2TiffArgs, ANegativeResolutionIsReportedAndStoredAsZero)
 
 /* A resolution which a RATIONAL cannot hold, up to FLT_MAX, is written as
  * 4294967295/0.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffArgs, AHugeResolutionIsWrittenWithADenominatorOfZero)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -298,7 +298,7 @@ TEST(Fax2TiffArgs, WithoutAnOutputNameTheFileIsFaxTif)
 
 /* The output is opened, and so emptied, before the input: an input named as
  * the output is destroyed, and the run succeeds (exit status 0).
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffArgs, InputNamedAsOutput)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");

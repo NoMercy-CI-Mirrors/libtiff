@@ -1,5 +1,5 @@
 /*
- * What fax2tiff (tools/fax2tiff.c) decodes: Group 3 one- and two-dimensional
+ * What fax2tiff (tools/fax2tiff/) decodes: Group 3 one- and two-dimensional
  * and Group 4 input, with and without EOL codes and fill bits, in either bit
  * order, and the input options which choose between them.  The expected rows
  * are stated as pixels; the output is read back with the library.
@@ -203,7 +203,7 @@ TEST(Fax2TiffConvert, FillBitOptionsChangeNothing)
 
 /* "-U" says that the input is uncompressed, which the library does not
  * support: it is accepted and changes nothing.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffConvert, UncompressedInputOptionChangesNothing)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -217,7 +217,7 @@ TEST(Fax2TiffConvert, UncompressedInputOptionChangesNothing)
 
 /* "-B" and "-W" say which value of the input is black, and are documented
  * so; the decoder takes no notice.  ("-W" is the default.)
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffConvert, InputPhotometricOptionsChangeNothing)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -249,7 +249,7 @@ TEST(Fax2TiffConvert, RowsArePaddedOrCutToTheWidth)
 /* A row which is wider than "-X" loses the whole of the run which crosses the
  * edge, not only what is beyond it: cut to 8 pixels, the rows of 4 white and
  * 8 black and of 16 black are white.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffConvert, ARunWhichCrossesTheWidthIsLost)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");

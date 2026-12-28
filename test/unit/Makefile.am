@@ -82,6 +82,7 @@ if TIFF_TOOLS
 check_PROGRAMS += unit_tools unit_tools_common
 # In-process tests of the tools which have been split into modules.
 check_PROGRAMS += unit_tool_tiffsplit_internals
+check_PROGRAMS += unit_tool_fax2tiff_internals
 check_PROGRAMS += unit_tool_pal2rgb_internals
 check_PROGRAMS += unit_tool_ppm2tiff_internals
 check_PROGRAMS += unit_tool_raw2tiff_internals
@@ -512,6 +513,25 @@ unit_tool_raw2tiff_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_RAW2TIFF_SOURCE_DIR='"$(abs_top_srcdir)/tools/raw2tiff"'
 unit_tool_raw2tiff_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/tools/raw2tiff/libtool_raw2tiff.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_fax2tiff_internals_SOURCES = \
+	test_tool_fax2tiff_internals.cpp \
+	test_tool_fax2tiff_internals_copy.cpp \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	fax2tiff_internals.h \
+	fax2tiff_inputs.h \
+	tool_codecs.h \
+	tool_scratch_file.h \
+	tool_state_scan.h
+unit_tool_fax2tiff_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/fax2tiff \
+	-DTIFFTEST_FAX2TIFF_SOURCE_DIR='"$(abs_top_srcdir)/tools/fax2tiff"'
+unit_tool_fax2tiff_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/fax2tiff/libtool_fax2tiff.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 

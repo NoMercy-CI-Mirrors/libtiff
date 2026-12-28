@@ -65,7 +65,7 @@ int main(int argc, char *argv[])
     int outremovable;
     FAX_Client_Data client_data;
     TIFFErrorHandler whandler = NULL;
-    compression_in = COMPRESSION_CCITTFAX3;
+    fax2tiff_compression_in = COMPRESSION_CCITTFAX3;
     int compression_out = COMPRESSION_CCITTFAX3;
     int fillorder_in = FILLORDER_LSB2MSB;
     int fillorder_out = FILLORDER_LSB2MSB;
@@ -95,10 +95,10 @@ int main(int argc, char *argv[])
         {
                 /* input-related options */
             case '3': /* input is g3-encoded */
-                compression_in = COMPRESSION_CCITTFAX3;
+                fax2tiff_compression_in = COMPRESSION_CCITTFAX3;
                 break;
             case '4': /* input is g4-encoded */
-                compression_in = COMPRESSION_CCITTFAX4;
+                fax2tiff_compression_in = COMPRESSION_CCITTFAX4;
                 break;
             case 'U': /* input is uncompressed (g3 and g4) */
                 group3options_in |= GROUP3OPT_UNCOMPRESSED;
@@ -132,13 +132,13 @@ int main(int argc, char *argv[])
                 if (!TIFFToolsParseFloat(optarg, NULL, -FLT_MAX, FLT_MAX,
                                          &resY))
                 {
-                    usage(EXIT_FAILURE);
+                    fax2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 'X': /* input width */
                 if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX,
-                                          &xsize) ||
-                    xsize < 1 || xsize > 10000)
+                                          &fax2tiff_xsize) ||
+                    fax2tiff_xsize < 1 || fax2tiff_xsize > 10000)
                 {
                     fprintf(stderr,
                             "%s: The input width %s is not reasonable\n",
@@ -188,11 +188,11 @@ int main(int argc, char *argv[])
             case 'r': /* rows/strip */
                 if (!TIFFToolsParseRowsPerStrip(optarg, &defrowsperstrip))
                 {
-                    usage(EXIT_FAILURE);
+                    fax2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 's': /* stretch image by dup'ng scanlines */
-                stretch = 1;
+                fax2tiff_stretch = 1;
                 break;
             case 'w': /* undocumented -- for testing */
                 photometric_out = PHOTOMETRIC_MINISWHITE;
@@ -204,12 +204,12 @@ int main(int argc, char *argv[])
                 compression_out = COMPRESSION_LZW;
                 break;
             case 'v': /* -v for info */
-                verbose++;
+                fax2tiff_verbose++;
                 break;
             case 'h':
-                usage(EXIT_SUCCESS);
+                fax2tiff_usage(EXIT_SUCCESS);
             case '?':
-                usage(EXIT_FAILURE);
+                fax2tiff_usage(EXIT_FAILURE);
             default:
                 break;
         }
@@ -217,20 +217,20 @@ int main(int argc, char *argv[])
     npages = argc - optind;
     if (npages < 1)
     {
-        usage(EXIT_FAILURE);
+        fax2tiff_usage(EXIT_FAILURE);
     }
 
-    rowbuf = (char *)_TIFFmalloc(TIFFhowmany8(xsize));
-    refbuf = (char *)_TIFFmalloc(TIFFhowmany8(xsize));
-    if (rowbuf == NULL || refbuf == NULL)
+    fax2tiff_rowbuf = (char *)_TIFFmalloc(TIFFhowmany8(fax2tiff_xsize));
+    fax2tiff_refbuf = (char *)_TIFFmalloc(TIFFhowmany8(fax2tiff_xsize));
+    if (fax2tiff_rowbuf == NULL || fax2tiff_refbuf == NULL)
     {
-        if (rowbuf)
+        if (fax2tiff_rowbuf)
         {
-            _TIFFfree(rowbuf);
+            _TIFFfree(fax2tiff_rowbuf);
         }
-        if (refbuf)
+        if (fax2tiff_refbuf)
         {
-            _TIFFfree(refbuf);
+            _TIFFfree(fax2tiff_refbuf);
         }
         fprintf(stderr, "%s: Not enough memory\n", argv[0]);
         return (EXIT_FAILURE);
@@ -240,18 +240,18 @@ int main(int argc, char *argv[])
     if (out == NULL)
     {
         fprintf(stderr, "%s: Can not create or open %s\n", argv[0], outname);
-        _TIFFfree(rowbuf);
-        _TIFFfree(refbuf);
+        _TIFFfree(fax2tiff_rowbuf);
+        _TIFFfree(fax2tiff_refbuf);
         return (EXIT_FAILURE);
     }
 
-    faxTIFF = TIFFClientOpen(
+    fax2tiff_faxTIFF = TIFFClientOpen(
         "(FakeInput)", "w",
         /* TIFFClientOpen() fails if we don't set existing value here */
         TIFFClientdata(out), TIFFGetReadProc(out), TIFFGetWriteProc(out),
         TIFFGetSeekProc(out), TIFFGetCloseProc(out), TIFFGetSizeProc(out),
         TIFFGetMapFileProc(out), TIFFGetUnmapFileProc(out));
-    if (faxTIFF == NULL)
+    if (fax2tiff_faxTIFF == NULL)
     {
         fprintf(stderr, "%s: Can not create fake input file\n", argv[0]);
         TIFFClose(out);
@@ -259,29 +259,30 @@ int main(int argc, char *argv[])
         {
             (void)remove(outname);
         }
-        _TIFFfree(rowbuf);
-        _TIFFfree(refbuf);
+        _TIFFfree(fax2tiff_rowbuf);
+        _TIFFfree(fax2tiff_refbuf);
         return (EXIT_FAILURE);
     }
-    TIFFSetMode(faxTIFF, O_RDONLY);
-    TIFFSetField(faxTIFF, TIFFTAG_IMAGEWIDTH, xsize);
-    TIFFSetField(faxTIFF, TIFFTAG_SAMPLESPERPIXEL, 1);
-    TIFFSetField(faxTIFF, TIFFTAG_BITSPERSAMPLE, 1);
-    TIFFSetField(faxTIFF, TIFFTAG_FILLORDER, fillorder_in);
-    TIFFSetField(faxTIFF, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
-    TIFFSetField(faxTIFF, TIFFTAG_PHOTOMETRIC, photometric_in);
-    TIFFSetField(faxTIFF, TIFFTAG_YRESOLUTION, (double)resY);
-    TIFFSetField(faxTIFF, TIFFTAG_RESOLUTIONUNIT, RESUNIT_INCH);
+    TIFFSetMode(fax2tiff_faxTIFF, O_RDONLY);
+    TIFFSetField(fax2tiff_faxTIFF, TIFFTAG_IMAGEWIDTH, fax2tiff_xsize);
+    TIFFSetField(fax2tiff_faxTIFF, TIFFTAG_SAMPLESPERPIXEL, 1);
+    TIFFSetField(fax2tiff_faxTIFF, TIFFTAG_BITSPERSAMPLE, 1);
+    TIFFSetField(fax2tiff_faxTIFF, TIFFTAG_FILLORDER, fillorder_in);
+    TIFFSetField(fax2tiff_faxTIFF, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(fax2tiff_faxTIFF, TIFFTAG_PHOTOMETRIC, photometric_in);
+    TIFFSetField(fax2tiff_faxTIFF, TIFFTAG_YRESOLUTION, (double)resY);
+    TIFFSetField(fax2tiff_faxTIFF, TIFFTAG_RESOLUTIONUNIT, RESUNIT_INCH);
 
     /* NB: this must be done after directory info is setup */
-    TIFFSetField(faxTIFF, TIFFTAG_COMPRESSION, compression_in);
-    if (compression_in == COMPRESSION_CCITTFAX3)
+    TIFFSetField(fax2tiff_faxTIFF, TIFFTAG_COMPRESSION,
+                 fax2tiff_compression_in);
+    if (fax2tiff_compression_in == COMPRESSION_CCITTFAX3)
     {
-        TIFFSetField(faxTIFF, TIFFTAG_GROUP3OPTIONS, group3options_in);
+        TIFFSetField(fax2tiff_faxTIFF, TIFFTAG_GROUP3OPTIONS, group3options_in);
     }
-    else if (compression_in == COMPRESSION_CCITTFAX4)
+    else if (fax2tiff_compression_in == COMPRESSION_CCITTFAX4)
     {
-        TIFFSetField(faxTIFF, TIFFTAG_GROUP4OPTIONS, group4options_in);
+        TIFFSetField(fax2tiff_faxTIFF, TIFFTAG_GROUP4OPTIONS, group4options_in);
     }
     for (pn = 0; optind < argc; pn++, optind++)
     {
@@ -298,9 +299,9 @@ int main(int argc, char *argv[])
         client_data.fh = NULL;
         client_data.fd = fileno(in);
 #endif
-        TIFFSetClientdata(faxTIFF, client_data.fh);
-        TIFFSetFileName(faxTIFF, argv[optind]);
-        TIFFSetField(out, TIFFTAG_IMAGEWIDTH, xsize);
+        TIFFSetClientdata(fax2tiff_faxTIFF, client_data.fh);
+        TIFFSetFileName(fax2tiff_faxTIFF, argv[optind]);
+        TIFFSetField(out, TIFFTAG_IMAGEWIDTH, fax2tiff_xsize);
         TIFFSetField(out, TIFFTAG_BITSPERSAMPLE, 1);
         TIFFSetField(out, TIFFTAG_COMPRESSION, compression_out);
         TIFFSetField(out, TIFFTAG_PHOTOMETRIC, photometric_out);
@@ -333,9 +334,9 @@ int main(int argc, char *argv[])
         TIFFSetField(out, TIFFTAG_FILLORDER, fillorder_out);
         TIFFSetField(out, TIFFTAG_SOFTWARE, "fax2tiff");
         TIFFSetField(out, TIFFTAG_XRESOLUTION, 204.0);
-        if (!stretch)
+        if (!fax2tiff_stretch)
         {
-            TIFFGetField(faxTIFF, TIFFTAG_YRESOLUTION, &resY);
+            TIFFGetField(fax2tiff_faxTIFF, TIFFTAG_YRESOLUTION, &resY);
             TIFFSetField(out, TIFFTAG_YRESOLUTION, (double)resY);
         }
         else
@@ -345,13 +346,13 @@ int main(int argc, char *argv[])
         TIFFSetField(out, TIFFTAG_RESOLUTIONUNIT, RESUNIT_INCH);
         TIFFSetField(out, TIFFTAG_PAGENUMBER, pn, npages);
 
-        if (!verbose)
+        if (!fax2tiff_verbose)
         {
             whandler = TIFFSetWarningHandler(NULL);
         }
-        rows = copyFaxFile(faxTIFF, out);
+        rows = fax2tiff_copyFaxFile(fax2tiff_faxTIFF, out);
         fclose(in);
-        if (!verbose)
+        if (!fax2tiff_verbose)
         {
             (void)TIFFSetWarningHandler(whandler);
         }
@@ -363,21 +364,23 @@ int main(int argc, char *argv[])
 
         TIFFSetField(out, TIFFTAG_IMAGELENGTH, rows);
 
-        if (verbose)
+        if (fax2tiff_verbose)
         {
             fprintf(stderr, "%s:\n", argv[optind]);
             fprintf(stderr, "%d rows in input\n", rows);
-            fprintf(stderr, "%" PRIu32 " total bad rows\n", badfaxlines);
+            fprintf(stderr, "%" PRIu32 " total bad rows\n",
+                    fax2tiff_badfaxlines);
             fprintf(stderr, "%" PRIu16 " max consecutive bad rows\n",
-                    badfaxrun);
+                    fax2tiff_badfaxrun);
         }
         if (compression_out == COMPRESSION_CCITTFAX3 && mode == FAXMODE_CLASSF)
         {
-            TIFFSetField(out, TIFFTAG_BADFAXLINES, badfaxlines);
+            TIFFSetField(out, TIFFTAG_BADFAXLINES, fax2tiff_badfaxlines);
             TIFFSetField(out, TIFFTAG_CLEANFAXDATA,
-                         badfaxlines ? CLEANFAXDATA_REGENERATED
-                                     : CLEANFAXDATA_CLEAN);
-            TIFFSetField(out, TIFFTAG_CONSECUTIVEBADFAXLINES, badfaxrun);
+                         fax2tiff_badfaxlines ? CLEANFAXDATA_REGENERATED
+                                              : CLEANFAXDATA_CLEAN);
+            TIFFSetField(out, TIFFTAG_CONSECUTIVEBADFAXLINES,
+                         fax2tiff_badfaxrun);
         }
         if (!TIFFWriteDirectory(out))
         {
@@ -385,29 +388,29 @@ int main(int argc, char *argv[])
         }
     }
     /*
-     * faxTIFF shares out's I/O procedures and its client data refers to the
-     * per-page input descriptors, which have already been closed, so only
-     * release its memory: TIFFClose() would invoke the close procedure.
-     * TIFFCleanup() flushes handles that are open for writing, but faxTIFF
-     * was switched to O_RDONLY right after it was opened, before any field
-     * was set on it, so the flush is skipped and nothing can reach the
-     * shared write procedure either.
+     * fax2tiff_faxTIFF shares out's I/O procedures and its client data refers
+     * to the per-page input descriptors, which have already been closed, so
+     * only release its memory: TIFFClose() would invoke the close procedure.
+     * TIFFCleanup() flushes handles that are open for writing, but
+     * fax2tiff_faxTIFF was switched to O_RDONLY right after it was opened,
+     * before any field was set on it, so the flush is skipped and nothing can
+     * reach the shared write procedure either.
      */
-    TIFFCleanup(faxTIFF);
+    TIFFCleanup(fax2tiff_faxTIFF);
     TIFFClose(out);
-    _TIFFfree(rowbuf);
-    _TIFFfree(refbuf);
+    _TIFFfree(fax2tiff_rowbuf);
+    _TIFFfree(fax2tiff_refbuf);
     return (EXIT_SUCCESS);
 
 fail:
     /* As above; then remove the incomplete output. */
-    TIFFCleanup(faxTIFF);
+    TIFFCleanup(fax2tiff_faxTIFF);
     TIFFClose(out);
     if (outremovable)
     {
         (void)remove(outname);
     }
-    _TIFFfree(rowbuf);
-    _TIFFfree(refbuf);
+    _TIFFfree(fax2tiff_rowbuf);
+    _TIFFfree(fax2tiff_refbuf);
     return (EXIT_FAILURE);
 }

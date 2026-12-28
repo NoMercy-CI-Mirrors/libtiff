@@ -1,5 +1,5 @@
 /*
- * What fax2tiff (tools/fax2tiff.c) writes: the tags of a page and the bytes of
+ * What fax2tiff (tools/fax2tiff/) writes: the tags of a page and the bytes of
  * its strips for each output option.  The strips are stated with the first
  * bit of each byte in its most significant bit, as "-m" writes them; without
  * it the file holds each byte reversed.
@@ -83,7 +83,7 @@ TEST(Fax2TiffTags, EveryTagOfADefaultPage)
     EXPECT_STREQ(software, "fax2tiff");
     /* The default output is one-dimensional and not EOL-aligned, although
      * the usage text says that "-6" and "-a" are the defaults.
-     * TODO(maintainer): cite the issue number once filed. */
+     * See issue #1312. */
     EXPECT_EQ(strip(files.out), reverseEachByte(oneDimensional()));
 }
 
@@ -150,7 +150,7 @@ TEST(Fax2TiffTags, TheResolutionSetsTheTwoDimensionalSchedule)
 
 /* "-u" asks for uncompressed output, which the library does not write: the
  * tag claims it and the data is coded as without it.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffTags, UncompressedOutputIsOnlyATag)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -173,11 +173,14 @@ TEST(Fax2TiffTags, Group4Output)
     EXPECT_EQ(out.page.rowsPerStrip, 0xFFFFFFFFU);
     EXPECT_EQ(out.data, group4());
     EXPECT_EQ(out.page.pixels, pixelBytes(handRows()));
-    /* The bad line tags are not written. */
-    const Output output(out.files.out);
-    ASSERT_NE(output.tif, nullptr);
-    uint32_t count = 0;
-    EXPECT_NE(TIFFGetField(output.tif, TIFFTAG_BADFAXLINES, &count), 1);
+    /* The bad line tags are not written.  The file is closed before the
+     * tool writes it again: Windows does not let it replace an open file. */
+    {
+        const Output output(out.files.out);
+        ASSERT_NE(output.tif, nullptr);
+        uint32_t count = 0;
+        EXPECT_NE(TIFFGetField(output.tif, TIFFTAG_BADFAXLINES, &count), 1);
+    }
     /* The later of "-7" and "-8" wins. */
     const Written three({"-8", "-7"});
     EXPECT_EQ(three.page.compression, COMPRESSION_CCITTFAX3);
@@ -202,7 +205,7 @@ TEST(Fax2TiffTags, ClassicAndClassF)
 }
 
 /* "-c" applies to Group 4 output too: the Group 3 RTC follows its EOFB.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffTags, ClassicGroup4HasTheGroup3RtcAfterItsEndOfBlock)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -229,7 +232,7 @@ TEST(Fax2TiffTags, RowsPerStripSplitsTheData)
 }
 
 /* "-s" writes each row twice and states 196 lines/inch, whatever "-R" says.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffTags, StretchDoublesTheRows)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -250,7 +253,7 @@ TEST(Fax2TiffTags, StretchDoublesTheRows)
 
 /* "-b" and "-w" set the photometric interpretation of the output, and not,
  * as the usage text says, the input's: the data is the same.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffTags, LowerCaseBlackAndWhiteSetTheOutputPhotometric)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");

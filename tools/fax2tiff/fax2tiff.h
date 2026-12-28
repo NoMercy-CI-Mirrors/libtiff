@@ -53,40 +53,40 @@ extern "C"
      * @brief The handle through which main() presents each raw input to the
      * decoder.
      */
-    extern TIFF *faxTIFF;
+    extern TIFF *fax2tiff_faxTIFF;
 
     /** @brief The row being decoded, of one bit to a pixel. */
-    extern char *rowbuf;
+    extern char *fax2tiff_rowbuf;
 
     /** @brief The last row decoded without error. */
-    extern char *refbuf;
+    extern char *fax2tiff_refbuf;
 
     /** @brief Width of the input rows in pixels (-X). */
-    extern uint32_t xsize;
+    extern uint32_t fax2tiff_xsize;
 
     /** @brief Greater than 0 to report on each input (-v). */
-    extern int verbose;
+    extern int fax2tiff_verbose;
 
     /** @brief Non-zero to write each row twice (-s). */
-    extern int stretch;
+    extern int fax2tiff_stretch;
 
     /** @brief The longest run of bad rows of the last input decoded. */
-    extern uint16_t badfaxrun;
+    extern uint16_t fax2tiff_badfaxrun;
 
     /** @brief The bad rows of the last input decoded. */
-    extern uint32_t badfaxlines;
+    extern uint32_t fax2tiff_badfaxlines;
 
     /** @brief The scheme of the input (-3, -4). */
-    extern int compression_in;
+    extern int fax2tiff_compression_in;
 
     /**
      * @brief Decode the input on tifin and write its rows to tifout; the number
      * of rows written, or -1.
      */
-    int copyFaxFile(TIFF *tifin, TIFF *tifout);
+    int fax2tiff_copyFaxFile(TIFF *tifin, TIFF *tifout);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void fax2tiff_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 #ifdef __cplusplus
 }

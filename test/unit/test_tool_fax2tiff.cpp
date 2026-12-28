@@ -1,5 +1,5 @@
 /*
- * Black-box test of the fax2tiff command-line tool (tools/fax2tiff.c),
+ * Black-box test of the fax2tiff command-line tool (tools/fax2tiff/),
  * run as a child process through tool_runner.h.
  *
  * Replaces fax2tiff.sh (Autotools-only; this suite also gives the CMake

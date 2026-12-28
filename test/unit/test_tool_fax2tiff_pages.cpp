@@ -1,5 +1,5 @@
 /*
- * Several inputs to one output of fax2tiff (tools/fax2tiff.c): a page for
+ * Several inputs to one output of fax2tiff (tools/fax2tiff/): a page for
  * each, the tags of each, and what one input leaves behind for the next.
  */
 
@@ -20,11 +20,6 @@ namespace
 using namespace fax2tifftool;
 
 using Number = std::pair<uint16_t, uint16_t>;
-
-/* The rows to which the decoder reads on when it loses its place: the
- * library's EOF_REACHED_COUNT_THRESHOLD (libtiff/tif_fax3.c), at which it
- * gives up.  A build of the library may set another. */
-constexpr uint32_t kRecoveryLimit = 8192U;
 
 TEST(Fax2TiffPages, EachInputIsAPage)
 {
@@ -75,7 +70,7 @@ TEST(Fax2TiffPages, TheCountsOfADamagedInputDoNotReachTheNext)
 
 /* An input which is not decoded at all leaves the counts of the one before,
  * so its page claims to have bad lines.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffPages, AnEmptyInputTakesTheCountsOfTheOneBefore)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -98,7 +93,7 @@ TEST(Fax2TiffPages, AnEmptyInputTakesTheCountsOfTheOneBefore)
 /* An input without EOL codes makes the library expect none from then on: an
  * input which has them, decoded after it, is read wrongly, to kRecoveryLimit
  * rows, and the run succeeds with a page which claims to be clean.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffPages, AnInputWithoutEolCodesSpoilsTheNext)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -123,7 +118,7 @@ TEST(Fax2TiffPages, AnInputWithoutEolCodesSpoilsTheNext)
 
 /* Trailing zero bytes do the same, as the decoder looks for a further row in
  * them.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffPages, TrailingZeroBytesSpoilTheNextInput)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -139,7 +134,7 @@ TEST(Fax2TiffPages, TrailingZeroBytesSpoilTheNextInput)
 
 /* "-X" is one width for every input; rows of another width are cut or padded
  * with white, and not counted as bad.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffPages, InputsOfOtherWidthsAreCutOrPadded)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");

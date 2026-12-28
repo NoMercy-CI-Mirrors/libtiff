@@ -32,17 +32,17 @@
 #include "tiff_tools.h"
 #include "tiffiop.h"
 
-TIFF *faxTIFF;
-char *rowbuf;
-char *refbuf;
-uint16_t badfaxrun;
-uint32_t badfaxlines;
+TIFF *fax2tiff_faxTIFF;
+char *fax2tiff_rowbuf;
+char *fax2tiff_refbuf;
+uint16_t fax2tiff_badfaxrun;
+uint32_t fax2tiff_badfaxlines;
 
 /* Returns the number of rows written, or -1 if a row cannot be written. */
-int copyFaxFile(TIFF *tifin, TIFF *tifout)
+int fax2tiff_copyFaxFile(TIFF *tifin, TIFF *tifout)
 {
     uint32_t row;
-    uint32_t linesize = TIFFhowmany8(xsize);
+    uint32_t linesize = TIFFhowmany8(fax2tiff_xsize);
     uint16_t badrun;
     int ok;
     int failed = 0;
@@ -77,43 +77,44 @@ int copyFaxFile(TIFF *tifin, TIFF *tifout)
     (*tifin->tif_setupdecode)(tifin);
     (*tifin->tif_predecode)(tifin, (tsample_t)0);
     tifin->tif_dir.td_row = 0;
-    badfaxlines = 0;
-    badfaxrun = 0;
+    fax2tiff_badfaxlines = 0;
+    fax2tiff_badfaxrun = 0;
 
-    _TIFFmemset(refbuf, 0, linesize);
+    _TIFFmemset(fax2tiff_refbuf, 0, linesize);
     row = 0;
     badrun = 0; /* current run of bad lines */
     tmsize_t lastcc = tifin->tif_rawcc;
     while (tifin->tif_rawcc > 0)
     {
-        ok = (*tifin->tif_decoderow)(tifin, (uint8_t *)rowbuf, linesize, 0);
+        ok = (*tifin->tif_decoderow)(tifin, (uint8_t *)fax2tiff_rowbuf,
+                                     linesize, 0);
         if (ok < 1)
         {
-            if (compression_in == COMPRESSION_CCITTFAX4 ||
+            if (fax2tiff_compression_in == COMPRESSION_CCITTFAX4 ||
                 tifin->tif_rawcc == lastcc)
             {
                 /* This is probably EOFB, but if it's corrupt data, then we
                  * can't continue, anyway. */
                 break;
             }
-            badfaxlines++;
+            fax2tiff_badfaxlines++;
             badrun++;
             /* regenerate line from previous good line */
-            _TIFFmemcpy(rowbuf, refbuf, linesize);
+            _TIFFmemcpy(fax2tiff_rowbuf, fax2tiff_refbuf, linesize);
         }
         else
         {
-            if (badrun > badfaxrun)
+            if (badrun > fax2tiff_badfaxrun)
             {
-                badfaxrun = badrun;
+                fax2tiff_badfaxrun = badrun;
             }
             badrun = 0;
-            _TIFFmemcpy(refbuf, rowbuf, linesize);
+            _TIFFmemcpy(fax2tiff_refbuf, fax2tiff_rowbuf, linesize);
         }
         tifin->tif_dir.td_row++;
         lastcc = tifin->tif_rawcc;
 
-        if (TIFFWriteScanline(tifout, rowbuf, row, 0) < 0)
+        if (TIFFWriteScanline(tifout, fax2tiff_rowbuf, row, 0) < 0)
         {
             fprintf(stderr, "%s: Write error at row %" PRIu32 ".\n",
                     tifout->tif_name, row);
@@ -121,9 +122,9 @@ int copyFaxFile(TIFF *tifin, TIFF *tifout)
             break;
         }
         row++;
-        if (stretch)
+        if (fax2tiff_stretch)
         {
-            if (TIFFWriteScanline(tifout, rowbuf, row, 0) < 0)
+            if (TIFFWriteScanline(tifout, fax2tiff_rowbuf, row, 0) < 0)
             {
                 fprintf(stderr, "%s: Write error at row %" PRIu32 ".\n",
                         tifout->tif_name, row);
@@ -133,9 +134,9 @@ int copyFaxFile(TIFF *tifin, TIFF *tifout)
             row++;
         }
     }
-    if (badrun > badfaxrun)
+    if (badrun > fax2tiff_badfaxrun)
     {
-        badfaxrun = badrun;
+        fax2tiff_badfaxrun = badrun;
     }
     _TIFFfree(tifin->tif_rawdata);
     tifin->tif_rawdatasize = 0;

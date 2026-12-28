@@ -33,10 +33,10 @@
 #include "tiff_tools.h"
 #include "tiffiop.h"
 
-uint32_t xsize = 1728;
-int verbose;
-int stretch;
-int compression_in;
+uint32_t fax2tiff_xsize = 1728;
+int fax2tiff_verbose;
+int fax2tiff_stretch;
+int fax2tiff_compression_in;
 
 static const char usage_info[] =
     "Create a TIFF Class F fax file from raw fax data\n\n"
@@ -82,7 +82,7 @@ static const char usage_info[] =
 #endif
     ;
 
-void usage(int code)
+void fax2tiff_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 

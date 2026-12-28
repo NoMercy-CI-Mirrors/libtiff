@@ -6,7 +6,8 @@
  * code words is written as a string of '0' and '1', in the order in which the
  * decoder takes the bits, and packed with the first bit in the most
  * significant bit of the first byte: the order which fax2tiff reads with
- * "-M".  reversedBits() gives the same stream as the default, "-L", reads it.
+ * "-M".  reverseEachByte() gives the same stream as the default, "-L", reads
+ * it.
  *
  * The code words are those of ITU-T T.4 and T.6, so that the few short rows
  * below do not depend on the library's encoder.  libraryStream() gives the
@@ -30,6 +31,11 @@ namespace fax2tifftool
 using Bytes = std::vector<uint8_t>;
 using Rows = std::vector<std::string>;
 
+/* The rows to which the decoder reads on when it loses its place: the
+ * library's EOF_REACHED_COUNT_THRESHOLD (libtiff/tif_fax3.c), at which it
+ * gives up.  A build of the library may set another. */
+inline constexpr uint32_t kRecoveryLimit = 8192U;
+
 /* Rows of 16 pixels. */
 inline constexpr char kWhiteRow[] = "................";
 inline constexpr char kBarRow[] = "....########....";
@@ -48,6 +54,29 @@ inline constexpr char kBlackCodes[] = "00110101"
 
 /* The three rows of the hand-written streams. */
 inline Rows handRows() { return {kWhiteRow, kBarRow, kBlackRow}; }
+
+/* Horizontal mode with a white and a black run of no pixels, again and again:
+ * the decoder gives up on the row when its array of runs is full.  In a row of
+ * one-dimensional code words such a pair is dropped instead. */
+inline std::string endlessRuns()
+{
+    std::string bits;
+    for (int i = 0; i < 100; i++)
+    {
+        bits += "001"         /* horizontal mode */
+                "00110101"    /* white 0 */
+                "0000110111"; /* black 0 */
+    }
+    return bits;
+}
+
+/* The lines of a two-dimensional Group 3 stream, each after its tag bit, for
+ * g3Lines(): a line of one-dimensional codes, and a line which fails. */
+inline std::string good2DLine(const char *codes)
+{
+    return std::string("1") + codes;
+}
+inline std::string failing2DLine() { return "0" + endlessRuns(); }
 
 /* The bytes of @p bits, the last byte padded with zeros. */
 inline Bytes packBits(const std::string &bits)
