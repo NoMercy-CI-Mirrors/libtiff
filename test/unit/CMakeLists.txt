@@ -369,6 +369,12 @@ if(tiff-tools)
       test_tool_pal2rgb_args.cpp
       test_tool_pal2rgb_convert.cpp
       test_tool_pal2rgb_output.cpp)
+  set(tiff_tool_more_sources_fax2tiff
+      test_tool_fax2tiff_args.cpp
+      test_tool_fax2tiff_convert.cpp
+      test_tool_fax2tiff_damaged.cpp
+      test_tool_fax2tiff_pages.cpp
+      test_tool_fax2tiff_tags.cpp)
   set(tiff_tool_more_sources_ppm2tiff
       test_tool_ppm2tiff_args.cpp
       test_tool_ppm2tiff_compression.cpp
@@ -482,7 +488,7 @@ if(tiff-tools)
   # tools are application bundles (by default for iOS and the other
   # Apple embedded platforms), each is in its own <tool>.app directory,
   # so pass the directory holding the bundles instead.
-  set(tiff_split_tools pal2rgb ppm2tiff raw2tiff rgb2ycbcr thumbnail tiff2bw tiff2pdf tiff2rgba tiffcmp tiffcp tiffdither tiffdump tiffinfo tiffmedian tiffset tiffsplit)
+  set(tiff_split_tools fax2tiff pal2rgb ppm2tiff raw2tiff rgb2ycbcr thumbnail tiff2bw tiff2pdf tiff2rgba tiffcmp tiffcp tiffdither tiffdump tiffinfo tiffmedian tiffset tiffsplit)
   get_target_property(tiff_tools_bundle tiffcrop MACOSX_BUNDLE)
   if(tiff_tools_bundle)
     set(tiff_tools_dir "$<TARGET_BUNDLE_DIR:tiffcrop>/..")

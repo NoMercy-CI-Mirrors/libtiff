@@ -39,10 +39,6 @@ add_executable(fax2ps ../placeholder.h)
 target_sources(fax2ps PRIVATE fax2ps.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(fax2ps PRIVATE tiff tiff_port)
 
-add_executable(fax2tiff ../placeholder.h)
-target_sources(fax2tiff PRIVATE fax2tiff.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(fax2tiff PRIVATE tiff tiff_port)
-
 add_executable(tiff2ps ../placeholder.h)
 target_sources(tiff2ps PRIVATE tiff2ps.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiff2ps PRIVATE tiff tiff_port ${CMath_LIBRARIES})
@@ -59,6 +55,7 @@ target_link_libraries(tool_common PUBLIC tiff tiff_port)
 
 # A tool which has been split into modules has a directory of its own, which
 # builds, installs and sets the options of its targets.
+add_subdirectory(fax2tiff)
 add_subdirectory(pal2rgb)
 add_subdirectory(ppm2tiff)
 add_subdirectory(raw2tiff)
@@ -77,7 +74,6 @@ add_subdirectory(tiffset)
 add_subdirectory(tiffsplit)
 
 foreach(target fax2ps
-               fax2tiff
                tiff2ps
                tiffcrop)
   target_sources(${target} PRIVATE ${TIFF_TOOLS_COMMON_SOURCES})
@@ -103,7 +99,6 @@ endif()
 # rgb2ycbcr/ and thumbnail/). They are for testing purposes only.
 set(libtiff_tools
     fax2ps
-    fax2tiff
     tiff2ps
     tiffcrop
 )
@@ -129,7 +124,6 @@ endif()
 
 # Apply C++ compatibility mode to all tool targets if enabled
 foreach(target fax2ps
-               fax2tiff
                tiff2ps
                tiffcrop
                tool_common)
@@ -148,7 +142,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
   # Emscripten is pretty finnicky about linker flags.
   # It needs --shared-memory if and only if atomics or bulk-memory is used.
   foreach(target fax2ps
-                 fax2tiff
                  tiff2ps
                  tiffcrop)
     target_link_options(${target} PUBLIC "-Wl,--shared-memory")

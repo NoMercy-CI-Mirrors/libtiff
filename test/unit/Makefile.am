@@ -387,6 +387,9 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiff2bw_output.cpp \
 	test_tool_pal2rgb_args.cpp test_tool_pal2rgb_convert.cpp \
 	test_tool_pal2rgb_output.cpp \
+	test_tool_fax2tiff_args.cpp test_tool_fax2tiff_convert.cpp \
+	test_tool_fax2tiff_damaged.cpp test_tool_fax2tiff_pages.cpp \
+	test_tool_fax2tiff_tags.cpp \
 	test_tool_ppm2tiff_args.cpp test_tool_ppm2tiff_compression.cpp \
 	test_tool_ppm2tiff_header.cpp test_tool_ppm2tiff_samples.cpp \
 	test_tool_ppm2tiff_stdin.cpp \
@@ -429,7 +432,7 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_sanitizers.h rgb2ycbcr_inputs.h tool_tiff2rgba.h tool_tiffdither.h tiffdither_inputs.h \
 	tool_rgb2ycbcr.h tool_thumbnail.h thumbnail_inputs.h tool_tiffmedian.h \
 	tiffmedian_inputs.h tool_ppm2tiff.h ppm2tiff_inputs.h \
-	tool_raw2tiff.h raw2tiff_inputs.h
+	tool_raw2tiff.h raw2tiff_inputs.h tool_fax2tiff.h fax2tiff_inputs.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -438,6 +441,7 @@ endif
 # The tools which have been split into modules are built in a directory
 # each: <tool>=<directory>, separated by '|' (see tool_runner.h).
 split_tool_dirs = \
+	fax2tiff=$(abs_top_builddir)/tools/fax2tiff | \
 	pal2rgb=$(abs_top_builddir)/tools/pal2rgb | \
 	ppm2tiff=$(abs_top_builddir)/tools/ppm2tiff | \
 	raw2tiff=$(abs_top_builddir)/tools/raw2tiff | \

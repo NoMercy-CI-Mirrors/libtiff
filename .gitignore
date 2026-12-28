@@ -42,7 +42,7 @@ m4/ltsugar.m4
 m4/ltversion.m4
 m4/lt~obsolete.m4
 tools/fax2ps
-tools/fax2tiff
+tools/fax2tiff/fax2tiff
 tools/pal2rgb/pal2rgb
 tools/ppm2tiff/ppm2tiff
 tools/raw2tiff/raw2tiff
