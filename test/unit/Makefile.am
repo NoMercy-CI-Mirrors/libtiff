@@ -83,6 +83,7 @@ check_PROGRAMS += unit_tools unit_tools_common
 # In-process tests of the tools which have been split into modules.
 check_PROGRAMS += unit_tool_tiffsplit_internals
 check_PROGRAMS += unit_tool_pal2rgb_internals
+check_PROGRAMS += unit_tool_ppm2tiff_internals
 check_PROGRAMS += unit_tool_rgb2ycbcr_internals
 check_PROGRAMS += unit_tool_thumbnail_internals
 check_PROGRAMS += unit_tool_tiffmedian_internals
@@ -467,6 +468,24 @@ unit_tools_common_LDADD = libtifftestsupport.la \
 # convenience library libtool_<tool>.la (tools/<tool>/, built before test/ in the
 # top-level SUBDIRS).  Each tool has a program of its own, which links only
 # that tool's library.
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_ppm2tiff_internals_SOURCES = \
+	test_tool_ppm2tiff_internals.cpp \
+	test_tool_ppm2tiff_internals_header.cpp \
+	test_tool_ppm2tiff_internals_pack.cpp \
+	ppm2tiff_internals.h \
+	ppm2tiff_inputs.h \
+	tiff_image_compare.h \
+	tool_scratch_file.h \
+	tool_state_scan.h
+unit_tool_ppm2tiff_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/ppm2tiff \
+	-DTIFFTEST_PPM2TIFF_SOURCE_DIR='"$(abs_top_srcdir)/tools/ppm2tiff"'
+unit_tool_ppm2tiff_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/ppm2tiff/libtool_ppm2tiff.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
 unit_tool_tiffsplit_internals_SOURCES = test_tool_tiffsplit_internals.cpp
 unit_tool_tiffsplit_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffsplit

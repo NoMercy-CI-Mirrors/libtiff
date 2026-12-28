@@ -31,14 +31,14 @@
 #include "tiff_tools.h"
 #include "tiffio.h"
 
-void pack_none(unsigned char *buf, unsigned int smpls, uint16_t bps)
+void ppm2tiff_pack_none(unsigned char *buf, unsigned int smpls, uint16_t bps)
 {
     (void)buf;
     (void)smpls;
     (void)bps;
 }
 
-void pack_swab(unsigned char *buf, unsigned int smpls, uint16_t bps)
+void ppm2tiff_pack_swab(unsigned char *buf, unsigned int smpls, uint16_t bps)
 {
     unsigned int s;
     unsigned char h;
@@ -56,7 +56,7 @@ void pack_swab(unsigned char *buf, unsigned int smpls, uint16_t bps)
     }
 }
 
-void pack_bytes(unsigned char *buf, unsigned int smpls, uint16_t bps)
+void ppm2tiff_pack_bytes(unsigned char *buf, unsigned int smpls, uint16_t bps)
 {
     unsigned int s;
     unsigned int in;
@@ -89,7 +89,7 @@ void pack_bytes(unsigned char *buf, unsigned int smpls, uint16_t bps)
     }
 }
 
-void pack_words(unsigned char *buf, unsigned int smpls, uint16_t bps)
+void ppm2tiff_pack_words(unsigned char *buf, unsigned int smpls, uint16_t bps)
 {
     unsigned int s;
     unsigned int in;

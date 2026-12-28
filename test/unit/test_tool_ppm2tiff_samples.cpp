@@ -1,5 +1,5 @@
 /*
- * The samples and tags which ppm2tiff (tools/ppm2tiff.c) writes for P4, P5 and
+ * The samples and tags which ppm2tiff (tools/ppm2tiff/) writes for P4, P5 and
  * P6 inputs, and the packing of each maxval.
  */
 
@@ -198,7 +198,7 @@ INSTANTIATE_TEST_SUITE_P(
  *     printf 'P5\n4 1\n511\n\1\377\1\377\1\377\1\377' > in.pgm
  *     ppm2tiff -c none in.pgm out.tif
  *
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1314. */
 TEST(Ppm2TiffPack, DISABLED_LongRowsOfNineBits)
 {
     const Files files;
@@ -208,7 +208,7 @@ TEST(Ppm2TiffPack, DISABLED_LongRowsOfNineBits)
     EXPECT_EQ(rows(files.out), (Bytes{0xFF, 0xFF, 0xFF, 0xFF, 0xF0}));
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A sample above the
+/* See issue #1314.  A sample above the
  * maxval is not masked and spills into the samples before it: the first of
  * these two is 1, and is written as 15 of 4 bits, or 127 of 9. */
 TEST(Ppm2TiffSamples, ASampleAboveTheMaxvalSpillsIntoTheOneBefore)

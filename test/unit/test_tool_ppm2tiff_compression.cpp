@@ -1,5 +1,5 @@
 /*
- * The -c option of ppm2tiff (tools/ppm2tiff.c): every form of every codec, what
+ * The -c option of ppm2tiff (tools/ppm2tiff/): every form of every codec, what
  * one -c leaves for the next, and the images a codec refuses.
  */
 
@@ -89,7 +89,7 @@ TEST_P(Ppm2TiffLossless, WritesTheSchemeAndTheSamples)
     EXPECT_EQ(rows(files.out), ramp());
 }
 
-/* TODO(maintainer): cite the issue number once filed.  "lzw" and "zip" are
+/* See issue #1314.  "lzw" and "zip" are
  * matched as prefixes, and what follows a second colon is not read. */
 INSTANTIATE_TEST_SUITE_P(
     Forms, Ppm2TiffLossless,
@@ -146,7 +146,7 @@ TEST_P(Ppm2TiffFax, WritesTheSchemeItsOptionsAndTheRows)
     EXPECT_EQ(rows(files.out), bilevelRows());
 }
 
-/* TODO(maintainer): cite the issue number once filed.  "g3" is matched as a
+/* See issue #1314.  "g3" is matched as a
  * prefix, and each of its options too. */
 INSTANTIATE_TEST_SUITE_P(
     Forms, Ppm2TiffFax,
@@ -197,7 +197,7 @@ TEST_P(Ppm2TiffJpeg, ColourIsYCbCrUnlessRawIsAskedFor)
     EXPECT_TRUE(isFlat(files.out));
 }
 
-/* TODO(maintainer): cite the issue number once filed.  "jpeg" and "r" are
+/* See issue #1314.  "jpeg" and "r" are
  * matched as prefixes. */
 INSTANTIATE_TEST_SUITE_P(
     Forms, Ppm2TiffJpeg,
@@ -220,7 +220,7 @@ std::string written(const std::vector<std::string> &options)
     return readFile(files.out);
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A quality above the
+/* See issue #1314.  A quality above the
  * 100 of the usage text is accepted and nothing is said. */
 TEST(Ppm2TiffCompression, AQualityAboveOneHundredIsAccepted)
 {
@@ -268,7 +268,7 @@ TEST(Ppm2TiffCompression, JpegRoundsTheRowsPerStrip)
     EXPECT_EQ(tag32(colour.out, TIFFTAG_ROWSPERSTRIP), 16U);
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A predictor stays set
+/* See issue #1314.  A predictor stays set
  * for a later -c which takes one. */
 TEST(Ppm2TiffCompression, ThePredictorIsKeptForALaterOption)
 {

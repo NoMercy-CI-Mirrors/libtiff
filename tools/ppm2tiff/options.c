@@ -39,15 +39,15 @@
 #define streq(a, b) (strcmp(a, b) == 0)
 #define strneq(a, b, n) (strncmp(a, b, n) == 0)
 
-uint16_t compression = COMPRESSION_PACKBITS;
-uint16_t predictor = 0;
-int quality = 75; /* JPEG quality */
-int jpegcolormode = JPEGCOLORMODE_RGB;
-uint32_t g3opts;
+uint16_t ppm2tiff_compression = COMPRESSION_PACKBITS;
+uint16_t ppm2tiff_predictor = 0;
+int ppm2tiff_quality = 75; /* JPEG quality */
+int ppm2tiff_jpegcolormode = JPEGCOLORMODE_RGB;
+uint32_t ppm2tiff_g3opts;
 
-static void processG3Options(char *cp)
+void ppm2tiff_processG3Options(char *cp)
 {
-    g3opts = 0;
+    ppm2tiff_g3opts = 0;
     cp = strchr(cp, ':');
     if (cp)
     {
@@ -56,55 +56,56 @@ static void processG3Options(char *cp)
             cp++;
             if (strneq(cp, "1d", 2))
             {
-                g3opts &= ~(uint32_t)GROUP3OPT_2DENCODING;
+                ppm2tiff_g3opts &= ~(uint32_t)GROUP3OPT_2DENCODING;
             }
             else if (strneq(cp, "2d", 2))
             {
-                g3opts |= GROUP3OPT_2DENCODING;
+                ppm2tiff_g3opts |= GROUP3OPT_2DENCODING;
             }
             else if (strneq(cp, "fill", 4))
             {
-                g3opts |= GROUP3OPT_FILLBITS;
+                ppm2tiff_g3opts |= GROUP3OPT_FILLBITS;
             }
             else
             {
-                usage(EXIT_FAILURE);
+                ppm2tiff_usage(EXIT_FAILURE);
             }
         } while ((cp = strchr(cp, ':')));
     }
 }
 
-int processCompressOptions(char *opt)
+int ppm2tiff_processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
     {
-        compression = COMPRESSION_NONE;
+        ppm2tiff_compression = COMPRESSION_NONE;
     }
     else if (streq(opt, "packbits"))
     {
-        compression = COMPRESSION_PACKBITS;
+        ppm2tiff_compression = COMPRESSION_PACKBITS;
     }
     else if (strneq(opt, "jpeg", 4))
     {
         char *cp = strchr(opt, ':');
 
-        compression = COMPRESSION_JPEG;
+        ppm2tiff_compression = COMPRESSION_JPEG;
         while (cp)
         {
             if (isdigit((unsigned char)cp[1]))
             {
-                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX, &quality))
+                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX,
+                                             &ppm2tiff_quality))
                 {
-                    usage(EXIT_FAILURE);
+                    ppm2tiff_usage(EXIT_FAILURE);
                 }
             }
             else if (cp[1] == 'r')
             {
-                jpegcolormode = JPEGCOLORMODE_RAW;
+                ppm2tiff_jpegcolormode = JPEGCOLORMODE_RAW;
             }
             else
             {
-                usage(EXIT_FAILURE);
+                ppm2tiff_usage(EXIT_FAILURE);
             }
 
             cp = strchr(cp + 1, ':');
@@ -112,32 +113,32 @@ int processCompressOptions(char *opt)
     }
     else if (strneq(opt, "g3", 2))
     {
-        processG3Options(opt);
-        compression = COMPRESSION_CCITTFAX3;
+        ppm2tiff_processG3Options(opt);
+        ppm2tiff_compression = COMPRESSION_CCITTFAX3;
     }
     else if (streq(opt, "g4"))
     {
-        compression = COMPRESSION_CCITTFAX4;
+        ppm2tiff_compression = COMPRESSION_CCITTFAX4;
     }
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp &&
-            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
+        if (cp && !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX,
+                                              &ppm2tiff_predictor))
         {
-            usage(EXIT_FAILURE);
+            ppm2tiff_usage(EXIT_FAILURE);
         }
-        compression = COMPRESSION_LZW;
+        ppm2tiff_compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp &&
-            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
+        if (cp && !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX,
+                                              &ppm2tiff_predictor))
         {
-            usage(EXIT_FAILURE);
+            ppm2tiff_usage(EXIT_FAILURE);
         }
-        compression = COMPRESSION_ADOBE_DEFLATE;
+        ppm2tiff_compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
     {
@@ -184,7 +185,7 @@ static const char usage_info[] =
 #endif
     ;
 
-void usage(int code)
+void ppm2tiff_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 

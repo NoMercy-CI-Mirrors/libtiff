@@ -255,7 +255,7 @@ file into modules which tests can call.  ``tiffsplit`` was the first,
 ``tiffdump`` the fifth, ``tiffset`` the sixth, ``tiffcmp`` the seventh,
 ``tiff2bw`` the eighth, ``pal2rgb`` the ninth, ``tiff2rgba`` the tenth,
 ``tiffdither`` the eleventh, ``rgb2ycbcr`` the twelfth, ``thumbnail`` the
-thirteenth and ``tiffmedian`` the fourteenth.
+thirteenth, ``tiffmedian`` the fourteenth and ``ppm2tiff`` the fifteenth.
 ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
@@ -374,6 +374,16 @@ opening of the output and the tags it sets are inline in ``main()``, so they
 are tested through the command line; ``options.c`` holds the parsing of
 ``-c``, the usage function and the option variables.
 
+``tools/ppm2tiff/`` has, besides ``main.c``, ``options.c`` and
+``ppm2tiff.h``: ``header.c`` (reading a header value, refusing an input which
+is not PPM and the checked multiplication of sizes) and ``pack.c`` (packing a
+row of samples into its depth).  Its option loop, its opening of the input,
+its reading of the magic number, of the white space and comments and of the
+header, the choice of the packer, the tags it sets and its reading loop are
+inline in ``main()``, so they are tested through the command line;
+``options.c`` holds the parsing of ``-c``, the usage function and the option
+variables.
+
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
 build tree, because a file and a directory cannot both be named
@@ -468,7 +478,7 @@ A split tool follows these rules:
   the two file handles and the depth, samples per pixel, width and length of
   the input, which ``main()`` sets.  The other modules read the samples per
   pixel, width and length; only ``main()`` uses the handles and the depth.
-  The three
+  ``ppm2tiff`` keeps its option variables in ``options.c``.  The three
   ``t2p_jpeg_*_marker`` arrays of ``tiff2pdf`` are in ``jpeg.c``, which does
   not use them: ``image.c`` writes them and ``read.c`` counts the size of one.
 - Every module keeps ``libport.h``, ``tif_config.h`` and, where the unsplit
@@ -698,6 +708,7 @@ checked in the same way:
 - ``tiffmedian``: ``TIFFMEDIAN_STATE`` in ``tiffmedian_internals.h``.  Its
   state includes a three-dimensional array, which is compared and restored as
   the other arrays are.
+- ``ppm2tiff``: ``PPM2TIFF_STATE`` in ``ppm2tiff_internals.h``.
 
 An allocation which cannot be made to fail by its size can be refused with
 ``tool_allocation_refusal.h`` and ``.cpp``, whose weak definitions of
@@ -715,10 +726,12 @@ they are skipped with "the allocation cannot be interposed here", which is
 expected there.
 
 A function which takes a ``FILE *`` or a file descriptor, as the readers of a
-tool whose input is not a TIFF do, is given a scratch file (named with
-``ScratchNames``) opened as the tool opens it: with the same function and
-mode or flags, on Windows ``_open()`` and ``O_BINARY`` where the tool reads
-in binary mode.  The test fixture closes the file and removes it.
+tool whose input is not a TIFF do, is given a scratch file opened as the tool
+opens it: with the same function and mode or flags, on Windows ``_open()`` and
+``O_BINARY`` where the tool reads in binary mode.  The test fixture closes the file and removes it.  The
+in-process tests run no tool, so they name such a file with
+``toolscratch::ScratchFile`` of ``tool_scratch_file.h``, as ``ScratchNames``
+is in a header which needs the location of the tools.
 
 A function which keeps state in function-local statics, or which calls
 ``exit()``, is tested with a GoogleTest `death test

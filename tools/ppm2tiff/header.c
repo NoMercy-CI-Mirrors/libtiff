@@ -39,7 +39,7 @@
  * fscanf(" %u") does, but without its sign, and rejecting a value that
  * does not fit, which is undefined for fscanf().
  */
-int ReadHeaderValue(FILE *in, unsigned int *value)
+int ppm2tiff_ReadHeaderValue(FILE *in, unsigned int *value)
 {
     unsigned long long v = 0;
     int digits = 0;
@@ -71,13 +71,13 @@ int ReadHeaderValue(FILE *in, unsigned int *value)
     return 1;
 }
 
-void BadPPM(const char *file)
+void ppm2tiff_BadPPM(const char *file)
 {
     fprintf(stderr, "%s: Not a PPM file.\n", file);
     exit(EXIT_FAILURE);
 }
 
-tmsize_t multiply_ms(tmsize_t m1, tmsize_t m2)
+tmsize_t ppm2tiff_multiply_ms(tmsize_t m1, tmsize_t m2)
 {
     if (m1 == 0 || m2 > TIFF_TMSIZE_T_MAX / m1)
     {

@@ -1,5 +1,5 @@
 /*
- * The command line of ppm2tiff (tools/ppm2tiff.c): its usage text, the values
+ * The command line of ppm2tiff (tools/ppm2tiff/): its usage text, the values
  * of -r and -R, the operands, and the input named as the output.
  */
 
@@ -119,9 +119,9 @@ TEST_P(Ppm2TiffResolution, SetsBothResolutionsAndTheUnit)
     EXPECT_EQ(rows(files.out), (Bytes{1, 2, 3, 4}));
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A value which a
+/* See issue #1314.  A value which a
  * RATIONAL cannot hold is written as 4294967295/0 or 0/1, and nothing is
- * said.  The library does this: see refactor-drafts of this change. */
+ * said.  The library does this: TIFFSetField() returns 1 for both. */
 INSTANTIATE_TEST_SUITE_P(
     Values, Ppm2TiffResolution,
     testing::Values(ResolutionCase{"SeventyTwo", "72", 72, 1},
@@ -131,7 +131,7 @@ INSTANTIATE_TEST_SUITE_P(
     [](const testing::TestParamInfo<ResolutionCase> &info)
     { return info.param.name; });
 
-/* TODO(maintainer): cite the issue number once filed.  A negative value is
+/* See issue #1314.  A negative value is
  * accepted and silently ignored, as 0 is: the tool sets the tags only above
  * zero. */
 TEST(Ppm2TiffArgs, AResolutionOfZeroOrLessIsNotWritten)

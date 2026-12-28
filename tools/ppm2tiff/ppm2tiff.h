@@ -48,64 +48,74 @@ extern "C"
 #endif
 
     /** @brief Compression of the output (-c). */
-    extern uint16_t compression;
+    extern uint16_t ppm2tiff_compression;
 
     /** @brief Predictor of the output, from -c; 0 for none. */
-    extern uint16_t predictor;
+    extern uint16_t ppm2tiff_predictor;
 
     /** @brief JPEG quality (-c jpeg:#). */
-    extern int quality;
+    extern int ppm2tiff_quality;
 
     /** @brief JPEG colour mode (-c jpeg:r). */
-    extern int jpegcolormode;
+    extern int ppm2tiff_jpegcolormode;
 
     /** @brief Group 3 options (-c g3:...). */
-    extern uint32_t g3opts;
+    extern uint32_t ppm2tiff_g3opts;
 
     /** @brief Leave a row of samples as it is. */
-    void pack_none(unsigned char *buf, unsigned int smpls, uint16_t bps);
+    void ppm2tiff_pack_none(unsigned char *buf, unsigned int smpls,
+                            uint16_t bps);
 
     /** @brief Exchange the two bytes of each sample of a row. */
-    void pack_swab(unsigned char *buf, unsigned int smpls, uint16_t bps);
+    void ppm2tiff_pack_swab(unsigned char *buf, unsigned int smpls,
+                            uint16_t bps);
 
     /**
      * @brief Pack a row of samples of fewer than 8 bits, one to a byte, in
      * place.
      */
-    void pack_bytes(unsigned char *buf, unsigned int smpls, uint16_t bps);
+    void ppm2tiff_pack_bytes(unsigned char *buf, unsigned int smpls,
+                             uint16_t bps);
 
     /**
      * @brief Pack a row of big-endian samples of more than 8 bits, two bytes to
      * each, in place, high bits first.
      */
-    void pack_words(unsigned char *buf, unsigned int smpls, uint16_t bps);
+    void ppm2tiff_pack_words(unsigned char *buf, unsigned int smpls,
+                             uint16_t bps);
 
     /**
      * @brief Read an unsigned decimal header value after any white space; 0 if
      * there is none or it does not fit.
      */
-    int ReadHeaderValue(FILE *in, unsigned int *value);
+    int ppm2tiff_ReadHeaderValue(FILE *in, unsigned int *value);
 
     /**
      * @brief Report that the input is not a PPM file and exit with
      * EXIT_FAILURE.
      */
-    void BadPPM(const char *file) TIFF_ATTRIBUTE((__noreturn__));
+    void ppm2tiff_BadPPM(const char *file) TIFF_ATTRIBUTE((__noreturn__));
 
     /**
      * @brief The product of two sizes, or 0 if the first is 0 or the product
      * does not fit a tmsize_t.
      */
-    tmsize_t multiply_ms(tmsize_t m1, tmsize_t m2);
+    tmsize_t ppm2tiff_multiply_ms(tmsize_t m1, tmsize_t m2);
+
+    /**
+     * @brief Set the Group 3 options from the argument of -c, from its first
+     * ':'; exits with the usage text for a word which is not one.
+     */
+    void ppm2tiff_processG3Options(char *cp);
 
     /**
      * @brief Set the compression variables from the argument of -c; 0 if it is
      * not a scheme.
      */
-    int processCompressOptions(char *opt);
+    int ppm2tiff_processCompressOptions(char *opt);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void ppm2tiff_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 #ifdef __cplusplus
 }

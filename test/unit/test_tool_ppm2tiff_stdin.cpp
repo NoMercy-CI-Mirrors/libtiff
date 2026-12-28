@@ -1,5 +1,5 @@
 /*
- * ppm2tiff (tools/ppm2tiff.c) reading standard input, which it does when it is
+ * ppm2tiff (tools/ppm2tiff/) reading standard input, which it does when it is
  * given one file name.
  *
  * No raster here holds the bytes 0x0A, 0x0D or 0x1A: the tool makes standard
@@ -90,7 +90,7 @@ TEST(Ppm2TiffStdin, ASampleCountOfZeroRemovesTheOutput)
     EXPECT_FALSE(fileExists(files.out));
 }
 
-/* TODO(maintainer): cite the issue number once filed.  As from a file, a short
+/* See issue #1314.  As from a file, a short
  * input succeeds. */
 TEST(Ppm2TiffStdin, AShortRasterSucceeds)
 {

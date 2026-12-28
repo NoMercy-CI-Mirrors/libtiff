@@ -54,7 +54,8 @@ int main(int argc, char *argv[])
     unsigned char *buf = NULL;
     tmsize_t linebytes = 0;
     /* Initialize to suppress false positive MSVC warning.
-     * Variable is always initialized in switch below, or BadPPM() exits. */
+     * Variable is always initialized in switch below, or ppm2tiff_BadPPM()
+     * exits. */
     int pbm = 0;
     uint16_t spp = 1;
     uint16_t bpp = 8;
@@ -65,8 +66,8 @@ int main(int argc, char *argv[])
     int outremovable;
     FILE *in;
     int close_in = 0; /* in was opened here, rather than stdin */
-    /* Set by ReadHeaderValue(); initialised because MSVC's Debug build
-     * does not see that BadPPM(), called when a read fails, does not
+    /* Set by ppm2tiff_ReadHeaderValue(); initialised because MSVC's Debug build
+     * does not see that ppm2tiff_BadPPM(), called when a read fails, does not
      * return, and reports C4701. */
     unsigned int w = 0, h = 0, prec = 0;
     unsigned int row;
@@ -81,35 +82,35 @@ int main(int argc, char *argv[])
     if (argc < 2)
     {
         fprintf(stderr, "%s: Too few arguments\n", argv[0]);
-        usage(EXIT_FAILURE);
+        ppm2tiff_usage(EXIT_FAILURE);
     }
     while ((c = getopt(argc, argv, "c:r:R:h")) != -1)
     {
         switch (c)
         {
             case 'c': /* compression scheme */
-                if (!processCompressOptions(optarg))
+                if (!ppm2tiff_processCompressOptions(optarg))
                 {
-                    usage(EXIT_FAILURE);
+                    ppm2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 'r': /* rows/strip */
                 if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
                 {
-                    usage(EXIT_FAILURE);
+                    ppm2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 'R': /* resolution */
                 if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
                                           &resolution))
                 {
-                    usage(EXIT_FAILURE);
+                    ppm2tiff_usage(EXIT_FAILURE);
                 }
                 break;
             case 'h':
-                usage(EXIT_SUCCESS);
+                ppm2tiff_usage(EXIT_SUCCESS);
             case '?':
-                usage(EXIT_FAILURE);
+                ppm2tiff_usage(EXIT_FAILURE);
             default:
                 break;
         }
@@ -118,7 +119,7 @@ int main(int argc, char *argv[])
     if (optind + 2 < argc)
     {
         fprintf(stderr, "%s: Too many arguments\n", argv[0]);
-        usage(EXIT_FAILURE);
+        ppm2tiff_usage(EXIT_FAILURE);
     }
 
     /*
@@ -147,7 +148,7 @@ int main(int argc, char *argv[])
 
     if (fgetc(in) != 'P')
     {
-        BadPPM(infile);
+        ppm2tiff_BadPPM(infile);
     }
     switch (fgetc(in))
     {
@@ -165,14 +166,14 @@ int main(int argc, char *argv[])
             pbm = 0;
             spp = 3;
             photometric = PHOTOMETRIC_RGB;
-            if (compression == COMPRESSION_JPEG &&
-                jpegcolormode == JPEGCOLORMODE_RGB)
+            if (ppm2tiff_compression == COMPRESSION_JPEG &&
+                ppm2tiff_jpegcolormode == JPEGCOLORMODE_RGB)
             {
                 photometric = PHOTOMETRIC_YCBCR;
             }
             break;
         default:
-            BadPPM(infile);
+            ppm2tiff_BadPPM(infile);
     }
 
     /* Parse header */
@@ -181,7 +182,7 @@ int main(int argc, char *argv[])
         c = fgetc(in);
         if (c == EOF)
         {
-            BadPPM(infile);
+            ppm2tiff_BadPPM(infile);
         }
         /* Skip whitespaces (blanks, TABs, CRs, LFs) */
         if (strchr(" \t\r\n", c))
@@ -197,7 +198,7 @@ int main(int argc, char *argv[])
                 c = fgetc(in);
                 if (c == EOF)
                 {
-                    BadPPM(infile);
+                    ppm2tiff_BadPPM(infile);
                 }
             } while (!strchr("\r\n", c));
             continue;
@@ -208,27 +209,29 @@ int main(int argc, char *argv[])
     }
     if (pbm)
     {
-        if (!ReadHeaderValue(in, &w) || !ReadHeaderValue(in, &h))
+        if (!ppm2tiff_ReadHeaderValue(in, &w) ||
+            !ppm2tiff_ReadHeaderValue(in, &h))
         {
-            BadPPM(infile);
+            ppm2tiff_BadPPM(infile);
         }
         if (fgetc(in) != '\n')
         {
-            BadPPM(infile);
+            ppm2tiff_BadPPM(infile);
         }
         bpp = 1;
-        pack_func = pack_none;
+        pack_func = ppm2tiff_pack_none;
     }
     else
     {
-        if (!ReadHeaderValue(in, &w) || !ReadHeaderValue(in, &h) ||
-            !ReadHeaderValue(in, &prec))
+        if (!ppm2tiff_ReadHeaderValue(in, &w) ||
+            !ppm2tiff_ReadHeaderValue(in, &h) ||
+            !ppm2tiff_ReadHeaderValue(in, &prec))
         {
-            BadPPM(infile);
+            ppm2tiff_BadPPM(infile);
         }
         if (fgetc(in) != '\n' || 0 == prec || 65535 < prec)
         {
-            BadPPM(infile);
+            ppm2tiff_BadPPM(infile);
         }
 
         if (0 != (prec & (prec + 1)))
@@ -261,7 +264,7 @@ int main(int argc, char *argv[])
         switch (bpp)
         {
             case 8:
-                pack_func = pack_none;
+                pack_func = ppm2tiff_pack_none;
                 break;
             case 16:
             {
@@ -269,22 +272,22 @@ int main(int argc, char *argv[])
 
                 if (0 == *(const unsigned char *)&i)
                 {
-                    pack_func = pack_swab;
+                    pack_func = ppm2tiff_pack_swab;
                 }
                 else
                 {
-                    pack_func = pack_none;
+                    pack_func = ppm2tiff_pack_none;
                 }
             }
             break;
             default:
                 if (8 >= bpp)
                 {
-                    pack_func = pack_bytes;
+                    pack_func = ppm2tiff_pack_bytes;
                 }
                 else
                 {
-                    pack_func = pack_words;
+                    pack_func = ppm2tiff_pack_words;
                 }
                 break;
         }
@@ -305,28 +308,28 @@ int main(int argc, char *argv[])
     TIFFSetField(out, TIFFTAG_BITSPERSAMPLE, bpp);
     TIFFSetField(out, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
     TIFFSetField(out, TIFFTAG_PHOTOMETRIC, photometric);
-    TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
-    switch (compression)
+    TIFFSetField(out, TIFFTAG_COMPRESSION, ppm2tiff_compression);
+    switch (ppm2tiff_compression)
     {
         case COMPRESSION_JPEG:
-            TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
-            TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, jpegcolormode);
+            TIFFSetField(out, TIFFTAG_JPEGQUALITY, ppm2tiff_quality);
+            TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, ppm2tiff_jpegcolormode);
             break;
         case COMPRESSION_LZW:
         case COMPRESSION_ADOBE_DEFLATE:
         case COMPRESSION_DEFLATE:
-            if (predictor != 0)
+            if (ppm2tiff_predictor != 0)
             {
-                TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                TIFFSetField(out, TIFFTAG_PREDICTOR, ppm2tiff_predictor);
             }
             break;
         case COMPRESSION_CCITTFAX3:
-            TIFFSetField(out, TIFFTAG_GROUP3OPTIONS, g3opts);
+            TIFFSetField(out, TIFFTAG_GROUP3OPTIONS, ppm2tiff_g3opts);
             break;
         default:
             break;
     }
-    sample_count = multiply_ms(spp, w);
+    sample_count = ppm2tiff_multiply_ms(spp, w);
     if (sample_count == 0 || sample_count > UINT_MAX)
     {
         fprintf(stderr, "%s: sample count overflow\n", infile);
@@ -351,7 +354,7 @@ int main(int argc, char *argv[])
     }
     else
     {
-        linebytes = multiply_ms(2, sample_count);
+        linebytes = ppm2tiff_multiply_ms(2, sample_count);
     }
     if (rowsperstrip == (uint32_t)-1)
     {

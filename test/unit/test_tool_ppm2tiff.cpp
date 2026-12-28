@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the ppm2tiff command-line tool (tools/ppm2tiff.c),
+ * Black-box tests of the ppm2tiff command-line tool (tools/ppm2tiff/),
  * run as a child process through tool_runner.h.
  *
  * These tests replace the ppm2tiff shell scripts and their CMake twins

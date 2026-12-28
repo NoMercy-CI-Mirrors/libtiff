@@ -1,5 +1,5 @@
 /*
- * The header and size checks of ppm2tiff (tools/ppm2tiff.c), and what a run
+ * The header and size checks of ppm2tiff (tools/ppm2tiff/), and what a run
  * which fails on them leaves behind.
  */
 
@@ -46,7 +46,7 @@ TEST_P(Ppm2TiffHeaderAccepted, GivesTheTwoByTwoImage)
     EXPECT_EQ(rows(files.out), greySamples());
 }
 
-/* TODO(maintainer): cite the issue number once filed.  White space need not
+/* See issue #1314.  White space need not
  * follow the magic number, and a NUL counts as white space before the width.
  */
 INSTANTIATE_TEST_SUITE_P(
@@ -86,7 +86,7 @@ TEST_P(Ppm2TiffHeaderRefused, IsNotAPpmFileAndLeavesTheOutputAlone)
     EXPECT_EQ(readFile(files.out), "kept");
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A comment is refused
+/* See issue #1314.  A comment is refused
  * between the values, and only a line feed may follow the last of them, so a
  * header with CR LF line ends is refused. */
 INSTANTIATE_TEST_SUITE_P(
@@ -141,7 +141,7 @@ TEST(Ppm2TiffHeader, AMaxvalWhichIsNotOneBelowAPowerOfTwo)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A width of zero is
+/* See issue #1314.  A width of zero is
  * reported as an overflow.  The output has been opened by then, and one which
  * was there before is removed with the new one. */
 TEST(Ppm2TiffHeader, AWidthOfZeroIsReportedAsAnOverflow)
@@ -159,7 +159,7 @@ TEST(Ppm2TiffHeader, AWidthOfZeroIsReportedAsAnOverflow)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A height of zero
+/* See issue #1314.  A height of zero
  * succeeds; the library refuses the RowsPerStrip of 0 and the file has no
  * strips, so the library cannot open it. */
 TEST(Ppm2TiffHeader, AHeightOfZeroSucceedsWithAnUnreadableFile)
@@ -196,7 +196,7 @@ TEST(Ppm2TiffHeader, ASampleCountAboveUint32IsRefused)
 }
 
 /* The widest PBM needs a row of 536870912 bytes; the input has none.
- * TODO(maintainer): cite the issue number once filed.  The status 0 after a
+ * See issue #1314.  The status 0 after a
  * read error is that of the short inputs below. */
 TEST(Ppm2TiffHeader, TheWidestPbmIsAccepted)
 {
@@ -216,10 +216,17 @@ TEST(Ppm2TiffHeader, TheWidestPbmIsAccepted)
               4294967295U);
 }
 
-/* TODO(maintainer): cite the issue number once filed.  The status 0 after a
+/* The first row makes the library ask for a strip buffer of 4.4 GiB, which
+ * Windows commits when it is allocated, so the test is left out there.
+ * See issue #1314.  The status 0 after a
  * read error is that of the short inputs below. */
+#ifndef _WIN32
 TEST(Ppm2TiffHeader, TheTallestImageIsAccepted)
 {
+    if (sizeof(tmsize_t) < 8)
+    {
+        GTEST_SKIP() << "the sizes are those of a 64-bit tmsize_t";
+    }
     const Files files;
     EXPECT_TRUE(
         tifftest::ranExactly(files.convert(pnm("P5\n1 4294967295\n255\n", {7})),
@@ -228,8 +235,9 @@ TEST(Ppm2TiffHeader, TheTallestImageIsAccepted)
     EXPECT_EQ(storedValue(bytes, TIFFTAG_IMAGELENGTH), 4294967295U);
     EXPECT_EQ(storedValue(bytes, TIFFTAG_ROWSPERSTRIP), 4294967295U);
 }
+#endif
 
-/* TODO(maintainer): cite the issue number once filed.  A short input is
+/* See issue #1314.  A short input is
  * reported and the run succeeds, leaving a file which holds the rows read. */
 TEST(Ppm2TiffHeader, AnInputWithNoRasterSucceedsWithoutStrips)
 {
