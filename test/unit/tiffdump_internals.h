@@ -66,13 +66,6 @@ inline void resetState()
 #undef TIFFDUMP_RESET
 }
 
-/* What tiffdump_bigendian holds once main() has set it. */
-inline int hostIsBigEndian()
-{
-    const uint16_t one = 1;
-    return *reinterpret_cast<const uint8_t *>(&one) == 0;
-}
-
 struct FileCloser
 {
     void operator()(FILE *file) const { std::fclose(file); }
@@ -113,7 +106,8 @@ class TiffdumpState : public ::testing::Test
     void SetUp() override
     {
         resetState();
-        tiffdump_bigendian = hostIsBigEndian();
+        /* As main() sets it. */
+        tiffdump_bigendian = tifftest::hostIsBigEndian() ? 1 : 0;
         tiffdump_curfile = name_;
     }
     void TearDown() override

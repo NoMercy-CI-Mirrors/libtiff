@@ -8,11 +8,11 @@
  * deadlocking the test.  On POSIX systems standard error is a pipe, which
  * is read until the tool closes it, so that a limit on the size of files
  * does not cut short the error messages; a single pipe cannot deadlock
- * either.  Standard input is the null device, or for runToolWithStdin() a
- * file which the test names.  The capture files are created in the current
- * working directory (the test program's build directory under CTest), which
- * is writable wherever the tests can run at all, and are removed as soon as
- * they are read.
+ * either.  Standard input is the null device, or for runToolWithStdin() and
+ * runToolWithStdinRaw() a file which the test names.  The capture files are
+ * created in the current working directory (the test program's build
+ * directory under CTest), which is writable wherever the tests can run at
+ * all, and are removed as soon as they are read.
  *
  * TIFFTEST_TOOLS_DIR must be defined by the build as the directory
  * holding the tool executables; toolPath() composes the full path (with
@@ -467,6 +467,28 @@ inline ToolResult runToolRaw(const char *name,
     return runTool(toolPath(name), args, true);
 }
 
+namespace internal
+{
+
+/* runToolWithStdin() and runToolWithStdinRaw() for the executable @p exe. */
+inline ToolResult runWithStdin(const std::string &exe,
+                               const std::vector<std::string> &args,
+                               const std::string &inputPath, bool rawStdout)
+{
+    /* An empty path means the null device to runTool(). */
+    if (inputPath.empty())
+    {
+        return ToolResult();
+    }
+#ifdef _WIN32
+    return runTool(exe, args, rawStdout, inputPath);
+#else
+    return runTool(exe, args, rawStdout, 0, inputPath);
+#endif
+}
+
+} // namespace internal
+
 /* As runTool, but the tool reads the file @p inputPath as its standard
  * input.  When that cannot be opened the tool is not run, and the result is
  * that of a tool that could not be started. */
@@ -474,16 +496,16 @@ inline ToolResult runToolWithStdin(const char *name,
                                    const std::vector<std::string> &args,
                                    const std::string &inputPath)
 {
-    /* An empty path means the null device to the form below. */
-    if (inputPath.empty())
-    {
-        return ToolResult();
-    }
-#ifdef _WIN32
-    return runTool(toolPath(name), args, false, inputPath);
-#else
-    return runTool(toolPath(name), args, false, 0, inputPath);
-#endif
+    return internal::runWithStdin(toolPath(name), args, inputPath, false);
+}
+
+/* As runToolWithStdin, but the captured stdout keeps its bytes exactly as
+ * the tool wrote them, as with runToolRaw. */
+inline ToolResult runToolWithStdinRaw(const char *name,
+                                      const std::vector<std::string> &args,
+                                      const std::string &inputPath)
+{
+    return internal::runWithStdin(toolPath(name), args, inputPath, true);
 }
 
 /* Whether runToolWithFileSizeLimit() can limit file sizes here. */

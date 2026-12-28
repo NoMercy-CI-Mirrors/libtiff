@@ -13,10 +13,13 @@
 #include <cstring>
 #include <vector>
 
+#include "tool_bits.h"
+
 namespace raw2tifftool
 {
 
 using Bytes = std::vector<uint8_t>;
+using toolbits::reverseEachByte;
 
 /* A 16 x 4 greyscale ramp, one byte per sample. */
 inline Bytes greyRamp()
@@ -90,23 +93,6 @@ inline Bytes reversedSamples(const Bytes &bytes, size_t size)
     for (size_t i = 0; i < bytes.size(); i++)
     {
         reversed[i] = bytes[i - i % size + (size - 1 - i % size)];
-    }
-    return reversed;
-}
-
-/* @p bytes with the order of the bits of each byte reversed, as a file of
- * FillOrder 2 holds them. */
-inline Bytes reversedBits(const Bytes &bytes)
-{
-    Bytes reversed(bytes.size());
-    for (size_t i = 0; i < bytes.size(); i++)
-    {
-        unsigned value = 0;
-        for (unsigned bit = 0; bit < 8; bit++)
-        {
-            value |= ((bytes[i] >> bit) & 1U) << (7 - bit);
-        }
-        reversed[i] = static_cast<uint8_t>(value);
     }
     return reversed;
 }

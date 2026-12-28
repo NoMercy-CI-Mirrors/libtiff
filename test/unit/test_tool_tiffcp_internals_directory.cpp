@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "tiffcp_internals.h"
+#include "tool_codecs.h"
 
 using tcptest::contains;
 using tcptest::Layout;
@@ -159,7 +160,7 @@ TEST_F(TiffcpInternalsDirectory, TiledInputGivesTheSameTiles)
     EXPECT_EQ(tag32(out_, TIFFTAG_TILELENGTH), 16u);
 }
 
-/* TODO(maintainer): cite the issue number once filed.  Without -s or -t the
+/* See issue #1323.  Without -s or -t the
  * first input decides between strips and tiles for all the later ones:
  * main() does not reset the choice. */
 TEST_F(TiffcpInternalsDirectory, TheFirstInputDecidesStripsOrTiles)
@@ -208,10 +209,7 @@ TEST_F(TiffcpInternalsDirectory, RowsPerStrip)
  * compressed input is used, as the library splits an uncompressed one. */
 TEST_F(TiffcpInternalsDirectory, InfiniteRowsPerStripStays)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
-    {
-        GTEST_SKIP() << "LZW support is not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
     Layout layout = strips(PLANARCONFIG_CONTIG, UINT32_MAX);
     layout.compression = COMPRESSION_LZW;
     ASSERT_NO_FATAL_FAILURE(open(makePixels(8, 12, 8, 1), layout));
@@ -352,10 +350,7 @@ TEST_F(TiffcpInternalsDirectory, UnsubsampledYCbCrStaysYCbCr)
 
 TEST_F(TiffcpInternalsDirectory, YCbCrSamplesCannotBecomeRgbJpeg)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
-    {
-        GTEST_SKIP() << "JPEG support is not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     ASSERT_NO_FATAL_FAILURE(open(makePixels(8, 6, 8, 3), strips(), Ycbcr{1}));
     tiffcp_compression = COMPRESSION_JPEG;
     tiffcp_jpeg_photometric = PHOTOMETRIC_RGB;
@@ -368,10 +363,7 @@ TEST_F(TiffcpInternalsDirectory, YCbCrSamplesCannotBecomeRgbJpeg)
 
 TEST_F(TiffcpInternalsDirectory, JpegOutputSettings)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
-    {
-        GTEST_SKIP() << "JPEG support is not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
     ASSERT_NO_FATAL_FAILURE(open(makePixels(16, 16, 8, 3)));
     tiffcp_compression = COMPRESSION_JPEG;
     tiffcp_quality = 33;
@@ -388,10 +380,7 @@ TEST_F(TiffcpInternalsDirectory, JpegOutputSettings)
 
 TEST_F(TiffcpInternalsDirectory, SgiLogSetsThePhotometric)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_SGILOG))
-    {
-        GTEST_SKIP() << "SGILOG support is not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_SGILOG, "SGILOG");
     for (const uint16_t spp : {uint16_t{1}, uint16_t{3}})
     {
         SCOPED_TRACE(spp);
@@ -509,10 +498,7 @@ TEST_F(TiffcpInternalsDirectory, DeflateLzmaAndZstdSettings)
 /* The predictor of a compressed input is kept, and left in the variable. */
 TEST_F(TiffcpInternalsDirectory, ThePredictorOfTheInputIsKept)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
-    {
-        GTEST_SKIP() << "LZW support is not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
     Layout layout = strips();
     layout.compression = COMPRESSION_LZW;
     ASSERT_NO_FATAL_FAILURE(open(
@@ -590,10 +576,7 @@ TEST_F(TiffcpInternalsDirectory, SettingsWhichTheCodecRefuses)
 /* Accepted settings reach the codec. */
 TEST_F(TiffcpInternalsDirectory, LercSettings)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_LERC))
-    {
-        GTEST_SKIP() << "LERC support is not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_LERC, "LERC");
     ASSERT_NO_FATAL_FAILURE(open(makePixels(8, 8, 8, 1)));
     tiffcp_compression = COMPRESSION_LERC;
     tiffcp_max_z_error = 2.0;

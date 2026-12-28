@@ -25,11 +25,13 @@ namespace toolscratch
 {
 
 /* A file in the current directory, removed with the object.  Its name starts
- * with the prefix given and is unique to the process and the object. */
+ * with the prefix given, ends with the suffix, and is unique to the process
+ * and the object. */
 class ScratchFile
 {
   public:
-    explicit ScratchFile(const std::string &prefix)
+    explicit ScratchFile(const std::string &prefix,
+                         const std::string &suffix = std::string())
     {
         static int counter = 0;
 #ifdef _WIN32
@@ -37,7 +39,8 @@ class ScratchFile
 #else
         const long pid = static_cast<long>(getpid());
 #endif
-        path_ = prefix + std::to_string(pid) + "-" + std::to_string(++counter);
+        path_ = prefix + std::to_string(pid) + "-" + std::to_string(++counter) +
+                suffix;
     }
     ~ScratchFile() { (void)std::remove(path_.c_str()); }
     ScratchFile(const ScratchFile &) = delete;

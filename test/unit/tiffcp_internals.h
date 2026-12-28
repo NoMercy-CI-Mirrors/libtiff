@@ -26,18 +26,13 @@
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
-
 #include <gtest/gtest.h>
 
 #include "raw_tiff.h"
 #include "tiff_test_support.h"
 #include "tiffcp.h"
 #include "tiffio.h"
+#include "tool_scratch_file.h"
 
 /* X(name, start-up value) for every variable which tiffcp.h declares. */
 #define TIFFCP_STATE(X)                                                        \
@@ -507,37 +502,19 @@ inline void readExif(TIFF *tif)
 /* -------------------------------------------------------------------- */
 /* Files with a name, for the functions which open one                   */
 
-/* A file in the current directory which is removed with the object.  The
- * project's ScratchFiles (tool_cli.h) is not used: its header includes
- * tool_runner.h, which needs the location of the tools
- * (TIFFTEST_TOOLS_DIR), and these tests run none.  Unlike ScratchFiles the
- * names are unique to the process, so they can be chosen here. */
+/* A toolscratch::ScratchFile with the name of a TIFF, which can be asked
+ * whether it exists and filled with images. */
 class ScratchFile
 {
   public:
-    ScratchFile()
-    {
-        static int counter = 0;
-#ifdef _WIN32
-        const long pid = static_cast<long>(_getpid());
-#else
-        const long pid = static_cast<long>(getpid());
-#endif
-        path_ = "tiffcp-internals-" + std::to_string(pid) + "-" +
-                std::to_string(++counter) + ".tif";
-    }
-    ~ScratchFile() { (void)std::remove(path_.c_str()); }
-    ScratchFile(const ScratchFile &) = delete;
-    ScratchFile &operator=(const ScratchFile &) = delete;
+    const std::string &path() const { return file_.path(); }
 
-    const std::string &path() const { return path_; }
-
-    bool exists() const { return std::ifstream(path_).good(); }
+    bool exists() const { return std::ifstream(path()).good(); }
 
     /* A file of @p pages images, page n made with seed n. */
     void write(unsigned pages, uint32_t width = 8, uint32_t length = 6) const
     {
-        TIFF *tif = TIFFOpen(path_.c_str(), "w");
+        TIFF *tif = TIFFOpen(path().c_str(), "w");
         ASSERT_NE(tif, nullptr);
         for (unsigned n = 0; n < pages; n++)
         {
@@ -548,7 +525,7 @@ class ScratchFile
     }
 
   private:
-    std::string path_;
+    toolscratch::ScratchFile file_{"tiffcp-internals-", ".tif"};
 };
 
 } // namespace tcptest

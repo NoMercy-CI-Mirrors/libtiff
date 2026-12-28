@@ -14,6 +14,7 @@
 
 #include "pal2rgb_internals.h"
 #include "tiff_test_support.h"
+#include "tool_codecs.h"
 #include "tool_converter_internals.h"
 #include "tool_converter_readback.h"
 #include "tool_converter_tags.h"
@@ -213,7 +214,7 @@ bool listed(const TagValue &what)
  * input is a palette image, of one sample to a pixel, and the output has
  * three, as the tool's has.
  *
- * TODO(maintainer): cite the issue number once filed.  SampleFormat,
+ * See issue #1313.  SampleFormat,
  * MinSampleValue and MaxSampleValue, which describe the input's indices, are
  * copied to the RGB output. */
 TEST_F(Pal2rgbInternalsTags, TheTableCopiesItsTagsAndNoOthers)
@@ -282,10 +283,7 @@ TEST_F(Pal2rgbInternalsTags, FaxTagsFollowTheCompression)
     for (const uint16_t codec :
          {uint16_t{COMPRESSION_CCITTFAX3}, uint16_t{COMPRESSION_CCITTFAX4}})
     {
-        if (!TIFFIsCODECConfigured(codec))
-        {
-            GTEST_SKIP() << "codec " << codec << " is not configured";
-        }
+        SKIP_WITHOUT_CODEC(codec, "codec " + std::to_string(codec));
         SCOPED_TRACE(codec);
         const bool group3 = codec == COMPRESSION_CCITTFAX3;
         const uint16_t tag =

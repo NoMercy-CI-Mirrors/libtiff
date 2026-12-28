@@ -34,6 +34,7 @@ namespace
 {
 
 using tifftest::ErrorCapture;
+using tifftest::hostIsBigEndian;
 using tifftest::MemoryTiff;
 
 /* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
@@ -50,14 +51,6 @@ struct FileCloser
     void operator()(FILE *fp) const { std::fclose(fp); }
 };
 using FilePtr = std::unique_ptr<FILE, FileCloser>;
-
-bool hostIsBigEndian()
-{
-    const uint16_t one = 1;
-    uint8_t first;
-    std::memcpy(&first, &one, 1);
-    return first == 0;
-}
 
 /* An 8-bit image of the given size and samples per pixel. */
 void setImage(TIFF *tif, uint32_t width, uint32_t length, uint16_t spp,

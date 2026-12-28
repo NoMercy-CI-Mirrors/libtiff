@@ -24,6 +24,10 @@ using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
 
 inline TiffPtr openTiff(const std::string &path, const char *mode = "r")
 {
+    if (mode[0] == 'w')
+    {
+        tifftest::waitUntilReplaceable(path);
+    }
     return TiffPtr(TIFFOpen(path.c_str(), mode), TIFFClose);
 }
 

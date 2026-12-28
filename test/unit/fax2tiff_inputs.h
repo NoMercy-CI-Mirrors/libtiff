@@ -24,12 +24,14 @@
 
 #include "tiff_test_support.h"
 #include "tiffio.h"
+#include "tool_bits.h"
 
 namespace fax2tifftool
 {
 
 using Bytes = std::vector<uint8_t>;
 using Rows = std::vector<std::string>;
+using toolbits::reverseEachByte;
 
 /* The rows to which the decoder reads on when it loses its place: the
  * library's EOF_REACHED_COUNT_THRESHOLD (libtiff/tif_fax3.c), at which it
@@ -91,22 +93,6 @@ inline Bytes packBits(const std::string &bits)
         }
     }
     return bytes;
-}
-
-/* @p bytes with the order of the bits of each byte reversed. */
-inline Bytes reverseEachByte(const Bytes &bytes)
-{
-    Bytes reversed(bytes.size());
-    for (size_t i = 0; i < bytes.size(); i++)
-    {
-        unsigned value = 0;
-        for (unsigned bit = 0; bit < 8; bit++)
-        {
-            value |= ((bytes[i] >> bit) & 1U) << (7 - bit);
-        }
-        reversed[i] = static_cast<uint8_t>(value);
-    }
-    return reversed;
 }
 
 /* A one-dimensional stream: each line's code words after an EOL. */

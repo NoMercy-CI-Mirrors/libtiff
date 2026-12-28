@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "tiff2rgba_internals.h"
+#include "tool_codecs.h"
 
 using namespace tiff2rgbainternals;
 using tifftest::capture;
@@ -124,10 +125,7 @@ TEST_F(Tiff2rgbaInternalsConvert, TagsWhichTheInputLacksAreLeftOut)
 
 TEST_F(Tiff2rgbaInternalsConvert, TheOutputHasTheCompressionChosen)
 {
-    if (TIFFIsCODECConfigured(COMPRESSION_PACKBITS) == 0)
-    {
-        GTEST_SKIP() << "built without PackBits";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     tiff2rgba_compression = COMPRESSION_PACKBITS;
     MemoryInput in("in.tif", {rgbImage(4, 2, rampRgb(8))});
     convert(in.get());

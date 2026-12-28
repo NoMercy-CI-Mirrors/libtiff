@@ -34,6 +34,7 @@ using tifftest::ToolResult;
 
 using convertertool::Output;
 using convertertool::quiet;
+using convertertool::storedTags;
 using convertertool::tag16;
 using convertertool::tag32;
 
@@ -191,49 +192,6 @@ inline Page page(const std::string &path, int directory = 0)
         result.pixels = convertertool::scanlines(tif);
     }
     return result;
-}
-
-/* The tags of the directory @p directory of the ClassicTIFF file @p bytes,
- * each with its first value, for a SHORT or LONG which the entry holds
- * itself.  Empty when there is no such directory.  For a page without rows,
- * which the library will not read. */
-inline std::map<uint16_t, uint32_t> storedTags(const std::string &bytes,
-                                               int directory)
-{
-    if (bytes.size() < 8)
-    {
-        return {};
-    }
-    const bool little = bytes[0] == 'I';
-    const auto value = [&bytes, little](size_t at, size_t width)
-    {
-        uint32_t result = 0;
-        for (size_t i = 0; i < width; i++)
-        {
-            const size_t byte = little ? width - 1 - i : i;
-            result = (result << 8) | static_cast<uint8_t>(bytes.at(at + byte));
-        }
-        return result;
-    };
-    size_t offset = value(4, 4);
-    for (int i = 0; offset != 0; i++)
-    {
-        const uint32_t count = value(offset, 2);
-        if (i == directory)
-        {
-            std::map<uint16_t, uint32_t> tags;
-            for (uint32_t entry = 0; entry < count; entry++)
-            {
-                const size_t at = offset + 2 + size_t{12} * entry;
-                const size_t width = value(at + 2, 2) == TIFF_SHORT ? 2 : 4;
-                tags[static_cast<uint16_t>(value(at, 2))] =
-                    value(at + 8, width);
-            }
-            return tags;
-        }
-        offset = value(offset + 2 + size_t{12} * count, 4);
-    }
-    return {};
 }
 
 /* Whether the library opens @p path, keeping its messages to itself. */

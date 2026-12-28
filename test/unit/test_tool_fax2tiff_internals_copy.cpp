@@ -13,14 +13,10 @@
 
 #include <gtest/gtest.h>
 
-#ifndef _WIN32
-#include <filesystem>
-#include <sys/stat.h>
-#endif
-
 #include "fax2tiff_internals.h"
 #include "tool_allocation_refusal.h"
 #include "tool_codecs.h"
+#include "tool_unreadable_input.h"
 
 using namespace fax2tiffinternals;
 using namespace fax2tifftool;
@@ -229,7 +225,7 @@ TEST_F(Fax2TiffInternalsCopy, TheCountsStartAgainForEachInput)
 
 /* An empty input gives no rows and leaves the counts of the one before, which
  * main() writes to its page.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST_F(Fax2TiffInternalsCopy, AnEmptyInputLeavesTheCounts)
 {
     ASSERT_TRUE(openInput(msbFirst()));
@@ -247,7 +243,7 @@ TEST_F(Fax2TiffInternalsCopy, AnEmptyInputLeavesTheCounts)
 /* An input without EOL codes makes the library expect none from then on: an
  * input which has them, decoded after it on the same handle, is read wrongly,
  * to kRecoveryLimit rows, none of them counted as bad.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST_F(Fax2TiffInternalsCopy, AnInputWithoutEolCodesSpoilsTheNext)
 {
     ASSERT_TRUE(openInput(msbFirst()));
@@ -299,20 +295,14 @@ TEST_F(Fax2TiffInternalsCopy, AWriteErrorEndsTheCopy)
 #ifndef _WIN32
 /* A directory opens and has a size, and cannot be read.  The copy gives no
  * rows rather than -1, so main() writes the page.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST_F(Fax2TiffInternalsCopy, AReadErrorGivesNoRows)
 {
     const toolscratch::ScratchFile directory("tool_fax2tiff_dir-");
-    ASSERT_TRUE(std::filesystem::create_directory(directory.path()));
-    /* A file in it, as an empty directory has no size on some file
-     * systems.  It is removed first. */
-    const toolscratch::ScratchFile entry(directory.path() + "/entry-");
-    ASSERT_TRUE(entry.write("x"));
-    struct stat status = {};
-    ASSERT_EQ(::stat(directory.path().c_str(), &status), 0);
-    if (status.st_size == 0)
+    const tifftest::UnreadableDirectory input(directory.path());
+    if (!input.skipReason().empty())
     {
-        GTEST_SKIP() << "the size of the directory is " << status.st_size;
+        GTEST_SKIP() << input.skipReason();
     }
     ASSERT_TRUE(openInput(msbFirst()));
     ASSERT_TRUE(attachFile(directory.path()));
@@ -325,7 +315,7 @@ TEST_F(Fax2TiffInternalsCopy, AReadErrorGivesNoRows)
 #ifdef TIFFTEST_CAN_REFUSE_ALLOCATION
 /* The buffer for the whole of the input: without it the copy gives no rows
  * rather than -1.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST_F(Fax2TiffInternalsCopy, ARefusedInputBufferGivesNoRows)
 {
     ASSERT_TRUE(openInput(msbFirst()));

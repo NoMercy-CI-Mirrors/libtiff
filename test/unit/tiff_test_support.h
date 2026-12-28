@@ -9,6 +9,7 @@
 #ifndef TIFF_TEST_SUPPORT_H
 #define TIFF_TEST_SUPPORT_H
 
+#include <bit>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -22,6 +23,12 @@
 
 namespace tifftest
 {
+
+/* Whether the host is big-endian, and so writes TIFF files in that order. */
+inline bool hostIsBigEndian()
+{
+    return std::endian::native == std::endian::big;
+}
 
 /**
  * A TIFF file held in memory, accessed through TIFFClientOpenExt().

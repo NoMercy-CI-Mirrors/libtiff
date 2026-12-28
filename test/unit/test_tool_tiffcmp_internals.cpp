@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include "tiffcmp_internals.h"
+#include "tool_codecs.h"
 #include "tool_state_scan.h"
 
 using tiffcmpinternals::capture;
@@ -224,10 +225,7 @@ TEST_F(TiffcmpInternalsTags, WithoutStopListsEveryTagAndPasses)
  * the codec. */
 TEST_F(TiffcmpInternalsTags, CodecOptionsNeedTheCodecInBothFiles)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_CCITTFAX3))
-    {
-        GTEST_SKIP() << "CCITT Group 3 is not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
     const auto fax = [](uint32_t options)
     {
         Image image;

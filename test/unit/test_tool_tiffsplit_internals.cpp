@@ -22,6 +22,7 @@
 #include "tiff_test_support.h"
 #include "tiffio.h"
 #include "tiffsplit.h"
+#include "tool_codecs.h"
 
 using tifftest::ErrorCapture;
 using tifftest::MemoryTiff;
@@ -472,10 +473,7 @@ TEST_F(TiffSplitCopy, OversizedRawTileIsCopiedWhole)
  * raw, so it need not be valid PackBits. */
 TEST_F(TiffSplitCopy, ShortRawStripKeepsItsByteCount)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
-    {
-        GTEST_SKIP() << "PackBits codec not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     ASSERT_NO_FATAL_FAILURE(open({false, COMPRESSION_PACKBITS, 10, 10}));
     EXPECT_EQ(copy(), 1);
     EXPECT_EQ(errors_, "");
@@ -484,10 +482,7 @@ TEST_F(TiffSplitCopy, ShortRawStripKeepsItsByteCount)
 
 TEST_F(TiffSplitCopy, ShortRawTileKeepsItsByteCount)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
-    {
-        GTEST_SKIP() << "PackBits codec not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
     ASSERT_NO_FATAL_FAILURE(open({true, COMPRESSION_PACKBITS, 100, 100}));
     EXPECT_EQ(copy(), 1);
     EXPECT_EQ(errors_, "");
@@ -583,10 +578,7 @@ TEST_F(TiffSplitCopy, RawTileOverLimitReturnsZero)
  * old-style JPEG, so only such a file reaches these checks. */
 TEST_F(TiffSplitCopy, MissingStripByteCountsReturnZero)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
-    {
-        GTEST_SKIP() << "old-style JPEG codec not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_OJPEG, "old-style JPEG");
     ASSERT_NO_FATAL_FAILURE(open({false, COMPRESSION_OJPEG, 32, 0, false}));
     EXPECT_EQ(copy(), 0);
     EXPECT_TRUE(contains(errors_, "tiffsplit: strip byte counts are missing"))
@@ -595,10 +587,7 @@ TEST_F(TiffSplitCopy, MissingStripByteCountsReturnZero)
 
 TEST_F(TiffSplitCopy, MissingTileByteCountsReturnZero)
 {
-    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
-    {
-        GTEST_SKIP() << "old-style JPEG codec not configured";
-    }
+    SKIP_WITHOUT_CODEC(COMPRESSION_OJPEG, "old-style JPEG");
     ASSERT_NO_FATAL_FAILURE(open({true, COMPRESSION_OJPEG, 256, 0, false}));
     EXPECT_EQ(copy(), 0);
     EXPECT_TRUE(contains(errors_, "tiffsplit: tile byte counts are missing"))

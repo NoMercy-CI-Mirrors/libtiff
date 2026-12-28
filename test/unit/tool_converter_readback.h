@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -368,38 +369,62 @@ inline std::string tagText(TIFF *tif, const TagValue &what)
     return text.str();
 }
 
-/* The value of the LONG or SHORT tag @p tag, of one value, in the first
- * directory of the ClassicTIFF file @p bytes, as the file holds it: the
- * library corrects a StripByteCounts which is too small when it reads it.
- * 0xFFFFFFFF when the tag is not there. */
-inline uint32_t storedValue(const std::string &bytes, uint16_t tag)
+/* The number of @p width bytes at @p at of @p bytes, a TIFF file whose
+ * header gives its byte order.  Throws std::out_of_range past the end. */
+inline uint32_t storedNumber(const std::string &bytes, size_t at, size_t width)
+{
+    const bool little = bytes.at(0) == 'I';
+    uint32_t result = 0;
+    for (size_t i = 0; i < width; i++)
+    {
+        const size_t byte = little ? width - 1 - i : i;
+        result = (result << 8) | static_cast<uint8_t>(bytes.at(at + byte));
+    }
+    return result;
+}
+
+/* The tags of the directory @p directory of the ClassicTIFF file @p bytes,
+ * as the file holds them, each with its first value, for a SHORT or LONG
+ * which the entry holds itself; for a value held elsewhere, the offset of it.
+ * Of two entries of one tag, the first.  Empty when there is no such
+ * directory.  The library is not asked: it corrects some values when it reads
+ * them, and does not read a page without rows. */
+inline std::map<uint16_t, uint32_t> storedTags(const std::string &bytes,
+                                               int directory)
 {
     if (bytes.size() < 8)
     {
-        return 0xFFFFFFFFU;
+        return {};
     }
-    const bool little = bytes[0] == 'I';
-    const auto value = [&bytes, little](size_t at, size_t width)
+    size_t offset = storedNumber(bytes, 4, 4);
+    for (int i = 0; offset != 0; i++)
     {
-        uint32_t result = 0;
-        for (size_t i = 0; i < width; i++)
+        const uint32_t count = storedNumber(bytes, offset, 2);
+        if (i == directory)
         {
-            const size_t byte = little ? width - 1 - i : i;
-            result = (result << 8) | static_cast<uint8_t>(bytes.at(at + byte));
+            std::map<uint16_t, uint32_t> tags;
+            for (uint32_t entry = 0; entry < count; entry++)
+            {
+                const size_t at = offset + 2 + size_t{12} * entry;
+                const size_t width =
+                    storedNumber(bytes, at + 2, 2) == TIFF_SHORT ? 2 : 4;
+                tags.emplace(static_cast<uint16_t>(storedNumber(bytes, at, 2)),
+                             storedNumber(bytes, at + 8, width));
+            }
+            return tags;
         }
-        return result;
-    };
-    const size_t directory = value(4, 4);
-    const uint32_t entries = value(directory, 2);
-    for (uint32_t i = 0; i < entries; i++)
-    {
-        const size_t entry = directory + 2 + size_t{12} * i;
-        if (value(entry, 2) == tag)
-        {
-            return value(entry + 8, value(entry + 2, 2) == TIFF_SHORT ? 2 : 4);
-        }
+        offset = storedNumber(bytes, offset + 2 + size_t{12} * count, 4);
     }
-    return 0xFFFFFFFFU;
+    return {};
+}
+
+/* The value of the tag @p tag in the first directory of @p bytes, as
+ * storedTags() reads it.  0xFFFFFFFF when the tag is not there. */
+inline uint32_t storedValue(const std::string &bytes, uint16_t tag)
+{
+    const std::map<uint16_t, uint32_t> tags = storedTags(bytes, 0);
+    const auto found = tags.find(tag);
+    return found == tags.end() ? 0xFFFFFFFFU : found->second;
 }
 
 } // namespace convertertool

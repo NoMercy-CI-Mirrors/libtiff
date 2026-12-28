@@ -697,6 +697,14 @@ also called directly.
 command-line suite.  A test which changes a file-scope variable of the
 tool must restore it.
 
+Size an in-process suite from the coverage of the command-line suite, not
+from the forms of the input.  Its tests are the state-scan test; the
+failures which the command line cannot cause, such as a refused allocation
+or a failing write procedure or stream; one exact-value test for each pure
+function; and tests for the lines which the coverage shows the command-line
+suite does not reach.  Say in the merge request what was left out on
+purpose.
+
 A tool with many such variables lists them once, each with its start-up
 value, and a fixture sets them all before and after every test; see
 ``TIFFCP_STATE`` in ``tiffcp_internals.h``.  Tests in
@@ -807,8 +815,9 @@ definitions.
 The standard input of a tool is otherwise the null device;
 ``runToolWithStdin()`` runs a tool with a named file as its standard input,
 for a tool which reads it, as ``ppm2tiff`` does when given one file name.
-A file which cannot be opened gives the result of a tool which could not be
-started.
+``runToolWithStdinRaw()`` is its raw form: like ``runToolRaw()``, it keeps
+the bytes which the tool writes to its standard output.  A file which
+cannot be opened gives the result of a tool which could not be started.
 The tool suites therefore require the tools to be built (CMake
 ``tiff-tools``, Automake ``TIFF_TOOLS``).  They link only the public
 library, so they are all built into one program, ``unit_tools``, rather
@@ -835,6 +844,17 @@ compare decoded images exactly or within a pinned tolerance, and
 ``directoryCount()`` counts directories.  Output files follow the
 ``<suite>_<test>_...`` naming convention so that parallel test runs do
 not collide, and are removed when each test ends.
+
+``test/unit/tool_postscript.h`` (namespace ``pstool``) reads the PostScript
+which ``fax2ps`` and ``tiff2ps`` write: the DSC comments as name and value,
+the pages between the ``%%Page:`` comments, the numbers of a line and the
+numbers before an operator such as ``translate``, ``scale`` or ``rotate``,
+the bytes of a hexadecimal or ASCII85 data run, and the text with the
+``%%CreationDate`` blanked.  It takes LF, CR LF and CR line ends, and its
+decoders follow the PostScript definition of the filters, not the tools'
+encoders.  Read the output through it; do not compare a whole output with a
+stored file.  Its own tests (``test_tool_postscript.cpp``, run as
+``unit_tool_postscript``) use PostScript written out in the test.
 
 Register each output file with ``ScratchFiles`` (``test/unit/tool_cli.h``),
 which removes any file left under the name by an earlier run, so that a
@@ -869,7 +889,9 @@ tool, that the file is open twice when it is truncated or removed.
 
 ``tool_codecs.h``, which ``tool_cli.h`` includes, has
 ``SKIP_WITHOUT_CODEC()`` for a test which needs a codec, for command-line and
-in-process tests alike, and ``tool_sanitizers.h`` has
+in-process tests alike, ``tool_bits.h`` has ``reverseEachByte()``,
+``tiff_test_support.h`` has ``hostIsBigEndian()``, and
+``tool_sanitizers.h`` has
 ``SKIP_UNLESS_ALLOCATION_CAN_FAIL()`` for a test of an allocation which must
 fail.  The hand-built input images are in ``tool_inputs.h``, and
 ``tool_memory_input.h`` holds one in memory for an in-process test.
@@ -934,6 +956,33 @@ CI).  In particular:
   are skipped under a sanitizer, and why.
 - Check new test files with clang-tidy as well as the library sources;
   the CI job checks ``test/unit/`` with the same configuration.
+- A test whose outcome depends on the host probes the actual condition
+  before it asserts, with the shared helpers, and does not guess it from the
+  platform.  Cygwin is not ``_WIN32``.  In particular:
+
+  - after ``chmod()`` has taken the read permission from a file, ask
+    ``tifftest::canBeRead()`` (``tool_cli.h``), as the superuser can read it
+    all the same;
+  - for an input which opens and cannot be read, use
+    ``tifftest::UnreadableDirectory`` (``tool_unreadable_input.h``), which
+    makes the directory and says why the test must skip (some file systems,
+    and Cygwin, give a directory the size 0);
+  - for a file of a size which a file system may not take, probe with a
+    sparse file first, as ``test_tool_raw2tiff_refused.cpp`` does;
+  - guard a test which makes a tool allocate more than 1 GiB for a 32-bit
+    ``tmsize_t``, for the sanitizers (``tool_sanitizers.h``) and for
+    Windows;
+  - the standard input and output of a child are binary only where the tool
+    makes them so: a test which pipes bytes which a text-mode stream alters
+    (``0x0A``, ``0x0D``, ``0x1A``) says how it is safe on Windows, or is
+    guarded, with the reason.
+- Do not compare byte for byte a number which a tool prints with a
+  floating-point format, unless every value in the text is exactly
+  representable and printed with a format whose output C fixes (no
+  exponent, whose number of digits differs between C libraries).  Otherwise
+  parse the numbers, for PostScript with ``tool_postscript.h``, and compare
+  them with a stated tolerance.  CI has x87 (i386), MSVC and several C
+  libraries.
 - Expected values computed by a script or by hand must be rounded exactly
   as the library rounds them.  For example, converting an integer
   quotient to ``float`` through ``double`` rounds twice, and can differ in

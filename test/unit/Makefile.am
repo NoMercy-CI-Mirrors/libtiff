@@ -25,7 +25,8 @@ EXTRA_DIST = \
 	tiff_test_support.h \
 	tool_cli.h \
 	tool_codecs.h \
-	tool_runner.h
+	tool_runner.h \
+	tool_unreadable_input.h
 
 if TIFF_UNITTESTS
 
@@ -378,7 +379,7 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiffmedian.cpp test_tool_pal2rgb.cpp test_tool_tiffcmp.cpp \
 	test_tool_tiffset.cpp test_tool_tiffdither.cpp test_tool_raw2tiff.cpp \
 	test_tool_rgb2ycbcr.cpp test_tool_thumbnail.cpp test_tool_fax2ps.cpp \
-	test_tool_runner.cpp \
+	test_tool_runner.cpp test_tool_postscript.cpp \
 	test_tool_tiff2pdf_cmyk.cpp test_tool_tiff2pdf_errors.cpp \
 	test_tool_tiff2pdf_geometry.cpp test_tool_tiff2pdf_image.cpp \
 	test_tool_tiff2pdf_jpeg_strips.cpp test_tool_tiff2pdf_jpeg_tiles.cpp \
@@ -433,7 +434,8 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_sanitizers.h rgb2ycbcr_inputs.h tool_tiff2rgba.h tool_tiffdither.h tiffdither_inputs.h \
 	tool_rgb2ycbcr.h tool_thumbnail.h thumbnail_inputs.h tool_tiffmedian.h \
 	tiffmedian_inputs.h tool_ppm2tiff.h ppm2tiff_inputs.h \
-	tool_raw2tiff.h raw2tiff_inputs.h tool_fax2tiff.h fax2tiff_inputs.h
+	tool_raw2tiff.h raw2tiff_inputs.h tool_fax2tiff.h fax2tiff_inputs.h \
+	tool_postscript.h tool_bits.h tool_unreadable_input.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -507,6 +509,7 @@ unit_tool_raw2tiff_internals_SOURCES = \
 	raw2tiff_internals.h \
 	raw2tiff_inputs.h \
 	tool_scratch_file.h \
+	tool_bits.h \
 	tool_state_scan.h
 unit_tool_raw2tiff_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/raw2tiff \
@@ -526,6 +529,8 @@ unit_tool_fax2tiff_internals_SOURCES = \
 	fax2tiff_inputs.h \
 	tool_codecs.h \
 	tool_scratch_file.h \
+	tool_bits.h \
+	tool_unreadable_input.h \
 	tool_state_scan.h
 unit_tool_fax2tiff_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/fax2tiff \
@@ -535,7 +540,9 @@ unit_tool_fax2tiff_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 
-unit_tool_tiffsplit_internals_SOURCES = test_tool_tiffsplit_internals.cpp
+unit_tool_tiffsplit_internals_SOURCES = \
+	test_tool_tiffsplit_internals.cpp \
+	tool_codecs.h
 unit_tool_tiffsplit_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffsplit
 unit_tool_tiffsplit_internals_LDADD = libtifftestsupport.la \
@@ -557,7 +564,8 @@ unit_tool_tiff2rgba_internals_SOURCES = \
 	tool_converter_readback.h \
 	tool_inputs.h \
 	raw_tiff.h \
-	tool_state_scan.h
+	tool_state_scan.h \
+	tool_codecs.h
 unit_tool_tiff2rgba_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiff2rgba \
 	-DTIFFTEST_TIFF2RGBA_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiff2rgba"'
@@ -679,7 +687,8 @@ unit_tool_pal2rgb_internals_SOURCES = \
 	tool_converter_tags.h \
 	tool_inputs.h \
 	raw_tiff.h \
-	tool_state_scan.h
+	tool_state_scan.h \
+	tool_codecs.h
 unit_tool_pal2rgb_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/pal2rgb \
 	-DTIFFTEST_PAL2RGB_SOURCE_DIR='"$(abs_top_srcdir)/tools/pal2rgb"'
@@ -736,7 +745,8 @@ unit_tool_tiffcmp_internals_SOURCES = \
 	tool_memory_input.h \
 	tool_inputs.h \
 	raw_tiff.h \
-	tool_state_scan.h
+	tool_state_scan.h \
+	tool_codecs.h
 unit_tool_tiffcmp_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffcmp \
 	-DTIFFTEST_TIFFCMP_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffcmp"'
@@ -755,7 +765,9 @@ unit_tool_tiffcp_internals_SOURCES = \
 	test_tool_tiffcp_internals_tags.cpp \
 	test_tool_tiffcp_internals_exif.cpp \
 	tiffcp_internals.h \
-	tool_state_scan.h
+	tool_scratch_file.h \
+	tool_state_scan.h \
+	tool_codecs.h
 unit_tool_tiffcp_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffcp \
 	-DTIFFTEST_TIFFCP_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffcp"'

@@ -5,7 +5,6 @@
  */
 
 #include <cstdint>
-#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
@@ -264,22 +263,12 @@ TEST(Fax2TiffDamaged, AReadErrorGivesAnEmptyPageAndSuccess)
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
     Files files;
     const std::string directory = files.other("directory");
-    /* Some file systems give an empty directory the size 0, and some, as
-     * Cygwin, every directory. */
-    std::filesystem::create_directory(directory);
-    for (int i = 0; i < 8; i++)
+    const tifftest::UnreadableDirectory input(directory);
+    if (!input.skipReason().empty())
     {
-        tifftest::writeBytes(directory + "/" + std::to_string(i), {0});
-    }
-    std::error_code ec;
-    const off_t size = tifftest::directorySize(directory);
-    if (size == 0)
-    {
-        std::filesystem::remove_all(directory, ec);
-        GTEST_SKIP() << "the size of the directory is " << size;
+        GTEST_SKIP() << input.skipReason();
     }
     const ToolResult r = files.run(narrow(), {directory});
-    std::filesystem::remove_all(directory, ec);
     EXPECT_TRUE(tifftest::ranExactly(
         r, 0, "", directory + ": Read error at scanline 0.\n"));
     expectAnEmptyPage(files.out);

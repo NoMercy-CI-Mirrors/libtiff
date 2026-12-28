@@ -110,7 +110,7 @@ TEST_F(TiffdumpInternalsDump, OneDirectoryInEveryFormat)
         EXPECT_EQ(output.err, "");
         EXPECT_EQ(tiffdump_bigtiff, format.variant == Variant::bigtiff ? 1 : 0);
         EXPECT_EQ(tiffdump_swabflag,
-                  (format.order == Order::big) != (hostIsBigEndian() != 0));
+                  (format.order == Order::big) != tifftest::hostIsBigEndian());
     }
 }
 
@@ -159,7 +159,7 @@ TEST_F(TiffdumpInternalsDump, AtMostSixtyFourKibibytesOfOneEntry)
                               std::string(65536, 'b') + " ...>\n");
 }
 
-/* TODO(maintainer): cite the issue number once filed.  An entry of no
+/* See issue #1326.  An entry of no
  * values, or of a type the tool does not know, is reported as a lack of
  * space. */
 TEST_F(TiffdumpInternalsDump, EntriesWithNoBytes)
@@ -234,7 +234,7 @@ TEST_F(TiffdumpInternalsDump, ATruncatedDirectory)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A next pointer cut
+/* See issue #1326.  A next pointer cut
  * short by the end of the file is taken to be 0. */
 TEST_F(TiffdumpInternalsDump, ATruncatedNextPointer)
 {
@@ -291,7 +291,7 @@ TEST_F(TiffdumpInternalsDump, NoDirectory)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  The size of a BigTIFF
+/* See issue #1326.  The size of a BigTIFF
  * offset and the reserved word are printed but not checked. */
 TEST_F(TiffdumpInternalsDump, TheBigTiffOffsetSizeIsNotChecked)
 {
@@ -314,7 +314,7 @@ TEST_F(TiffdumpInternalsDump, TheBigTiffOffsetSizeIsNotChecked)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A BigTIFF directory
+/* See issue #1326.  A BigTIFF directory
  * offset of 2^64 - 1 is the failure value of the seek, so the failed seek
  * passes for a good one and the bytes which follow the header are read as
  * the directory.  This relies on a failed seek leaving the position
@@ -333,7 +333,7 @@ TEST_F(TiffdumpInternalsDump, ADirectoryOffsetOfAllBits)
     }
 }
 
-/* TODO(maintainer): cite the issue number once filed.  A BigTIFF value
+/* See issue #1326.  A BigTIFF value
  * offset of 2^64 - 1 likewise passes the seek, and the bytes which follow
  * the directory are printed as the value.  Untested on Windows, as above. */
 TEST_F(TiffdumpInternalsDump, AValueOffsetOfAllBits)
@@ -395,7 +395,7 @@ TEST_F(TiffdumpInternalsDump, CountsTooLargeToRead)
  * as little-endian TIFF. */
 TEST_F(TiffdumpInternalsDump, TheMdiMagicNumber)
 {
-    if (hostIsBigEndian() != 0)
+    if (tifftest::hostIsBigEndian())
     {
         GTEST_SKIP() << "the MDI numbers accepted depend on the host";
     }
@@ -444,7 +444,7 @@ TEST_F(TiffdumpInternalsReadDirectory, ReadsOneDirectory)
         ASSERT_GE(fd, 0);
         tiffdump_bigtiff = format.variant == Variant::bigtiff;
         tiffdump_swabflag =
-            (format.order == Order::big) != (hostIsBigEndian() != 0);
+            (format.order == Order::big) != tifftest::hostIsBigEndian();
         uint64_t next = 0;
         const Output output =
             capture([&next, fd, first]

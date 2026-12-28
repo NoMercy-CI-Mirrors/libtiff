@@ -20,6 +20,7 @@
 #ifndef TIFF_TEST_TOOL_CLI_H
 #define TIFF_TEST_TOOL_CLI_H
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -28,6 +29,7 @@
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -41,6 +43,7 @@
 #include "tiffio.h"
 #include "tool_codecs.h"
 #include "tool_runner.h"
+#include "tool_unreadable_input.h"
 
 namespace tifftest
 {
@@ -119,9 +122,36 @@ inline bool isFifo(const std::string &path)
     return std::filesystem::is_fifo(path, ec);
 }
 
+/* Wait, for up to five seconds, until the file @p path can be written anew,
+ * which leaves it empty.  Windows refuses to truncate a file which another
+ * process still has open or mapped, and under Cygwin a tool which has just
+ * exited can hold its input for a moment after waitpid() has returned: a
+ * test which writes a file again straight after running a tool on it would
+ * fail now and then with "Permission denied".  Opening the file for update
+ * is not refused then, so the truncation itself is tried.  Elsewhere this
+ * does nothing. */
+inline void waitUntilReplaceable(const std::string &path)
+{
+#if defined(_WIN32) || defined(__CYGWIN__)
+    for (int attempt = 0; attempt < 100; attempt++)
+    {
+        std::FILE *probe = std::fopen(path.c_str(), "wb");
+        if (probe != nullptr)
+        {
+            std::fclose(probe);
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+#else
+    (void)path;
+#endif
+}
+
 /* Write @p text to @p path (binary mode); false on failure. */
 inline bool writeTextFile(const std::string &path, const std::string &text)
 {
+    waitUntilReplaceable(path);
     std::FILE *f = std::fopen(path.c_str(), "wb");
     if (f == nullptr)
     {
@@ -144,22 +174,6 @@ inline bool canBeRead(const std::string &path)
     (void)std::fclose(f);
     return true;
 }
-
-#ifndef _WIN32
-/* The size which stat() reports for the directory @p path.  A test which
- * reads a directory as an input needs one which is not 0, and some file
- * systems, and Cygwin, report 0.  A failure of stat() is a test failure. */
-inline off_t directorySize(const std::string &path)
-{
-    struct stat status = {};
-    if (::stat(path.c_str(), &status) != 0)
-    {
-        ADD_FAILURE() << "cannot stat " << path;
-        return 0;
-    }
-    return status.st_size;
-}
-#endif
 
 /* The contents of @p path; empty when it cannot be read. */
 inline std::string readFile(const std::string &path)

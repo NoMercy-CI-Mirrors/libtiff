@@ -33,6 +33,7 @@ namespace
 {
 
 using tifftest::ErrorCapture;
+using tifftest::hostIsBigEndian;
 using tifftest::MemoryTiff;
 
 /* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
@@ -42,14 +43,6 @@ TiffPtr adopt(TIFF *tif) { return TiffPtr(tif, &TIFFClose); }
 
 /* The value TIFFCurrentRow() reports before any row is read or written. */
 constexpr uint32_t kNoRow = static_cast<uint32_t>(-1);
-
-bool hostIsBigEndian()
-{
-    const uint16_t one = 1;
-    uint8_t first;
-    std::memcpy(&first, &one, 1);
-    return first == 0;
-}
 
 /* A position in the captured diagnostics, to look only at newer ones. */
 struct Mark

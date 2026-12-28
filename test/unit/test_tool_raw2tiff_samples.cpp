@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include "tiff_test_support.h"
 #include "tiffio.h"
 #include "tool_raw2tiff.h"
 
@@ -17,15 +18,6 @@ namespace
 {
 
 using namespace raw2tifftool;
-
-/* Whether the host writes TIFF files in little-endian order. */
-bool hostIsLittleEndian()
-{
-    const uint16_t one = 1;
-    unsigned char first = 0;
-    std::memcpy(&first, &one, 1);
-    return first == 1;
-}
 
 struct SampleCase
 {
@@ -46,7 +38,8 @@ void expectImage(const std::string &path, const SampleCase &type,
                  uint16_t fillOrder, const Bytes &strip, const Bytes &decoded)
 {
     ASSERT_TRUE(fileExists(path));
-    EXPECT_EQ(readFile(path).substr(0, 2), hostIsLittleEndian() ? "II" : "MM");
+    EXPECT_EQ(readFile(path).substr(0, 2),
+              tifftest::hostIsBigEndian() ? "MM" : "II");
     const Output output(path);
     ASSERT_NE(output.tif, nullptr);
     EXPECT_EQ(tag32(output.tif, TIFFTAG_IMAGEWIDTH), 2U);
@@ -73,7 +66,7 @@ TEST_P(Raw2TiffSamples, MsbToLsbStripHoldsTheInput)
  * byte of the strip are reversed, so that the samples are still those of the
  * input, whichever of the two is given.  The declared bit order of the input
  * changes only the file.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST_P(Raw2TiffSamples, LsbToMsbStripHoldsTheInputWithItsBitsReversed)
 {
     const SampleCase &type = GetParam();
@@ -88,7 +81,7 @@ TEST_P(Raw2TiffSamples, LsbToMsbStripHoldsTheInputWithItsBitsReversed)
             options.emplace_back("-L");
         }
         EXPECT_TRUE(quiet(files.convert(input, options)));
-        expectImage(files.out, type, FILLORDER_LSB2MSB, reversedBits(input),
+        expectImage(files.out, type, FILLORDER_LSB2MSB, reverseEachByte(input),
                     input);
     }
 }
@@ -97,7 +90,7 @@ TEST_P(Raw2TiffSamples, LsbToMsbStripHoldsTheInputWithItsBitsReversed)
  * holds the input with them reversed whatever the byte order of the host.
  * The bytes of a float are not reversed (the case is commented out in
  * raw2tiff_swapBytesInScanline()).
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST_P(Raw2TiffSamples, SwabReversesTheBytesOfEachSample)
 {
     const SampleCase &type = GetParam();
@@ -211,7 +204,7 @@ INSTANTIATE_TEST_SUITE_P(Shapes, Raw2TiffBands,
 
 /* With -s and pixel interleaved input only the first "width" samples of each
  * row are reversed, not all width x bands of them.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffBytes, SwabOfPixelInterleavedBandsReversesOnlyTheFirstSamples)
 {
     const Files files;

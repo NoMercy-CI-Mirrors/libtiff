@@ -7,7 +7,10 @@
 
 #include <gtest/gtest.h>
 
+#include "tiff_image_compare.h"
+#include "tiffio.h"
 #include "tool_cli.h"
+#include "tool_postscript.h"
 #include "tool_runner.h"
 
 /* The table of the tools which have a directory of their own
@@ -115,4 +118,62 @@ TEST(ToolRunnerStdin, AFileWhichCannotBeOpenedRunsNoTool)
         EXPECT_EQ(r.errors, "") << input;
     }
     EXPECT_FALSE(tifftest::fileExists(out));
+}
+
+#ifndef _WIN32
+/* cat copies its standard input to its standard output, so it shows which
+ * bytes each form of the runner returns.  It is run by its path, which the
+ * form for the tools cannot name, so this does not show which form
+ * runToolWithStdin() and runToolWithStdinRaw() ask for: no test fails if one
+ * passes the wrong one, as no tool writes CR LF here. */
+TEST(ToolRunnerStdin, RawOutputKeepsTheBytes)
+{
+    const std::string cat = "/bin/cat";
+    if (!tifftest::fileExists(cat))
+    {
+        GTEST_SKIP() << cat << " is not there";
+    }
+    tifftest::ScratchNames names("tool_runner_");
+    const std::string input = names.name("in.bin");
+    const std::string bytes("a\r\nb\rc\n\x1a\0d\r\n", 12);
+    ASSERT_TRUE(tifftest::writeTextFile(input, bytes));
+    EXPECT_TRUE(tifftest::ranExactly(
+        tifftest::internal::runWithStdin(cat, {}, input, true), 0, bytes, ""));
+    EXPECT_TRUE(tifftest::ranExactly(
+        tifftest::internal::runWithStdin(cat, {}, input, false), 0,
+        std::string("a\nb\rc\n\x1a\0d\n", 10), ""));
+}
+
+/* fax2ps copies its standard input to a temporary file.  The input is a
+ * TIFF, which is binary; the test is left out on Windows, where the tool may
+ * read its standard input in text mode: it changes the mode only when the
+ * build found setmode(), which it looks for in unistd.h. */
+TEST(ToolRunnerStdin, RawOutputOfAToolWhichReadsStandardInput)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT Group 4");
+    const std::string input = tifftest::imagePath("testfax4.tiff");
+    const tifftest::ToolResult named = tifftest::runToolRaw("fax2ps", {input});
+    const tifftest::ToolResult piped =
+        tifftest::runToolWithStdinRaw("fax2ps", {}, input);
+    ASSERT_EQ(named.exitCode, 0) << named.errors;
+    ASSERT_TRUE(tifftest::contains(named.output, "%%EOF\n"));
+    EXPECT_TRUE(tifftest::ranExactly(
+        {piped.exitCode, piped.signalled,
+         pstool::withoutCreationDate(piped.output), piped.errors},
+        0, pstool::withoutCreationDate(named.output), named.errors));
+}
+#endif
+
+TEST(ToolRunnerStdin, AFileWhichCannotBeOpenedRunsNoToolForRawOutput)
+{
+    tifftest::ScratchNames names("tool_runner_");
+    for (const std::string &input : {names.name("missing.tif"), std::string()})
+    {
+        const tifftest::ToolResult r =
+            tifftest::runToolWithStdinRaw("fax2ps", {}, input);
+        EXPECT_EQ(r.exitCode, -1) << input;
+        EXPECT_FALSE(r.signalled) << input;
+        EXPECT_EQ(r.output, "") << input;
+        EXPECT_EQ(r.errors, "") << input;
+    }
 }

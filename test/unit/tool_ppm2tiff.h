@@ -141,18 +141,8 @@ inline std::vector<uint32_t> storedRational(const std::string &path,
     {
         return {1, 1, 1};
     }
-    const bool little = bytes[0] == 'I';
-    std::vector<uint32_t> value(2);
-    for (size_t part = 0; part < 2; part++)
-    {
-        for (size_t i = 0; i < 4; i++)
-        {
-            const size_t byte = little ? 3 - i : i;
-            value[part] = (value[part] << 8) |
-                          static_cast<uint8_t>(bytes[at + 4 * part + byte]);
-        }
-    }
-    return value;
+    return {convertertool::storedNumber(bytes, at, 4),
+            convertertool::storedNumber(bytes, size_t{at} + 4, 4)};
 }
 
 /* The message of a header which the tool does not read. */

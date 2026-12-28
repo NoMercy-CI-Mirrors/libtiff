@@ -3,7 +3,6 @@
  * fails: the messages, the exit status and whether an output is left.
  */
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -41,7 +40,7 @@ void expectRefused(const Files &files, const std::vector<std::string> &options,
 }
 
 /* -b 0 is the only refusal which returns -1 from main().
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffRefused, NoBandsExitsWithStatusMinusOne)
 {
     const Files files;
@@ -178,45 +177,12 @@ TEST(Raw2TiffRefused, AnInputWithoutReadPermission)
     EXPECT_FALSE(fileExists(files.out));
 }
 
-/* A directory, as an input which opens and cannot be read.  It holds files so
- * that its size is at least the 40 samples of the smallest image the size guess
- * accepts, also on filesystems whose directory size grows with the entries. */
-class UnreadableInput
-{
-  public:
-    explicit UnreadableInput(const std::string &path) : path_(path)
-    {
-        std::error_code ec;
-        std::filesystem::create_directory(path_, ec);
-        for (size_t i = 0; i < files_.size(); i++)
-        {
-            files_[i] = path_ / ("file" + std::to_string(i));
-            (void)tifftest::writeTextFile(files_[i].string(), "x");
-        }
-    }
-    UnreadableInput(const UnreadableInput &) = delete;
-    UnreadableInput &operator=(const UnreadableInput &) = delete;
-    ~UnreadableInput()
-    {
-        std::error_code ec;
-        for (const std::filesystem::path &file : files_)
-        {
-            std::filesystem::remove(file, ec);
-        }
-        std::filesystem::remove(path_, ec);
-    }
-
-  private:
-    const std::filesystem::path path_;
-    std::array<std::filesystem::path, 40> files_;
-};
-
 /* A read error is reported for the row and the run goes on: it writes a row
  * buffer which was never filled, and succeeds.  Only MemorySanitizer is
  * expected to report that write; the test is skipped under every sanitizer
  * which tool_sanitizers.h knows, deliberately, as that header does not tell
  * them apart.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1315. */
 TEST(Raw2TiffRefused, AReadErrorIsReportedAndTheRunSucceeds)
 {
     if (tifftest::kSanitizerAllocator)
@@ -226,12 +192,10 @@ TEST(Raw2TiffRefused, AReadErrorIsReportedAndTheRunSucceeds)
     }
     Files files;
     const std::string directory = files.other("input");
-    const UnreadableInput input(directory);
-    const off_t size = tifftest::directorySize(directory);
-    if (size < 2)
+    const tifftest::UnreadableDirectory input(directory, 2);
+    if (!input.skipReason().empty())
     {
-        GTEST_SKIP() << "the size of the directory is " << size
-                     << ", less than the 2 bytes asked for";
+        GTEST_SKIP() << input.skipReason();
     }
     for (const char *interleaving : {"pixel", "band"})
     {
@@ -254,11 +218,10 @@ TEST(Raw2TiffRefused, AReadErrorInTheGuessFails)
 {
     Files files;
     const std::string directory = files.other("input");
-    const UnreadableInput input(directory);
-    const off_t size = tifftest::directorySize(directory);
-    if (size == 0)
+    const tifftest::UnreadableDirectory input(directory);
+    if (!input.skipReason().empty())
     {
-        GTEST_SKIP() << "the size of the directory is " << size;
+        GTEST_SKIP() << input.skipReason();
     }
     const ToolResult result = runTool("raw2tiff", {directory, files.out});
     EXPECT_EQ(result.exitCode, 1);

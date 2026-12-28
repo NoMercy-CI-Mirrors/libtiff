@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include "tiff_test_support.h"
 #include "tool_tiffdump.h"
 
 using namespace tiffdumptool;
@@ -27,14 +28,6 @@ void expectHeaderFailure(const Bytes &bytes, const std::string &message)
     ASSERT_FALSE(path.empty());
     EXPECT_TRUE(
         dumps(runTiffdump({path}), 1, path + ":\n", errorText(path, message)));
-}
-
-bool hostIsLittleEndian()
-{
-    const uint16_t one = 1;
-    unsigned char first = 0;
-    std::memcpy(&first, &one, 1);
-    return first == 1;
 }
 
 /* A header alone, with a first directory offset of 0. */
@@ -95,7 +88,7 @@ TEST(TiffdumpHeader, BadVersionNumber)
         {'I', 'I', 0, 0}, "Not a TIFF file, bad version number 0 (0)"));
 }
 
-/* TODO(maintainer): cite the issue number once filed.  The size of a
+/* See issue #1326.  The size of a
  * BigTIFF offset and the reserved word are printed but not checked. */
 TEST(TiffdumpHeader, BigTiffOffsetSizeIsNotChecked)
 {
@@ -124,7 +117,7 @@ TEST(TiffdumpHeader, BigTiffOffsetSizeIsNotChecked)
  * as little-endian TIFF. */
 TEST(TiffdumpHeader, MdiMagicNumber)
 {
-    if (!hostIsLittleEndian())
+    if (tifftest::hostIsBigEndian())
     {
         GTEST_SKIP() << "the MDI numbers accepted depend on the host";
     }
