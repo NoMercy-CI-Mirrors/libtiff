@@ -82,7 +82,7 @@ TEST(Fax2PsRefused, OtherCompressions)
 
 /* Compression 32771 is the word-aligned modified Huffman of TIFF, a CCITT
  * scheme which the library decodes: fax2ps does not take it.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsRefused, WordAlignedModifiedHuffman)
 {
     using fax2tifftool::kBarCodes;
@@ -102,7 +102,7 @@ TEST(Fax2PsRefused, WordAlignedModifiedHuffman)
 /* ------------------------------- damaged --------------------------------- */
 
 /* A row of no code word is reported and drawn white; the run succeeds.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsRefused, ABadCodeWordSucceeds)
 {
     SKIP_WITHOUT_G3();
@@ -137,9 +137,8 @@ TEST(Fax2PsRefused, ManyDamagedRowsAreAllDrawn)
 
 /* A strip without EOL codes sets the decoder to expect none, which lasts for
  * the strips after it: a following strip with EOL codes is drawn wrongly, with
- * status 0 and no message.  The library's behaviour: see the fax2tiff
- * findings.
- * TODO(maintainer): cite the issue number once filed. */
+ * status 0 and no message.  The library's behaviour.
+ * See issue #1311. */
 TEST(Fax2PsRefused, TheNoEolModeLastsForTheStripsAfter)
 {
     SKIP_WITHOUT_G3();
@@ -201,7 +200,7 @@ TEST(Fax2PsRefused, AStripWhichCannotBeRead)
 
 /* A tiled image cannot be read by strips: it gives a page with no rows, which
  * is counted.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsRefused, ATiledImageGivesABlankPage)
 {
     SKIP_WITHOUT_G3();
@@ -223,7 +222,7 @@ TEST(Fax2PsRefused, ATiledImageGivesABlankPage)
 
 /* A second directory which the library cannot read ends the file without a
  * failure.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1311. */
 TEST(Fax2PsRefused, ADirectoryWhichCannotBeReadSucceeds)
 {
     SKIP_WITHOUT_G3();
@@ -245,7 +244,7 @@ TEST(Fax2PsRefused, ADirectoryWhichCannotBeReadSucceeds)
  * tools/fax2ps/page.c, with
  * "4.9478e+12 is outside the range of representable values of type 'int'".
  * Reproduce with a TIFF whose XResolution is 1/4294967295.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * TODO(maintainer): enable once issue #1311 is fixed. */
 TEST(Fax2PsRefused, DISABLED_ResolutionTooSmallForTheBoundingBox)
 {
     SKIP_WITHOUT_G3();

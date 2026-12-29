@@ -729,9 +729,10 @@ TEST(Tiff2PsOjpegReal, YcbcrSamplesAreWrittenAsRgb)
 }
 
 /* At level 1 the scanlines of this image are read one by one, and the
- * library stops at the 48th of 575 (refactor-drafts/repro-ojpeg-scanline.c
- * shows the same without tiff2ps).  What was read is written, the YCbCr bytes
- * as RGB, three of each 784 to a row; the page is closed and the status 0.
+ * library stops at the 48th of 575 (a program which uses the library alone
+ * shows the same; see issue 337 in libtiff/tif_ojpeg.c).  What was read is
+ * written, the YCbCr bytes as RGB, three of each 784 to a row; the page is
+ * closed and the status 0.
  * TODO(maintainer): cite the issue number once filed. */
 TEST(Tiff2PsOjpegReal, LevelOneStopsWhereTheLibraryStops)
 {

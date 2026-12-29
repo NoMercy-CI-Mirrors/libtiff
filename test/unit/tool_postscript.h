@@ -120,7 +120,7 @@ inline std::optional<Comment> asComment(std::string_view line)
 
 /* The position of the ')' which ends the string whose '(' is at @p open, if it
  * is on the same line, else npos.  Parentheses nest, and a backslash escapes
- * the character which follows it. */
+ * the character which follows it on that line. */
 inline size_t endOfString(std::string_view text, size_t open)
 {
     int depth = 0;
@@ -131,7 +131,8 @@ inline size_t endOfString(std::string_view text, size_t open)
         {
             break;
         }
-        if (c == '\\')
+        if (c == '\\' && i + 1 < text.size() && text[i + 1] != '\n' &&
+            text[i + 1] != '\r')
         {
             i++;
         }

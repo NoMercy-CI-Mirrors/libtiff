@@ -9,8 +9,9 @@
  * FAX2PS_STATE; Fax2PsInternalsState (in test_tool_fax2ps_internals.cpp)
  * checks the list against the tool.
  *
- * The tool writes its PostScript to standard output: captured() runs a call
- * with both standard streams redirected to files and restores them.
+ * The tool writes its PostScript to standard output, through the buffer of
+ * stdout: a test captures it with tifftest::capture() (tiff_test_support.h)
+ * and flushes stdout within the call.
  */
 
 #ifndef FAX2PS_INTERNALS_H
@@ -26,9 +27,7 @@
 
 #include "tif_config.h"
 
-#include <cstdio>
 #include <cstdlib>
-#include <string>
 
 #include <gtest/gtest.h>
 
@@ -65,45 +64,6 @@ class Fax2psState : public ::testing::Test
 #undef FAX2PS_RESET
     }
 };
-
-/* What a call wrote to standard output and to standard error, without carriage
- * returns. */
-struct Captured
-{
-    std::string output;
-    std::string errors;
-};
-
-inline std::string withoutReturns(const std::string &text)
-{
-    std::string result(text.size(), '\0');
-    size_t length = 0;
-    for (const char c : text)
-    {
-        if (c != '\r')
-        {
-            result[length++] = c;
-        }
-    }
-    result.erase(length);
-    return result;
-}
-
-/* Run @p call, which is not to fail a test or throw, with standard output and
- * standard error redirected, and restore them. */
-template <class Call> Captured captured(const Call &call)
-{
-    (void)std::fflush(stdout);
-    (void)std::fflush(stderr);
-    testing::internal::CaptureStdout();
-    testing::internal::CaptureStderr();
-    call();
-    (void)std::fflush(stdout);
-    (void)std::fflush(stderr);
-    const std::string output = testing::internal::GetCapturedStdout();
-    const std::string errors = testing::internal::GetCapturedStderr();
-    return {withoutReturns(output), withoutReturns(errors)};
-}
 
 } // namespace fax2psinternals
 

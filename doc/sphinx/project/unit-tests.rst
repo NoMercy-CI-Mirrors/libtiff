@@ -417,8 +417,9 @@ are inline in ``main()``, so they are tested through the command line;
 whether it can be converted), ``convert.c`` (walking the directories of a
 file, reading their tags and the size of the image), ``layout.c`` (placing,
 rotating and scaling an image and splitting it over pages), ``dsc.c`` (the
-document header and trailer), ``level1.c`` (the image operators and data of
-PostScript level 1, and the Photoshop comment), ``level2.c`` (those of levels
+document header and trailer), ``level1.c`` (``tiff2ps_PSpage()``, the entry
+for a page at every level, the image operators and data of PostScript level
+1, and the Photoshop comment), ``level2.c`` (the operators and data of levels
 2 and 3) and ``ascii85.c`` (ASCII85 encoding).  Its option loop, its checks
 of the options together, its opening of the files and its loop over them are
 inline in ``main()``, so they are tested through the command line;
@@ -531,7 +532,10 @@ A split tool follows these rules:
   and the input handle, though only ``main()`` uses the handle.  ``fax2ps``
   keeps its option variables in ``options.c``, the row counter in ``runs.c``
   and the page count, the mark of the header and the exit status in
-  ``page.c``.
+  ``page.c``.  ``tiff2ps`` keeps in ``options.c`` only the option variables
+  which several modules use; the ten which ``main()`` and one module use are
+  in that module (``convert.c``, ``dsc.c``, ``layout.c``, ``level2.c``), as
+  its size makes the grouping by subject the more useful one.
 - Every module keeps ``libport.h``, ``tif_config.h`` and, where the unsplit
   file had it, ``tiffiop.h``, in their original order.  The split commit
   drops from a new file only a standard header which that file does not use.
@@ -1018,6 +1022,15 @@ CI).  In particular:
   parse the numbers, for PostScript with ``tool_postscript.h``, and compare
   them with a stated tolerance.  CI has x87 (i386), MSVC and several C
   libraries.
+- No identifier in test code is the name of a ``windows.h`` macro, such as
+  ``near``, ``far``, ``small``, ``interface``, ``IN``, ``OUT``, ``ERROR``,
+  ``DELETE``, ``CONST`` or ``VOID``, or ``min`` or ``max`` without
+  ``NOMINMAX``.
+- An enabled test does not depend on the conversion of an out-of-range
+  floating-point value to an integer, which is undefined (arm64 saturates,
+  x86-64 gives ``INT_MIN``).
+- A comment in a tracked file does not cite a file or a numbered row which is
+  not in the tree.
 - Expected values computed by a script or by hand must be rounded exactly
   as the library rounds them.  For example, converting an integer
   quotient to ``float`` through ``double`` rounds twice, and can differ in

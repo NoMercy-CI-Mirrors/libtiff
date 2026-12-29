@@ -7,11 +7,13 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 
 #include <gtest/gtest.h>
 
 #include "fax2ps_internals.h"
+#include "tiff_test_support.h"
 #include "tool_fax2ps_reader.h"
 
 using namespace fax2psinternals;
@@ -27,14 +29,15 @@ using Fax2PsInternalsRuns = Fax2psState;
 template <size_t N>
 std::string rowText(std::array<uint32_t, N> &runs, uint32_t width)
 {
-    const Captured result = captured(
+    const tifftest::Output result = tifftest::capture(
         [&runs, width]
         {
             fax2ps_printruns(nullptr, runs.data(), runs.data() + runs.size(),
                              width);
+            (void)std::fflush(stdout);
         });
-    EXPECT_EQ(result.errors, "");
-    return result.output;
+    EXPECT_EQ(result.err, "");
+    return result.out;
 }
 
 /* White 4, black 2 is the pattern '#', black 6 'c', and the white run at the
@@ -52,9 +55,13 @@ TEST_F(Fax2PsInternalsRuns, ARowWithoutRunsHasNoData)
 {
     fax2ps_row = 41;
     std::array<uint32_t, 1> runs{0};
-    const Captured result = captured(
-        [&runs] { fax2ps_printruns(nullptr, runs.data(), runs.data(), 16); });
-    EXPECT_EQ(result.output, "41 m()s\n");
+    const tifftest::Output result = tifftest::capture(
+        [&runs]
+        {
+            fax2ps_printruns(nullptr, runs.data(), runs.data(), 16);
+            (void)std::fflush(stdout);
+        });
+    EXPECT_EQ(result.out, "41 m()s\n");
     EXPECT_EQ(fax2ps_row, 42);
 }
 
@@ -104,8 +111,8 @@ TEST_F(Fax2PsInternalsRuns, ARunPastTheWidthIsCutWithinAPatternToo)
 
 /* One white pixel and fifteen black: the first pattern takes five of the
  * black pixels, the loop over the runs then ends, and the other ten are not
- * written.  This is row 1 of the fax2ps findings.
- * TODO(maintainer): cite the issue number once filed. */
+ * written.
+ * See issue #1311. */
 TEST_F(Fax2PsInternalsRuns, ABlackRunAtTheEndOfARowIsCutShort)
 {
     std::array<uint32_t, 2> runs{1, 15};

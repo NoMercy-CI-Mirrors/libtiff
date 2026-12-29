@@ -224,6 +224,10 @@ TEST(ToolPostScript, TokensAreDividedAtThePostScriptDelimiters)
     /* Parentheses which do not pair on their line, as in ASCII85 data. */
     EXPECT_EQ(tokens("a(b\nc)d"), (Tokens{"a", "(", "b", "c", ")", "d"}));
     EXPECT_EQ(tokens("(\n%)\n2"), (Tokens{"(", "2"}));
+    /* A backslash before a line end does not carry a string over it. */
+    EXPECT_EQ(tokens("ab(c\\\n9 9 scale)d"),
+              (Tokens{"ab", "(", "c\\", "9", "9", "scale", ")", "d"}));
+    EXPECT_EQ(tokens("(\\\r)"), (Tokens{"(", "\\", ")"}));
     EXPECT_EQ(pstool::operands("90 rotate/a 1 def", "rotate"),
               (std::vector<std::vector<double>>{{90}}));
     EXPECT_TRUE(pstool::numbers("(12)").empty());
