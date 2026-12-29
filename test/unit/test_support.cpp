@@ -4,7 +4,6 @@
 
 #include <cstdarg>
 #include <cstdint>
-#include <cstring>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -108,9 +107,7 @@ TEST(MemoryTiff, ReadsBigEndian)
 
     TIFF *r = mem.open("r");
     ASSERT_NE(r, nullptr);
-    const uint16_t one = 1;
-    const bool hostBigEndian = *reinterpret_cast<const uint8_t *>(&one) == 0;
-    EXPECT_EQ(TIFFIsByteSwapped(r) != 0, !hostBigEndian);
+    EXPECT_EQ(TIFFIsByteSwapped(r) != 0, !tifftest::hostIsBigEndian());
     expectReadBack(r, pixels);
     TIFFClose(r);
 }

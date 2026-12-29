@@ -7,7 +7,6 @@
  */
 
 #include <cstdint>
-#include <cstring>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -117,7 +116,7 @@ INSTANTIATE_TEST_SUITE_P(Depths, Tiff2PsLevel1Depth,
 /* 16-bit samples are written most significant byte first, whatever the byte
  * order of the file.  The banner says 16 bits, which PostScript does not
  * allow an image to have.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel1, SixteenBitsAreWrittenMostSignificantByteFirst)
 {
     /* The values 0x1234, 0x5678, 0x9abc and 0xdef0. */
@@ -202,7 +201,7 @@ TEST(Tiff2PsLevel1, RgbSixteenBits)
 
 /* Of 16-bit samples with an extra one, the bytes are taken as samples: three
  * of every four bytes are written, after the swap.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel1, SixteenBitExtraSamplesAreSkippedByTheByte)
 {
     Image image = withExtra(rgbImage(2, 1, {}), 4, {EXTRASAMPLE_UNSPECIFIED});
@@ -237,7 +236,7 @@ class Tiff2PsLevel1NarrowRgb : public testing::TestWithParam<Narrow>
 
 /* Of packed RGB rows only whole groups of three bytes are written, and the
  * string of the row is three times a third of the row.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST_P(Tiff2PsLevel1NarrowRgb, LosesTheBytesPastAMultipleOfThree)
 {
     const Narrow &narrow = GetParam();
@@ -315,7 +314,7 @@ TEST(Tiff2PsLevel1, CmykAlphaIsMatted)
 
 /* A grey image with an extra sample which is not alpha has all its samples
  * written, to an image of one sample to a pixel.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel1, GreyExtraSamplesAreWrittenAsPixels)
 {
     Image image = withExtra(greyImage(4, 1, ramp(8)), 2, {0});
@@ -325,7 +324,7 @@ TEST(Tiff2PsLevel1, GreyExtraSamplesAreWrittenAsPixels)
 
 /* 16-bit grey with associated alpha: the matting takes the bytes, not the
  * samples.  Grey 0x1020 (opaque) and 0x3040 (alpha 0x8000).
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel1, SixteenBitGreyAlphaIsMattedByTheByte)
 {
     Image image = withExtra(greyImage(2, 1, {}), 2, {EXTRASAMPLE_ASSOCALPHA});
@@ -360,7 +359,7 @@ TEST(Tiff2PsLevel1, SeparatePlanes)
 
 /* 16-bit separate planes are not swapped: the samples are written as the
  * host holds them.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel1, SixteenBitSeparatePlanesAreInTheHostsOrder)
 {
     Image image = rgbImage(2, 1, {}, PLANARCONFIG_SEPARATE);
@@ -379,7 +378,7 @@ TEST(Tiff2PsLevel1, SixteenBitSeparatePlanesAreInTheHostsOrder)
 
 /* The extra samples of separate planes are ignored, with a warning, and are
  * yet taken off the length of the string of a row.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel1, SeparatePlanesWithAnExtraSampleHaveNoRowString)
 {
     Image image = withExtra(rgbImage(2, 1, {}, PLANARCONFIG_SEPARATE), 4, {1});
@@ -395,7 +394,7 @@ TEST(Tiff2PsLevel1, SeparatePlanesWithAnExtraSampleHaveNoRowString)
 
 /* Grey with associated alpha in separate planes: each plane is matted as if
  * it held grey and alpha in turn.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel1, SeparateGreyAlphaPlanesAreMattedWithThemselves)
 {
     Image image = withExtra(greyImage(4, 1, {}), 2, {EXTRASAMPLE_ASSOCALPHA});
@@ -411,7 +410,7 @@ TEST(Tiff2PsLevel1, SeparateGreyAlphaPlanesAreMattedWithThemselves)
 
 /* The planar extra samples make the row size negative: an error which names
  * an integer overflow, a page without data, status 0.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel1, SeparatePlanesWithTwoExtraSamplesAreRefusedInThePage)
 {
     Image image =
@@ -446,7 +445,7 @@ class Tiff2PsLevel1Tiled : public testing::TestWithParam<Tiled>
 
 /* Level 1 does not read tiles: the page has its procedures and no data, the
  * status being 0.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST_P(Tiff2PsLevel1Tiled, HasNoData)
 {
     Files files;
@@ -515,13 +514,7 @@ TEST_P(Tiff2PsLevel1Real, DataIsThatOfTheInput)
     if (bits == 16)
     {
         /* The scanlines are in the host's order. */
-        for (size_t i = 0; i + 1 < expected.size(); i += 2)
-        {
-            uint16_t value = 0;
-            std::memcpy(&value, &expected[i], 2);
-            expected[i] = static_cast<uint8_t>(value >> 8);
-            expected[i + 1] = static_cast<uint8_t>(value);
-        }
+        mostSignificantByteFirst(expected);
     }
     const std::string output = outputOf(tiff2ps({}, {input}));
     const Level1Image image = level1Of(output);

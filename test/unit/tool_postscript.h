@@ -399,6 +399,18 @@ inline std::vector<double> numbers(std::string_view line)
     return internal::values(all, 0, all.size(), count);
 }
 
+/* The numbers which come just before the token @p at of @p all. */
+inline std::vector<double> operandsAt(const std::vector<std::string> &all,
+                                      size_t at)
+{
+    size_t first = at;
+    while (first > 0 && number(all[first - 1]))
+    {
+        first--;
+    }
+    return internal::values(all, first, at, at - first);
+}
+
 /* For each occurrence of the operator @p name in @p text, in order, the
  * numbers which come just before it: {{72, 144}} for "72 144 scale". */
 inline std::vector<std::vector<double>> operands(std::string_view text,
@@ -408,16 +420,10 @@ inline std::vector<std::vector<double>> operands(std::string_view text,
     std::vector<std::vector<double>> found;
     for (size_t i = 0; i < all.size(); i++)
     {
-        if (all[i] != name)
+        if (all[i] == name)
         {
-            continue;
+            found.push_back(operandsAt(all, i));
         }
-        size_t first = i;
-        while (first > 0 && number(all[first - 1]))
-        {
-            first--;
-        }
-        found.push_back(internal::values(all, first, i, i - first));
     }
     return found;
 }

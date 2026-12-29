@@ -9,6 +9,14 @@
 #ifndef TIFF_TEST_FAX2PS_INPUTS_H
 #define TIFF_TEST_FAX2PS_INPUTS_H
 
+#ifdef _WIN32
+/* tif_config.h lets tiffio.h include windows.h, which is to define no min or
+ * max macro. */
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#endif
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>

@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <optional>
 #include <ostream>
@@ -153,12 +154,13 @@ placed(const std::string &output,
 
 using Bytes = std::vector<uint8_t>;
 
-/* The line of @p text which starts at @p at, and the start of the next. */
+/* The line of @p text which starts at @p at, which is in the text or at its
+ * end, and the start of the next. */
 inline std::string_view lineFrom(std::string_view text, size_t at, size_t &next)
 {
-    const size_t end = text.find('\n', at);
-    next = end == std::string_view::npos ? text.size() : end + 1;
-    return text.substr(at, (std::min)(end, text.size()) - at);
+    const pstool::internal::Line line = pstool::internal::lineAt(text, at);
+    next = line.next;
+    return pstool::internal::contents(text, line);
 }
 
 /* One image of level 2 or 3: the text from "% PostScript Level 2 only." to
@@ -415,6 +417,19 @@ inline Bytes ramp(size_t count)
         bytes[i] = static_cast<uint8_t>(i * 7 + 1);
     }
     return bytes;
+}
+
+/* Put each 16-bit sample of @p bytes, which holds them in the host's order,
+ * most significant byte first. */
+inline void mostSignificantByteFirst(Bytes &bytes)
+{
+    for (size_t i = 0; i + 1 < bytes.size(); i += 2)
+    {
+        uint16_t value = 0;
+        std::memcpy(&value, &bytes[i], 2);
+        bytes[i] = static_cast<uint8_t>(value >> 8);
+        bytes[i + 1] = static_cast<uint8_t>(value);
+    }
 }
 
 /* The bytes from @p at, @p count of them, of @p bytes. */

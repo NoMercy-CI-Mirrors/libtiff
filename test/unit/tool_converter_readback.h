@@ -151,7 +151,8 @@ inline Bytes scanlines(TIFF *tif)
 }
 
 /* The decoded strips of the current directory of @p tif, one after another,
- * for the codecs which do not decode scanlines and for subsampled images.
+ * for the codecs which do not decode scanlines and for subsampled images;
+ * for separate planes, the strips of one plane after those of another.
  * Empty when a strip cannot be read. */
 inline Bytes decodedStrips(TIFF *tif)
 {
@@ -165,18 +166,23 @@ inline Bytes decodedStrips(TIFF *tif)
         return {};
     }
     const uint32_t strips = TIFFNumberOfStrips(tif);
+    /* The strips of each plane start again at the first row. */
+    const uint32_t perPlane = length == 0 ? 1 : (length - 1) / rows + 1;
+    const auto sizeOf = [tif, length, rows, perPlane](uint32_t strip)
+    {
+        return TIFFVStripSize(
+            tif, (std::min)(rows, length - (strip % perPlane) * rows));
+    };
     size_t total = 0;
     for (uint32_t strip = 0; strip < strips; strip++)
     {
-        total += static_cast<size_t>(
-            TIFFVStripSize(tif, std::min(rows, length - strip * rows)));
+        total += static_cast<size_t>(sizeOf(strip));
     }
     Bytes all(total);
     size_t at = 0;
     for (uint32_t strip = 0; strip < strips; strip++)
     {
-        const tmsize_t size =
-            TIFFVStripSize(tif, std::min(rows, length - strip * rows));
+        const tmsize_t size = sizeOf(strip);
         if (TIFFReadEncodedStrip(tif, strip, all.data() + at, size) != size)
         {
             return {};

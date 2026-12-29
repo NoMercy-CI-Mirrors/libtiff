@@ -502,10 +502,11 @@ if(tiff-tools)
       test_tool_tiff2pdf_ycbcr_jpeg.cpp)
 
   # The suites so far are each named after the tool which they run.  The
-  # tests of tool_runner.h and tool_postscript.h are of no one tool; they
-  # are registered as unit_tool_runner and unit_tool_postscript.
+  # tests of tool_runner.h, tool_postscript.h and tool_samples.h are of no
+  # one tool; they are registered as unit_tool_runner,
+  # unit_tool_postscript and unit_tool_samples.
   set(tiff_tool_programs ${tiff_tool_suites})
-  list(APPEND tiff_tool_suites runner postscript)
+  list(APPEND tiff_tool_suites runner postscript samples)
 
   set(tiff_tool_sources)
   foreach(tool IN LISTS tiff_tool_suites)

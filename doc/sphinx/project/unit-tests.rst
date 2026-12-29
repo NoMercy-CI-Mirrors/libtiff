@@ -437,6 +437,13 @@ build tree, because a file and a directory cannot both be named
 without a folder is still a single file, ``tools/<name>.c``, built in
 ``tools/``.
 
+``tiffgt`` is tested through its argument checks only, and at present is not
+to be split.  It calls ``glutInit()`` after it has read its options and
+before it opens any file, ``glutInit()`` needs a display, and CI has none.
+A split would give modules whose functions could not be called in a test.
+The maintainers may change this position, for example if the tool is changed
+to read its file before ``glutInit()``.
+
 Because of this, an existing build tree which still holds the old
 ``tools/<tool>`` executable cannot be reconfigured after a tool is split:
 CMake fails with "Not a directory", and an Autotools build directory
@@ -533,9 +540,9 @@ A split tool follows these rules:
   keeps its option variables in ``options.c``, the row counter in ``runs.c``
   and the page count, the mark of the header and the exit status in
   ``page.c``.  ``tiff2ps`` keeps in ``options.c`` only the option variables
-  which several modules use; the ten which ``main()`` and one module use are
-  in that module (``convert.c``, ``dsc.c``, ``layout.c``, ``level2.c``), as
-  its size makes the grouping by subject the more useful one.
+  which several modules use; the twelve which ``main()`` and one module use
+  are in that module (``convert.c``, ``dsc.c``, ``layout.c``, ``level2.c``),
+  as its size makes the grouping by subject the more useful one.
 - Every module keeps ``libport.h``, ``tif_config.h`` and, where the unsplit
   file had it, ``tiffiop.h``, in their original order.  The split commit
   drops from a new file only a standard header which that file does not use.
@@ -926,6 +933,35 @@ and record the exit status in the merge request description.  Add no
 ``_WIN32`` guard unless the merge request shows, from the source of the
 tool, that the file is open twice when it is truncated or removed.
 
+A crash or a sanitizer report which the command line can reach is kept as a
+``DISABLED_`` test with a reproducer and reported; a change which adds tests
+or splits a tool does not fix the tool.  Keep one ``DISABLED_`` test for each
+distinct place in the tool (the file and line of the report), with a bounded
+command line and the sanitizer's message, and list further inputs which reach
+the same place in the report only.  Describe what the run shows: a test run
+alone does not show that a defect is a security issue.
+
+One report is the exception: an unsigned wrap which C defines, which gives the
+same result on every platform, and whose wrapped value does not reach an
+index, an allocation, a signed conversion or a floating-point conversion.
+Where that is the only sanitizer finding of a command line, pin its behaviour
+in an enabled test which starts with
+``SKIP_WHERE_AN_UNSIGNED_WRAP_MAY_BE_REPORTED()`` (``tool_sanitizers.h``), so
+that every build but the sanitizer one checks it, and keep one ``DISABLED_``
+reproducer for each place as above.  The macro skips under AddressSanitizer,
+which stands for CI's unsigned checks: ``linux-sanitizers`` is the only job
+which has them, and it has both.  Show from the source why the wrap is of this
+kind, and run the pins in a plain build and on a second architecture (an
+x86-64 build under Rosetta on an arm64 Mac, say).  Every other sanitizer
+finding, a wrap whose value is used before it wraps back among them, is kept
+only as a ``DISABLED_`` test, and no enabled test reaches it, skipped or not.
+
+A command line whose output or running time is not bounded by a figure which
+the test states is never run, by a test, by a reproducer or by a comparison
+of reference output: one pair of options can make a tool write gigabytes.
+Reproduce behaviour which can run away only in a bounded form, and say that
+the form is bounded.
+
 ``tool_codecs.h``, which ``tool_cli.h`` includes, has
 ``SKIP_WITHOUT_CODEC()`` for a test which needs a codec, for command-line and
 in-process tests alike, ``tool_bits.h`` has ``reverseEachByte()``,
@@ -934,6 +970,11 @@ in-process tests alike, ``tool_bits.h`` has ``reverseEachByte()``,
 ``SKIP_UNLESS_ALLOCATION_CAN_FAIL()`` for a test of an allocation which must
 fail.  The hand-built input images are in ``tool_inputs.h``, and
 ``tool_memory_input.h`` holds one in memory for an in-process test.
+``tool_samples.h`` holds an image as one integer to a sample of 1 to 32
+bits, writes and reads it as a TIFF, and crops, rotates, mirrors, inverts and
+composes it, so that the output of a tool can be compared with values which
+no tool has computed; its ``decodedChunks()`` gives 16-, 24- and 32-bit
+samples in the byte order of the host, as the library decodes them.
 
 ``make distcheck`` fails if a test leaves files in the build tree.  It also
 builds from a read-only copy of the source tree, so a copy of a distributed
@@ -1031,6 +1072,22 @@ CI).  In particular:
   x86-64 gives ``INT_MIN``).
 - A comment in a tracked file does not cite a file or a numbered row which is
   not in the tree.
+- Where a tool converts a floating-point value to an integer, as from inches
+  or centimetres to pixels, a test uses inputs which give the same integer
+  whether the arithmetic is done in ``float``, in ``double`` or in the x87
+  extended precision; where a value lands within 1e-6 of an integer or of a
+  half, a comment shows the working.  Run such tests also against a build
+  with ``-fsanitize=float-cast-overflow,float-divide-by-zero`` and, where the
+  host can run one (macOS on arm64, under Rosetta), against an x86-64 build of
+  the tool, and give the commands in the merge request description.
+- Compile new and changed test sources, and the library of a split tool, with
+  every GCC which is installed, in Release at ``-O3`` and at ``-O2`` with
+  CI's warning flags, as the versions report different warnings.  Objects are
+  enough where the test programs cannot be linked, as with a GoogleTest built
+  by another compiler.  GCC 14 reports a false ``-Wstringop-overflow``, which
+  GCC 16 does not, where a vector's size comes from a count known only at run
+  time: fill a local vector in a loop bounded by the count, and then assign
+  it.
 - Expected values computed by a script or by hand must be rounded exactly
   as the library rounds them.  For example, converting an integer
   quotient to ``float`` through ``double`` rounds twice, and can differ in

@@ -8,7 +8,6 @@
  */
 
 #include <cstdint>
-#include <cstring>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -213,7 +212,7 @@ TEST(Tiff2PsLevel2Grey, MinIsWhiteIsDecodedInReverse)
 /* 16-bit samples are written most significant byte first from the file's
  * bytes.  The dictionary says 16 bits a component, which PostScript does not
  * allow.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel2Grey, SixteenBitsAreWrittenMostSignificantByteFirst)
 {
     /* The values 0x1234 and 0x5678. */
@@ -392,7 +391,7 @@ INSTANTIATE_TEST_SUITE_P(
 
 /* Separate planes of RGB are written as three images, each of which the
  * dictionary says has three sources, the same filter thrice.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST_P(Tiff2PsLevel2, SeparatePlanesAreOneImageAPlane)
 {
     const Level &level = GetParam();
@@ -418,7 +417,7 @@ TEST_P(Tiff2PsLevel2, SeparatePlanesAreOneImageAPlane)
 
 /* A grey image with alpha in separate planes has two sources, and each plane
  * is matted as if it held grey and alpha in turn.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel2Planes, GreyAlphaPlanesAreMattedWithThemselves)
 {
     Image image = withExtra(greyImage(4, 1, {100, 200, 40, 30, 255, 255, 0, 0}),
@@ -436,7 +435,7 @@ TEST(Tiff2PsLevel2Planes, GreyAlphaPlanesAreMattedWithThemselves)
 
 /* Extra samples which are not alpha stay in the data, although the
  * dictionary has only the colour samples.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel2Extra, UnassociatedSamplesStayInTheData)
 {
     const Image rgb =
@@ -456,7 +455,7 @@ TEST(Tiff2PsLevel2Extra, UnassociatedSamplesStayInTheData)
 
 /* CMYK with associated alpha is not matted, unlike at level 1, and all five
  * samples stay.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel2Extra, CmykAlphaIsNotMatted)
 {
     const Image cmyk = withExtra(
@@ -476,7 +475,7 @@ TEST(Tiff2PsLevel2Extra, GreyAlphaIsMatted)
 
 /* RGB with associated alpha is matted, but only as many bytes as there are
  * pixels are then written: a third of the image.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST_P(Tiff2PsLevel2, RgbAlphaIsCutToAThird)
 {
     const Level &level = GetParam();
@@ -517,7 +516,7 @@ TEST(Tiff2PsLevel2Grey, MissingPhotometricOfFaxDataIsMinIsWhite)
 
 /* Uncompressed YCbCr is written as a grey colour space with three
  * components of Decode.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsLevel2Colour, YcbcrIsWrittenAsGrey)
 {
     const Level2Image image =
@@ -611,13 +610,7 @@ TEST_P(Tiff2PsLevel2Real, DataIsThatOfTheInput)
     ASSERT_FALSE(expected.empty());
     if (convertertool::tag16(file.tif, TIFFTAG_BITSPERSAMPLE) == 16)
     {
-        for (size_t i = 0; i + 1 < expected.size(); i += 2)
-        {
-            uint16_t value = 0;
-            std::memcpy(&value, &expected[i], 2);
-            expected[i] = static_cast<uint8_t>(value >> 8);
-            expected[i + 1] = static_cast<uint8_t>(value);
-        }
+        mostSignificantByteFirst(expected);
     }
     const Level2Image image =
         level2Of(outputOf(tiff2ps({"-2", "-8"}, {input})), false);

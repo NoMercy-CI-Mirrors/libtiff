@@ -377,7 +377,7 @@ class Tiff2PsSwappedStrips : public testing::TestWithParam<Swapped>
 /* The strips of a 16-bit image of a little-endian file which are passed
  * through have their bytes swapped in pairs, an odd last one staying, so the
  * filter cannot read them; those of a big-endian file are not touched.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST_P(Tiff2PsSwappedStrips, AreSwappedForALittleEndianFile)
 {
     const Swapped &swapped = GetParam();
@@ -407,7 +407,7 @@ INSTANTIATE_TEST_SUITE_P(
 
 /* Associated alpha is matted into the compressed bytes of a strip passed
  * through.  Pairs (1, 255), (2, 255) and (3, 200) give 1, 2 and 58.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsAlphaPassThrough, TheCompressedBytesAreMatted)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_PACKBITS, "PackBits");
@@ -538,7 +538,7 @@ INSTANTIATE_TEST_SUITE_P(
  * order, a little-endian file's in the order opposite to it.  So on a
  * little-endian host a big-endian file is wrong, and on a big-endian host a
  * little-endian one.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsDecodedSixteen, TheOrderDependsOnTheFileAndTheHost)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "Deflate");
@@ -550,8 +550,7 @@ TEST(Tiff2PsDecodedSixteen, TheOrderDependsOnTheFileAndTheHost)
         ASSERT_TRUE(writeCompressed(input, mode, COMPRESSION_ADOBE_DEFLATE, 2,
                                     1, 16, PHOTOMETRIC_MINISBLACK,
                                     values.data()));
-        Bytes host(4);
-        std::memcpy(host.data(), values.data(), host.size());
+        Bytes host = toolbits::hostBytes(values);
         if (std::string(mode) == "wl")
         {
             std::swap(host[0], host[1]);
@@ -711,7 +710,7 @@ TEST(Tiff2PsJpegReal, TilesAreDecodedToRgb)
 /* Old JPEG is decoded, but the library gives YCbCr as it is stored: the
  * strips are written as DeviceRGB, two bytes to a pixel for this image of
  * subsampling 2 by 1.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsOjpegReal, YcbcrSamplesAreWrittenAsRgb)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_OJPEG, "Old JPEG");
@@ -733,7 +732,7 @@ TEST(Tiff2PsOjpegReal, YcbcrSamplesAreWrittenAsRgb)
  * shows the same; see issue 337 in libtiff/tif_ojpeg.c).  What was read is
  * written, the YCbCr bytes as RGB, three of each 784 to a row; the page is
  * closed and the status 0.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsOjpegReal, LevelOneStopsWhereTheLibraryStops)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_OJPEG, "Old JPEG");
@@ -1245,7 +1244,7 @@ INSTANTIATE_TEST_SUITE_P(
  * library decodes it under the parameters of the output as it decodes the
  * file.  (Observed once, outside the tests: Ghostscript 10.08.1 cannot read
  * all of this strip.)
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1320. */
 TEST(Tiff2PsFaxReal, TheStripOfTestfax4IsPassedAsItIs)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX4, "CCITT");

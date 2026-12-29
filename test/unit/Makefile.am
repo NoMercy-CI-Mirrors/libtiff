@@ -382,6 +382,7 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiffset.cpp test_tool_tiffdither.cpp test_tool_raw2tiff.cpp \
 	test_tool_rgb2ycbcr.cpp test_tool_thumbnail.cpp test_tool_fax2ps.cpp \
 	test_tool_runner.cpp test_tool_postscript.cpp \
+	test_tool_samples.cpp \
 	test_tool_tiff2pdf_cmyk.cpp test_tool_tiff2pdf_errors.cpp \
 	test_tool_tiff2pdf_geometry.cpp test_tool_tiff2pdf_image.cpp \
 	test_tool_tiff2pdf_jpeg_strips.cpp test_tool_tiff2pdf_jpeg_tiles.cpp \
@@ -447,7 +448,8 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_raw2tiff.h raw2tiff_inputs.h tool_fax2tiff.h fax2tiff_inputs.h \
 	tool_postscript.h tool_bits.h tool_unreadable_input.h \
 	tool_fax2ps.h fax2ps_inputs.h \
-	tool_fax2ps_reader.h tool_tiff2ps.h tiff2ps_inputs.h tiff2ps_steps.h
+	tool_fax2ps_reader.h tool_tiff2ps.h tiff2ps_inputs.h tiff2ps_steps.h \
+	tool_samples.h tool_scratch_file.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL

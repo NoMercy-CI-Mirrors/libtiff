@@ -24,7 +24,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -34,6 +33,7 @@
 #include <gtest/gtest.h>
 
 #include "raw_tiff.h"
+#include "tiff_test_support.h"
 #include "tiffio.h"
 #include "tool_cli.h"
 #include "tool_runner.h"
@@ -1193,10 +1193,7 @@ TEST_F(TiffSplit, FaxCodecTagsSurvive)
      * lands in the right half; on a big-endian host it would not, so the
      * value is only checked on little-endian hosts.
      * TODO(maintainer): cite the issue number once filed. */
-    const uint16_t one = 1;
-    uint8_t firstByte = 0;
-    std::memcpy(&firstByte, &one, 1);
-    if (firstByte == 1)
+    if (!tifftest::hostIsBigEndian())
     {
         expectSameValue<uint16_t>(in, out, TIFFTAG_CLEANFAXDATA);
     }
@@ -1284,7 +1281,7 @@ TEST_F(TiffSplit, JpegTablesSurvive)
  * Looks wrong: tags that are not in the CopyField list are lost, among
  * them some that the pixel data depends on.  Without YCbCrSubsampling an
  * output of 1x1 subsampled data is read with the 2x2 default.
- * TODO(maintainer): cite the issue number once filed.
+ * See issue #1330.
  */
 TEST_F(TiffSplit, UnlistedTagsAreDropped)
 {

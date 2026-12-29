@@ -72,17 +72,7 @@ inline std::vector<Step> stepsOf(std::string_view text)
         {
             continue;
         }
-        size_t first = i;
-        while (first > 0 && pstool::number(all[first - 1]))
-        {
-            first--;
-        }
-        std::vector<double> operands(i - first);
-        for (size_t j = first; j < i; j++)
-        {
-            operands[j - first] = *pstool::number(all[j]);
-        }
-        found.push_back({all[i], operands});
+        found.push_back({all[i], pstool::operandsAt(all, i)});
     }
     return found;
 }
