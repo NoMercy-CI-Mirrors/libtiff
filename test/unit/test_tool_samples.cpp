@@ -838,6 +838,92 @@ TEST(ToolSamplesFile, MakesTheStatedStripOrTileUnreadable)
     }
 }
 
+namespace
+{
+
+/* The raw first strip of the file @p bytes. */
+Bytes rawStrip(const Bytes &bytes)
+{
+    tifftest::MemoryTiff memory;
+    memory.data() = bytes;
+    TIFF *tif = memory.open("rc");
+    if (tif == nullptr)
+    {
+        return {};
+    }
+    Bytes strip(static_cast<size_t>(TIFFGetStrileByteCount(tif, 0)));
+    const auto size = static_cast<tmsize_t>(strip.size());
+    const tmsize_t got = TIFFReadRawStrip(tif, 0, strip.data(), size);
+    TIFFClose(tif);
+    return got == size ? strip : Bytes();
+}
+
+} // namespace
+
+/* One strip of the samples 1, 2, 3, 4 with the bits of each byte reversed. */
+TEST(ToolSamplesFile, ReversesTheBitsOfFillOrderTwo)
+{
+    const Raster image{4, 1, 1, 8, {1, 2, 3, 4}};
+    Layout layout;
+    layout.fillOrder = FILLORDER_LSB2MSB;
+    const Bytes bytes = toolsamples::tiffBytes(image, layout);
+    EXPECT_EQ(rawStrip(bytes), (Bytes{0x80, 0x40, 0xC0, 0x20}));
+    tifftest::MemoryTiff memory;
+    memory.data() = bytes;
+    TIFF *tif = memory.open("rc");
+    ASSERT_NE(tif, nullptr);
+    uint16_t order = 0;
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_FILLORDER, &order), 1);
+    EXPECT_EQ(order, FILLORDER_LSB2MSB);
+    EXPECT_EQ(toolsamples::readImage(tif), image);
+    TIFFClose(tif);
+    layout.fillOrder = FILLORDER_MSB2LSB;
+    EXPECT_EQ(rawStrip(toolsamples::tiffBytes(image, layout)),
+              (Bytes{1, 2, 3, 4}));
+}
+
+TEST(ToolSamplesFile, EncodesWithAStatedPredictorAndFillOrder)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_LZW, "LZW");
+    const Raster image = patterned(19, 18, 3, 8);
+    for (const uint16_t fill :
+         {uint16_t{FILLORDER_MSB2LSB}, uint16_t{FILLORDER_LSB2MSB}})
+    {
+        SCOPED_TRACE(fill);
+        Layout layout;
+        layout.compression = COMPRESSION_LZW;
+        layout.predictor = PREDICTOR_HORIZONTAL;
+        layout.fillOrder = fill;
+        tifftest::MemoryTiff memory;
+        memory.data() = toolsamples::tiffBytes(image, layout);
+        TIFF *tif = memory.open("rc");
+        ASSERT_NE(tif, nullptr);
+        uint16_t predictor = 0;
+        EXPECT_EQ(TIFFGetField(tif, TIFFTAG_PREDICTOR, &predictor), 1);
+        EXPECT_EQ(predictor, PREDICTOR_HORIZONTAL);
+        EXPECT_EQ(toolsamples::readImage(tif), image);
+        TIFFClose(tif);
+    }
+}
+
+TEST(ToolSamplesFile, EncodesWithStatedGroup3Options)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
+    const Raster image = patterned(32, 8, 1, 1);
+    Layout layout;
+    layout.compression = COMPRESSION_CCITTFAX3;
+    layout.group3Options = GROUP3OPT_2DENCODING | GROUP3OPT_FILLBITS;
+    tifftest::MemoryTiff memory;
+    memory.data() = toolsamples::tiffBytes(image, layout);
+    TIFF *tif = memory.open("rc");
+    ASSERT_NE(tif, nullptr);
+    uint32_t options = 0;
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_GROUP3OPTIONS, &options), 1);
+    EXPECT_EQ(options, layout.group3Options);
+    EXPECT_EQ(toolsamples::readImage(tif), image);
+    TIFFClose(tif);
+}
+
 TEST(ToolSamplesFile, RefusesABadStripWhichIsNotThere)
 {
     const Raster image{2, 2, 1, 8, {1, 2, 3, 4}};

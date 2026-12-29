@@ -32,19 +32,18 @@ EXTRA_DIST = \
 
 # A tool which has been split into modules has a directory of its own, built
 # after this one, as it links libtool_common.la.
-SUBDIRS = . fax2ps fax2tiff pal2rgb ppm2tiff raw2tiff rgb2ycbcr thumbnail tiff2bw tiff2pdf tiff2ps tiff2rgba tiffcmp tiffcp tiffdither tiffdump tiffinfo tiffmedian tiffset tiffsplit
+SUBDIRS = . fax2ps fax2tiff pal2rgb ppm2tiff raw2tiff rgb2ycbcr thumbnail tiff2bw tiff2pdf tiff2ps tiff2rgba tiffcmp tiffcp tiffcrop tiffdither tiffdump tiffinfo tiffmedian tiffset tiffsplit
 
 if TIFF_TOOLS
-bin_PROGRAMS = \
-	tiffcrop
+bin_PROGRAMS =
 if HAVE_OPENGL
 bin_PROGRAMS += tiffgt
 endif
 endif
 
 # The functions shared by the tools, for the tools which have been split into
-# modules (the others compile tiff_tools.c themselves).  Built even without
-# the tools, as the tests build rgb2ycbcr and thumbnail.
+# modules (tiffgt compiles tiff_tools.c itself).  Built even without the
+# tools, as the tests build rgb2ycbcr and thumbnail.
 noinst_LTLIBRARIES = libtool_common.la
 
 if HAVE_RPATH
@@ -53,12 +52,9 @@ endif
 
 TIFF_TOOLS_COMMON = tiff_tools.c tiff_tools.h
 
-tiffcrop_SOURCES = tiffcrop.c $(TIFF_TOOLS_COMMON)
-tiffcrop_LDADD = $(LIBTIFF) $(LIBPORT)
-
 libtool_common_la_SOURCES = $(TIFF_TOOLS_COMMON)
 # Per-target flags give this object a name of its own, as tiff_tools.c is
-# also compiled, without libtool, into the other tools.
+# also compiled, without libtool, into tiffgt.
 libtool_common_la_CPPFLAGS = $(AM_CPPFLAGS)
 
 tiffgt_SOURCES = tiffgt.c $(TIFF_TOOLS_COMMON)

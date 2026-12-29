@@ -34,13 +34,8 @@ set(TIFF_TOOLS_COMMON_SOURCES
     tiff_tools.h
 )
 
-
-add_executable(tiffcrop ../placeholder.h)
-target_sources(tiffcrop PRIVATE tiffcrop.c ${MSVC_RESOURCE_FILE})
-target_link_libraries(tiffcrop PRIVATE tiff tiff_port ${CMath_LIBRARIES})
-
 # The functions shared by the tools, for the tools which have been split into
-# modules (the others compile tiff_tools.c themselves).  Never installed.
+# modules (tiffgt compiles tiff_tools.c itself).  Never installed.
 add_library(tool_common STATIC ${TIFF_TOOLS_COMMON_SOURCES})
 target_include_directories(tool_common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(tool_common PUBLIC tiff tiff_port)
@@ -60,16 +55,13 @@ add_subdirectory(tiff2ps)
 add_subdirectory(tiff2rgba)
 add_subdirectory(tiffcmp)
 add_subdirectory(tiffcp)
+add_subdirectory(tiffcrop)
 add_subdirectory(tiffdither)
 add_subdirectory(tiffdump)
 add_subdirectory(tiffinfo)
 add_subdirectory(tiffmedian)
 add_subdirectory(tiffset)
 add_subdirectory(tiffsplit)
-
-foreach(target tiffcrop)
-  target_sources(${target} PRIVATE ${TIFF_TOOLS_COMMON_SOURCES})
-endforeach()
 
 if(NOT CMAKE_CROSSCOMPILING)
   add_executable(tiff_mkg3states ../placeholder.h)
@@ -87,19 +79,11 @@ if(NOT CMAKE_CROSSCOMPILING)
           COMMAND tiff_mkg3states -b -c const "${PROJECT_SOURCE_DIR}/libtiff/tif_fax3sm.c")
 endif()
 
-# rgb2ycbcr and thumbnail are intended to *NOT* be installed (see
-# rgb2ycbcr/ and thumbnail/). They are for testing purposes only.
-set(libtiff_tools
-    tiffcrop
-)
-
 # BUNDLE DESTINATION is needed when CMAKE_MACOSX_BUNDLE is on, as it is
 # by default for iOS, tvOS, visionOS and watchOS (CMake policy CMP0006).
-install(TARGETS ${libtiff_tools}
-        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
-        BUNDLE DESTINATION "${CMAKE_INSTALL_BINDIR}")
-tiff_install_pdb(${libtiff_tools})
-
+#
+# Emscripten is pretty finnicky about linker flags: it needs
+# --shared-memory if and only if atomics or bulk-memory is used.
 if(OPENGL_SUPPORT)
   add_executable(tiffgt ../placeholder.h)
   target_sources(tiffgt PRIVATE tiffgt.c ${TIFF_TOOLS_COMMON_SOURCES})
@@ -113,10 +97,7 @@ if(OPENGL_SUPPORT)
 endif()
 
 # Apply C++ compatibility mode to all tool targets if enabled
-foreach(target tiffcrop
-               tool_common)
-  tiff_target_compile_as_cxx(${target})
-endforeach()
+tiff_target_compile_as_cxx(tool_common)
 
 if(NOT CMAKE_CROSSCOMPILING)
   tiff_target_compile_as_cxx(tiff_mkg3states)
@@ -124,12 +105,4 @@ endif()
 
 if(OPENGL_SUPPORT)
   tiff_target_compile_as_cxx(tiffgt)
-endif()
-
-if(WEBP_SUPPORT AND EMSCRIPTEN)
-  # Emscripten is pretty finnicky about linker flags.
-  # It needs --shared-memory if and only if atomics or bulk-memory is used.
-  foreach(target tiffcrop)
-    target_link_options(${target} PUBLIC "-Wl,--shared-memory")
-  endforeach()
 endif()

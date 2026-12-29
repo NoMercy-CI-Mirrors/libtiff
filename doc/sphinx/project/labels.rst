@@ -268,7 +268,7 @@ Tools
     * - ``tool:tiffcp``
       - tiffcp (copy/convert; tools/tiffcp/, doc/tools/tiffcp.rst)
     * - ``tool:tiffcrop``
-      - tiffcrop (crop/rotate/extract; tools/tiffcrop.c, doc/tools/tiffcrop.rst)
+      - tiffcrop (crop/rotate/extract; tools/tiffcrop/, doc/tools/tiffcrop.rst)
     * - ``tool:tiffdither``
       - tiffdither (dither; tools/tiffdither/, doc/tools/tiffdither.rst)
     * - ``tool:tiffdump``

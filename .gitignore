@@ -54,7 +54,7 @@ tools/tiff2ps/tiff2ps
 tools/tiff2rgba/tiff2rgba
 tools/tiffcmp/tiffcmp
 tools/tiffcp/tiffcp
-tools/tiffcrop
+tools/tiffcrop/tiffcrop
 tools/tiffdither/tiffdither
 tools/tiffdump/tiffdump
 tools/tiffgt

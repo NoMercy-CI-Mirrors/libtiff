@@ -388,6 +388,18 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiff2pdf_jpeg_strips.cpp test_tool_tiff2pdf_jpeg_tiles.cpp \
 	test_tool_tiff2pdf_options.cpp test_tool_tiff2pdf_structure.cpp \
 	test_tool_tiff2pdf_ycbcr.cpp test_tool_tiff2pdf_ycbcr_jpeg.cpp \
+	test_tool_tiffcrop_args.cpp test_tool_tiffcrop_edges.cpp \
+	test_tool_tiffcrop_depths.cpp test_tool_tiffcrop_export.cpp \
+	test_tool_tiffcrop_layouts.cpp \
+	test_tool_tiffcrop_lists.cpp test_tool_tiffcrop_multi.cpp \
+	test_tool_tiffcrop_options.cpp test_tool_tiffcrop_refused.cpp \
+	test_tool_tiffcrop_sections.cpp test_tool_tiffcrop_selection.cpp \
+	test_tool_tiffcrop_units.cpp test_tool_tiffcrop_wraps.cpp \
+	test_tool_tiffcrop_transforms.cpp test_tool_tiffcrop_zones.cpp \
+	test_tool_tiffcrop_dump.cpp test_tool_tiffcrop_orientations.cpp \
+	test_tool_tiffcrop_read.cpp test_tool_tiffcrop_tags.cpp \
+	test_tool_tiffcrop_write.cpp test_tool_tiffcrop_deep.cpp \
+	test_tool_tiffcrop_failures.cpp test_tool_tiffcrop_large.cpp \
 	test_tool_tiff2bw_args.cpp test_tool_tiff2bw_convert.cpp \
 	test_tool_tiff2bw_output.cpp \
 	test_tool_pal2rgb_args.cpp test_tool_pal2rgb_convert.cpp \
@@ -449,7 +461,7 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	tool_postscript.h tool_bits.h tool_unreadable_input.h \
 	tool_fax2ps.h fax2ps_inputs.h \
 	tool_fax2ps_reader.h tool_tiff2ps.h tiff2ps_inputs.h tiff2ps_steps.h \
-	tool_samples.h tool_scratch_file.h
+	tool_samples.h tool_scratch_file.h tool_tiffcrop.h tiffcrop_inputs.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
@@ -471,6 +483,7 @@ split_tool_dirs = \
 	tiff2rgba=$(abs_top_builddir)/tools/tiff2rgba | \
 	tiffcmp=$(abs_top_builddir)/tools/tiffcmp | \
 	tiffcp=$(abs_top_builddir)/tools/tiffcp | \
+	tiffcrop=$(abs_top_builddir)/tools/tiffcrop | \
 	tiffdither=$(abs_top_builddir)/tools/tiffdither | \
 	tiffdump=$(abs_top_builddir)/tools/tiffdump | \
 	tiffinfo=$(abs_top_builddir)/tools/tiffinfo | \

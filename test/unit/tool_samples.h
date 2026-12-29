@@ -16,7 +16,8 @@
  * bits whatever the byte order.
  *
  * In a file.  The byte order of 16-, 24- and 32-bit samples is that of the
- * file.  FillOrder is not written, so it is 1 (most significant bit first).
+ * file.  FillOrder is not written, so it is 1 (most significant bit first),
+ * unless the layout states one.
  *
  * As the library decodes it.  TIFFReadEncodedStrip() and
  * TIFFReadEncodedTile() give 16-, 24- and 32-bit samples in the byte order
@@ -45,6 +46,7 @@
 #include "raw_tiff.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
+#include "tool_bits.h"
 #include "tool_converter_readback.h"
 #include "tool_inputs.h"
 
@@ -541,8 +543,18 @@ struct Layout
     /* Entries added to, or replacing, those made here; encoded in the file's
      * byte order, as maker(order) makes them.  Do not add a Predictor or a
      * fax options entry to a compressed image this way: its strips were
-     * encoded without it, so the file would not decode to the image. */
+     * encoded without it, so the file would not decode to the image.  Use the
+     * members below for those. */
     std::vector<Entry> entries;
+    /* When not 0, the FillOrder tag, and the order of the bits in each byte of
+     * the strips or tiles: FILLORDER_LSB2MSB holds them reversed. */
+    uint16_t fillOrder = 0;
+    /* When not 0, the Predictor tag, with which a compressed image is
+     * encoded; the codec must take one. */
+    uint16_t predictor = 0;
+    /* When not 0, the Group3Options tag of a CCITT Group 3 image, which is
+     * encoded with them. */
+    uint32_t group3Options = 0;
 };
 
 /* Makes entries in the byte order @p order. */
@@ -705,6 +717,19 @@ inline std::vector<Bytes> encoded(const Raster &image, const Layout &layout,
     {
         good = TIFFSetField(tif, TIFFTAG_JPEGTABLESMODE, 0) == 1;
     }
+    if (good && layout.fillOrder != 0)
+    {
+        good = TIFFSetField(tif, TIFFTAG_FILLORDER, layout.fillOrder) == 1;
+    }
+    if (good && layout.predictor != 0)
+    {
+        good = TIFFSetField(tif, TIFFTAG_PREDICTOR, layout.predictor) == 1;
+    }
+    if (good && layout.group3Options != 0)
+    {
+        good =
+            TIFFSetField(tif, TIFFTAG_GROUP3OPTIONS, layout.group3Options) == 1;
+    }
     const bool tiled = layout.tileWidth != 0;
     if (good)
     {
@@ -755,10 +780,19 @@ inline void addImage(RawTiff &raw, const Raster &image,
                      const Layout &layout = {})
 {
     const ByteOrder order = layout.order;
-    const std::vector<Bytes> data =
+    std::vector<Bytes> data =
         layout.compression == COMPRESSION_NONE
             ? chunks(image, layout, order)
             : encoded(image, layout, chunks(image, layout, hostOrder()));
+    /* The library reverses the bits of what it encodes itself. */
+    if (layout.compression == COMPRESSION_NONE &&
+        layout.fillOrder == FILLORDER_LSB2MSB)
+    {
+        for (Bytes &chunk : data)
+        {
+            chunk = toolbits::reverseEachByte(chunk);
+        }
+    }
     if (layout.badStrip < -1 ||
         (layout.badStrip >= 0 &&
          static_cast<size_t>(layout.badStrip) >= data.size()))
@@ -811,6 +845,18 @@ inline void addImage(RawTiff &raw, const Raster &image,
                layout.rowsPerStrip != 0 ? layout.rowsPerStrip : image.length);
         put(valuesEntry(TIFFTAG_STRIPOFFSETS, TIFF_LONG, offsets, order));
         put(valuesEntry(TIFFTAG_STRIPBYTECOUNTS, TIFF_LONG, counts, order));
+    }
+    if (layout.fillOrder != 0)
+    {
+        number(TIFFTAG_FILLORDER, TIFF_SHORT, layout.fillOrder);
+    }
+    if (layout.predictor != 0)
+    {
+        number(TIFFTAG_PREDICTOR, TIFF_SHORT, layout.predictor);
+    }
+    if (layout.group3Options != 0)
+    {
+        number(TIFFTAG_GROUP3OPTIONS, TIFF_LONG, layout.group3Options);
     }
     for (const Entry &entry : layout.entries)
     {

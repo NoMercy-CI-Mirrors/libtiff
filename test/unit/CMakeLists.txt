@@ -388,6 +388,30 @@ if(tiff-tools)
 
   # A tool's suites may be split into several files: list here those
   # besides test_tool_<tool>.cpp.
+  set(tiff_tool_more_sources_tiffcrop
+      test_tool_tiffcrop_args.cpp
+      test_tool_tiffcrop_deep.cpp
+      test_tool_tiffcrop_depths.cpp
+      test_tool_tiffcrop_dump.cpp
+      test_tool_tiffcrop_edges.cpp
+      test_tool_tiffcrop_export.cpp
+      test_tool_tiffcrop_failures.cpp
+      test_tool_tiffcrop_large.cpp
+      test_tool_tiffcrop_layouts.cpp
+      test_tool_tiffcrop_lists.cpp
+      test_tool_tiffcrop_multi.cpp
+      test_tool_tiffcrop_options.cpp
+      test_tool_tiffcrop_orientations.cpp
+      test_tool_tiffcrop_read.cpp
+      test_tool_tiffcrop_refused.cpp
+      test_tool_tiffcrop_sections.cpp
+      test_tool_tiffcrop_selection.cpp
+      test_tool_tiffcrop_tags.cpp
+      test_tool_tiffcrop_transforms.cpp
+      test_tool_tiffcrop_units.cpp
+      test_tool_tiffcrop_wraps.cpp
+      test_tool_tiffcrop_write.cpp
+      test_tool_tiffcrop_zones.cpp)
   set(tiff_tool_more_sources_pal2rgb
       test_tool_pal2rgb_args.cpp
       test_tool_pal2rgb_convert.cpp
@@ -522,20 +546,26 @@ if(tiff-tools)
                         CXX_STANDARD 20
                         CXX_STANDARD_REQUIRED ON
                         UNITY_BUILD OFF)
-  # The tools are built in the same directory, except for those which
-  # have been split into modules, which have a directory each: list
-  # those here.  The tiffcp suite also drives tiffsplit and thumbnail,
+  # A tool which has been split into modules has a directory of its own:
+  # list those here.  The only other tool with tests, tiffgt, is built only
+  # with OpenGL, in the directory of tools/.  The tiffcp suite also drives tiffsplit and thumbnail,
   # and the tiffcrop and tiff2pdf suites also drive tiffcp.  Where the
   # tools are application bundles (by default for iOS and the other
   # Apple embedded platforms), each is in its own <tool>.app directory,
   # so pass the directory holding the bundles instead.
-  set(tiff_split_tools fax2ps fax2tiff pal2rgb ppm2tiff raw2tiff rgb2ycbcr thumbnail tiff2bw tiff2pdf tiff2ps tiff2rgba tiffcmp tiffcp tiffdither tiffdump tiffinfo tiffmedian tiffset tiffsplit)
-  get_target_property(tiff_tools_bundle tiffcrop MACOSX_BUNDLE)
+  set(tiff_split_tools fax2ps fax2tiff pal2rgb ppm2tiff raw2tiff rgb2ycbcr thumbnail tiff2bw tiff2pdf tiff2ps tiff2rgba tiffcmp tiffcp tiffcrop tiffdither tiffdump tiffinfo tiffmedian tiffset tiffsplit)
+  get_target_property(tiff_tools_bundle tiffinfo MACOSX_BUNDLE)
   if(tiff_tools_bundle)
-    set(tiff_tools_dir "$<TARGET_BUNDLE_DIR:tiffcrop>/..")
     target_compile_definitions(unit_tools PRIVATE TIFFTEST_TOOLS_BUNDLE)
+  endif()
+  # TIFFTEST_TOOLS_DIR is where a tool which has not been split is looked
+  # for.  Without tiffgt no suite looks there.
+  if(NOT TARGET tiffgt)
+    set(tiff_tools_dir "${PROJECT_BINARY_DIR}/tools")
+  elseif(tiff_tools_bundle)
+    set(tiff_tools_dir "$<TARGET_BUNDLE_DIR:tiffgt>/..")
   else()
-    set(tiff_tools_dir "$<TARGET_FILE_DIR:tiffcrop>")
+    set(tiff_tools_dir "$<TARGET_FILE_DIR:tiffgt>")
   endif()
   # TIFFTEST_SPLIT_TOOL_DIRS is <tool>=<directory> for each split tool,
   # separated by '|' (see tool_runner.h).

@@ -257,7 +257,7 @@ file into modules which tests can call.  ``tiffsplit`` was the first,
 ``tiffdither`` the eleventh, ``rgb2ycbcr`` the twelfth, ``thumbnail`` the
 thirteenth, ``tiffmedian`` the fourteenth, ``ppm2tiff`` the fifteenth,
 ``raw2tiff`` the sixteenth, ``fax2tiff`` the seventeenth, ``fax2ps`` the
-eighteenth and ``tiff2ps`` the nineteenth.
+eighteenth, ``tiff2ps`` the nineteenth and ``tiffcrop`` the twentieth.
 ``tiffsplit`` is laid out as follows::
 
     tools/tiffsplit/
@@ -430,6 +430,26 @@ may be in a module other than that of its only caller: the check of the tags
 is in ``image.c`` although only ``convert.c`` calls it, and likewise for the
 functions of ``layout.c`` and for the header and trailer of ``dsc.c``.
 
+``tools/tiffcrop/`` has, besides ``main.c``, ``options.c`` and
+``tiffcrop.h``: ``init.c`` (setting the structures of settings to their
+starting values), ``dump.c`` (writing the dump files of ``-D``), ``sizes.c``
+(bit offsets and the sizes of rows and buffers), ``extract.c`` (copying
+samples out of interleaved rows), ``combine.c`` (interleaving separate
+planes), ``rotate.c``, ``mirror.c`` (mirroring and inverting),
+``geometry.c`` (working out the selected regions and the sections of the
+output pages), ``read.c`` (reading a directory into one buffer),
+``regions.c`` (extracting and transforming the selections) and ``write.c``
+(copying tags and writing the output).  Its loop over the inputs and their
+images, its opening of the dump files and the order of the steps for each
+image are inline in ``main()``, so they are tested through the command line;
+``options.c`` holds the option parsing, the usage function, the paper sizes,
+the size-limited allocation and the option variables which several modules
+use.  A module is a subject, as for ``tiff2ps``: the functions of
+``combine.c`` are called only from ``read.c``, those of ``sizes.c`` include
+two which only ``geometry.c`` calls, and ``extract.c``, ``dump.c``,
+``mirror.c`` and ``regions.c`` likewise hold functions which one other
+module alone calls.
+
 A split tool's folder is ``tools/<tool>/``.  It has build files of its
 own, and its executable is built there, as ``tools/<tool>/<tool>`` in the
 build tree, because a file and a directory cannot both be named
@@ -543,6 +563,12 @@ A split tool follows these rules:
   which several modules use; the twelve which ``main()`` and one module use
   are in that module (``convert.c``, ``dsc.c``, ``layout.c``, ``level2.c``),
   as its size makes the grouping by subject the more useful one.
+  ``tiffcrop`` likewise keeps in ``options.c`` the option variables which
+  several modules use, or which ``main()`` and ``options.c`` use; those which
+  only ``main()`` and ``write.c`` name, with the number of the next output
+  page, are in ``write.c``.  As a documented exception, the size of the read
+  buffer, which is not an option, is in ``read.c``, which sets it, and
+  ``regions.c`` reads it.
 - Every module keeps ``libport.h``, ``tif_config.h`` and, where the unsplit
   file had it, ``tiffiop.h``, in their original order.  The split commit
   drops from a new file only a standard header which that file does not use.
@@ -647,10 +673,10 @@ receive most of its code (``copy`` for ``tiffsplit``).
    ``ToolRunnerSplitToolDir.SplitToolsHaveADirectoryOfTheirOwn``
    (``test_tool_runner.cpp``), which checks that each split tool has a
    directory of its own.  CMake takes
-   ``TIFFTEST_TOOLS_DIR``, the directory of the other tools, from the
-   ``tiffcrop`` target, so before ``tiffcrop`` is split, take it from
-   another tool which has not been.  Change the tool's ``.gitignore``
-   entry to ``tools/<tool>/<tool>``.
+   ``TIFFTEST_TOOLS_DIR``, where a tool which has not been split is looked
+   for, from the ``tiffgt`` target; without OpenGL there is no such tool
+   with tests.  Change the tool's ``.gitignore`` entry to
+   ``tools/<tool>/<tool>``.
 #. Update whatever names the old file: the ``tool:<tool>`` row in
    ``doc/sphinx/project/labels.rst``, and comments, including those in the
    tests (in a later commit, as the tests must pass unchanged in the split
@@ -979,6 +1005,18 @@ x86-64 build under Rosetta on an arm64 Mac, say).  Every other sanitizer
 finding, a wrap whose value is used before it wraps back among them, is kept
 only as a ``DISABLED_`` test, and no enabled test reaches it, skipped or not.
 
+A pin takes the image data it expects from references which no tool has
+computed, such as those of ``tool_samples.h``.  There is one exception: where
+a tool garbles its output so that no definition gives what it writes, a test
+may hold the bytes observed from the tool, as that the output differs from the
+correct one would not show a change.  Then each such literal is labelled in a
+comment as output observed from the tool, the test also asserts that it differs
+from the reference for that input, and the command line which makes it has no
+sanitizer report under CI's flags and writes the same bytes on a second
+architecture.
+A command line which fails either condition is kept only as a ``DISABLED_``
+test, which asserts the correct output.
+
 A command line whose output or running time is not bounded by a figure which
 the test states is never run, by a test, by a reproducer or by a comparison
 of reference output: one pair of options can make a tool write gigabytes.
@@ -998,6 +1036,20 @@ bits, writes and reads it as a TIFF, and crops, rotates, mirrors, inverts and
 composes it, so that the output of a tool can be compared with values which
 no tool has computed; its ``decodedChunks()`` gives 16-, 24- and 32-bit
 samples in the byte order of the host, as the library decodes them.
+
+A tool test which needs hundreds of MiB of memory is not run by default: it
+starts with ``SKIP_UNLESS_LARGE_MEMORY_TESTS()`` (``tool_sanitizers.h``), and
+runs only when the environment variable ``TIFFTEST_LARGE_MEMORY`` is set to
+something other than nothing or ``0``.  Neither the default test run nor CI
+sets it.  At present these are tests of the limits of ``tiffcrop`` on images
+with rows of up to 2^32 bits (``test_tool_tiffcrop_large.cpp``): with the
+variable set they take some 10 s in a Debug build and up to about 3 GB of
+memory.  Run them by themselves, not under ``ctest -j``, for example::
+
+    TIFFTEST_LARGE_MEMORY=1 build/test/unit/unit_tools \
+        --gtest_filter='*cropLarge*:*cropLong*:*Straddling*:*cropMany*'
+
+Those which hold more than 1 GiB are also skipped in a sanitizer build.
 
 ``make distcheck`` fails if a test leaves files in the build tree.  It also
 builds from a read-only copy of the source tree, so a copy of a distributed
