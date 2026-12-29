@@ -204,6 +204,9 @@ then
         make -j"$(nproc)"
         make install
     )
+else
+    # Libjxl depends on brotli
+    enable_jxl=false
 fi
 
 # build zlib
@@ -355,6 +358,9 @@ if ($enable_webp) && [ -d "${SRC}"/libwebp ]
            make V=1 -j"$(nproc)"
            make install
        )
+else
+    # Libjxl depends on libwebp
+    enable_jxl=false
 fi
 
 # Build libjbig
