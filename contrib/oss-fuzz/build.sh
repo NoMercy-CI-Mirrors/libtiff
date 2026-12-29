@@ -89,6 +89,7 @@ printf "SRC=%s\n" "${SRC}"
 apt-get install -y autoconf-archive
 
 # Enable values for libraries (enable_tiff should always be true!)
+enable_brotli=true
 enable_jbig=true
 enable_jpeg=true
 enable_jxl=true
@@ -178,6 +179,32 @@ BUILD="${WORK}"/build
 
 # Use 'set -x' to enable shell tracing
 set +x
+
+# build brotli
+# pkgconfig: libbrotlicommon.pc, libbrotlidec.pc, libbrotlienc.pc
+# PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libbrotlidec  --libs
+#    -L/usr/local/lib -lbrotli -pthread
+if ($enable_brotli) && [ -d "${SRC}"/brotli ]
+then
+    printf "\n\n==== Building brotli...\n"
+    (
+        BROTLI_SRC="${SRC}"/brotli
+        BROTLI_BUILD="${BUILD}"/brotli
+        rm -rf "${BROTLI_BUILD}"
+        mkdir -p "${BROTLI_BUILD}"
+        cd "${BROTLI_BUILD}"
+        cmake \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER="${CC}" \
+            -DCMAKE_C_FLAGS="${CFLAGS} -fPIC" \
+            -DCMAKE_INSTALL_PREFIX="${WORK}" \
+            -DCMAKE_VERBOSE_MAKEFILE:BOOL=TRUE \
+            -DBUILD_SHARED_LIBS=OFF \
+            "${BROTLI_SRC}"
+        make -j"$(nproc)"
+        make install
+    )
+fi
 
 # build zlib
 # PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static zlib --libs
@@ -501,27 +528,20 @@ then
             -DJPEGXL_ENABLE_EXAMPLES=false \
             -DJPEGXL_ENABLE_FUZZERS=false \
             -DJPEGXL_ENABLE_JPEGLI=false \
+            -DJPEGXL_ENABLE_JPEGLI=false \
             -DJPEGXL_ENABLE_MANPAGES=OFF \
             -DJPEGXL_ENABLE_SJPEG=false \
             -DJPEGXL_ENABLE_SKCMS=false \
             -DJPEGXL_ENABLE_TOOLS=true \
             -DJPEGXL_ENABLE_VIEWERS=false \
-            -DJPEGXL_FORCE_SYSTEM_LCMS2=false \
+            -DJPEGXL_FORCE_SYSTEM_LCMS2=true \
+            -DJPEGXL_FORCE_SYSTEM_BROTLI=true \
             "${LIBJXL_SRC}"
 
         make -j"$(nproc)"
-        # libjxl claims to require libjxl_cms, but does not build/install one!
-        #sed -i 's/ libjxl_cms//' ./lib/libjxl.pc
 
         printf "Installing libjxl...\n"
         make install
-        (
-            printf "Installing brotli...\n"
-            cd third_party/brotli
-            make install
-            #cp third_party/brotli/*.a "${WORK}"/lib
-            #cp third_party/brotli/*.pc "${WORK}"/lib/pkgconfig
-        )
         printf "==================\n"
         printf "JXL version info\n"
         "${WORK}"/bin/cjxl --version
