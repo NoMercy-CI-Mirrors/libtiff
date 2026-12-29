@@ -358,9 +358,6 @@ if ($enable_webp) && [ -d "${SRC}"/libwebp ]
            make V=1 -j"$(nproc)"
            make install
        )
-else
-    # Libjxl depends on libwebp
-    enable_jxl=false
 fi
 
 # Build libjbig
@@ -504,6 +501,9 @@ then
         make -j"$(nproc)"
         make install
     )
+else
+    # Libjxl depends on liblcms2
+    enable_jxl=false
 fi
 
 # Build libjxl
