@@ -102,9 +102,6 @@ enable_xz=true
 enable_zlib=true
 enable_zstd=true
 
-enable_oldjpeg=$enable_jpeg
-enable_pixarlog=$enable_zlib
-
 # Set to true to build libtiff using Cmake, otherwise Autotools are used.
 enable_libtiff_cmake=true
 
@@ -141,6 +138,9 @@ disable_if_subdir_missing "enable_webp" "libwebp"
 disable_if_subdir_missing "enable_xz" "xz"
 disable_if_subdir_missing "enable_zlib" "zlib"
 disable_if_subdir_missing "enable_zstd" "zstd"
+
+enable_oldjpeg=$enable_jpeg
+enable_pixarlog=$enable_zlib
 
 # Possible SANITIZER values are:
 #
