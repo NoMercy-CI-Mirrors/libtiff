@@ -70,6 +70,9 @@
 # OUT=/out
 # SRC=/src
 
+# Use 'set -x' to enable shell tracing or 'set +x' to disable it.
+set +x
+
 # It is part of the oss-fuzz interface contract that the execution
 # environment provides definitions for the shell variables SANITIZER,
 # ARCHITECTURE, FUZZING_ENGINE, LIB_FUZZING_ENGINE, FUZZER_LDFLAGS,
@@ -83,10 +86,6 @@ printf "FUZZER_LDFLAGS=%s\n" "${FUZZER_LDFLAGS}"
 printf "WORK=%s\n" "${WORK}"
 printf "OUT=%s\n" "${OUT}"
 printf "SRC=%s\n" "${SRC}"
-
-# Libtiff build now requires autoconf-archive
-# This should be moved to the Dockerfile
-apt-get install -y autoconf-archive
 
 # Enable values for libraries (enable_tiff should always be true!)
 enable_brotli=true
@@ -108,6 +107,40 @@ enable_pixarlog=$enable_zlib
 
 # Set to true to build libtiff using Cmake, otherwise Autotools are used.
 enable_libtiff_cmake=true
+
+# Bash function to verify that subdirectory under $SRC exists and set its
+# associated enable_foo value to false if the subdirectory does not.
+#
+# e.g. disable_if_subdir_missing "enable_png" "libpng"
+disable_if_subdir_missing() {
+    local name="$1"
+    local subdir="$2"
+    local var_name="${name}"
+    local -n enabled="$var_name"
+    local dir="${SRC}/${subdir}"
+
+    if [[ "$enabled" == true ]] && [[ ! -d "$dir" ]]; then
+        printf '%s not present! Disabling %s...\n' "$dir" "$name" >&2
+        enabled=false
+    fi
+}
+
+#
+# Disable enable values if associated source directory does not exist
+#
+disable_if_subdir_missing "enable_brotli" "brotli"
+disable_if_subdir_missing "enable_jbig" "jbigkit"
+disable_if_subdir_missing "enable_jpeg" "libjpeg-turbo"
+disable_if_subdir_missing "enable_jxl" "libjxl"
+disable_if_subdir_missing "enable_lcms" "Little-CMS"
+disable_if_subdir_missing "enable_lerc" "lerc"
+disable_if_subdir_missing "enable_libdeflate" "libdeflate"
+disable_if_subdir_missing "enable_openjpeg" "openjpeg"
+disable_if_subdir_missing "enable_tiff" "libtiff"
+disable_if_subdir_missing "enable_webp" "libwebp"
+disable_if_subdir_missing "enable_xz" "xz"
+disable_if_subdir_missing "enable_zlib" "zlib"
+disable_if_subdir_missing "enable_zstd" "zstd"
 
 # Possible SANITIZER values are:
 #
@@ -177,14 +210,11 @@ rm -f "${OUT}"/*_fuzzer
 
 BUILD="${WORK}"/build
 
-# Use 'set -x' to enable shell tracing
-set +x
-
 # build brotli
 # pkgconfig: libbrotlicommon.pc, libbrotlidec.pc, libbrotlienc.pc
 # PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libbrotlidec  --libs
 #    -L/usr/local/lib -lbrotli -pthread
-if ($enable_brotli) && [ -d "${SRC}"/brotli ]
+if ($enable_brotli)
 then
     printf "\n\n==== Building brotli...\n"
     (
@@ -212,7 +242,7 @@ fi
 # build zlib
 # PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static zlib --libs
 #    -L/work/lib -lz
-if ($enable_zlib) && [ -d "${SRC}"/zlib ]
+if ($enable_zlib)
 then
     printf "\n\n=== Building zlib...\n"
     ZLIB_SRC="${SRC}/zlib"
@@ -232,7 +262,7 @@ fi
 # build xz
 # PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static liblzma --libs
 #    -L/work/lib -llzma -pthread -lpthread
-if ($enable_xz) && [ -d "${SRC}"/xz ]
+if ($enable_xz)
 then
     printf "\n\n=== Building xz...\n"
     (
@@ -268,7 +298,7 @@ fi
 # build zstd
 # PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libzstd --libs
 #    -L/usr/local/lib -lzstd -pthread
-if ($enable_zstd) && [ -d "${SRC}"/zstd ]
+if ($enable_zstd)
 then
     printf "\n\n==== Building zstd...\n"
     (
@@ -296,7 +326,7 @@ fi
 # build libjpeg-turbo
 # PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libjpeg --libs
 #     -L/work/lib -ljpeg
-if ($enable_jpeg) && [ -d "${SRC}"/libjpeg-turbo ]
+if ($enable_jpeg)
 then
     printf "\n\n=== Building libjpeg-turbo...\n"
     (
@@ -321,7 +351,7 @@ then
     )
 fi
 
-if ($enable_webp) && [ -d "${SRC}"/libwebp ]
+if ($enable_webp)
    then
        # Build webp
        # PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libwebp --libs
@@ -361,7 +391,7 @@ if ($enable_webp) && [ -d "${SRC}"/libwebp ]
 fi
 
 # Build libjbig
-if ($enable_jbig) && [ -d "${SRC}"/jbigkit ]
+if ($enable_jbig)
 then
     printf "\n\n=== Building jbigkit...\n"
     (
@@ -387,7 +417,7 @@ then
 fi
 
 # Build libdeflate
-if ($enable_libdeflate) && [ -d "${SRC}"/libdeflate ]
+if ($enable_libdeflate)
 then
     printf "\n\n=== Building libdeflate...\n"
     (
@@ -415,7 +445,7 @@ fi
 # Build Lerc
 # FIXME: Libtiff fails to find lerc_decode in -lLerc because it is missing standard C++ library symbols
 # /work/lib/pkgconfig/Lerc.pc says "-lstdc++"
-if ($enable_lerc) && [ -d "${SRC}"/lerc ]
+if ($enable_lerc)
 then
     printf "\n\n=== Building lerc...\n"
     (
@@ -443,7 +473,7 @@ then
 fi
 
 # Build OpenJPEG
-if ($enable_openjpeg) && [ -d "${SRC}"/openjpeg ]
+if ($enable_openjpeg)
 then
     printf "\n\n=== Building openjpeg...\n"
     (
@@ -474,7 +504,7 @@ fi
 # PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static lcms2 --libs
 #    -L/work/lib -llcms2 -lm -lpthread
 # liblcms2 does not test for library dependencies using pkg-config!
-if ($enable_lcms) && [ -d "${SRC}"/Little-CMS ]
+if ($enable_lcms)
 then
     printf "\n\n=== Building Little-CMS...\n"
     (
@@ -507,7 +537,7 @@ else
 fi
 
 # Build libjxl
-if ($enable_jxl) && [ -d "${SRC}"/libjxl ]
+if ($enable_jxl)
 then
     #  PKG_CONFIG_PATH=/work/lib/pkgconfig:/usr/lib/pkgconfig pkg-config --static libjxl_threads --libs
     #    -L/work/lib -ljxl_threads -lm
@@ -569,7 +599,7 @@ fi
 # Force LIBS=-lc++ so that test for C++ library Lerc works
 LIBTIFF_EXTRA_LIBS="${LIBTIFF_EXTRA_LIBS} -lc++"
    
-if ($enable_tiff) && [ -d "${SRC}"/libtiff ]
+if ($enable_tiff)
 then
     printf "\n\n=== Building libtiff...\n"
     (
@@ -780,6 +810,10 @@ fi
         cp tif.zip "${OUT}/${name}_seed_corpus.zip"
         cp "${SRC}/libtiff/contrib/oss-fuzz/tiff.dict" "${OUT}/$name.dict"
     done
+
+    printf "\n"
+    printf "Disk Usage  \$WORK : %s \n" "$(du -sh ${WORK})"
+    printf "Disk Usage  \$OUT  : %s \n" "$(du -sh ${OUT})"
 }
 
 set +x
