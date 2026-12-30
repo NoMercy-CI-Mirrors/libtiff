@@ -365,7 +365,7 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             }
             if (tiff2ps_compression == COMPRESSION_CCITTFAX4)
             {
-                uint32_t g4_options;
+                uint32_t g4_options = 0;
 
                 fputs("\t /K -1\n", fd);
                 TIFFGetFieldDefaulted(tif, TIFFTAG_GROUP4OPTIONS, &g4_options);
