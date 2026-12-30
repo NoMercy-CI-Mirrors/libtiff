@@ -35,12 +35,15 @@
  * tiff_image_compare.h and are removed when each test ends.
  */
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -430,6 +433,186 @@ TEST(TiffcpCli, FailedWriteFailsWithoutOutput)
     const std::string out = scratch.add("tool_tiffcp_full_out.tif");
     EXPECT_TRUE(tifftest::reportsFailedWrites(
         "tiffcp", {imagePath("rgb-3c-8b.tiff"), out}, out));
+}
+
+/*
+ * The tests of failed writes above and in test_tool_tiffcp_routines.cpp
+ * write new ClassicTIFF outputs.  Those below use an appended and a BigTIFF
+ * output, and destinations which exist.
+ *
+ * A limit of seven bytes is under the eight of a ClassicTIFF header.  Part
+ * of the header may be left or none of it, as a write past the limit may be
+ * cut short or refused as a whole, so the size of what is left is bounded and
+ * not fixed.
+ */
+namespace
+{
+
+constexpr size_t kPartOfHeader = 7;
+
+/* Run tiffcp with @p args, which end with the output, under a limit which
+ * the header does not fit, and require it to fail with the message of
+ * TIFFClientOpenExt(): the tool adds none of its own. */
+testing::AssertionResult
+failsToWriteHeader(const std::vector<std::string> &args)
+{
+    return tifftest::ranExactly(
+        tifftest::runToolWithFileSizeLimit("tiffcp", args, kPartOfHeader), 1,
+        "",
+        "TIFFClientOpenExt: " + args.back() + ": Error writing TIFF header.\n");
+}
+
+/* Append to @p out, a TIFF file of @p size bytes, under a limit of that
+ * size: the first write of image data, at the end of the file, fails with
+ * nothing written. */
+testing::AssertionResult failsToAppend(const std::string &out, size_t size)
+{
+    return tifftest::failsWith(
+        tifftest::runToolWithFileSizeLimit(
+            "tiffcp", {"-a", imagePath("rgb-3c-8b.tiff"), out}, size),
+        1, "TIFFAppendToStrip: Write error");
+}
+
+/* Make @p path an ordinary TIFF file and return its bytes; empty, after a
+ * test failure, if it could not be written. */
+std::string writeExistingOutput(const std::string &path)
+{
+    const ToolResult r =
+        runTool("tiffcp", {imagePath("minisblack-1c-8b.tiff"), path});
+    EXPECT_EQ(r.exitCode, 0) << r.errors;
+    return tifftest::readFile(path);
+}
+
+} // namespace
+
+TEST(TiffcpCli, FailedHeaderWriteLeavesNoNewOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchNames scratch("tool_tiffcp_");
+    const std::string out = scratch.name("out.tif");
+    const std::vector<std::vector<std::string>> options = {
+        {"-a"}, {"-8"}, {"-a", "-8"}};
+    for (const auto &option : options)
+    {
+        SCOPED_TRACE(option.front() + (option.size() > 1 ? " -8" : ""));
+        std::vector<std::string> args = option;
+        args.push_back(imagePath("rgb-3c-8b.tiff"));
+        args.push_back(out);
+        EXPECT_TRUE(failsToWriteHeader(args));
+        EXPECT_FALSE(tifftest::fileExists(out));
+    }
+}
+
+/* Without -a the destination is truncated as it is opened, and is not
+ * removed when the header then cannot be written.
+ * See issue #1323. */
+TEST(TiffcpCli, FailedHeaderWriteLeavesAnExistingOutputTruncated)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchNames scratch("tool_tiffcp_");
+    const std::string out = scratch.name("out.tif");
+    const std::string before = writeExistingOutput(out);
+    ASSERT_GT(before.size(), kPartOfHeader);
+    EXPECT_TRUE(failsToWriteHeader({imagePath("rgb-3c-8b.tiff"), out}));
+    ASSERT_TRUE(tifftest::fileExists(out));
+    EXPECT_LE(tifftest::readFile(out).size(), kPartOfHeader);
+}
+
+/* Appending writes no header to a file which has one, so what fails is the
+ * first write of image data. */
+TEST(TiffcpCli, FailedAppendKeepsAnExistingOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchNames scratch("tool_tiffcp_");
+    const std::string out = scratch.name("out.tif");
+    const std::string before = writeExistingOutput(out);
+    ASSERT_FALSE(before.empty());
+    EXPECT_TRUE(failsToAppend(out, before.size()));
+    EXPECT_EQ(tifftest::readFile(out), before);
+}
+
+/* A destination which is a symbolic link is not removed: the link and its
+ * target remain.  The target is changed as an existing file is above.
+ * See issue #1323. */
+TEST(TiffcpCli, FailedWriteKeepsASymbolicLinkOutput)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchNames scratch("tool_tiffcp_");
+    const std::string target = scratch.name("target.tif");
+    const std::string link = scratch.name("link.tif");
+    const std::string before = writeExistingOutput(target);
+    ASSERT_GT(before.size(), kPartOfHeader);
+    std::error_code ec;
+    std::filesystem::create_symlink(target, link, ec);
+    if (ec)
+    {
+        GTEST_SKIP() << "symbolic links cannot be made: " << ec.message();
+    }
+
+    /* Appending first, as it leaves the target as it was. */
+    EXPECT_TRUE(failsToAppend(link, before.size()));
+    EXPECT_TRUE(std::filesystem::is_symlink(link, ec));
+    EXPECT_EQ(tifftest::readFile(target), before);
+
+    EXPECT_TRUE(failsToWriteHeader({imagePath("rgb-3c-8b.tiff"), link}));
+    EXPECT_TRUE(std::filesystem::is_symlink(link, ec));
+    ASSERT_TRUE(tifftest::fileExists(target));
+    EXPECT_LE(tifftest::readFile(target).size(), kPartOfHeader);
+}
+
+/* A link whose target does not exist: the target is created through it, and
+ * is left, with no more than part of a header, when the header cannot be
+ * written.  A new output which is not a link is removed.
+ * See issue #1323. */
+TEST(TiffcpCli, FailedHeaderWriteLeavesTheTargetOfADanglingLink)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchNames scratch("tool_tiffcp_");
+    const std::string target = scratch.name("target.tif");
+    const std::string link = scratch.name("link.tif");
+    std::error_code ec;
+    std::filesystem::create_symlink(target, link, ec);
+    if (ec)
+    {
+        GTEST_SKIP() << "symbolic links cannot be made: " << ec.message();
+    }
+
+    const std::vector<std::vector<std::string>> options = {
+        {}, {"-a"}, {"-8"}, {"-a", "-8"}};
+    for (const auto &option : options)
+    {
+        std::string trace = "options:";
+        for (const auto &word : option)
+        {
+            trace += " " + word;
+        }
+        SCOPED_TRACE(trace);
+        std::vector<std::string> args = option;
+        args.push_back(imagePath("rgb-3c-8b.tiff"));
+        args.push_back(link);
+        ASSERT_FALSE(tifftest::fileExists(target));
+        EXPECT_TRUE(failsToWriteHeader(args));
+        EXPECT_TRUE(std::filesystem::is_symlink(link, ec));
+        ASSERT_TRUE(tifftest::fileExists(target));
+        EXPECT_LE(tifftest::readFile(target).size(), kPartOfHeader);
+        /* The link dangles again for the next options. */
+        ASSERT_TRUE(std::filesystem::remove(target, ec)) << ec.message();
+    }
 }
 
 /* The output cannot be written with a codec this build does not have.
