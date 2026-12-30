@@ -59,6 +59,12 @@ elseif(CYGWIN)
   set(tiff_test_path_env "PATH=$<TARGET_FILE_DIR:tiff>:$ENV{PATH}")
 endif()
 
+# windows.h is to define no min or max macro, whichever header of a test
+# includes it first: the tests use std::min and std::max.
+if(WIN32)
+  add_compile_definitions(NOMINMAX)
+endif()
+
 # tiff_unit_test(<name>) builds unit_<name> from test_<name>.cpp and
 # registers it with CTest under the "unit" label.
 function(tiff_unit_test name)
@@ -335,7 +341,8 @@ if(tiff-tools)
                            test_tool_tiff2pdf_internals_pdf.cpp
                            test_tool_tiff2pdf_internals_read.cpp
                            test_tool_tiff2pdf_internals_image.cpp
-                           test_tool_tiff2pdf_internals_failure.cpp)
+                           test_tool_tiff2pdf_internals_failure.cpp
+                           tool_allocation_refusal.cpp)
   tiff_tool_internals_test(tiffcp
                            test_tool_tiffcp_internals_input.cpp
                            test_tool_tiffcp_internals_copy.cpp

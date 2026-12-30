@@ -841,7 +841,9 @@ unit_tool_tiff2pdf_internals_SOURCES = \
 	test_tool_tiff2pdf_internals_read.cpp \
 	test_tool_tiff2pdf_internals_image.cpp \
 	test_tool_tiff2pdf_internals_failure.cpp \
-	tiff2pdf_internals.h
+	tiff2pdf_internals.h \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h
 unit_tool_tiff2pdf_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiff2pdf
 unit_tool_tiff2pdf_internals_LDADD = libtifftestsupport.la \

@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include "tiff2pdf_internals.h"
+#include "tool_allocation_refusal.h"
 
 using namespace t2ptest;
 
@@ -78,7 +79,7 @@ TEST_F(Tiff2PdfLimit, PassedThroughDeflate)
 
 /* The palette, the RGBA raster and the expanded buffers are larger than the
  * size checked against the limit.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1319. */
 TEST_F(Tiff2PdfLimit, ExpansionsAreNotLimited)
 {
 #ifdef JPEG_SUPPORT
@@ -272,10 +273,73 @@ TEST_F(Tiff2PdfImageError, AllocationFailures)
 #endif
 }
 
+#ifdef TIFFTEST_CAN_REFUSE_ALLOCATION
+/* The image and the strip buffer of separate planes differ in size here
+ * (48 and 24 bytes): refusing the second also shows that the first is freed,
+ * to leaks(1) or LeakSanitizer.  Its message gives the size of the first,
+ * not the 24 bytes asked for.
+ * See issue #1319. */
+TEST_F(Tiff2PdfImageError, SeparateStripBuffersAreRefused)
+{
+    Image planes{4, 4, 8, 3, PHOTOMETRIC_RGB};
+    planes.planar = PLANARCONFIG_SEPARATE;
+    planes.rowsPerStrip = 2;
+    prepare(planes);
+    ASSERT_EQ(t2p_->tiff_datasize, 48);
+    const int first =
+        toolalloc::requestsIn(48, [&] { EXPECT_EQ(image(), 48); });
+    prepare(planes);
+    const int second =
+        toolalloc::requestsIn(24, [&] { EXPECT_EQ(image(), 48); });
+    SKIP_UNLESS_REFUSABLE(first, 1);
+    SKIP_UNLESS_REFUSABLE(second, 1);
+
+    for (const tmsize_t size : {tmsize_t{48}, tmsize_t{24}})
+    {
+        prepare(planes);
+        toolalloc::refuse(size);
+        const tsize_t result = image();
+        EXPECT_EQ(toolalloc::counted(), 1) << size;
+        toolalloc::allowAll();
+        expectFails(result, "Can't allocate 48 bytes of memory for "
+                            "t2p_readwrite_pdf_image, ");
+        EXPECT_EQ(diag_.errors().size(), 1u) << size;
+        EXPECT_EQ(written(), "") << size;
+    }
+}
+
+/* Both buffers of a tile of separate planes are of the size of the image
+ * tile: the second is refused, then the first. */
+TEST_F(Tiff2PdfImageError, SeparateTileBuffersAreRefused)
+{
+    Image planes = tiledImage(3, PHOTOMETRIC_RGB);
+    planes.planar = PLANARCONFIG_SEPARATE;
+    prepare(planes);
+    t2p_read_tiff_size_tile(t2p_, in_, 0);
+    ASSERT_EQ(t2p_->tiff_datasize, 768);
+    const int requests =
+        toolalloc::requestsIn(768, [&] { EXPECT_GT(tile(0), 0); });
+    SKIP_UNLESS_REFUSABLE(requests, 2);
+
+    for (const int which : {2, 1})
+    {
+        prepare(planes);
+        toolalloc::refuse(768, which);
+        const tsize_t result = tile(0);
+        EXPECT_EQ(toolalloc::counted(), which);
+        toolalloc::allowAll();
+        expectFails(result, "Can't allocate 768 bytes of memory for "
+                            "t2p_readwrite_pdf_image_tile, ");
+        EXPECT_EQ(diag_.errors().size(), 1u) << which;
+        EXPECT_EQ(written(), "") << which;
+    }
+}
+#endif
+
 /* A failed read of raw data: tiff2pdf reports a failed strip of Group 4 or
  * Deflate, but sets no error state, so the image is empty (a known defect,
  * pinned by the command-line suite too).
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1319. */
 TEST_F(Tiff2PdfImageError, RawStripReadFailures)
 {
 #ifdef ZIP_SUPPORT
@@ -727,7 +791,7 @@ TEST_F(Tiff2PdfFailure, WritersWithoutAContextReportOnly)
 /* The tool's own write procedure returns the short count of fwrite(), which
  * the writers take as success, so only the image data, written by libtiff,
  * sets the error state; main() also checks ferror().
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1319. */
 TEST_F(Tiff2PdfFailure, AStreamWhichCannotBeWritten)
 {
     /* removed when the test ends, after the stream below is closed */
