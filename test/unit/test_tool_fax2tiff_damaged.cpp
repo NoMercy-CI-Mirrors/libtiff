@@ -91,7 +91,7 @@ TEST(Fax2TiffDamaged, TheCountsAndTheOutputOptions)
  * far as they were decoded and padded with white.  The library reports
  * them and says that it decoded them, so they are not counted: the page
  * claims to be clean.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffDamaged, ABadCodeWordIsNotCounted)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -102,7 +102,7 @@ TEST(Fax2TiffDamaged, ABadCodeWordIsNotCounted)
     EXPECT_EQ(r.exitCode, 0) << r.errors;
     /* The messages name a strip number of -1: the handle which the tool
      * decodes on has no current strip.
-     * TODO(maintainer): cite the issue number once filed. */
+     * See issue #1312. */
     EXPECT_TRUE(
         contains(r.errors, "Bad code word at line 1 of strip 4294967295 "))
         << r.errors;
@@ -122,7 +122,7 @@ TEST(Fax2TiffDamaged, ABadCodeWordIsNotCounted)
     EXPECT_FALSE(contains(q.errors, "Warning")) << q.errors;
 }
 
-/* TODO(maintainer): cite the issue number once filed. */
+/* See issue #1312. */
 TEST(Fax2TiffDamaged, AShortRowIsNotCounted)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -139,7 +139,7 @@ TEST(Fax2TiffDamaged, AShortRowIsNotCounted)
 
 /* The return to control which ends a fax transmission, six EOL codes, is
  * read as five white rows.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffDamaged, ReturnToControlAddsWhiteRows)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -159,7 +159,7 @@ TEST(Fax2TiffDamaged, ReturnToControlAddsWhiteRows)
 
 /* The distributed raw page is 1728 lines followed by seven EOL codes, one
  * more than RTC has: the last six rows of the output come of them.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffDamaged, TheDistributedPageHasSixRowsFromItsEnd)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -181,7 +181,7 @@ TEST(Fax2TiffDamaged, TheDistributedPageHasSixRowsFromItsEnd)
 
 /* Zero bytes after the last row, as padding to a block, are read as white
  * rows.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffDamaged, TrailingZeroBytesAddWhiteRows)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -200,7 +200,7 @@ TEST(Fax2TiffDamaged, TrailingZeroBytesAddWhiteRows)
  * after a white row is the one bit "1": of 16 rows in two bytes 3 are
  * written, with no message even with "-v".  After an EOFB, which pushes the
  * rows out of the buffer's reach, all 16 are.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffDamaged, Group4RowsInTheLastBytesAreLost)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -233,7 +233,7 @@ void expectAnEmptyPage(const std::string &path)
     EXPECT_FALSE(opens(path));
 }
 
-/* TODO(maintainer): cite the issue number once filed. */
+/* See issue #1312. */
 TEST(Fax2TiffDamaged, AGroup3InputReadAsGroup4GivesAnEmptyPage)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -243,7 +243,7 @@ TEST(Fax2TiffDamaged, AGroup3InputReadAsGroup4GivesAnEmptyPage)
     expectAnEmptyPage(files.out);
 }
 
-/* TODO(maintainer): cite the issue number once filed. */
+/* See issue #1312. */
 TEST(Fax2TiffDamaged, AnEmptyInputGivesAnEmptyPage)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -257,7 +257,7 @@ TEST(Fax2TiffDamaged, AnEmptyInputGivesAnEmptyPage)
 #ifndef _WIN32
 /* A directory opens as a file and cannot be read: the run reports it and
  * succeeds.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1312. */
 TEST(Fax2TiffDamaged, AReadErrorGivesAnEmptyPageAndSuccess)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");
@@ -294,10 +294,9 @@ TEST(Fax2TiffDamaged, AnUnreadableInputFailsAndRemovesTheOutput)
  * a row.  With one row to a strip, a strip is written to the file by the call
  * for the next row, so the call for row 199, the copy of input row 99, writes
  * strip 198.  A white row is 3 bytes after the 8 of the header: the limit of
- * 602 bytes takes 198 strips and not the next.  The messages fit within the
- * limit, which cuts them short too.  Without "-s" there is no row 199: the
- * 150 strips stay below the limit and only the directory fails.  Were the
- * failure of the copy not seen, the message would not name row 199. */
+ * 602 bytes takes 198 strips and not the next.  Without "-s" there is no row
+ * 199: the 150 strips stay below the limit and only the directory fails.  Were
+ * the failure of the copy not seen, the message would not name row 199. */
 TEST(Fax2TiffDamaged, AWriteErrorAtTheRepeatedRowFails)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_CCITTFAX3, "CCITT Group 3");

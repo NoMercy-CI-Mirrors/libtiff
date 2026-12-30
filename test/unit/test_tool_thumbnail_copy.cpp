@@ -85,6 +85,7 @@ void writeEncoded(const std::string &path, const Codec &codec,
 
 TEST_P(ThumbnailCopyCodec, StripsAreCopiedAsTheyAre)
 {
+    SKIP_WHERE_FLOAT_IS_EVALUATED_WIDER();
     const Codec &codec = GetParam();
     SKIP_WITHOUT_CODEC(codec.compression, codec.name);
     const Files files;
@@ -183,8 +184,8 @@ TEST_F(ThumbnailCopy, FailedThumbnailStripWriteRemovesTheOutput)
     }
     const Files files;
     files.write({bilevel(216, 274, scatter(216, 274))});
-    /* Less than the thumbnail's strip, more than the error message, as the
-     * limit applies to the captured messages too. */
+    /* Less than the thumbnail's strip, more than the header which is written
+     * before it. */
     const ToolResult result = tifftest::runToolWithFileSizeLimit(
         "thumbnail", {files.in, files.out}, 200);
     EXPECT_TRUE(failsWith(result, 1, "TIFFAppendToStrip"));

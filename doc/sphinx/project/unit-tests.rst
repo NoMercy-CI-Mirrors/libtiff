@@ -864,7 +864,14 @@ for a tool which reads it, as ``ppm2tiff`` does when given one file name.
 ``runToolWithStdinRaw()`` is its raw form: like ``runToolRaw()``, it keeps
 the bytes which the tool writes to its standard output.  A file which
 cannot be opened gives the result of a tool which could not be started.
-The tool suites therefore require the tools to be built (CMake
+``runToolWithFileSizeLimit()`` runs a tool which cannot write more than a
+given number of bytes to any file, its captured standard output included,
+so that its writes fail as they do when the disk is full.  Standard error
+is captured through a pipe, which the limit does not cover, so a
+diagnostic arrives whole and can be asserted however small the limit is.
+``canLimitFileSize()`` is false where there is no such limit.
+
+The tool suites require the tools to be built (CMake
 ``tiff-tools``, Automake ``TIFF_TOOLS``).  They link only the public
 library, so they are all built into one program, ``unit_tools``, rather
 than one program per tool: add a new suite's source file to

@@ -6,6 +6,7 @@
 
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -17,8 +18,10 @@
 
 #ifndef _WIN32
 #include <csignal>
+#include <fcntl.h>
 #include <filesystem>
 #include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 /* The table of the tools which have a directory of their own
@@ -210,6 +213,27 @@ class ToolRunnerProcess : public testing::Test
     const std::string shell = "/bin/sh";
 };
 
+/* The descriptors, of the first 1024, which this process has open. */
+std::vector<int> openDescriptors()
+{
+    const auto isOpen = [](int fd) { return fcntl(fd, F_GETFD) != -1; };
+    size_t count = 0;
+    for (int fd = 0; fd < 1024; fd++)
+    {
+        count += isOpen(fd) ? 1 : 0;
+    }
+    std::vector<int> descriptors(count);
+    size_t next = 0;
+    for (int fd = 0; fd < 1024 && next < count; fd++)
+    {
+        if (isOpen(fd))
+        {
+            descriptors[next++] = fd;
+        }
+    }
+    return descriptors;
+}
+
 } // namespace
 
 TEST_F(ToolRunnerProcess, TheExitStatusAndEachStreamAreReported)
@@ -283,5 +307,117 @@ TEST_F(ToolRunnerProcess, AFileSizeLimitHoldsInTheProgramOnly)
     EXPECT_EQ(after.rlim_cur, before.rlim_cur);
     EXPECT_EQ(after.rlim_max, before.rlim_max);
     EXPECT_EQ(signal(SIGXFSZ, handler), SIG_DFL);
+}
+
+/* tiffcp fails to append here under either limit, as the file is already as
+ * long as the larger one.  The message is longer than the smaller one, which
+ * covers what the tool writes to files and not what it says. */
+TEST_F(ToolRunnerProcess, TheDiagnosticIsWholeUnderASmallerFileSizeLimit)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchNames names("tool_runner_");
+    const std::string out = names.name("out.tif");
+    const std::string source = tifftest::imagePath("rgb-3c-8b.tiff");
+    ASSERT_EQ(tifftest::runTool("tiffcp", {source, out}).exitCode, 0);
+    const size_t size = tifftest::readFile(out).size();
+
+    const tifftest::ToolResult large =
+        tifftest::runToolWithFileSizeLimit("tiffcp", {"-a", source, out}, size);
+    ASSERT_EQ(large.exitCode, 1) << large.errors;
+    ASSERT_TRUE(
+        tifftest::contains(large.errors, "TIFFAppendToStrip: Write error"));
+    ASSERT_LT(large.errors.size(), size);
+
+    const tifftest::ToolResult small =
+        tifftest::runToolWithFileSizeLimit("tiffcp", {"-a", source, out}, 7);
+    EXPECT_EQ(small.exitCode, 1);
+    EXPECT_FALSE(small.signalled);
+    EXPECT_EQ(small.errors, large.errors);
+}
+
+/* A pipe holds less than tiffinfo writes here, so the runner has to read
+ * while the tool runs. */
+TEST_F(ToolRunnerProcess, AFileSizeLimitDoesNotBoundALongDiagnostic)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchNames names("tool_runner_");
+    const std::string missing = names.name("missing.tif");
+    const tifftest::ToolResult one = tifftest::runTool("tiffinfo", {missing});
+    ASSERT_FALSE(one.errors.empty());
+
+    constexpr size_t times = 2000;
+    const tifftest::ToolResult r = tifftest::runToolWithFileSizeLimit(
+        "tiffinfo", std::vector<std::string>(times, missing), 7);
+    std::string expected;
+    for (size_t i = 0; i < times; i++)
+    {
+        expected += one.errors;
+    }
+    ASSERT_GT(expected.size(), size_t{65536});
+    EXPECT_FALSE(r.signalled);
+    EXPECT_EQ(r.exitCode, one.exitCode);
+    EXPECT_EQ(r.errors, expected);
+}
+
+/* The second write starts at the limit, so it is refused on every host: a
+ * write which crosses the limit may be cut short or refused as a whole. */
+TEST_F(ToolRunnerProcess, AFileSizeLimitCutsStandardOutputButNotStandardError)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    const tifftest::ToolResult r = tifftest::runTool(
+        shell,
+        {"-c", "printf 0123; printf 456789; echo a whole diagnostic >&2"},
+        false, 4);
+    EXPECT_FALSE(r.signalled);
+    EXPECT_EQ(r.output, "0123");
+    EXPECT_TRUE(tifftest::contains(r.errors, "a whole diagnostic\n"))
+        << r.errors;
+}
+
+/* The pipe which carries standard error under a limit leaves no further
+ * descriptor open in the program. */
+TEST_F(ToolRunnerProcess, AFileSizeLimitAddsNoDescriptor)
+{
+    if (!tifftest::canLimitFileSize() || !tifftest::fileExists("/dev/fd/0"))
+    {
+        GTEST_SKIP() << "file sizes cannot be limited, or descriptors listed";
+    }
+    const std::string script = "ls /dev/fd";
+    const tifftest::ToolResult without = run(script);
+    ASSERT_EQ(without.exitCode, 0) << without.errors;
+    EXPECT_TRUE(tifftest::ranExactly(
+        tifftest::runTool(shell, {"-c", script}, false, 1U << 20U), 0,
+        without.output, ""));
+}
+
+/* A limited run makes a pipe, of which the runner keeps neither end, whether
+ * or not the program could be started. */
+TEST_F(ToolRunnerProcess, TheTestKeepsNoDescriptorAfterALimitedRun)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchNames names("tool_runner_");
+    const std::vector<int> before = openDescriptors();
+
+    const tifftest::ToolResult ran =
+        tifftest::runTool(shell, {"-c", "echo said >&2"}, false, 4);
+    EXPECT_TRUE(tifftest::ranExactly(ran, 0, "", "said\n"));
+    EXPECT_EQ(openDescriptors(), before);
+
+    const tifftest::ToolResult notRun =
+        tifftest::runTool(names.name("no-such-tool"), {}, false, 4);
+    EXPECT_EQ(notRun.exitCode, 127);
+    EXPECT_EQ(openDescriptors(), before);
 }
 #endif

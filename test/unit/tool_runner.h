@@ -451,8 +451,10 @@ inline pid_t spawnTool(const std::string &exe, char *const *argv, int inFd,
 
 /* A @p fileSizeLimit other than 0 is the largest size, in bytes, of any
  * file the tool can write, including the file that captures its standard
- * output, but not its standard error, which is a pipe.  Standard input is
- * the file @p inputPath, or the null device when that is empty.  A file
+ * output, but not its standard error, which is a pipe.  The pipe is read to
+ * its end, so the run waits until every process which holds the tool's
+ * standard error has exited, not for the tool alone.  Standard input is the
+ * file @p inputPath, or the null device when that is empty.  A file or pipe
  * which cannot be opened is a tool which could not be started. */
 inline ToolResult runTool(const std::string &exe,
                           const std::vector<std::string> &args,
