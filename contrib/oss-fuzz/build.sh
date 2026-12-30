@@ -759,8 +759,8 @@ fi
         # The fuzzers include libFuzzer's FuzzedDataProvider.h, which needs
         # -std=c++17 or higher; they are built as C++20, as are the unit tests.
         #
+        printf "Building fuzzer %s...\n" "${fuzzer}"
         # shellcheck disable=SC2086
-        printf "Building fuzzer %s...\n" ${fuzzer}
         $CXX $CXXFLAGS -std=c++20 -I"${WORK}"/include \
              "${SRC}"/libtiff/contrib/oss-fuzz/"${name}".cc -o "${OUT}"/"${name}" \
              $LIB_FUZZING_ENGINE ${LIBTIFF_LIBS}
@@ -812,8 +812,8 @@ fi
     done
 
     printf "\n"
-    printf "Disk Usage  \$WORK : %s \n" "$(du -sh ${WORK})"
-    printf "Disk Usage  \$OUT  : %s \n" "$(du -sh ${OUT})"
+    printf "Disk Usage  \${WORK} : %s \n" "$(du -sh "${WORK}")"
+    printf "Disk Usage  \${OUT}  : %s \n" "$(du -sh "${OUT}")"
 }
 
 set +x
