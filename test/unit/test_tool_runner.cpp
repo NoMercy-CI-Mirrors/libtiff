@@ -4,9 +4,14 @@
  * report of how it ran.
  */
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdlib>
+#include <filesystem>
+#include <iterator>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -20,7 +25,6 @@
 #ifndef _WIN32
 #include <csignal>
 #include <fcntl.h>
-#include <filesystem>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -68,17 +72,31 @@ TEST(ToolRunnerSplitToolDir, EmptyTableAndEmptyEntries)
     EXPECT_EQ(splitToolDir("||tiffcp=/a|", "tiffcp"), "/a");
 }
 
-/* The build's table gives each split tool its own directory. */
-TEST(ToolRunnerSplitToolDir, SplitToolsHaveADirectoryOfTheirOwn)
+/* The build's table has an entry for each split tool and no other, and each
+ * of the programs is where toolPath() says it is.  The directory may be that
+ * of other tools: all programs can be built into one. */
+TEST(ToolRunnerSplitToolDir, EverySplitToolIsListedAndBuilt)
 {
-    for (const char *tool :
-         {"fax2ps",    "fax2tiff",  "pal2rgb",    "ppm2tiff", "raw2tiff",
-          "rgb2ycbcr", "thumbnail", "tiff2bw",    "tiff2pdf", "tiff2ps",
-          "tiff2rgba", "tiffcmp",   "tiffcp",     "tiffcrop", "tiffdither",
-          "tiffdump",  "tiffinfo",  "tiffmedian", "tiffset",  "tiffsplit"})
+    const char *const tools[] = {
+        "fax2ps",    "fax2tiff",  "pal2rgb",    "ppm2tiff", "raw2tiff",
+        "rgb2ycbcr", "thumbnail", "tiff2bw",    "tiff2pdf", "tiff2ps",
+        "tiff2rgba", "tiffcmp",   "tiffcp",     "tiffcrop", "tiffdither",
+        "tiffdump",  "tiffinfo",  "tiffmedian", "tiffset",  "tiffsplit"};
+#ifdef TIFFTEST_SPLIT_TOOL_DIRS
+    const std::string table = TIFFTEST_SPLIT_TOOL_DIRS;
+    EXPECT_EQ(std::count(table.begin(), table.end(), '|') + 1,
+              static_cast<std::ptrdiff_t>(std::size(tools)))
+        << table;
+#endif
+    for (const char *tool : tools)
     {
-        EXPECT_NE(tifftest::toolDir(tool), std::string(TIFFTEST_TOOLS_DIR))
-            << tool;
+#ifdef TIFFTEST_SPLIT_TOOL_DIRS
+        EXPECT_NE(tifftest::internal::splitToolDir(table, tool), "") << tool;
+#endif
+        std::error_code error;
+        EXPECT_TRUE(
+            std::filesystem::is_regular_file(tifftest::toolPath(tool), error))
+            << tifftest::toolPath(tool) << ": " << error.message();
     }
 }
 
@@ -318,7 +336,8 @@ const char *const writeCoverage =
     "printf 'gcov=%s\\nllvm=%s\\nerrors=%s\\n' \"$GCOV_PREFIX\" "
     "\"$LLVM_PROFILE_FILE\" \"$GCOV_ERROR_FILE\"; "
     "if [ -e \"$GCOV_PREFIX\" ]; then echo there; else echo absent; fi; "
-    "mkdir -p \"${GCOV_PREFIX:?}/below\" && : >\"$GCOV_PREFIX/below/counters\" "
+    "/bin/mkdir -p \"${GCOV_PREFIX:?}/below\" && : "
+    ">\"$GCOV_PREFIX/below/counters\" "
     "&& "
     "echo written";
 
@@ -419,11 +438,11 @@ TEST_F(ToolRunnerProcess, TheDiagnosticIsWholeUnderASmallerFileSizeLimit)
         tifftest::contains(large.errors, "TIFFAppendToStrip: Write error"));
     ASSERT_LT(large.errors.size(), size);
 
-    const tifftest::ToolResult small =
+    const tifftest::ToolResult underSmall =
         tifftest::runToolWithFileSizeLimit("tiffcp", {"-a", source, out}, 7);
-    EXPECT_EQ(small.exitCode, 1);
-    EXPECT_FALSE(small.signalled);
-    EXPECT_EQ(small.errors, large.errors);
+    EXPECT_EQ(underSmall.exitCode, 1);
+    EXPECT_FALSE(underSmall.signalled);
+    EXPECT_EQ(underSmall.errors, large.errors);
 }
 
 /* A pipe holds less than tiffinfo writes here, so the runner has to read
@@ -479,7 +498,8 @@ TEST_F(ToolRunnerProcess, AFileSizeLimitAddsNoDescriptor)
     {
         GTEST_SKIP() << "file sizes cannot be limited, or descriptors listed";
     }
-    const std::string script = "ls /dev/fd";
+    /* By its path: the iOS simulator gives the shell no PATH to it. */
+    const std::string script = "/bin/ls /dev/fd";
     const tifftest::ToolResult without = run(script);
     ASSERT_EQ(without.exitCode, 0) << without.errors;
     EXPECT_TRUE(tifftest::ranExactly(
@@ -631,11 +651,11 @@ TEST_F(ToolRunnerProcess, ALimitedRunIsGivenANewEmptyCoverageDirectory)
     {
         GTEST_SKIP() << "file sizes cannot be limited";
     }
-    const tifftest::ToolResult r = tifftest::runTool(
-        shell,
-        {"-c",
-         "printf '%s\\n' \"$GCOV_PREFIX\"; ls -A \"$GCOV_PREFIX\" | wc -l"},
-        false, 1U << 20U);
+    const tifftest::ToolResult r =
+        tifftest::runTool(shell,
+                          {"-c", "printf '%s\\n' \"$GCOV_PREFIX\"; /bin/ls -A "
+                                 "\"$GCOV_PREFIX\" | /usr/bin/wc -l"},
+                          false, 1U << 20U);
     ASSERT_EQ(r.exitCode, 0) << r.errors;
     EXPECT_EQ(r.errors, "");
     std::istringstream lines(r.output);

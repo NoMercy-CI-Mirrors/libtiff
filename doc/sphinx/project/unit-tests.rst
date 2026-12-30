@@ -674,9 +674,10 @@ receive most of its code (``copy`` for ``tiffsplit``).
 #. Tell the command-line suites where the executable now is: add the
    tool to ``tiff_split_tools`` in ``test/unit/CMakeLists.txt`` and to
    ``split_tool_dirs`` in ``test/unit/Makefile.am``, and to the list in
-   ``ToolRunnerSplitToolDir.SplitToolsHaveADirectoryOfTheirOwn``
-   (``test_tool_runner.cpp``), which checks that each split tool has a
-   directory of its own.  CMake takes
+   ``ToolRunnerSplitToolDir.EverySplitToolIsListedAndBuilt``
+   (``test_tool_runner.cpp``), which checks that the build lists these
+   tools and no others, and that each program is where the suites look
+   for it.  CMake takes
    ``TIFFTEST_TOOLS_DIR``, where a tool which has not been split is looked
    for, from the ``tiffgt`` target; without OpenGL there is no such tool
    with tests.  Change the tool's ``.gitignore`` entry to
