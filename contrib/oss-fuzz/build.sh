@@ -139,6 +139,13 @@ disable_if_subdir_missing "enable_xz" "xz"
 disable_if_subdir_missing "enable_zlib" "zlib"
 disable_if_subdir_missing "enable_zstd" "zstd"
 
+# JXL will not build without lcms and brotli
+if ($enable_jxl && ! ($enable_jxl && $enable_lcms && $enable_brotli)) ; then
+    printf "JXL build requirements are not met. Disabling JXL.\n"
+    enable_jxl=false
+fi
+
+# Libtiff settings
 enable_oldjpeg=$enable_jpeg
 enable_pixarlog=$enable_zlib
 
