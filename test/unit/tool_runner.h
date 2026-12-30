@@ -47,6 +47,19 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#if TARGET_OS_OSX
+/* Tools are started with posix_spawn() (see runTool()). */
+#define TIFFTEST_SPAWNS_TOOLS 1
+#include <spawn.h>
+#endif
+#endif
+#endif
+
+#ifdef TIFFTEST_SPAWNS_TOOLS
+/* For posix_spawn(); <unistd.h> does not declare it. */
+extern "C" char **environ;
 #endif
 
 namespace tifftest
@@ -351,6 +364,91 @@ inline ToolResult runTool(const std::string &exe,
 
 #else /* POSIX */
 
+#ifdef TIFFTEST_SPAWNS_TOOLS
+namespace internal
+{
+
+/* Start @p exe with the standard descriptors @p inFd, @p outFd and @p errFd,
+ * the null device for an @p inFd below 0.  @p errReadFd, the read end of the
+ * pipe which @p errFd writes, is closed in the tool.  On failure return -1 and
+ * set @p exitCode to 126 when @p fileSizeLimit cannot be set, and to 127 when
+ * the program cannot be started. */
+inline pid_t spawnTool(const std::string &exe, char *const *argv, int inFd,
+                       int outFd, int errFd, int errReadFd,
+                       size_t fileSizeLimit, int &exitCode)
+{
+    posix_spawn_file_actions_t actions;
+    if (posix_spawn_file_actions_init(&actions) != 0)
+    {
+        exitCode = 127;
+        return -1;
+    }
+    int failed = inFd < 0 ? posix_spawn_file_actions_addopen(
+                                &actions, 0, "/dev/null", O_RDONLY, 0)
+                          : posix_spawn_file_actions_adddup2(&actions, inFd, 0);
+    failed |= posix_spawn_file_actions_adddup2(&actions, outFd, 1);
+    failed |= posix_spawn_file_actions_adddup2(&actions, errFd, 2);
+    /* The tool keeps only its three standard descriptors. */
+    for (const int fd : {inFd, outFd, errFd, errReadFd})
+    {
+        if (fd > 2)
+        {
+            failed |= posix_spawn_file_actions_addclose(&actions, fd);
+        }
+    }
+
+    /* The child inherits the limit and the ignored signal, under which a
+     * write past the limit fails with EFBIG.  Set them here for the time of
+     * the call, in which this process writes no file. */
+    struct rlimit before = {};
+    void (*handler)(int) = SIG_DFL;
+    if (fileSizeLimit != 0)
+    {
+        struct rlimit limit = {};
+        handler = signal(SIGXFSZ, SIG_IGN);
+        if (handler == SIG_ERR || getrlimit(RLIMIT_FSIZE, &before) != 0)
+        {
+            failed = 1;
+            exitCode = 126;
+        }
+        else
+        {
+            limit = before;
+            limit.rlim_cur = static_cast<rlim_t>(fileSizeLimit);
+            if (setrlimit(RLIMIT_FSIZE, &limit) != 0)
+            {
+                failed = 1;
+                exitCode = 126;
+            }
+        }
+    }
+
+    pid_t pid = -1;
+    if (failed == 0 &&
+        posix_spawn(&pid, exe.c_str(), &actions, nullptr, argv, environ) != 0)
+    {
+        pid = -1;
+    }
+    if (pid < 0 && exitCode != 126)
+    {
+        exitCode = 127;
+    }
+
+    if (fileSizeLimit != 0 && handler != SIG_ERR)
+    {
+        if (exitCode != 126)
+        {
+            (void)setrlimit(RLIMIT_FSIZE, &before);
+        }
+        (void)signal(SIGXFSZ, handler);
+    }
+    posix_spawn_file_actions_destroy(&actions);
+    return pid;
+}
+
+} // namespace internal
+#endif
+
 /* A @p fileSizeLimit other than 0 is the largest size, in bytes, of any
  * file the tool can write, including the file that captures its standard
  * output, but not its standard error, which is a pipe.  Standard input is
@@ -380,6 +478,24 @@ inline ToolResult runTool(const std::string &exe,
         return result;
     }
 
+    /* Built here, as the child of a fork must not allocate. */
+    std::vector<char *> argv;
+    argv.push_back(const_cast<char *>(exe.c_str()));
+    for (const std::string &arg : args)
+    {
+        argv.push_back(const_cast<char *>(arg.c_str()));
+    }
+    argv.push_back(nullptr);
+
+#ifdef TIFFTEST_SPAWNS_TOOLS
+    /* fork() runs the handlers of the system libraries in the child, which
+     * allocate.  Under AddressSanitizer on macOS the child is then sometimes
+     * killed inside fork(), on a lock of the sanitizer.  posix_spawn() runs
+     * no such handlers. */
+    const pid_t pid =
+        internal::spawnTool(exe, argv.data(), inFd, outFd, errPipe[1],
+                            errPipe[0], fileSizeLimit, result.exitCode);
+#else
     const pid_t pid = fork();
     if (pid == 0)
     {
@@ -399,13 +515,6 @@ inline ToolResult runTool(const std::string &exe,
                 close(fd);
             }
         }
-        std::vector<char *> argv;
-        argv.push_back(const_cast<char *>(exe.c_str()));
-        for (const std::string &arg : args)
-        {
-            argv.push_back(const_cast<char *>(arg.c_str()));
-        }
-        argv.push_back(nullptr);
         if (fileSizeLimit != 0)
         {
             /* A write past the limit raises SIGXFSZ, or fails with EFBIG
@@ -422,6 +531,7 @@ inline ToolResult runTool(const std::string &exe,
         execv(exe.c_str(), argv.data());
         _exit(127); /* exec failed */
     }
+#endif
     close(outFd);
     close(errPipe[1]);
     if (inFd >= 0)
