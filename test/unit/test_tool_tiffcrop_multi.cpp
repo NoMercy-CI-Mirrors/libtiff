@@ -72,7 +72,7 @@ std::vector<Raster> regionsOf(const Raster &image)
 /* Each image of the file has its own selection.  -e divided writes all the
  * pieces of all the images to one file, but the whole images of -e divided go
  * to a file each.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropMulti, WholeImagesInEachExportMode)
 {
     for (const std::string &mode : exportModes())
@@ -204,7 +204,7 @@ TEST_F(TiffcropMulti, FormOfEachImageIsItsOwn)
 
 /* Whether the output is in strips or tiles is decided by the first image and
  * kept for those which follow.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropMulti, TilesOrStripsOfTheFirstImageAreKept)
 {
     toolsamples::Layout tiles;
@@ -263,7 +263,11 @@ TEST_F(TiffcropMulti, SelectionsOfGrowingImages)
 }
 
 /* A selection which an image cannot have ends the run there, with the images
- * before it written. */
+ * before it written.  Both runs end with the composite buffer of the first
+ * image still allocated, which LeakSanitizer reports.  The test passes all the
+ * same: the status is 1 either way, and the messages are looked for within
+ * standard error.
+ * See issue #1324. */
 TEST_F(TiffcropMulti, SelectionWhichALaterImageCannotHave)
 {
     const std::string narrow = files.write(
@@ -291,7 +295,7 @@ TEST_F(TiffcropMulti, SelectionWhichALaterImageCannotHave)
  * those which follow, while the unit written is their own: an image of 20 by
  * 30 pixels to the centimetre after one of 10 to the inch is cut in pages of
  * 10 by 10 and written with a resolution of 10 to the centimetre.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropMulti, PageResolutionIsKeptForLaterImages)
 {
     const std::string in = files.write(
@@ -302,7 +306,7 @@ TEST_F(TiffcropMulti, PageResolutionIsKeptForLaterImages)
     const std::string messages = converted({"-P", "1x1"}, in, out);
     /* The numbers of sections of the first image are reported as if the user
      * had given them.
-     * TODO(maintainer): cite the issue number once filed. */
+     * See issue #1324. */
     EXPECT_EQ(messages,
               said("computeOutputPixelOffsets",
                    "Number of user input section rows down (1) was changed to "
@@ -326,7 +330,7 @@ TEST_F(TiffcropMulti, PageResolutionIsKeptForLaterImages)
 
 /* An image without a resolution is given the previous image's, and an image
  * without one refuses the pages of those after it.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropMulti, PageResolutionOfAnImageWithoutOne)
 {
     const toolsamples::Layout none;
@@ -349,7 +353,7 @@ TEST_F(TiffcropMulti, PageResolutionOfAnImageWithoutOne)
 /* The number of rows or columns which was changed for one image is the number
  * asked for on the next: 2 by 3 sections of 6 by 2 pixels become 2 by 2, and
  * those of 6 by 12 pixels that follow are 2 by 2 too.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropMulti, ChangedNumberOfSectionsIsKeptForLaterImages)
 {
     const std::string in = files.write(
@@ -462,7 +466,7 @@ TEST_F(TiffcropMultiList, LaterLastAndLaterTwoThousandAndFortyEight)
 
 /* Without -N a file of more than 2048 images loses those from the 2048th to
  * the one before the last.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropMultiList, FileOfMoreThan2048ImagesLosesImages)
 {
     std::vector<Raster> many(2050);
@@ -530,7 +534,7 @@ TEST_F(TiffcropInputFiles, FileNumbersGoOn)
 /* A list of -N is not begun again for each input: its entries are used up
  * one input after another, so that the odd images of the second input are
  * those from the fifth on, which it does not have.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropInputFiles, ListIsNotBegunAgainForEachInput)
 {
     EXPECT_TRUE(tifftest::ranExactly(
@@ -559,7 +563,7 @@ TEST_F(TiffcropInputFiles, ListIsNotBegunAgainForEachInput)
 /* The PageNumber of an input is replaced.  The page is the place of the image
  * in the output, but the number of pages is that of the current input, so
  * that pages are numbered past it.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropInputFiles, PageNumberCountsImagesOfTheCurrentInput)
 {
     const std::string numberedA =
@@ -583,7 +587,7 @@ TEST_F(TiffcropInputFiles, PageNumberCountsImagesOfTheCurrentInput)
 
 /* Every selection of an image is given the same page number, and the number
  * of pages is that of the images of the input times the selections.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropInputFiles, PageNumberOfSelections)
 {
     const std::string numbered = files.write(
@@ -608,7 +612,7 @@ TEST_F(TiffcropInputFiles, PageNumberOfSelections)
 
 /* With sections, one input keeps the PageNumber of each image and several
  * inputs renumber the pages they find from 0, without a total.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropInputFiles, PageNumberOfSections)
 {
     const toolsamples::Layout res = resolved({}, 10, 10);

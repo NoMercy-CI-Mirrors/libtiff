@@ -86,6 +86,7 @@ check_PROGRAMS += unit_tool_tiffsplit_internals
 check_PROGRAMS += unit_tool_fax2tiff_internals
 check_PROGRAMS += unit_tool_fax2ps_internals
 check_PROGRAMS += unit_tool_tiff2ps_internals
+check_PROGRAMS += unit_tool_tiffcrop_internals
 check_PROGRAMS += unit_tool_pal2rgb_internals
 check_PROGRAMS += unit_tool_ppm2tiff_internals
 check_PROGRAMS += unit_tool_raw2tiff_internals
@@ -588,6 +589,40 @@ unit_tool_fax2ps_internals_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_FAX2PS_SOURCE_DIR='"$(abs_top_srcdir)/tools/fax2ps"'
 unit_tool_fax2ps_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/tools/fax2ps/libtool_fax2ps.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffcrop_internals_SOURCES = \
+	test_tool_tiffcrop_internals.cpp \
+	test_tool_tiffcrop_internals_combine.cpp \
+	test_tool_tiffcrop_internals_dump.cpp \
+	test_tool_tiffcrop_internals_extract.cpp \
+	test_tool_tiffcrop_internals_geometry.cpp \
+	test_tool_tiffcrop_internals_mirror.cpp \
+	test_tool_tiffcrop_internals_options.cpp \
+	test_tool_tiffcrop_internals_read.cpp \
+	test_tool_tiffcrop_internals_regions.cpp \
+	test_tool_tiffcrop_internals_rotate.cpp \
+	test_tool_tiffcrop_internals_write.cpp \
+	tiffcrop_internals.h \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	raw_tiff.h \
+	tool_bits.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_inputs.h \
+	tool_memory_input.h \
+	tool_samples.h \
+	tool_sanitizers.h \
+	tool_scratch_file.h \
+	tool_state_scan.h
+unit_tool_tiffcrop_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffcrop \
+	-DTIFFTEST_TIFFCROP_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffcrop"'
+unit_tool_tiffcrop_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffcrop/libtool_tiffcrop.la \
 	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
 	$(GTEST_LIBS)
 

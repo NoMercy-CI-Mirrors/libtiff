@@ -38,8 +38,8 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-void initPageSetup(struct pagedef *page, struct pageseg *pagelist,
-                   struct buffinfo seg_buffs[])
+void tiffcrop_initPageSetup(struct pagedef *page, struct pageseg *pagelist,
+                            struct buffinfo seg_buffs[])
 {
     int i;
 
@@ -75,7 +75,7 @@ void initPageSetup(struct pagedef *page, struct pageseg *pagelist,
     }
 }
 
-void initImageData(struct image_data *image)
+void tiffcrop_initImageData(struct image_data *image)
 {
     image->xres = 0.0f;
     image->yres = 0.0f;
@@ -91,7 +91,7 @@ void initImageData(struct image_data *image)
     image->adjustments = 0;
 }
 
-void initCropMasks(struct crop_mask *cps)
+void tiffcrop_initCropMasks(struct crop_mask *cps)
 {
     int i;
 
@@ -134,7 +134,7 @@ void initCropMasks(struct crop_mask *cps)
     cps->img_mode = COMPOSITE_IMAGES;
 }
 
-void initDumpOptions(struct dump_opts *dump)
+void tiffcrop_initDumpOptions(struct dump_opts *dump)
 {
     dump->debug = 0;
     dump->format = DUMP_NONE;

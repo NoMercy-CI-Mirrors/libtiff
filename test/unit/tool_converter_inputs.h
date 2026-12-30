@@ -257,7 +257,7 @@ inline Bytes tiledFileBytes(const Image &image, uint32_t tileWidth,
             {
                 std::memcpy(tile.data() + y * tileRow,
                             image.data.data() + (top + y) * rowSize + left,
-                            std::min(tileRow, rowSize - left));
+                            (std::min)(tileRow, rowSize - left));
             }
         }
         offsets[t] =

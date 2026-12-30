@@ -42,8 +42,8 @@
 static int reverseSamplesBytes(uint16_t, uint16_t, uint32_t, uint8_t *,
                                uint8_t *);
 
-int reverseSamples8bits(uint16_t spp, uint16_t bps, uint32_t width,
-                        uint8_t *ibuff, uint8_t *obuff)
+int tiffcrop_reverseSamples8bits(uint16_t spp, uint16_t bps, uint32_t width,
+                                 uint8_t *ibuff, uint8_t *obuff)
 {
     int ready_bits = 0;
     uint32_t col;
@@ -69,8 +69,9 @@ int reverseSamples8bits(uint16_t spp, uint16_t bps, uint32_t width,
         /* Compute src byte(s) and bits within byte(s) */
         for (sample = 0; sample < spp; sample++)
         {
-            if (computeSampleBitOffset32(&bit_offset, col - 1, sample, spp, bps,
-                                         __func__))
+            if (tiffcrop_computeSampleBitOffset32(&bit_offset, col - 1, sample,
+                                                  spp, bps,
+                                                  "reverseSamples8bits"))
             {
                 return (1);
             }
@@ -101,10 +102,10 @@ int reverseSamples8bits(uint16_t spp, uint16_t bps, uint32_t width,
     }
 
     return (0);
-} /* end reverseSamples8bits */
+} /* end tiffcrop_reverseSamples8bits */
 
-int reverseSamples16bits(uint16_t spp, uint16_t bps, uint32_t width,
-                         uint8_t *ibuff, uint8_t *obuff)
+int tiffcrop_reverseSamples16bits(uint16_t spp, uint16_t bps, uint32_t width,
+                                  uint8_t *ibuff, uint8_t *obuff)
 {
     int ready_bits = 0;
     uint32_t col;
@@ -131,8 +132,9 @@ int reverseSamples16bits(uint16_t spp, uint16_t bps, uint32_t width,
         /* Compute src byte(s) and bits within byte(s) */
         for (sample = 0; sample < spp; sample++)
         {
-            if (computeSampleBitOffset32(&bit_offset, col - 1, sample, spp, bps,
-                                         __func__))
+            if (tiffcrop_computeSampleBitOffset32(&bit_offset, col - 1, sample,
+                                                  spp, bps,
+                                                  "reverseSamples16bits"))
             {
                 return (1);
             }
@@ -167,10 +169,10 @@ int reverseSamples16bits(uint16_t spp, uint16_t bps, uint32_t width,
     }
 
     return (0);
-} /* end reverseSamples16bits */
+} /* end tiffcrop_reverseSamples16bits */
 
-int reverseSamples24bits(uint16_t spp, uint16_t bps, uint32_t width,
-                         uint8_t *ibuff, uint8_t *obuff)
+int tiffcrop_reverseSamples24bits(uint16_t spp, uint16_t bps, uint32_t width,
+                                  uint8_t *ibuff, uint8_t *obuff)
 {
     int ready_bits = 0;
     uint32_t col;
@@ -197,8 +199,9 @@ int reverseSamples24bits(uint16_t spp, uint16_t bps, uint32_t width,
         /* Compute src byte(s) and bits within byte(s) */
         for (sample = 0; sample < spp; sample++)
         {
-            if (computeSampleBitOffset32(&bit_offset, col - 1, sample, spp, bps,
-                                         __func__))
+            if (tiffcrop_computeSampleBitOffset32(&bit_offset, col - 1, sample,
+                                                  spp, bps,
+                                                  "reverseSamples24bits"))
             {
                 return (1);
             }
@@ -241,10 +244,10 @@ int reverseSamples24bits(uint16_t spp, uint16_t bps, uint32_t width,
     }
 
     return (0);
-} /* end reverseSamples24bits */
+} /* end tiffcrop_reverseSamples24bits */
 
-int reverseSamples32bits(uint16_t spp, uint16_t bps, uint32_t width,
-                         uint8_t *ibuff, uint8_t *obuff)
+int tiffcrop_reverseSamples32bits(uint16_t spp, uint16_t bps, uint32_t width,
+                                  uint8_t *ibuff, uint8_t *obuff)
 {
     int ready_bits = 0 /*, shift_width = 0 */;
     /* int    bytes_per_sample, bytes_per_pixel; */
@@ -273,8 +276,9 @@ int reverseSamples32bits(uint16_t spp, uint16_t bps, uint32_t width,
         /* Compute src byte(s) and bits within byte(s) */
         for (sample = 0; sample < spp; sample++)
         {
-            if (computeSampleBitOffset32(&bit_offset, col - 1, sample, spp, bps,
-                                         __func__))
+            if (tiffcrop_computeSampleBitOffset32(&bit_offset, col - 1, sample,
+                                                  spp, bps,
+                                                  "reverseSamples32bits"))
             {
                 return (1);
             }
@@ -325,7 +329,7 @@ int reverseSamples32bits(uint16_t spp, uint16_t bps, uint32_t width,
     }
 
     return (0);
-} /* end reverseSamples32bits */
+} /* end tiffcrop_reverseSamples32bits */
 
 static int reverseSamplesBytes(uint16_t spp, uint16_t bps, uint32_t width,
                                uint8_t *src, uint8_t *dst)
@@ -342,7 +346,7 @@ static int reverseSamplesBytes(uint16_t spp, uint16_t bps, uint32_t width,
         return (1);
     }
 
-    if (computeRowSize32(&bytes_per_pixel, 1, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&bytes_per_pixel, 1, spp, bps, __func__))
     {
         return (1);
     }
@@ -397,8 +401,8 @@ static int reverseSamplesBytes(uint16_t spp, uint16_t bps, uint32_t width,
 } /* end reverseSamplesBytes */
 
 /* Mirror an image horizontally or vertically */
-int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
-                uint32_t length, unsigned char *ibuff)
+int tiffcrop_mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror,
+                         uint32_t width, uint32_t length, unsigned char *ibuff)
 {
     int shift_width;
     uint32_t bytes_per_pixel, bytes_per_sample;
@@ -410,11 +414,11 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
     unsigned char *dst;
 
     src = ibuff;
-    if (computeRowSize32(&rowsize, width, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&rowsize, width, spp, bps, "mirrorImage"))
     {
         return (-1);
     }
-    if (computePaddedSize(&padded_rowsize, rowsize, __func__))
+    if (tiffcrop_computePaddedSize(&padded_rowsize, rowsize, "mirrorImage"))
     {
         return (-1);
     }
@@ -422,7 +426,7 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
     {
         case MIRROR_BOTH:
         case MIRROR_VERT:
-            line_buff = (unsigned char *)limitMalloc(padded_rowsize);
+            line_buff = (unsigned char *)tiffcrop_limitMalloc(padded_rowsize);
             if (line_buff == NULL)
             {
                 TIFFError("mirrorImage",
@@ -434,10 +438,10 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
             _TIFFmemset(line_buff, '\0', padded_rowsize);
 
             row_offset =
-                _TIFFComputeRowOffset(NULL, rowsize, length - 1, __func__);
+                _TIFFComputeRowOffset(NULL, rowsize, length - 1, "mirrorImage");
             if (row_offset == 0 && length != 1)
             {
-                TIFFError(__func__,
+                TIFFError("mirrorImage",
                           "Integer overflow detected while calculating row "
                           "offset");
                 _TIFFfree(line_buff);
@@ -466,11 +470,11 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
             {
                 for (row = 0; row < length; row++)
                 {
-                    tmsize_t row_offset_s =
-                        _TIFFComputeRowOffset(NULL, rowsize, row, __func__);
+                    tmsize_t row_offset_s = _TIFFComputeRowOffset(
+                        NULL, rowsize, row, "mirrorImage");
                     if (row_offset_s == 0 && row != 0)
                     {
-                        TIFFError(__func__,
+                        TIFFError("mirrorImage",
                                   "Integer overflow detected while calculating "
                                   "row offset");
                         return (-1);
@@ -478,12 +482,12 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
                     row_offset = row_offset_s;
                     src = ibuff + row_offset;
                     {
-                        tmsize_t end_offset =
-                            _TIFFAddSSize(NULL, row_offset, rowsize, __func__);
+                        tmsize_t end_offset = _TIFFAddSSize(
+                            NULL, row_offset, rowsize, "mirrorImage");
                         if (end_offset == 0 &&
                             (row_offset != 0 || rowsize != 0))
                         {
-                            TIFFError(__func__,
+                            TIFFError("mirrorImage",
                                       "Integer overflow detected while "
                                       "calculating row offset");
                             return (-1);
@@ -498,7 +502,8 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
             }
             else
             { /* non 8 bit per sample  data */
-                line_buff = (unsigned char *)limitMalloc(padded_rowsize);
+                line_buff =
+                    (unsigned char *)tiffcrop_limitMalloc(padded_rowsize);
                 if (!line_buff)
                 {
                     TIFFError("mirrorImage",
@@ -507,7 +512,8 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
                 }
                 _TIFFmemset(line_buff, '\0', padded_rowsize);
                 bytes_per_sample = (uint32_t)((bps + 7) / 8);
-                if (computeRowSize32(&bytes_per_pixel, 1, spp, bps, __func__))
+                if (tiffcrop_computeRowSize32(&bytes_per_pixel, 1, spp, bps,
+                                              "mirrorImage"))
                 {
                     _TIFFfree(line_buff);
                     return (-1);
@@ -523,11 +529,11 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
 
                 for (row = 0; row < length; row++)
                 {
-                    tmsize_t row_offset_s =
-                        _TIFFComputeRowOffset(NULL, rowsize, row, __func__);
+                    tmsize_t row_offset_s = _TIFFComputeRowOffset(
+                        NULL, rowsize, row, "mirrorImage");
                     if (row_offset_s == 0 && row != 0)
                     {
-                        TIFFError(__func__,
+                        TIFFError("mirrorImage",
                                   "Integer overflow detected while calculating "
                                   "row offset");
                         _TIFFfree(line_buff);
@@ -539,8 +545,8 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
                     switch (shift_width)
                     {
                         case 1:
-                            if (reverseSamples16bits(spp, bps, width, src,
-                                                     line_buff))
+                            if (tiffcrop_reverseSamples16bits(spp, bps, width,
+                                                              src, line_buff))
                             {
                                 _TIFFfree(line_buff);
                                 return (-1);
@@ -548,8 +554,8 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
                             _TIFFmemcpy(src, line_buff, rowsize);
                             break;
                         case 2:
-                            if (reverseSamples24bits(spp, bps, width, src,
-                                                     line_buff))
+                            if (tiffcrop_reverseSamples24bits(spp, bps, width,
+                                                              src, line_buff))
                             {
                                 _TIFFfree(line_buff);
                                 return (-1);
@@ -559,8 +565,8 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
                         case 3:
                         case 4:
                         case 5:
-                            if (reverseSamples32bits(spp, bps, width, src,
-                                                     line_buff))
+                            if (tiffcrop_reverseSamples32bits(spp, bps, width,
+                                                              src, line_buff))
                             {
                                 _TIFFfree(line_buff);
                                 return (-1);
@@ -590,8 +596,9 @@ int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
 }
 
 /* Invert the light and dark values for a bilevel or grayscale image */
-int invertImage(uint16_t photometric, uint16_t spp, uint16_t bps,
-                uint32_t width, uint32_t length, unsigned char *work_buff)
+int tiffcrop_invertImage(uint16_t photometric, uint16_t spp, uint16_t bps,
+                         uint32_t width, uint32_t length,
+                         unsigned char *work_buff)
 {
     uint32_t row, col;
     unsigned char *src;

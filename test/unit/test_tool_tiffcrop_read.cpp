@@ -274,7 +274,7 @@ TEST_P(TiffcropBadData, EndsTheRun)
     else if (!separate)
     {
         /* The column is given as the row, and the row as the column.
-         * TODO(maintainer): cite the issue number once filed. */
+         * See issue #1324. */
         lines = in + ": Error, can't read tile at row " +
                 std::to_string(area.left) + " col " + std::to_string(area.top) +
                 ", Read -1 bytes of 512.\n";
@@ -296,7 +296,7 @@ TEST_P(TiffcropBadData, EndsTheRun)
 /* The strip or tile which cannot be read is left zero, except in the last
  * plane of separate strips: there the rows from that strip on are zero in
  * every plane.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_P(TiffcropBadData, IsPassedOverWithIgnore)
 {
     const Bad bad = GetParam();
@@ -318,7 +318,7 @@ INSTANTIATE_TEST_SUITE_P(Forms, TiffcropBadData, testing::ValuesIn(badChunks()),
 
 /* The strips of a contiguous image are reported twice over, the second time
  * with -1 as an unsigned number of bytes.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropRead, IgnoredStripIsReportedWithAnUnsignedByteCount)
 {
     Files files;
@@ -466,7 +466,7 @@ TEST(TiffcropDeepRefused, SeparatePlanesOfMoreThan56Bits)
  * output is all zero.  Those run are 41 to 47, 49 to 55, 57 to 63 and 65 bits
  * with one sample (and 33 to 39 too with two); 40, 48, 56 and 64 bits are
  * copied.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropDeep, ContiguousTilesOfSomeDepthsAreWrittenAsZeros)
 {
     Files files;
@@ -502,7 +502,7 @@ TEST(TiffcropDeep, ContiguousTilesOfSixtyFourBitsAreCopied)
 /* Only the first 8 of the planes are read.  In each row of a strip or tile the
  * 8 samples of its pixels follow one another, so that the samples move and
  * zeros are left after them.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropRead, NinthSeparatePlaneIsLeftOutAndTheRowsMove)
 {
     Files files;
@@ -663,19 +663,22 @@ void readsAPlane(uint16_t bits, bool tiled)
 }
 
 /*   tiffcrop -s -p contig in.tif out.tif
- * 14 bits (also 11, 13 and 15), strips.  tiffcrop.c:5662:62: runtime error:
- * unsigned integer overflow: 10 - 14 cannot be represented in type 'uint32_t'
- * (the count of a shift).
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * 14 bits (also 11, 13 and 15), strips.  tools/tiffcrop/combine.c,
+ * tiffcrop_combineSeparateSamples16bits(): runtime error: unsigned integer
+ * overflow: 10 - 14 cannot be represented in type 'uint32_t' (the count of a
+ * shift).
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropPlanes, DISABLED_FourteenBitsInStrips) { readsAPlane(14, false); }
 
-/* The same in tiles: tiffcrop.c:6371:62.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+/* The same in tiles: tools/tiffcrop/combine.c,
+ * tiffcrop_combineSeparateTileSamples16bits().
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropPlanes, DISABLED_FourteenBitsInTiles) { readsAPlane(14, true); }
 
-/* 20 bits (also 19 and 21 to 23), tiles.  tiffcrop.c:6548:65: runtime error:
- * shift exponent 32 is too large for 32-bit type 'uint32_t'.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+/* 20 bits (also 19 and 21 to 23), tiles.  tools/tiffcrop/combine.c,
+ * tiffcrop_combineSeparateTileSamples24bits(): runtime error: shift exponent
+ * 32 is too large for 32-bit type 'uint32_t'.
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropPlanes, DISABLED_TwentyBitsInTiles) { readsAPlane(20, true); }
 
 } // namespace

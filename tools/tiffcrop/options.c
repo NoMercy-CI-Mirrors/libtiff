@@ -122,14 +122,14 @@ static const struct paperdef PaperTable[/*MAX_PAPERNAMES*/] = {
     {"", 0.000, 0.000, 1.000}};
 
 /* globals */
-int outtiled = -1;
-uint32_t rowsperstrip = 0;
-int ignore = FALSE; /* if true, ignore read errors */
-uint32_t defg3opts = UINT32_MAX;
-int quality = 100;      /* JPEG quality */
-int jpegcolormode = -1; /* means YCbCr or to not convert */
-uint16_t defcompression = (uint16_t)-1;
-uint16_t defpredictor = (uint16_t)-1;
+int tiffcrop_outtiled = -1;
+uint32_t tiffcrop_rowsperstrip = 0;
+int tiffcrop_ignore = FALSE; /* if true, ignore read errors */
+uint32_t tiffcrop_defg3opts = UINT32_MAX;
+int tiffcrop_quality = 100;      /* JPEG quality */
+int tiffcrop_jpegcolormode = -1; /* means YCbCr or to not convert */
+uint16_t tiffcrop_defcompression = (uint16_t)-1;
+uint16_t tiffcrop_defpredictor = (uint16_t)-1;
 
 /* End function declarations */
 /* Functions derived in whole or in part from tiffcp */
@@ -139,19 +139,19 @@ uint16_t defpredictor = (uint16_t)-1;
 
 /* malloc size limit (in bytes)
  * disabled when set to 0 */
-tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
+tmsize_t tiffcrop_maxMalloc = DEFAULT_MAX_MALLOC;
 
 /**
  * This custom malloc function enforce a maximum allocation size
  */
-void *limitMalloc(tmsize_t s)
+void *tiffcrop_limitMalloc(tmsize_t s)
 {
-    if (s < 0 || (maxMalloc && (s > maxMalloc)))
+    if (s < 0 || (tiffcrop_maxMalloc && (s > tiffcrop_maxMalloc)))
     {
         fprintf(stderr,
                 "MemoryLimitError: allocation of %" PRIu64
                 " bytes is forbidden. Limit is %" PRIu64 ".\n",
-                (uint64_t)s, (uint64_t)maxMalloc);
+                (uint64_t)s, (uint64_t)tiffcrop_maxMalloc);
         fprintf(stderr, "                  use -k option to change limit.\n");
         return NULL;
     }
@@ -384,28 +384,28 @@ static void processG3Options(char *cp)
     cp = strchr(cp, ':');
     if (cp)
     {
-        if (defg3opts == UINT32_MAX)
+        if (tiffcrop_defg3opts == UINT32_MAX)
         {
-            defg3opts = 0;
+            tiffcrop_defg3opts = 0;
         }
         do
         {
             cp++;
             if (strneq(cp, "1d", 2))
             {
-                defg3opts &= (uint32_t)~GROUP3OPT_2DENCODING;
+                tiffcrop_defg3opts &= (uint32_t)~GROUP3OPT_2DENCODING;
             }
             else if (strneq(cp, "2d", 2))
             {
-                defg3opts |= GROUP3OPT_2DENCODING;
+                tiffcrop_defg3opts |= GROUP3OPT_2DENCODING;
             }
             else if (strneq(cp, "fill", 4))
             {
-                defg3opts |= GROUP3OPT_FILLBITS;
+                tiffcrop_defg3opts |= GROUP3OPT_FILLBITS;
             }
             else
             {
-                usage(EXIT_FAILURE);
+                tiffcrop_usage(EXIT_FAILURE);
             }
         } while ((cp = strchr(cp, ':')));
     }
@@ -417,37 +417,38 @@ static int processCompressOptions(char *opt)
 
     if (strneq(opt, "none", 4))
     {
-        defcompression = COMPRESSION_NONE;
+        tiffcrop_defcompression = COMPRESSION_NONE;
     }
     else if (streq(opt, "packbits"))
     {
-        defcompression = COMPRESSION_PACKBITS;
+        tiffcrop_defcompression = COMPRESSION_PACKBITS;
     }
     else if (strneq(opt, "jpeg", 4))
     {
         cp = strchr(opt, ':');
-        defcompression = COMPRESSION_JPEG;
+        tiffcrop_defcompression = COMPRESSION_JPEG;
 
         while (cp)
         {
             if (isdigit((int)cp[1]))
             {
-                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX, &quality))
+                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX,
+                                             &tiffcrop_quality))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcrop_usage(EXIT_FAILURE);
                 }
             }
             else if (strneq(cp + 1, "raw", 3))
             {
-                jpegcolormode = JPEGCOLORMODE_RAW;
+                tiffcrop_jpegcolormode = JPEGCOLORMODE_RAW;
             }
             else if (strneq(cp + 1, "rgb", 3))
             {
-                jpegcolormode = JPEGCOLORMODE_RGB;
+                tiffcrop_jpegcolormode = JPEGCOLORMODE_RGB;
             }
             else
             {
-                usage(EXIT_FAILURE);
+                tiffcrop_usage(EXIT_FAILURE);
             }
             cp = strchr(cp + 1, ':');
         }
@@ -455,31 +456,31 @@ static int processCompressOptions(char *opt)
     else if (strneq(opt, "g3", 2))
     {
         processG3Options(opt);
-        defcompression = COMPRESSION_CCITTFAX3;
+        tiffcrop_defcompression = COMPRESSION_CCITTFAX3;
     }
     else if (streq(opt, "g4"))
     {
-        defcompression = COMPRESSION_CCITTFAX4;
+        tiffcrop_defcompression = COMPRESSION_CCITTFAX4;
     }
     else if (strneq(opt, "lzw", 3))
     {
         cp = strchr(opt, ':');
-        if (cp &&
-            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &defpredictor))
+        if (cp && !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX,
+                                              &tiffcrop_defpredictor))
         {
-            usage(EXIT_FAILURE);
+            tiffcrop_usage(EXIT_FAILURE);
         }
-        defcompression = COMPRESSION_LZW;
+        tiffcrop_defcompression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         cp = strchr(opt, ':');
-        if (cp &&
-            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &defpredictor))
+        if (cp && !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX,
+                                              &tiffcrop_defpredictor))
         {
-            usage(EXIT_FAILURE);
+            tiffcrop_usage(EXIT_FAILURE);
         }
-        defcompression = COMPRESSION_ADOBE_DEFLATE;
+        tiffcrop_defcompression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
     {
@@ -489,7 +490,7 @@ static int processCompressOptions(char *opt)
     return (1);
 }
 
-void usage(int code)
+void tiffcrop_usage(int code)
 {
     FILE *out = (code == EXIT_SUCCESS) ? stdout : stderr;
 
@@ -576,13 +577,12 @@ static unsigned int ParseSections(const char *str)
 }
 
 /* Functions written by Richard Nolde, with exceptions noted. */
-void process_command_opts(int argc, char *argv[], char *mp, char *mode,
-                          uint32_t *dirnum, uint16_t *defconfig,
-                          uint16_t *deffillorder, uint32_t *deftilewidth,
-                          uint32_t *deftilelength, uint32_t *defrowsperstrip,
-                          struct crop_mask *crop_data, struct pagedef *page,
-                          struct dump_opts *dump, unsigned int *imagelist,
-                          unsigned int *image_count)
+void tiffcrop_process_command_opts(
+    int argc, char *argv[], char *mp, char *mode, uint32_t *dirnum,
+    uint16_t *defconfig, uint16_t *deffillorder, uint32_t *deftilewidth,
+    uint32_t *deftilelength, uint32_t *defrowsperstrip,
+    struct crop_mask *crop_data, struct pagedef *page, struct dump_opts *dump,
+    unsigned int *imagelist, unsigned int *image_count)
 {
     int c;
     char *opt_offset = NULL; /* Position in string of value sought */
@@ -618,7 +618,7 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 v = strtol(optarg, NULL, 0);
                 if (v < 0)
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcrop_usage(EXIT_FAILURE);
                 }
                 start = (unsigned int)v; /* initial IFD offset */
                 if (start == 0)
@@ -675,18 +675,18 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 }
                 break;
             case 'h':
-                usage(EXIT_SUCCESS);
+                tiffcrop_usage(EXIT_SUCCESS);
             case 'i':
-                ignore = TRUE; /* ignore errors */
+                tiffcrop_ignore = TRUE; /* ignore errors */
                 break;
             case 'k':
-                if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
+                if (!TIFFToolsParseMemoryLimitMiB(optarg, &tiffcrop_maxMalloc))
                 {
-                    usage(EXIT_FAILURE);
+                    tiffcrop_usage(EXIT_FAILURE);
                 }
                 break;
             case 'l':
-                outtiled = TRUE; /* tile length */
+                tiffcrop_outtiled = TRUE; /* tile length */
                 if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX,
                                           deftilelength))
                 {
@@ -716,10 +716,10 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 }
                 break;
             case 's': /* generate stripped output */
-                outtiled = FALSE;
+                tiffcrop_outtiled = FALSE;
                 break;
             case 't': /* generate tiled output */
-                outtiled = TRUE;
+                tiffcrop_outtiled = TRUE;
                 break;
             case 'v':
                 printf("Library Release: %s\n", TIFFGetVersion());
@@ -730,7 +730,7 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                        "Nolde\n");
                 exit(EXIT_SUCCESS);
             case 'w': /* tile width */
-                outtiled = TRUE;
+                tiffcrop_outtiled = TRUE;
                 if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX,
                                           deftilewidth))
                 {
@@ -1374,7 +1374,7 @@ overflows.
         exit(EXIT_FAILURE);
     }
 
-} /* end process_command_opts */
+} /* end tiffcrop_process_command_opts */
 
 static int get_page_geometry(char *name, struct pagedef *page)
 {

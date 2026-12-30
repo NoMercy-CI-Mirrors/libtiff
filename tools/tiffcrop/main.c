@@ -197,24 +197,24 @@ int main(int argc, char *argv[])
 
     assert(NUM_BUFF_OVERSIZE_BYTES >= 3);
 
-    initImageData(&image);
-    initCropMasks(&crop);
-    initPageSetup(&page, sections, seg_buffs);
-    initDumpOptions(&dump);
+    tiffcrop_initImageData(&image);
+    tiffcrop_initCropMasks(&crop);
+    tiffcrop_initPageSetup(&page, sections, seg_buffs);
+    tiffcrop_initDumpOptions(&dump);
 
-    process_command_opts(argc, argv, mp, mode, &dirnum, &defconfig,
-                         &deffillorder, &deftilewidth, &deftilelength,
-                         &defrowsperstrip, &crop, &page, &dump, imagelist,
-                         &image_count);
+    tiffcrop_process_command_opts(argc, argv, mp, mode, &dirnum, &defconfig,
+                                  &deffillorder, &deftilewidth, &deftilelength,
+                                  &defrowsperstrip, &crop, &page, &dump,
+                                  imagelist, &image_count);
 
     if (argc - optind < 2)
     {
-        usage(EXIT_FAILURE);
+        tiffcrop_usage(EXIT_FAILURE);
     }
 
     if ((argc - optind) == 2)
     {
-        pageNum = -1;
+        tiffcrop_pageNum = -1;
     }
 
     /* Read multiple input files and write to output file(s) */
@@ -226,7 +226,7 @@ int main(int argc, char *argv[])
         {
             return EXIT_FAILURE;
         }
-        TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
+        TIFFOpenOptionsSetMaxSingleMemAlloc(opts, tiffcrop_maxMalloc);
         in = TIFFOpenExt(argv[optind], "r", opts);
         TIFFOpenOptionsFree(opts);
         if (in == NULL)
@@ -299,14 +299,14 @@ int main(int argc, char *argv[])
         end_of_input = FALSE;
         while (end_of_input == FALSE)
         {
-            config = defconfig;
-            compression = defcompression;
-            predictor = defpredictor;
-            fillorder = deffillorder;
-            rowsperstrip = defrowsperstrip;
-            tilewidth = deftilewidth;
-            tilelength = deftilelength;
-            g3opts = defg3opts;
+            tiffcrop_config = defconfig;
+            tiffcrop_compression = tiffcrop_defcompression;
+            tiffcrop_predictor = tiffcrop_defpredictor;
+            tiffcrop_fillorder = deffillorder;
+            tiffcrop_rowsperstrip = defrowsperstrip;
+            tiffcrop_tilewidth = deftilewidth;
+            tiffcrop_tilelength = deftilelength;
+            tiffcrop_g3opts = tiffcrop_defg3opts;
 
             if (dump.format != DUMP_NONE)
             {
@@ -333,8 +333,9 @@ int main(int argc, char *argv[])
                         retval = EXIT_FAILURE;
                         goto failure;
                     }
-                    dump_info(dump.infile, dump.format, "Reading image",
-                              "%u from %s", dump_images, TIFFFileName(in));
+                    tiffcrop_dump_info(dump.infile, dump.format,
+                                       "Reading image", "%u from %s",
+                                       dump_images, TIFFFileName(in));
                 }
                 length = strlen(dump.outfilename);
                 if (length > 0)
@@ -357,8 +358,9 @@ int main(int argc, char *argv[])
                         retval = EXIT_FAILURE;
                         goto failure;
                     }
-                    dump_info(dump.outfile, dump.format, "Writing image",
-                              "%u from %s", dump_images, TIFFFileName(in));
+                    tiffcrop_dump_info(dump.outfile, dump.format,
+                                       "Writing image", "%u from %s",
+                                       dump_images, TIFFFileName(in));
                 }
             }
 
@@ -368,7 +370,7 @@ int main(int argc, char *argv[])
                           dirnum + 1, total_pages);
             }
 
-            if (loadImage(in, &image, &dump, &read_buff))
+            if (tiffcrop_loadImage(in, &image, &dump, &read_buff))
             {
                 TIFFError("main", "Unable to load source image");
                 retval = EXIT_FAILURE;
@@ -378,12 +380,12 @@ int main(int argc, char *argv[])
             /* Correct the image orientation if it was not ORIENTATION_TOPLEFT.
              */
             if (image.adjustments != 0 &&
-                correct_orientation(&image, &read_buff))
+                tiffcrop_correct_orientation(&image, &read_buff))
             {
                 TIFFError("main", "Unable to correct image orientation");
             }
 
-            if (getCropOffsets(&image, &crop, &dump))
+            if (tiffcrop_getCropOffsets(&image, &crop, &dump))
             {
                 TIFFError("main", "Unable to define crop regions");
                 retval = EXIT_FAILURE;
@@ -394,7 +396,8 @@ int main(int argc, char *argv[])
              * seg_buffs or crop_buff. */
             if (crop.selections > 0)
             {
-                if (processCropSelections(&image, &crop, &read_buff, seg_buffs))
+                if (tiffcrop_processCropSelections(&image, &crop, &read_buff,
+                                                   seg_buffs))
                 {
                     TIFFError("main", "Unable to process image selections");
                     retval = EXIT_FAILURE;
@@ -403,7 +406,8 @@ int main(int argc, char *argv[])
             }
             else /* Single image segment without zones or regions */
             {
-                if (createCroppedImage(&image, &crop, &read_buff, &crop_buff))
+                if (tiffcrop_createCroppedImage(&image, &crop, &read_buff,
+                                                &crop_buff))
                 {
                     TIFFError("main", "Unable to create output image");
                     retval = EXIT_FAILURE;
@@ -415,9 +419,9 @@ int main(int argc, char *argv[])
             { /* Whole image or sections not based on output page size */
                 if (crop.selections > 0)
                 {
-                    if (writeSelections(in, &out, &crop, &image, &dump,
-                                        seg_buffs, mp, argv[argc - 1],
-                                        &next_page, total_pages))
+                    if (tiffcrop_writeSelections(in, &out, &crop, &image, &dump,
+                                                 seg_buffs, mp, argv[argc - 1],
+                                                 &next_page, total_pages))
                     {
                         TIFFError("main",
                                   "Unable to write new image selections");
@@ -427,16 +431,16 @@ int main(int argc, char *argv[])
                 }
                 else /* One file all images and sections */
                 {
-                    if (update_output_file(&out, mp, crop.exp_mode,
-                                           argv[argc - 1], &next_page))
+                    if (tiffcrop_update_output_file(&out, mp, crop.exp_mode,
+                                                    argv[argc - 1], &next_page))
                     {
                         retval = EXIT_FAILURE;
                         goto failure;
                     }
-                    if (writeCroppedImage(in, out, &image, &dump,
-                                          crop.combined_width,
-                                          crop.combined_length, crop_buff,
-                                          (int)next_page, (int)total_pages))
+                    if (tiffcrop_writeCroppedImage(
+                            in, out, &image, &dump, crop.combined_width,
+                            crop.combined_length, crop_buff, (int)next_page,
+                            (int)total_pages))
                     {
                         TIFFError("main", "Unable to write new image");
                         retval = EXIT_FAILURE;
@@ -458,8 +462,8 @@ int main(int argc, char *argv[])
                     sect_src = read_buff;
                 }
                 /* Break input image into pages or rows and columns */
-                if (computeOutputPixelOffsets(&crop, &image, &page, sections,
-                                              &dump))
+                if (tiffcrop_computeOutputPixelOffsets(&crop, &image, &page,
+                                                       sections, &dump))
                 {
                     TIFFError("main", "Unable to compute output section data");
                     retval = EXIT_FAILURE;
@@ -469,15 +473,16 @@ int main(int argc, char *argv[])
                  * one is assumed to be the output filename into which the
                  * images are written.
                  */
-                if (update_output_file(&out, mp, crop.exp_mode, argv[argc - 1],
-                                       &next_page))
+                if (tiffcrop_update_output_file(&out, mp, crop.exp_mode,
+                                                argv[argc - 1], &next_page))
                 {
                     retval = EXIT_FAILURE;
                     goto failure;
                 }
 
-                if (writeImageSections(in, out, &image, &page, sections, &dump,
-                                       sect_src, &sect_buff))
+                if (tiffcrop_writeImageSections(in, out, &image, &page,
+                                                sections, &dump, sect_src,
+                                                &sect_buff))
                 {
                     TIFFError("main", "Unable to write image sections");
                     retval = EXIT_FAILURE;
@@ -546,8 +551,9 @@ failure:
 
         if (dump.outfile != NULL)
         {
-            dump_info(dump.outfile, dump.format, "", "Completed run for %s",
-                      out ? TIFFFileName(out) : "(not opened)");
+            tiffcrop_dump_info(dump.outfile, dump.format, "",
+                               "Completed run for %s",
+                               out ? TIFFFileName(out) : "(not opened)");
             fclose(dump.outfile);
         }
     }

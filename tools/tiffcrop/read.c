@@ -49,7 +49,7 @@ static int readSeparateTilesIntoBuffer(TIFF *, uint8_t *, uint32_t, uint32_t,
 
 #define STRIP 1
 #define TILE 2
-tmsize_t check_buffsize = 0;
+tmsize_t tiffcrop_check_buffsize = 0;
 
 /* This function could be modified to pass starting sample offset
  * and number of samples as args to select fewer than spp
@@ -80,7 +80,7 @@ static int readContigTilesIntoBuffer(TIFF *in, uint8_t *buf,
     unsigned char *tilebuf = NULL;
 
     bytes_per_sample = (uint32_t)((bps + 7) / 8);
-    if (computeRowSize32(&bytes_per_pixel, 1, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&bytes_per_pixel, 1, spp, bps, __func__))
     {
         return 0;
     }
@@ -131,15 +131,15 @@ static int readContigTilesIntoBuffer(TIFF *in, uint8_t *buf,
         }
     }
 
-    /* Add 3 padding bytes for extractContigSamplesShifted32bits */
+    /* Add 3 padding bytes for tiffcrop_extractContigSamplesShifted32bits */
     {
         tmsize_t padded_tile_buffsize;
-        if (computePaddedSize(&padded_tile_buffsize, tile_buffsize,
-                              "readContigTilesIntoBuffer"))
+        if (tiffcrop_computePaddedSize(&padded_tile_buffsize, tile_buffsize,
+                                       "readContigTilesIntoBuffer"))
         {
             exit(EXIT_FAILURE);
         }
-        tilebuf = (unsigned char *)limitMalloc(padded_tile_buffsize);
+        tilebuf = (unsigned char *)tiffcrop_limitMalloc(padded_tile_buffsize);
     }
     if (tilebuf == 0)
     {
@@ -168,7 +168,7 @@ static int readContigTilesIntoBuffer(TIFF *in, uint8_t *buf,
         for (col = 0; col < imagewidth; col += tw)
         {
             tbytes = TIFFReadTile(in, tilebuf, col, row, 0, 0);
-            if (tbytes < tilesize && !ignore)
+            if (tbytes < tilesize && !tiffcrop_ignore)
             {
                 TIFFError(TIFFFileName(in),
                           "Error, can't read tile at row %" PRIu32
@@ -326,9 +326,9 @@ static int readContigTilesIntoBuffer(TIFF *in, uint8_t *buf,
                     switch (shift_width)
                     {
                         case 0:
-                            if (extractContigSamplesBytes(src, dst, ncol,
-                                                          sample, spp, bps,
-                                                          count, 0, ncol))
+                            if (tiffcrop_extractContigSamplesBytes(
+                                    src, dst, ncol, sample, spp, bps, count, 0,
+                                    ncol))
                             {
                                 TIFFError("readContigTilesIntoBuffer",
                                           "Unable to extract row %" PRIu32
@@ -341,7 +341,7 @@ static int readContigTilesIntoBuffer(TIFF *in, uint8_t *buf,
                         case 1:
                             if (bps == 1)
                             {
-                                if (extractContigSamplesShifted8bits(
+                                if (tiffcrop_extractContigSamplesShifted8bits(
                                         src, dst, ncol, sample, spp, bps, count,
                                         0, ncol, (int)prev_trailing_bits))
                                 {
@@ -354,7 +354,7 @@ static int readContigTilesIntoBuffer(TIFF *in, uint8_t *buf,
                                 }
                                 break;
                             }
-                            else if (extractContigSamplesShifted16bits(
+                            else if (tiffcrop_extractContigSamplesShifted16bits(
                                          src, dst, ncol, sample, spp, bps,
                                          count, 0, ncol,
                                          (int)prev_trailing_bits))
@@ -368,7 +368,7 @@ static int readContigTilesIntoBuffer(TIFF *in, uint8_t *buf,
                             }
                             break;
                         case 2:
-                            if (extractContigSamplesShifted24bits(
+                            if (tiffcrop_extractContigSamplesShifted24bits(
                                     src, dst, ncol, sample, spp, bps, count, 0,
                                     ncol, (int)prev_trailing_bits))
                             {
@@ -383,7 +383,7 @@ static int readContigTilesIntoBuffer(TIFF *in, uint8_t *buf,
                         case 3:
                         case 4:
                         case 5:
-                            if (extractContigSamplesShifted32bits(
+                            if (tiffcrop_extractContigSamplesShifted32bits(
                                     src, dst, ncol, sample, spp, bps, count, 0,
                                     ncol, (int)prev_trailing_bits))
                             {
@@ -444,8 +444,8 @@ static int readSeparateTilesIntoBuffer(TIFF *in, uint8_t *obuf,
 
     {
         tmsize_t padded_tilesize;
-        if (computePaddedSize(&padded_tilesize, tilesize,
-                              "readSeparateTilesIntoBuffer"))
+        if (tiffcrop_computePaddedSize(&padded_tilesize, tilesize,
+                                       "readSeparateTilesIntoBuffer"))
         {
             return 0;
         }
@@ -453,7 +453,7 @@ static int readSeparateTilesIntoBuffer(TIFF *in, uint8_t *obuf,
         for (sample = 0; (sample < spp) && (sample < MAX_SAMPLES); sample++)
         {
             srcbuffs[sample] = NULL;
-            tbuff = (unsigned char *)limitMalloc(padded_tilesize);
+            tbuff = (unsigned char *)tiffcrop_limitMalloc(padded_tilesize);
             if (!tbuff)
             {
                 TIFFError("readSeparateTilesIntoBuffer",
@@ -479,7 +479,7 @@ static int readSeparateTilesIntoBuffer(TIFF *in, uint8_t *obuf,
             for (s = 0; s < spp && s < MAX_SAMPLES; s++)
             { /* Read each plane of a tile set into srcbuffs[s] */
                 tbytes = TIFFReadTile(in, srcbuffs[s], col, row, 0, s);
-                if (tbytes < 0 && !ignore)
+                if (tbytes < 0 && !tiffcrop_ignore)
                 {
                     TIFFError(TIFFFileName(in),
                               "Error, can't read tile for row %" PRIu32
@@ -554,8 +554,8 @@ static int readSeparateTilesIntoBuffer(TIFF *in, uint8_t *obuf,
 
             if ((bps % 8) == 0)
             {
-                if (combineSeparateTileSamplesBytes(srcbuffs, bufp, ncol, nrow,
-                                                    imagewidth, tw, spp, bps))
+                if (tiffcrop_combineSeparateTileSamplesBytes(
+                        srcbuffs, bufp, ncol, nrow, imagewidth, tw, spp, bps))
                 {
                     status = 0;
                     break;
@@ -564,7 +564,8 @@ static int readSeparateTilesIntoBuffer(TIFF *in, uint8_t *obuf,
             else
             {
                 uint32_t bytes_per_pixel32;
-                if (computeRowSize32(&bytes_per_pixel32, 1, spp, bps, __func__))
+                if (tiffcrop_computeRowSize32(&bytes_per_pixel32, 1, spp, bps,
+                                              __func__))
                 {
                     status = 0;
                     break;
@@ -582,7 +583,7 @@ static int readSeparateTilesIntoBuffer(TIFF *in, uint8_t *obuf,
                 switch (shift_width)
                 {
                     case 1:
-                        if (combineSeparateTileSamples8bits(
+                        if (tiffcrop_combineSeparateTileSamples8bits(
                                 srcbuffs, bufp, ncol, nrow, imagewidth, tw, spp,
                                 bps, NULL, 0, 0))
                         {
@@ -591,7 +592,7 @@ static int readSeparateTilesIntoBuffer(TIFF *in, uint8_t *obuf,
                         }
                         break;
                     case 2:
-                        if (combineSeparateTileSamples16bits(
+                        if (tiffcrop_combineSeparateTileSamples16bits(
                                 srcbuffs, bufp, ncol, nrow, imagewidth, tw, spp,
                                 bps, NULL, 0, 0))
                         {
@@ -600,7 +601,7 @@ static int readSeparateTilesIntoBuffer(TIFF *in, uint8_t *obuf,
                         }
                         break;
                     case 3:
-                        if (combineSeparateTileSamples24bits(
+                        if (tiffcrop_combineSeparateTileSamples24bits(
                                 srcbuffs, bufp, ncol, nrow, imagewidth, tw, spp,
                                 bps, NULL, 0, 0))
                         {
@@ -613,7 +614,7 @@ static int readSeparateTilesIntoBuffer(TIFF *in, uint8_t *obuf,
                     case 6:
                     case 7:
                     case 8:
-                        if (combineSeparateTileSamples32bits(
+                        if (tiffcrop_combineSeparateTileSamples32bits(
                                 srcbuffs, bufp, ncol, nrow, imagewidth, tw, spp,
                                 bps, NULL, 0, 0))
                         {
@@ -670,7 +671,7 @@ static int readContigStripsIntoBuffer(TIFF *in, uint8_t *buf)
                       strip + 1, (uint64_t)bytes_read, (uint64_t)stripsize);
         }
 
-        if (bytes_read < 0 && !ignore)
+        if (bytes_read < 0 && !tiffcrop_ignore)
         {
             TIFFError("",
                       "Error reading strip %" PRIu32 " after %" PRIu64 " rows",
@@ -721,7 +722,8 @@ static int readSeparateStripsIntoBuffer(TIFF *in, uint8_t *obuf,
     bytes_per_sample = ((bps + 7) / 8);
     {
         uint32_t bytes_per_pixel32;
-        if (computeRowSize32(&bytes_per_pixel32, 1, spp, bps, __func__))
+        if (tiffcrop_computeRowSize32(&bytes_per_pixel32, 1, spp, bps,
+                                      __func__))
         {
             return (0);
         }
@@ -736,22 +738,22 @@ static int readSeparateStripsIntoBuffer(TIFF *in, uint8_t *obuf,
         shift_width = (bytes_per_sample + 1);
     }
 
-    if (computeRowSize32(&src_rowsize, width, 1, bps, __func__) ||
-        computeRowSize32(&dst_rowsize, width, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&src_rowsize, width, 1, bps, __func__) ||
+        tiffcrop_computeRowSize32(&dst_rowsize, width, spp, bps, __func__))
     {
         return (0);
     }
 
     if ((dump->infile != NULL) && (dump->level == 3))
     {
-        dump_info(dump->infile, dump->format, "",
-                  "Image width %" PRIu32 ", length %" PRIu32
-                  ", Scanline size, %4" PRId64 " bytes",
-                  width, length, scanlinesize);
-        dump_info(dump->infile, dump->format, "",
-                  "Bits per sample %" PRIu16 ", Samples per pixel %" PRIu16
-                  ", Shift width %d",
-                  bps, spp, shift_width);
+        tiffcrop_dump_info(dump->infile, dump->format, "",
+                           "Image width %" PRIu32 ", length %" PRIu32
+                           ", Scanline size, %4" PRId64 " bytes",
+                           width, length, scanlinesize);
+        tiffcrop_dump_info(dump->infile, dump->format, "",
+                           "Bits per sample %" PRIu16
+                           ", Samples per pixel %" PRIu16 ", Shift width %d",
+                           bps, spp, shift_width);
     }
 
     /* Libtiff seems to assume/require that data for separate planes are
@@ -762,11 +764,11 @@ static int readSeparateStripsIntoBuffer(TIFF *in, uint8_t *obuf,
     nstrips = TIFFNumberOfStrips(in);
     strips_per_sample = nstrips / spp;
 
-    /* Add 3 padding bytes for combineSeparateSamples32bits */
+    /* Add 3 padding bytes for tiffcrop_combineSeparateSamples32bits */
     {
         tmsize_t padded_stripsize;
-        if (computePaddedSize(&padded_stripsize, stripsize,
-                              "readSeparateStripsIntoBuffer"))
+        if (tiffcrop_computePaddedSize(&padded_stripsize, stripsize,
+                                       "readSeparateStripsIntoBuffer"))
         {
             exit(EXIT_FAILURE);
         }
@@ -774,7 +776,7 @@ static int readSeparateStripsIntoBuffer(TIFF *in, uint8_t *obuf,
         for (s = 0; (s < spp) && (s < MAX_SAMPLES); s++)
         {
             srcbuffs[s] = NULL;
-            buff = (unsigned char *)limitMalloc(padded_stripsize);
+            buff = (unsigned char *)tiffcrop_limitMalloc(padded_stripsize);
             if (!buff)
             {
                 TIFFError(
@@ -823,7 +825,7 @@ static int readSeparateStripsIntoBuffer(TIFF *in, uint8_t *obuf,
             {
                 rows_this_strip = (uint32_t)(bytes_read / src_rowsize);
             }
-            if (bytes_read < 0 && !ignore)
+            if (bytes_read < 0 && !tiffcrop_ignore)
             {
                 TIFFError(TIFFFileName(in),
                           "Error, can't read strip %" PRIu32
@@ -859,9 +861,9 @@ static int readSeparateStripsIntoBuffer(TIFF *in, uint8_t *obuf,
         }
         if ((bps % 8) == 0)
         {
-            if (combineSeparateSamplesBytes(srcbuffs, dst, width, rps, spp, bps,
-                                            dump->infile, dump->format,
-                                            dump->level))
+            if (tiffcrop_combineSeparateSamplesBytes(srcbuffs, dst, width, rps,
+                                                     spp, bps, dump->infile,
+                                                     dump->format, dump->level))
             {
                 result = 0;
                 break;
@@ -872,27 +874,27 @@ static int readSeparateStripsIntoBuffer(TIFF *in, uint8_t *obuf,
             switch (shift_width)
             {
                 case 1:
-                    if (combineSeparateSamples8bits(srcbuffs, dst, width, rps,
-                                                    spp, bps, dump->infile,
-                                                    dump->format, dump->level))
+                    if (tiffcrop_combineSeparateSamples8bits(
+                            srcbuffs, dst, width, rps, spp, bps, dump->infile,
+                            dump->format, dump->level))
                     {
                         result = 0;
                         break;
                     }
                     break;
                 case 2:
-                    if (combineSeparateSamples16bits(srcbuffs, dst, width, rps,
-                                                     spp, bps, dump->infile,
-                                                     dump->format, dump->level))
+                    if (tiffcrop_combineSeparateSamples16bits(
+                            srcbuffs, dst, width, rps, spp, bps, dump->infile,
+                            dump->format, dump->level))
                     {
                         result = 0;
                         break;
                     }
                     break;
                 case 3:
-                    if (combineSeparateSamples24bits(srcbuffs, dst, width, rps,
-                                                     spp, bps, dump->infile,
-                                                     dump->format, dump->level))
+                    if (tiffcrop_combineSeparateSamples24bits(
+                            srcbuffs, dst, width, rps, spp, bps, dump->infile,
+                            dump->format, dump->level))
                     {
                         result = 0;
                         break;
@@ -903,9 +905,9 @@ static int readSeparateStripsIntoBuffer(TIFF *in, uint8_t *obuf,
                 case 6:
                 case 7:
                 case 8:
-                    if (combineSeparateSamples32bits(srcbuffs, dst, width, rps,
-                                                     spp, bps, dump->infile,
-                                                     dump->format, dump->level))
+                    if (tiffcrop_combineSeparateSamples32bits(
+                            srcbuffs, dst, width, rps, spp, bps, dump->infile,
+                            dump->format, dump->level))
                     {
                         result = 0;
                         break;
@@ -945,8 +947,8 @@ static int readSeparateStripsIntoBuffer(TIFF *in, uint8_t *obuf,
     return (result);
 } /* end readSeparateStripsIntoBuffer */
 
-int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
-              unsigned char **read_ptr)
+int tiffcrop_loadImage(TIFF *in, struct image_data *image,
+                       struct dump_opts *dump, unsigned char **read_ptr)
 {
     uint32_t i;
     float xres = 0.0f, yres = 0.0f;
@@ -1237,18 +1239,18 @@ int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
 
         if (dump->infile != NULL)
         {
-            dump_info(dump->infile, dump->format, "",
-                      "Tilesize: %" TIFF_SSIZE_FORMAT
-                      ", Number of Tiles: %" PRIu32
-                      ", Tile row size: %" TIFF_SSIZE_FORMAT,
-                      tlsize, ntiles, tile_rowsize);
+            tiffcrop_dump_info(dump->infile, dump->format, "",
+                               "Tilesize: %" TIFF_SSIZE_FORMAT
+                               ", Number of Tiles: %" PRIu32
+                               ", Tile row size: %" TIFF_SSIZE_FORMAT,
+                               tlsize, ntiles, tile_rowsize);
         }
     }
     else
     {
         tmsize_t buffsize_check;
         readunit = STRIP;
-        TIFFGetFieldDefaulted(in, TIFFTAG_ROWSPERSTRIP, &rowsperstrip);
+        TIFFGetFieldDefaulted(in, TIFFTAG_ROWSPERSTRIP, &tiffcrop_rowsperstrip);
         stsize = TIFFStripSize(in);
         nstrips = TIFFNumberOfStrips(in);
         if (nstrips == 0 || stsize == 0)
@@ -1267,10 +1269,11 @@ int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
         }
         /* The buffsize_check and the possible adaptation of buffsize
          * has to account also for padding of each line to a byte boundary.
-         * This is assumed by mirrorImage() and rotateImage().
-         * Furthermore, functions like extractContigSamplesShifted32bits()
-         * need a buffer, which is at least 3 bytes larger than the actual
-         * image. Otherwise buffer-overflow might occur there.
+         * This is assumed by tiffcrop_mirrorImage() and tiffcrop_rotateImage().
+         * Furthermore, functions like
+         * tiffcrop_extractContigSamplesShifted32bits() need a buffer, which is
+         * at least 3 bytes larger than the actual image. Otherwise
+         * buffer-overflow might occur there.
          */
         {
             uint64_t rowbytes64 = _TIFFComputeRowSize64(in, width, spp, bps,
@@ -1310,21 +1313,21 @@ int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
 
         if (dump->infile != NULL)
         {
-            dump_info(dump->infile, dump->format, "",
-                      "Stripsize: %" TIFF_SSIZE_FORMAT
-                      ", Number of Strips: %" PRIu32
-                      ", Rows per Strip: %" PRIu32
-                      ", Scanline size: %" TIFF_SSIZE_FORMAT,
-                      stsize, nstrips, rowsperstrip, scanlinesize);
+            tiffcrop_dump_info(
+                dump->infile, dump->format, "",
+                "Stripsize: %" TIFF_SSIZE_FORMAT ", Number of Strips: %" PRIu32
+                ", Rows per Strip: %" PRIu32
+                ", Scanline size: %" TIFF_SSIZE_FORMAT,
+                stsize, nstrips, tiffcrop_rowsperstrip, scanlinesize);
         }
     }
 
     read_buff = *read_ptr;
-    /* +3 : add a few guard bytes since reverseSamples16bits() can read a bit
-     * outside buffer */
+    /* +3 : add a few guard bytes since tiffcrop_reverseSamples16bits() can read
+     * a bit outside buffer */
     /* Reuse of read_buff from previous image is quite unsafe, because other
-     * functions (like rotateImage() etc.) reallocate that buffer with different
-     * size without updating the local prev_readsize value. */
+     * functions (like tiffcrop_rotateImage() etc.) reallocate that buffer with
+     * different size without updating the local prev_readsize value. */
     if (read_buff)
     {
         _TIFFfree(read_buff);
@@ -1332,12 +1335,12 @@ int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
     }
     {
         tmsize_t padded_buffsize;
-        if (computePaddedSize(&padded_buffsize, buffsize, "loadImage"))
+        if (tiffcrop_computePaddedSize(&padded_buffsize, buffsize, "loadImage"))
         {
             return (-1);
         }
-        read_buff = (unsigned char *)limitMalloc(padded_buffsize);
-        check_buffsize = padded_buffsize;
+        read_buff = (unsigned char *)tiffcrop_limitMalloc(padded_buffsize);
+        tiffcrop_check_buffsize = padded_buffsize;
     }
     if (!read_buff)
     {
@@ -1345,8 +1348,9 @@ int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
         return (-1);
     }
 
-    /* extractContigSamplesShifted8bits() ORs samples into this buffer. */
-    memset(read_buff, 0, (size_t)check_buffsize);
+    /* tiffcrop_extractContigSamplesShifted8bits() ORs samples into this buffer.
+     */
+    memset(read_buff, 0, (size_t)tiffcrop_check_buffsize);
 
     *read_ptr = read_buff;
 
@@ -1407,17 +1411,18 @@ int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
     }
     if ((dump->infile != NULL) && (dump->level == 2))
     {
-        dump_info(dump->infile, dump->format, "loadImage",
-                  "Image width %" PRIu32 ", length %" PRIu32
-                  ", Raw image data, %4" TIFF_SSIZE_FORMAT " bytes",
-                  width, length, buffsize);
-        dump_info(dump->infile, dump->format, "",
-                  "Bits per sample %" PRIu16 ", Samples per pixel %" PRIu16,
-                  bps, spp);
+        tiffcrop_dump_info(dump->infile, dump->format, "loadImage",
+                           "Image width %" PRIu32 ", length %" PRIu32
+                           ", Raw image data, %4" TIFF_SSIZE_FORMAT " bytes",
+                           width, length, buffsize);
+        tiffcrop_dump_info(dump->infile, dump->format, "",
+                           "Bits per sample %" PRIu16
+                           ", Samples per pixel %" PRIu16,
+                           bps, spp);
 
         if ((uint64_t)scanlinesize > 0x0ffffffffULL)
         {
-            dump_info(
+            tiffcrop_dump_info(
                 dump->infile, dump->format, "loadImage",
                 "Attention: scanlinesize %" PRIu64
                 " is larger than UINT32_MAX.\nFollowing dump might be wrong.",
@@ -1431,9 +1436,10 @@ int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
             {
                 return (-1);
             }
-            dump_buffer(dump->infile, dump->format, 1, (uint32_t)scanlinesize,
-                        i, read_buff + scanline_offset);
+            tiffcrop_dump_buffer(dump->infile, dump->format, 1,
+                                 (uint32_t)scanlinesize, i,
+                                 read_buff + scanline_offset);
         }
     }
     return (0);
-} /* end loadImage */
+} /* end tiffcrop_loadImage */

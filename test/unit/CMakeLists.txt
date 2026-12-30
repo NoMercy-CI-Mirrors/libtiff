@@ -290,6 +290,21 @@ if(tiff-tools)
   # The test of the reset of the tool's variables reads its sources.
   target_compile_definitions(unit_tool_tiff2ps_internals PRIVATE
       TIFFTEST_TIFF2PS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiff2ps")
+  tiff_tool_internals_test(tiffcrop
+                           test_tool_tiffcrop_internals_combine.cpp
+                           test_tool_tiffcrop_internals_dump.cpp
+                           test_tool_tiffcrop_internals_extract.cpp
+                           test_tool_tiffcrop_internals_geometry.cpp
+                           test_tool_tiffcrop_internals_mirror.cpp
+                           test_tool_tiffcrop_internals_options.cpp
+                           test_tool_tiffcrop_internals_read.cpp
+                           test_tool_tiffcrop_internals_regions.cpp
+                           test_tool_tiffcrop_internals_rotate.cpp
+                           test_tool_tiffcrop_internals_write.cpp
+                           tool_allocation_refusal.cpp)
+  # The test of the reset of the tool's variables reads its sources.
+  target_compile_definitions(unit_tool_tiffcrop_internals PRIVATE
+      TIFFTEST_TIFFCROP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tools/tiffcrop")
   tiff_tool_internals_test(pal2rgb
                            test_tool_pal2rgb_internals_cmap.cpp
                            test_tool_pal2rgb_internals_tags.cpp)
@@ -548,8 +563,9 @@ if(tiff-tools)
                         UNITY_BUILD OFF)
   # A tool which has been split into modules has a directory of its own:
   # list those here.  The only other tool with tests, tiffgt, is built only
-  # with OpenGL, in the directory of tools/.  The tiffcp suite also drives tiffsplit and thumbnail,
-  # and the tiffcrop and tiff2pdf suites also drive tiffcp.  Where the
+  # with OpenGL, in the directory of tools/.  The tiffcp suite also drives
+  # tiffsplit and thumbnail, and the tiffcrop and tiff2pdf suites also drive
+  # tiffcp.  Where the
   # tools are application bundles (by default for iOS and the other
   # Apple embedded platforms), each is in its own <tool>.app directory,
   # so pass the directory holding the bundles instead.

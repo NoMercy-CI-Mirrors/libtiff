@@ -54,7 +54,7 @@ TEST_F(TiffcropLists, MarginsInTheOrderTopLeftBottomRight)
 
 /* A fifth margin is not read, a negative margin is none, and an empty list is
  * four of none.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropLists, MarginsBeyondFourNegativeOrNoneAreAccepted)
 {
     converted({"-m", "1,1,1,1,nosuch"}, in, out);
@@ -88,7 +88,7 @@ TEST_F(TiffcropLists, EightRegionsAreTheMost)
 
 /* A corner of 0 or less is taken as the first column or row, and an empty
  * list selects the whole image.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropLists, RegionsWithCornersBeforeTheImageOrNoneAreAccepted)
 {
     converted({"-z", "-5,-5,4,4"}, in, out);
@@ -115,7 +115,7 @@ TEST_F(TiffcropLists, EightZonesAreTheMost)
 /* A zone which is not one of its total is passed over with a message, and
  * the run succeeds; when none is left the whole image is written.  An empty
  * list selects the whole image.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropLists, ZonesOutOfRangeAreSkipped)
 {
     const std::string outside =
@@ -177,7 +177,7 @@ TEST_F(TiffcropImageList, LastImageAndRangesToIt)
     EXPECT_EQ(selected("2-last,99999"), "10x6 12x6");
     /* 2048 is how "last" is stored, so that the number asks for the last
      * image.
-     * TODO(maintainer): cite the issue number once filed. */
+     * See issue #1324. */
     EXPECT_EQ(selected("2048,99999"), "12x6");
 }
 
@@ -190,7 +190,7 @@ TEST_F(TiffcropImageList, OddAndEvenImages)
 }
 
 /* "odd" and "even" end the reading of the list.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropImageList, EntriesAfterOddOrEvenAreNotRead)
 {
     EXPECT_EQ(selected("odd,2"), "8x6 12x6");
@@ -199,7 +199,7 @@ TEST_F(TiffcropImageList, EntriesAfterOddOrEvenAreNotRead)
 
 /* A range which runs backwards and an empty list name no image, and then
  * every image is copied.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropImageList, ListNamingNoImageCopiesAll)
 {
     EXPECT_EQ(selected("3-1"), "8x6 10x6 12x6");
@@ -209,7 +209,7 @@ TEST_F(TiffcropImageList, ListNamingNoImageCopiesAll)
 
 /* An entry after the first which the file does not have ends the run without
  * a message and with status 0, and the entries after it are dropped.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropImageList, AMissingImageLaterInTheListEndsTheRun)
 {
     EXPECT_EQ(selected("1,5,2,99999"), "8x6");
@@ -220,10 +220,10 @@ TEST_F(TiffcropImageList, AMissingImageLaterInTheListEndsTheRun)
  *
  *   tiffcrop -N 1,0,2 three.tif out.tif
  *
- * CI's sanitizer build stops there: tiffcrop.c:3533:57: runtime error:
- * unsigned integer overflow: 0 - 1 cannot be represented in type
+ * CI's sanitizer build stops in tools/tiffcrop/main.c, main(): runtime
+ * error: unsigned integer overflow: 0 - 1 cannot be represented in type
  * 'unsigned int'.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropImageList, DISABLED_ZeroLaterInTheList)
 {
     EXPECT_EQ(selected("1,0,2,99999"), "8x6");
@@ -245,7 +245,7 @@ toolsamples::Bytes manyImages()
 /* A range is stored until the number of the entry and the number of entries
  * stored add up to 2048, so that no more than 1024 of its images are: of
  * "1-1030" the images 1025 to 1030 are left out, without a message.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropLists, LongRangeKeepsItsFirst1024Images)
 {
     const std::string many = files.write(manyImages(), "many.tif");
@@ -264,7 +264,7 @@ TEST_F(TiffcropLists, LongRangeKeepsItsFirst1024Images)
  *   tiffcrop -N 1-1030 many.tif out.tif     (many.tif: 1030 images)
  *
  * What is read is not determined, so the number written can differ.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropLists, DISABLED_ListIsReadOnlyAsFarAsItWasStored)
 {
     const std::string many = files.write(manyImages(), "many.tif");

@@ -51,15 +51,15 @@ static int writeSingleSection(TIFF *, TIFF *, struct image_data *,
                               double, unsigned char *);
 
 #define MAX_EXPORT_PAGES 999999 /* maximum number of export pages per file */
-uint32_t tilewidth = 0;
-uint32_t tilelength = 0;
+uint32_t tiffcrop_tilewidth = 0;
+uint32_t tiffcrop_tilelength = 0;
 
-uint16_t config = 0;
-uint16_t compression = 0;
-uint16_t predictor = 0;
-uint16_t fillorder = 0;
-uint32_t g3opts = 0;
-int pageNum = 0;
+uint16_t tiffcrop_config = 0;
+uint16_t tiffcrop_compression = 0;
+uint16_t tiffcrop_predictor = 0;
+uint16_t tiffcrop_fillorder = 0;
+uint32_t tiffcrop_g3opts = 0;
+int tiffcrop_pageNum = 0;
 /* YCbCr-only tags misdescribe samples that have been converted to RGB. */
 static int isYCbCrOnlyTag(uint32_t tag)
 {
@@ -119,7 +119,7 @@ static int writeBufferToSeparateStrips(TIFF *out, uint8_t *buf, uint32_t length,
     (void)TIFFGetFieldDefaulted(out, TIFFTAG_ROWSPERSTRIP, &local_rowsperstrip);
     (void)TIFFGetFieldDefaulted(out, TIFFTAG_BITSPERSAMPLE, &bps);
     bytes_per_sample = (uint32_t)((bps + 7) / 8);
-    if (computeRowSize32(&rowsize, width, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&rowsize, width, spp, bps, __func__))
     {
         return 1; /* source has interleaved samples */
     }
@@ -135,11 +135,12 @@ static int writeBufferToSeparateStrips(TIFF *out, uint8_t *buf, uint32_t length,
     rowstripsize = (tsize_t)local_rowsperstrip * bytes_per_sample * (width + 1);
 
     /* Add 3 padding bytes for extractContigSamples32bits */
-    if (computePaddedSize(&padded_rowstripsize, rowstripsize, __func__))
+    if (tiffcrop_computePaddedSize(&padded_rowstripsize, rowstripsize,
+                                   __func__))
     {
         return 1;
     }
-    obuf = limitMalloc(padded_rowstripsize);
+    obuf = tiffcrop_limitMalloc(padded_rowstripsize);
     if (obuf == NULL)
     {
         return 1;
@@ -167,8 +168,8 @@ static int writeBufferToSeparateStrips(TIFF *out, uint8_t *buf, uint32_t length,
                 src = buf + row_offset;
             }
             memset(obuf, '\0', (size_t)padded_rowstripsize);
-            if (extractContigSamplesToBuffer((uint8_t *)obuf, src, nrows, width,
-                                             s, spp, bps, dump))
+            if (tiffcrop_extractContigSamplesToBuffer(
+                    (uint8_t *)obuf, src, nrows, width, s, spp, bps, dump))
             {
                 _TIFFfree(obuf);
                 return 1;
@@ -177,19 +178,22 @@ static int writeBufferToSeparateStrips(TIFF *out, uint8_t *buf, uint32_t length,
             {
                 if ((uint64_t)scanlinesize > 0x0ffffffffULL)
                 {
-                    dump_info(dump->infile, dump->format, "loadImage",
-                              "Attention: scanlinesize %" PRIu64
-                              " is larger than UINT32_MAX.\nFollowing dump "
-                              "might be wrong.",
-                              (uint64_t)scanlinesize);
+                    tiffcrop_dump_info(
+                        dump->infile, dump->format, "loadImage",
+                        "Attention: scanlinesize %" PRIu64
+                        " is larger than UINT32_MAX.\nFollowing dump "
+                        "might be wrong.",
+                        (uint64_t)scanlinesize);
                 }
-                dump_info(dump->outfile, dump->format, "",
-                          "Sample %2d, Strip: %2u, bytes: %4" PRId64
-                          ", Row %4u, bytes: %4u, Input offset: %6" PRId64,
-                          s + 1, strip + 1, (int64_t)stripsize, row + 1,
-                          (uint32_t)scanlinesize, (int64_t)(src - buf));
-                dump_buffer(dump->outfile, dump->format, nrows,
-                            (uint32_t)scanlinesize, row, (unsigned char *)obuf);
+                tiffcrop_dump_info(
+                    dump->outfile, dump->format, "",
+                    "Sample %2d, Strip: %2u, bytes: %4" PRId64
+                    ", Row %4u, bytes: %4u, Input offset: %6" PRId64,
+                    s + 1, strip + 1, (int64_t)stripsize, row + 1,
+                    (uint32_t)scanlinesize, (int64_t)(src - buf));
+                tiffcrop_dump_buffer(dump->outfile, dump->format, nrows,
+                                     (uint32_t)scanlinesize, row,
+                                     (unsigned char *)obuf);
             }
 
             if (TIFFWriteEncodedStrip(out, strip++, obuf, stripsize) < 0)
@@ -277,11 +281,12 @@ static int writeBufferToContigTiles(TIFF *out, uint8_t *buf,
     }
 
     /* Add 3 padding bytes for extractContigSamples32bits */
-    if (computePaddedSize(&padded_tile_buffsize, tile_buffsize, __func__))
+    if (tiffcrop_computePaddedSize(&padded_tile_buffsize, tile_buffsize,
+                                   __func__))
     {
         return 1;
     }
-    tilebuf = (unsigned char *)limitMalloc(padded_tile_buffsize);
+    tilebuf = (unsigned char *)tiffcrop_limitMalloc(padded_tile_buffsize);
     if (tilebuf == 0)
     {
         return 1;
@@ -335,9 +340,9 @@ static int writeBufferToContigTiles(TIFF *out, uint8_t *buf,
                     bufp = buf + total_offset;
                 }
             }
-            if (extractContigSamplesToTileBuffer(tilebuf, bufp, nrow, ncol,
-                                                 imagewidth, tw, 0, spp, spp,
-                                                 bps, dump) > 0)
+            if (tiffcrop_extractContigSamplesToTileBuffer(
+                    tilebuf, bufp, nrow, ncol, imagewidth, tw, 0, spp, spp, bps,
+                    dump) > 0)
             {
                 TIFFError("writeBufferToContigTiles",
                           "Unable to extract data to tile for row %" PRIu32
@@ -381,11 +386,11 @@ static int writeBufferToSeparateTiles(TIFF *out, uint8_t *buf,
     tsample_t s;
     uint8_t *bufp = buf;
 
-    if (computePaddedSize(&padded_tilesize, tilesize, __func__))
+    if (tiffcrop_computePaddedSize(&padded_tilesize, tilesize, __func__))
     {
         return 1;
     }
-    obuf = limitMalloc(padded_tilesize);
+    obuf = tiffcrop_limitMalloc(padded_tilesize);
     if (obuf == NULL)
     {
         return 1;
@@ -465,9 +470,9 @@ static int writeBufferToSeparateTiles(TIFF *out, uint8_t *buf,
 
             for (s = 0; s < spp; s++)
             {
-                if (extractContigSamplesToTileBuffer((uint8_t *)obuf, bufp,
-                                                     nrow, ncol, imagewidth, tw,
-                                                     s, 1, spp, bps, dump) > 0)
+                if (tiffcrop_extractContigSamplesToTileBuffer(
+                        (uint8_t *)obuf, bufp, nrow, ncol, imagewidth, tw, s, 1,
+                        spp, bps, dump) > 0)
                 {
                     TIFFError("writeBufferToSeparateTiles",
                               "Unable to extract data to tile for row %" PRIu32
@@ -639,8 +644,8 @@ static const struct cpTag
  * autoindex is set to non-zero. Update page and file counters
  * so TIFFTAG PAGENUM will be correct in image.
  */
-int update_output_file(TIFF **tiffout, char *mode, int autoindex, char *outname,
-                       unsigned int *page)
+int tiffcrop_update_output_file(TIFF **tiffout, char *mode, int autoindex,
+                                char *outname, unsigned int *page)
 {
     static int findex = 0; /* file sequence indicator */
     size_t basename_len;
@@ -706,7 +711,7 @@ int update_output_file(TIFF **tiffout, char *mode, int autoindex, char *outname,
         {
             return 1;
         }
-        TIFFOpenOptionsSetMaxSingleMemAlloc(opts, maxMalloc);
+        TIFFOpenOptionsSetMaxSingleMemAlloc(opts, tiffcrop_maxMalloc);
         *tiffout = TIFFOpenExt(exportname, mode, opts);
         TIFFOpenOptionsFree(opts);
         if (*tiffout == NULL)
@@ -725,12 +730,13 @@ int update_output_file(TIFF **tiffout, char *mode, int autoindex, char *outname,
     }
 
     return 0;
-} /* end update_output_file */
+} /* end tiffcrop_update_output_file */
 
-int writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
-                    struct image_data *image, struct dump_opts *dump,
-                    struct buffinfo seg_buffs[], char *mp, char *filename,
-                    unsigned int *page, unsigned int total_pages)
+int tiffcrop_writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
+                             struct image_data *image, struct dump_opts *dump,
+                             struct buffinfo seg_buffs[], char *mp,
+                             char *filename, unsigned int *page,
+                             unsigned int total_pages)
 {
     int i, page_count;
     int autoindex = 0;
@@ -742,13 +748,14 @@ int writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
         case ONE_FILE_COMPOSITE: /* Regions combined into single image */
             autoindex = 0;
             crop_buff = seg_buffs[0].buffer;
-            if (update_output_file(out, mp, autoindex, filename, page))
+            if (tiffcrop_update_output_file(out, mp, autoindex, filename, page))
             {
                 return (1);
             }
-            if (writeCroppedImage(in, *out, image, dump, crop->combined_width,
-                                  crop->combined_length, crop_buff, (int)*page,
-                                  (int)total_pages))
+            if (tiffcrop_writeCroppedImage(in, *out, image, dump,
+                                           crop->combined_width,
+                                           crop->combined_length, crop_buff,
+                                           (int)*page, (int)total_pages))
             {
                 TIFFError("writeRegions", "Unable to write new image");
                 return (-1);
@@ -756,7 +763,7 @@ int writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
             break;
         case ONE_FILE_SEPARATED: /* Regions as separated images */
             autoindex = 0;
-            if (update_output_file(out, mp, autoindex, filename, page))
+            if (tiffcrop_update_output_file(out, mp, autoindex, filename, page))
             {
                 return (1);
             }
@@ -777,10 +784,10 @@ int writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
             for (i = 0; i < crop->selections; i++)
             {
                 crop_buff = seg_buffs[i].buffer;
-                if (writeCroppedImage(in, *out, image, dump,
-                                      crop->regionlist[i].width,
-                                      crop->regionlist[i].length, crop_buff,
-                                      (int)*page, page_count))
+                if (tiffcrop_writeCroppedImage(
+                        in, *out, image, dump, crop->regionlist[i].width,
+                        crop->regionlist[i].length, crop_buff, (int)*page,
+                        page_count))
                 {
                     TIFFError("writeRegions", "Unable to write new image");
                     return (-1);
@@ -789,15 +796,16 @@ int writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
             break;
         case FILE_PER_IMAGE_COMPOSITE: /* Regions as composite image */
             autoindex = 1;
-            if (update_output_file(out, mp, autoindex, filename, page))
+            if (tiffcrop_update_output_file(out, mp, autoindex, filename, page))
             {
                 return (1);
             }
 
             crop_buff = seg_buffs[0].buffer;
-            if (writeCroppedImage(in, *out, image, dump, crop->combined_width,
-                                  crop->combined_length, crop_buff, (int)*page,
-                                  (int)total_pages))
+            if (tiffcrop_writeCroppedImage(in, *out, image, dump,
+                                           crop->combined_width,
+                                           crop->combined_length, crop_buff,
+                                           (int)*page, (int)total_pages))
             {
                 TIFFError("writeRegions", "Unable to write new image");
                 return (-1);
@@ -806,7 +814,7 @@ int writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
         case FILE_PER_IMAGE_SEPARATED: /* Regions as separated images */
             autoindex = 1;
             page_count = (int)crop->selections;
-            if (update_output_file(out, mp, autoindex, filename, page))
+            if (tiffcrop_update_output_file(out, mp, autoindex, filename, page))
             {
                 return (1);
             }
@@ -815,10 +823,10 @@ int writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
             {
                 crop_buff = seg_buffs[i].buffer;
                 /* Write the current region to the current file */
-                if (writeCroppedImage(in, *out, image, dump,
-                                      crop->regionlist[i].width,
-                                      crop->regionlist[i].length, crop_buff,
-                                      (int)*page, page_count))
+                if (tiffcrop_writeCroppedImage(
+                        in, *out, image, dump, crop->regionlist[i].width,
+                        crop->regionlist[i].length, crop_buff, (int)*page,
+                        page_count))
                 {
                     TIFFError("writeRegions", "Unable to write new image");
                     return (-1);
@@ -830,17 +838,18 @@ int writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
             page_count = 1;
             for (i = 0; i < crop->selections; i++)
             {
-                if (update_output_file(out, mp, autoindex, filename, page))
+                if (tiffcrop_update_output_file(out, mp, autoindex, filename,
+                                                page))
                 {
                     return (1);
                 }
 
                 crop_buff = seg_buffs[i].buffer;
                 /* Write the current region to the current file */
-                if (writeCroppedImage(in, *out, image, dump,
-                                      crop->regionlist[i].width,
-                                      crop->regionlist[i].length, crop_buff,
-                                      (int)*page, page_count))
+                if (tiffcrop_writeCroppedImage(
+                        in, *out, image, dump, crop->regionlist[i].width,
+                        crop->regionlist[i].length, crop_buff, (int)*page,
+                        page_count))
                 {
                     TIFFError("writeRegions", "Unable to write new image");
                     return (-1);
@@ -854,10 +863,10 @@ int writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
     return (0);
 } /* end writeRegions */
 
-int writeImageSections(TIFF *in, TIFF *out, struct image_data *image,
-                       struct pagedef *page, struct pageseg *sections,
-                       struct dump_opts *dump, unsigned char *src_buff,
-                       unsigned char **sect_buff_ptr)
+int tiffcrop_writeImageSections(TIFF *in, TIFF *out, struct image_data *image,
+                                struct pagedef *page, struct pageseg *sections,
+                                struct dump_opts *dump, unsigned char *src_buff,
+                                unsigned char **sect_buff_ptr)
 {
     double hres, vres;
     uint32_t i, k, width, length, sectsize;
@@ -934,7 +943,7 @@ int writeImageSections(TIFF *in, TIFF *out, struct image_data *image,
             sectsize = (uint32_t)sectsize64;
         }
         /* allocate a buffer if we don't have one already */
-        if (createImageSection(sectsize, sect_buff_ptr))
+        if (tiffcrop_createImageSection(sectsize, sect_buff_ptr))
         {
             TIFFError("writeImageSections",
                       "Unable to allocate section buffer");
@@ -942,7 +951,8 @@ int writeImageSections(TIFF *in, TIFF *out, struct image_data *image,
         }
         sect_buff = *sect_buff_ptr;
 
-        if (extractImageSection(image, &sections[i], src_buff, sect_buff))
+        if (tiffcrop_extractImageSection(image, &sections[i], src_buff,
+                                         sect_buff))
         {
             TIFFError("writeImageSections", "Unable to extract image sections");
             exit(EXIT_FAILURE);
@@ -958,7 +968,7 @@ int writeImageSections(TIFF *in, TIFF *out, struct image_data *image,
     }
 
     return (0);
-} /* end writeImageSections */
+} /* end tiffcrop_writeImageSections */
 
 /* Code in this function is heavily indebted to code in tiffcp
  * with modifications by Richard Nolde to handle orientation correctly.
@@ -1003,25 +1013,25 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
      * a compression option.  Should be passed around in one
      * of the parameters instead of as a global. If no user
      * option specified it will still be (uint16_t) -1. */
-    if (compression != (uint16_t)-1)
+    if (tiffcrop_compression != (uint16_t)-1)
     {
-        TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
+        TIFFSetField(out, TIFFTAG_COMPRESSION, tiffcrop_compression);
     }
     else
     { /* OJPEG is no longer supported for writing so upgrade to JPEG */
         if (input_compression == COMPRESSION_OJPEG)
         {
-            compression = COMPRESSION_JPEG;
-            jpegcolormode = JPEGCOLORMODE_RAW;
+            tiffcrop_compression = COMPRESSION_JPEG;
+            tiffcrop_jpegcolormode = JPEGCOLORMODE_RAW;
             TIFFSetField(out, TIFFTAG_COMPRESSION, COMPRESSION_JPEG);
         }
         else /* Use the compression from the input file */
         {
-            CopyField(TIFFTAG_COMPRESSION, compression);
+            CopyField(TIFFTAG_COMPRESSION, tiffcrop_compression);
         }
     }
 
-    if (compression == COMPRESSION_JPEG)
+    if (tiffcrop_compression == COMPRESSION_JPEG)
     {
         if ((input_photometric ==
              PHOTOMETRIC_PALETTE) ||                 /* color map indexed */
@@ -1033,13 +1043,14 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
                                                                  : "mask");
             return (-1);
         }
-        if (jpegcolormode == JPEGCOLORMODE_RGB &&
+        if (tiffcrop_jpegcolormode == JPEGCOLORMODE_RGB &&
             input_photometric == PHOTOMETRIC_YCBCR)
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
             rgb_from_ycbcr = 1;
         }
-        else if (jpegcolormode == -1 && input_photometric == PHOTOMETRIC_RGB)
+        else if (tiffcrop_jpegcolormode == -1 &&
+                 input_photometric == PHOTOMETRIC_RGB)
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
         }
@@ -1050,8 +1061,8 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
     }
     else
     {
-        if (compression == COMPRESSION_SGILOG ||
-            compression == COMPRESSION_SGILOG24)
+        if (tiffcrop_compression == COMPRESSION_SGILOG ||
+            tiffcrop_compression == COMPRESSION_SGILOG24)
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC,
                          spp == 1 ? PHOTOMETRIC_LOGL : PHOTOMETRIC_LOGLUV);
@@ -1059,7 +1070,8 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
         else if (input_compression == COMPRESSION_JPEG &&
                  input_photometric == PHOTOMETRIC_YCBCR)
         {
-            /* See writeCroppedImage(): the buffer holds full-size RGB. */
+            /* See tiffcrop_writeCroppedImage(): the buffer holds full-size RGB.
+             */
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
             rgb_from_ycbcr = 1;
         }
@@ -1080,17 +1092,17 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
 
     if (((input_photometric == PHOTOMETRIC_LOGL) ||
          (input_photometric == PHOTOMETRIC_LOGLUV)) &&
-        ((compression != COMPRESSION_SGILOG) &&
-         (compression != COMPRESSION_SGILOG24)))
+        ((tiffcrop_compression != COMPRESSION_SGILOG) &&
+         (tiffcrop_compression != COMPRESSION_SGILOG24)))
     {
         TIFFError("writeSingleSection", "LogL and LogLuv source data require "
                                         "SGI_LOG or SGI_LOG24 compression");
         return (-1);
     }
 
-    if (fillorder != 0)
+    if (tiffcrop_fillorder != 0)
     {
-        TIFFSetField(out, TIFFTAG_FILLORDER, fillorder);
+        TIFFSetField(out, TIFFTAG_FILLORDER, tiffcrop_fillorder);
     }
     else
     {
@@ -1111,11 +1123,11 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
      * the command line arguments (-tiles, -strips) and the
      * structure of the input image.
      */
-    if (outtiled == -1)
+    if (tiffcrop_outtiled == -1)
     {
-        outtiled = TIFFIsTiled(in);
+        tiffcrop_outtiled = TIFFIsTiled(in);
     }
-    if (outtiled)
+    if (tiffcrop_outtiled)
     {
         /*
          * Setup output file's tile width&height.  If either
@@ -1123,22 +1135,22 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
          * input image or, if nothing is defined, use the
          * library default.
          */
-        if (tilewidth == (uint32_t)0)
+        if (tiffcrop_tilewidth == (uint32_t)0)
         {
-            TIFFGetField(in, TIFFTAG_TILEWIDTH, &tilewidth);
+            TIFFGetField(in, TIFFTAG_TILEWIDTH, &tiffcrop_tilewidth);
         }
-        if (tilelength == (uint32_t)0)
+        if (tiffcrop_tilelength == (uint32_t)0)
         {
-            TIFFGetField(in, TIFFTAG_TILELENGTH, &tilelength);
+            TIFFGetField(in, TIFFTAG_TILELENGTH, &tiffcrop_tilelength);
         }
 
-        if (tilewidth == 0 || tilelength == 0)
+        if (tiffcrop_tilewidth == 0 || tiffcrop_tilelength == 0)
         {
-            TIFFDefaultTileSize(out, &tilewidth, &tilelength);
+            TIFFDefaultTileSize(out, &tiffcrop_tilewidth, &tiffcrop_tilelength);
         }
-        TIFFDefaultTileSize(out, &tilewidth, &tilelength);
-        TIFFSetField(out, TIFFTAG_TILEWIDTH, tilewidth);
-        TIFFSetField(out, TIFFTAG_TILELENGTH, tilelength);
+        TIFFDefaultTileSize(out, &tiffcrop_tilewidth, &tiffcrop_tilelength);
+        TIFFSetField(out, TIFFTAG_TILEWIDTH, tiffcrop_tilewidth);
+        TIFFSetField(out, TIFFTAG_TILELENGTH, tiffcrop_tilelength);
     }
     else
     {
@@ -1147,35 +1159,36 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
          * value from the input image or, if nothing is defined,
          * use the library default.
          */
-        if (rowsperstrip == (uint32_t)0)
+        if (tiffcrop_rowsperstrip == (uint32_t)0)
         {
-            if (!TIFFGetField(in, TIFFTAG_ROWSPERSTRIP, &rowsperstrip))
+            if (!TIFFGetField(in, TIFFTAG_ROWSPERSTRIP, &tiffcrop_rowsperstrip))
             {
-                rowsperstrip = TIFFDefaultStripSize(out, rowsperstrip);
+                tiffcrop_rowsperstrip =
+                    TIFFDefaultStripSize(out, tiffcrop_rowsperstrip);
             }
-            if (compression != COMPRESSION_JPEG)
+            if (tiffcrop_compression != COMPRESSION_JPEG)
             {
-                if (rowsperstrip > length)
+                if (tiffcrop_rowsperstrip > length)
                 {
-                    rowsperstrip = length;
+                    tiffcrop_rowsperstrip = length;
                 }
             }
         }
-        else if (rowsperstrip == (uint32_t)-1)
+        else if (tiffcrop_rowsperstrip == (uint32_t)-1)
         {
-            rowsperstrip = length;
+            tiffcrop_rowsperstrip = length;
         }
-        TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, rowsperstrip);
+        TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, tiffcrop_rowsperstrip);
     }
 
     TIFFGetFieldDefaulted(in, TIFFTAG_PLANARCONFIG, &input_planar);
-    if (config != (uint16_t)-1)
+    if (tiffcrop_config != (uint16_t)-1)
     {
-        TIFFSetField(out, TIFFTAG_PLANARCONFIG, config);
+        TIFFSetField(out, TIFFTAG_PLANARCONFIG, tiffcrop_config);
     }
     else
     {
-        CopyField(TIFFTAG_PLANARCONFIG, config);
+        CopyField(TIFFTAG_PLANARCONFIG, tiffcrop_config);
     }
     if (spp <= 4)
     {
@@ -1184,7 +1197,7 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
     CopyTag(TIFFTAG_COLORMAP, 4, TIFF_SHORT);
 
     /* SMinSampleValue & SMaxSampleValue */
-    switch (compression)
+    switch (tiffcrop_compression)
     {
         /* These are references to GLOBAL variables set by defaults
          * and /or the compression flag
@@ -1192,7 +1205,7 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
         case COMPRESSION_JPEG:
             if (((bps % 8) == 0) || ((bps % 12) == 0))
             {
-                TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
+                TIFFSetField(out, TIFFTAG_JPEGQUALITY, tiffcrop_quality);
                 TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
             }
             else
@@ -1205,13 +1218,13 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
         case COMPRESSION_LZW:
         case COMPRESSION_ADOBE_DEFLATE:
         case COMPRESSION_DEFLATE:
-            if (predictor != (uint16_t)-1)
+            if (tiffcrop_predictor != (uint16_t)-1)
             {
-                TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                TIFFSetField(out, TIFFTAG_PREDICTOR, tiffcrop_predictor);
             }
             else
             {
-                CopyField(TIFFTAG_PREDICTOR, predictor);
+                CopyField(TIFFTAG_PREDICTOR, tiffcrop_predictor);
             }
             break;
         case COMPRESSION_CCITTFAX3:
@@ -1222,15 +1235,15 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
                           "Group 3/4 compression is not usable with bps > 1");
                 return (-1);
             }
-            if (compression == COMPRESSION_CCITTFAX3)
+            if (tiffcrop_compression == COMPRESSION_CCITTFAX3)
             {
-                if (g3opts != (uint32_t)-1)
+                if (tiffcrop_g3opts != (uint32_t)-1)
                 {
-                    TIFFSetField(out, TIFFTAG_GROUP3OPTIONS, g3opts);
+                    TIFFSetField(out, TIFFTAG_GROUP3OPTIONS, tiffcrop_g3opts);
                 }
                 else
                 {
-                    CopyField(TIFFTAG_GROUP3OPTIONS, g3opts);
+                    CopyField(TIFFTAG_GROUP3OPTIONS, tiffcrop_g3opts);
                 }
             }
             else
@@ -1285,13 +1298,13 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
         unsigned short pg0, pg1;
         if (TIFFGetField(in, TIFFTAG_PAGENUMBER, &pg0, &pg1))
         {
-            if (pageNum < 0) /* only one input file */
+            if (tiffcrop_pageNum < 0) /* only one input file */
             {
                 TIFFSetField(out, TIFFTAG_PAGENUMBER, pg0, pg1);
             }
             else
             {
-                TIFFSetField(out, TIFFTAG_PAGENUMBER, pageNum++, 0);
+                TIFFSetField(out, TIFFTAG_PAGENUMBER, tiffcrop_pageNum++, 0);
             }
         }
     }
@@ -1311,9 +1324,9 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
     TIFFSetField(out, TIFFTAG_YRESOLUTION, vres);
 
     /* Compute the tile or strip dimensions and write to disk */
-    if (outtiled)
+    if (tiffcrop_outtiled)
     {
-        if (config == PLANARCONFIG_CONTIG)
+        if (tiffcrop_config == PLANARCONFIG_CONTIG)
         {
             status = writeBufferToContigTiles(out, sect_buff, length, width,
                                               spp, dump);
@@ -1326,7 +1339,7 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
     }
     else
     {
-        if (config == PLANARCONFIG_CONTIG)
+        if (tiffcrop_config == PLANARCONFIG_CONTIG)
         {
             status = writeBufferToContigStrips(out, sect_buff, length);
         }
@@ -1362,9 +1375,10 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
  * user supplied processing options, not just cropping) and
  * then passed in as an argument.
  */
-int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
-                      struct dump_opts *dump, uint32_t width, uint32_t length,
-                      unsigned char *crop_buff, int pagenum, int total_pages)
+int tiffcrop_writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
+                               struct dump_opts *dump, uint32_t width,
+                               uint32_t length, unsigned char *crop_buff,
+                               int pagenum, int total_pages)
 {
     uint16_t bps, spp;
     uint16_t input_compression, input_photometric;
@@ -1390,25 +1404,25 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
                                                              : "Non Jpeg"));
 #endif
 
-    if (compression != (uint16_t)-1)
+    if (tiffcrop_compression != (uint16_t)-1)
     {
-        TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
+        TIFFSetField(out, TIFFTAG_COMPRESSION, tiffcrop_compression);
     }
     else
     {
         if (input_compression == COMPRESSION_OJPEG)
         {
-            compression = COMPRESSION_JPEG;
-            jpegcolormode = JPEGCOLORMODE_RAW;
+            tiffcrop_compression = COMPRESSION_JPEG;
+            tiffcrop_jpegcolormode = JPEGCOLORMODE_RAW;
             TIFFSetField(out, TIFFTAG_COMPRESSION, COMPRESSION_JPEG);
         }
         else
         {
-            CopyField(TIFFTAG_COMPRESSION, compression);
+            CopyField(TIFFTAG_COMPRESSION, tiffcrop_compression);
         }
     }
 
-    if (compression == COMPRESSION_JPEG)
+    if (tiffcrop_compression == COMPRESSION_JPEG)
     {
         if ((input_photometric ==
              PHOTOMETRIC_PALETTE) ||                 /* color map indexed */
@@ -1420,13 +1434,14 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
                                                                  : "mask");
             return (-1);
         }
-        if (jpegcolormode == JPEGCOLORMODE_RGB &&
+        if (tiffcrop_jpegcolormode == JPEGCOLORMODE_RGB &&
             input_photometric == PHOTOMETRIC_YCBCR)
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
             rgb_from_ycbcr = 1;
         }
-        else if (jpegcolormode == -1 && input_photometric == PHOTOMETRIC_RGB)
+        else if (tiffcrop_jpegcolormode == -1 &&
+                 input_photometric == PHOTOMETRIC_RGB)
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
         }
@@ -1437,8 +1452,8 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
     }
     else
     {
-        if (compression == COMPRESSION_SGILOG ||
-            compression == COMPRESSION_SGILOG24)
+        if (tiffcrop_compression == COMPRESSION_SGILOG ||
+            tiffcrop_compression == COMPRESSION_SGILOG24)
         {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC,
                          spp == 1 ? PHOTOMETRIC_LOGL : PHOTOMETRIC_LOGLUV);
@@ -1454,10 +1469,11 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
             else if (input_compression == COMPRESSION_JPEG &&
                      input_photometric == PHOTOMETRIC_YCBCR)
             {
-                /* loadImage() asks the JPEG codec for JPEGCOLORMODE_RGB, so
-                 * the buffer holds full-size RGB samples. Label the output
-                 * RGB too: with PHOTOMETRIC_YCBCR libtiff sizes tiles and
-                 * strips for subsampled data and the RGB rows overrun them. */
+                /* tiffcrop_loadImage() asks the JPEG codec for
+                 * JPEGCOLORMODE_RGB, so the buffer holds full-size RGB samples.
+                 * Label the output RGB too: with PHOTOMETRIC_YCBCR libtiff
+                 * sizes tiles and strips for subsampled data and the RGB rows
+                 * overrun them. */
                 TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
                 rgb_from_ycbcr = 1;
             }
@@ -1470,17 +1486,17 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
 
     if (((input_photometric == PHOTOMETRIC_LOGL) ||
          (input_photometric == PHOTOMETRIC_LOGLUV)) &&
-        ((compression != COMPRESSION_SGILOG) &&
-         (compression != COMPRESSION_SGILOG24)))
+        ((tiffcrop_compression != COMPRESSION_SGILOG) &&
+         (tiffcrop_compression != COMPRESSION_SGILOG24)))
     {
         TIFFError("writeCroppedImage", "LogL and LogLuv source data require "
                                        "SGI_LOG or SGI_LOG24 compression");
         return (-1);
     }
 
-    if (fillorder != 0)
+    if (tiffcrop_fillorder != 0)
     {
-        TIFFSetField(out, TIFFTAG_FILLORDER, fillorder);
+        TIFFSetField(out, TIFFTAG_FILLORDER, tiffcrop_fillorder);
     }
     else
     {
@@ -1501,11 +1517,11 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
      * the command line arguments (-tiles, -strips) and the
      * structure of the input image.
      */
-    if (outtiled == -1)
+    if (tiffcrop_outtiled == -1)
     {
-        outtiled = TIFFIsTiled(in);
+        tiffcrop_outtiled = TIFFIsTiled(in);
     }
-    if (outtiled)
+    if (tiffcrop_outtiled)
     {
         /*
          * Setup output file's tile width&height.  If either
@@ -1513,21 +1529,21 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
          * input image or, if nothing is defined, use the
          * library default.
          */
-        if (tilewidth == (uint32_t)0)
+        if (tiffcrop_tilewidth == (uint32_t)0)
         {
-            TIFFGetField(in, TIFFTAG_TILEWIDTH, &tilewidth);
+            TIFFGetField(in, TIFFTAG_TILEWIDTH, &tiffcrop_tilewidth);
         }
-        if (tilelength == (uint32_t)0)
+        if (tiffcrop_tilelength == (uint32_t)0)
         {
-            TIFFGetField(in, TIFFTAG_TILELENGTH, &tilelength);
+            TIFFGetField(in, TIFFTAG_TILELENGTH, &tiffcrop_tilelength);
         }
 
-        if (tilewidth == 0 || tilelength == 0)
+        if (tiffcrop_tilewidth == 0 || tiffcrop_tilelength == 0)
         {
-            TIFFDefaultTileSize(out, &tilewidth, &tilelength);
+            TIFFDefaultTileSize(out, &tiffcrop_tilewidth, &tiffcrop_tilelength);
         }
-        TIFFSetField(out, TIFFTAG_TILEWIDTH, tilewidth);
-        TIFFSetField(out, TIFFTAG_TILELENGTH, tilelength);
+        TIFFSetField(out, TIFFTAG_TILEWIDTH, tiffcrop_tilewidth);
+        TIFFSetField(out, TIFFTAG_TILELENGTH, tiffcrop_tilelength);
     }
     else
     {
@@ -1536,35 +1552,36 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
          * value from the input image or, if nothing is defined,
          * use the library default.
          */
-        if (rowsperstrip == (uint32_t)0)
+        if (tiffcrop_rowsperstrip == (uint32_t)0)
         {
-            if (!TIFFGetField(in, TIFFTAG_ROWSPERSTRIP, &rowsperstrip))
+            if (!TIFFGetField(in, TIFFTAG_ROWSPERSTRIP, &tiffcrop_rowsperstrip))
             {
-                rowsperstrip = TIFFDefaultStripSize(out, rowsperstrip);
+                tiffcrop_rowsperstrip =
+                    TIFFDefaultStripSize(out, tiffcrop_rowsperstrip);
             }
-            if (compression != COMPRESSION_JPEG)
+            if (tiffcrop_compression != COMPRESSION_JPEG)
             {
-                if (rowsperstrip > length)
+                if (tiffcrop_rowsperstrip > length)
                 {
-                    rowsperstrip = length;
+                    tiffcrop_rowsperstrip = length;
                 }
             }
         }
-        else if (rowsperstrip == (uint32_t)-1)
+        else if (tiffcrop_rowsperstrip == (uint32_t)-1)
         {
-            rowsperstrip = length;
+            tiffcrop_rowsperstrip = length;
         }
-        TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, rowsperstrip);
+        TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, tiffcrop_rowsperstrip);
     }
 
     TIFFGetFieldDefaulted(in, TIFFTAG_PLANARCONFIG, &input_planar);
-    if (config != (uint16_t)-1)
+    if (tiffcrop_config != (uint16_t)-1)
     {
-        TIFFSetField(out, TIFFTAG_PLANARCONFIG, config);
+        TIFFSetField(out, TIFFTAG_PLANARCONFIG, tiffcrop_config);
     }
     else
     {
-        CopyField(TIFFTAG_PLANARCONFIG, config);
+        CopyField(TIFFTAG_PLANARCONFIG, tiffcrop_config);
     }
     if (spp <= 4)
     {
@@ -1573,12 +1590,12 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
     CopyTag(TIFFTAG_COLORMAP, 4, TIFF_SHORT);
 
     /* SMinSampleValue & SMaxSampleValue */
-    switch (compression)
+    switch (tiffcrop_compression)
     {
         case COMPRESSION_JPEG:
             if (((bps % 8) == 0) || ((bps % 12) == 0))
             {
-                TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
+                TIFFSetField(out, TIFFTAG_JPEGQUALITY, tiffcrop_quality);
                 TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
             }
             else
@@ -1591,13 +1608,13 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
         case COMPRESSION_LZW:
         case COMPRESSION_ADOBE_DEFLATE:
         case COMPRESSION_DEFLATE:
-            if (predictor != (uint16_t)-1)
+            if (tiffcrop_predictor != (uint16_t)-1)
             {
-                TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                TIFFSetField(out, TIFFTAG_PREDICTOR, tiffcrop_predictor);
             }
             else
             {
-                CopyField(TIFFTAG_PREDICTOR, predictor);
+                CopyField(TIFFTAG_PREDICTOR, tiffcrop_predictor);
             }
             break;
         case COMPRESSION_CCITTFAX3:
@@ -1608,15 +1625,15 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
                           "Group 3/4 compression is not usable with bps > 1");
                 return (-1);
             }
-            if (compression == COMPRESSION_CCITTFAX3)
+            if (tiffcrop_compression == COMPRESSION_CCITTFAX3)
             {
-                if (g3opts != (uint32_t)-1)
+                if (tiffcrop_g3opts != (uint32_t)-1)
                 {
-                    TIFFSetField(out, TIFFTAG_GROUP3OPTIONS, g3opts);
+                    TIFFSetField(out, TIFFTAG_GROUP3OPTIONS, tiffcrop_g3opts);
                 }
                 else
                 {
-                    CopyField(TIFFTAG_GROUP3OPTIONS, g3opts);
+                    CopyField(TIFFTAG_GROUP3OPTIONS, tiffcrop_g3opts);
                 }
             }
             else
@@ -1687,9 +1704,9 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
     }
 
     /* Compute the tile or strip dimensions and write to disk */
-    if (outtiled)
+    if (tiffcrop_outtiled)
     {
-        if (config == PLANARCONFIG_CONTIG)
+        if (tiffcrop_config == PLANARCONFIG_CONTIG)
         {
             if (writeBufferToContigTiles(out, crop_buff, length, width, spp,
                                          dump))
@@ -1713,7 +1730,7 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
     }
     else
     {
-        if (config == PLANARCONFIG_CONTIG)
+        if (tiffcrop_config == PLANARCONFIG_CONTIG)
         {
             if (writeBufferToContigStrips(out, crop_buff, length))
             {
@@ -1742,4 +1759,4 @@ int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
     }
 
     return (0);
-} /* end writeCroppedImage */
+} /* end tiffcrop_writeCroppedImage */

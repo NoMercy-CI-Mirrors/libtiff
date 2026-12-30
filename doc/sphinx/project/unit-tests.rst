@@ -508,6 +508,10 @@ A split tool follows these rules:
   - ``main()`` is the only exception.  Names which stay ``static`` are
     not renamed, except one which starts ``TIFF``, such as the readers in
     ``tools/tiffinfo/``.
+  - A tool which prints ``__func__`` in messages, as ``tiffcrop`` does,
+    would print the new names.  Its output must not change: in each
+    renamed function write the old name as a string literal in place of
+    ``__func__``.
 
   To check, list the external symbols of the tool's static library and
   confirm that each has the tool's prefix (macOS shows each name with a
@@ -706,9 +710,7 @@ receive most of its code (``copy`` for ``tiffsplit``).
      -fno-sanitize-recover=all``, and for the C code also
      ``-fsanitize=unsigned-integer-overflow,unsigned-shift-base``.  Set
      ``log_path=<path>`` in ``ASAN_OPTIONS``, so that a report from a child
-     process is seen even when its test passes.  On macOS,
-     ``malloc_context_size=0`` in ``ASAN_OPTIONS`` avoids a fault inside
-     ``fork()`` in the test runner's child;
+     process is seen even when its test passes;
    - the tool's own test programs and suites pass in three further builds
      of the library: ``-Dstrip-chopping=OFF``,
      ``-Ddefer-strile-load=ON``, and without ``mmap`` (give
@@ -812,6 +814,8 @@ checked in the same way:
 - ``tiff2ps``: ``TIFF2PS_STATE`` in ``tiff2ps_internals.h``.  Some of its
   variables are ``static`` in their module, so a fixture cannot reset them;
   that header says how the tests are independent of them.
+- ``tiffcrop``: ``TIFFCROP_STATE`` in ``tiffcrop_internals.h``.  The statics
+  of functions cannot be reset; that header names them.
 
 An allocation which cannot be made to fail by its size can be refused with
 ``tool_allocation_refusal.h`` and ``.cpp``, whose weak definitions of
@@ -1315,6 +1319,30 @@ or uncovered, so a merge request's new code can be checked for test
 coverage directly in the diff view.  The CMake recipe above runs only the
 unit tests (``-L unit``), which leaves out the corpus system test, so its
 figures for ``libtiff/`` can be a little lower than those of the CI job.
+
+What the ``tiffcrop`` figure leaves out
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The coverage of ``tools/tiffcrop/`` does not include the following.  The
+list is not of every line which the tests miss.
+
+- The overflow checks of the offsets in ``readContigTilesIntoBuffer()``
+  (``read.c``): the row, column and buffer offsets, and the offset and size
+  of a row copied from a tile.  No test reaches them.
+- The check before that loop that the bytes of a row of the image fit in
+  32 bits.  A call reaches it only with a ``tmsize_t`` of 64 bits and a
+  read buffer of 4 GiB or more, which no test allocates.
+- The reproducers of faults of the tool, which are ``DISABLED_`` until the
+  tool is fixed (see `Command-line tool tests`_): 57 tests, of which 41 run
+  ``tiffcrop`` as a child process and 16 call its functions.  Most are of a
+  place at which CI's sanitizer build stops the tool, and some places have
+  both a command-line and an in-process test.
+- The 24 tests in ``test_tool_tiffcrop_large.cpp`` which need the
+  environment variable ``TIFFTEST_LARGE_MEMORY``.  CI's ``coverage`` job
+  does not set it.  `Command-line tool tests`_ gives the memory which they
+  need and how to run them; set the variable for that run of a coverage
+  build to add their lines to the figure.  They are skipped on Windows and
+  where ``tmsize_t`` has fewer than 64 bits.
 
 
 Testing policy for contributions

@@ -94,7 +94,7 @@ inline Bytes samples(TIFF *tif)
                         image.data() + (top + y) * rowSize +
                             size_t{left} * perPixel,
                         tile.data() + y * tileRow,
-                        std::min(tileRow, rowSize - size_t{left} * perPixel));
+                        (std::min)(tileRow, rowSize - size_t{left} * perPixel));
                 }
             }
         }

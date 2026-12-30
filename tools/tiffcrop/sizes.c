@@ -37,8 +37,8 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-int computeBitOffset32(uint32_t *offset, uint32_t col, uint16_t spp,
-                       uint16_t bps, const char *where)
+int tiffcrop_computeBitOffset32(uint32_t *offset, uint32_t col, uint16_t spp,
+                                uint16_t bps, const char *where)
 {
     uint64_t offset64 = _TIFFComputeBitOffset(NULL, col, spp, bps, where);
     uint32_t offset32 = _TIFFCastUInt64ToUInt32(NULL, offset64, "bit offset");
@@ -54,8 +54,9 @@ int computeBitOffset32(uint32_t *offset, uint32_t col, uint16_t spp,
     return (0);
 }
 
-int computeSampleBitOffset32(uint32_t *offset, uint32_t col, tsample_t sample,
-                             uint16_t spp, uint16_t bps, const char *where)
+int tiffcrop_computeSampleBitOffset32(uint32_t *offset, uint32_t col,
+                                      tsample_t sample, uint16_t spp,
+                                      uint16_t bps, const char *where)
 {
     uint64_t base_offset64 = _TIFFComputeBitOffset(NULL, col, spp, bps, where);
     uint64_t sample_offset64 = _TIFFMultiply64(NULL, sample, bps, where);
@@ -81,8 +82,8 @@ int computeSampleBitOffset32(uint32_t *offset, uint32_t col, tsample_t sample,
  * Keep those data types to avoid broader behavioral changes, but compute
  * intermediate values with checked helpers and range-check before narrowing.
  */
-int computeRowSize32(uint32_t *row_size, uint32_t width, uint16_t spp,
-                     uint16_t bps, const char *where)
+int tiffcrop_computeRowSize32(uint32_t *row_size, uint32_t width, uint16_t spp,
+                              uint16_t bps, const char *where)
 {
     uint64_t row_size64 = _TIFFComputeRowSize64(NULL, width, spp, bps, where);
     uint32_t row_size32 = _TIFFCastUInt64ToUInt32(NULL, row_size64, "row size");
@@ -97,7 +98,8 @@ int computeRowSize32(uint32_t *row_size, uint32_t width, uint16_t spp,
     return (0);
 }
 
-int computePaddedSize(tmsize_t *padded_size, tmsize_t size, const char *where)
+int tiffcrop_computePaddedSize(tmsize_t *padded_size, tmsize_t size,
+                               const char *where)
 {
     tmsize_t checked_size =
         _TIFFAddSSize(NULL, size, NUM_BUFF_OVERSIZE_BYTES, where);
@@ -112,9 +114,9 @@ int computePaddedSize(tmsize_t *padded_size, tmsize_t size, const char *where)
     return (0);
 }
 
-int computeCropBufferSize32(uint32_t *buffer_size, uint32_t width,
-                            uint32_t length, uint16_t spp, uint16_t bps,
-                            const char *where)
+int tiffcrop_computeCropBufferSize32(uint32_t *buffer_size, uint32_t width,
+                                     uint32_t length, uint16_t spp,
+                                     uint16_t bps, const char *where)
 {
     uint64_t row_size64 = _TIFFComputeRowSize64(NULL, width, spp, bps, where);
     uint64_t rows64 = (uint64_t)length + 1U;
@@ -137,8 +139,8 @@ int computeCropBufferSize32(uint32_t *buffer_size, uint32_t width,
  * etc.). Returns 0 on success and -1 if the sum would exceed UINT32_MAX, in
  * which case it emits a TIFFError citing 'func' and 'what' (e.g. "zone width").
  */
-int safeAccumUInt32(uint32_t *acc, uint32_t delta, const char *func,
-                    const char *what)
+int tiffcrop_safeAccumUInt32(uint32_t *acc, uint32_t delta, const char *func,
+                             const char *what)
 {
     if (*acc > UINT32_MAX - delta)
     {

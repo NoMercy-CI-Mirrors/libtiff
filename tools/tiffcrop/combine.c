@@ -38,10 +38,11 @@
 #include "tiffio.h"
 #include "tiffiop.h"
 
-int combineSeparateSamplesBytes(unsigned char *srcbuffs[], unsigned char *out,
-                                uint32_t cols, uint32_t rows, uint16_t spp,
-                                uint16_t bps, FILE *dumpfile, int format,
-                                int level)
+int tiffcrop_combineSeparateSamplesBytes(unsigned char *srcbuffs[],
+                                         unsigned char *out, uint32_t cols,
+                                         uint32_t rows, uint16_t spp,
+                                         uint16_t bps, FILE *dumpfile,
+                                         int format, int level)
 {
     int i, bytes_per_sample;
     uint32_t row, col, src_rowsize, dst_rowsize;
@@ -92,10 +93,11 @@ int combineSeparateSamplesBytes(unsigned char *srcbuffs[], unsigned char *out,
         {
             for (s = 0; (s < spp) && (s < MAX_SAMPLES); s++)
             {
-                dump_info(dumpfile, format, "combineSeparateSamplesBytes",
-                          "Input data, Sample %" PRIu16, s);
-                dump_buffer(dumpfile, format, 1, cols, row,
-                            srcbuffs[s] + row_offset);
+                tiffcrop_dump_info(dumpfile, format,
+                                   "combineSeparateSamplesBytes",
+                                   "Input data, Sample %" PRIu16, s);
+                tiffcrop_dump_buffer(dumpfile, format, 1, cols, row,
+                                     srcbuffs[s] + row_offset);
             }
         }
         dst = out + dst_offset;
@@ -133,19 +135,20 @@ int combineSeparateSamplesBytes(unsigned char *srcbuffs[], unsigned char *out,
 
         if ((dumpfile != NULL) && (level == 2))
         {
-            dump_info(dumpfile, format, "combineSeparateSamplesBytes",
-                      "Output data, combined samples");
-            dump_buffer(dumpfile, format, 1, dst_rowsize, row,
-                        out + dst_offset);
+            tiffcrop_dump_info(dumpfile, format, "combineSeparateSamplesBytes",
+                               "Output data, combined samples");
+            tiffcrop_dump_buffer(dumpfile, format, 1, dst_rowsize, row,
+                                 out + dst_offset);
         }
     }
 
     return (0);
-} /* end combineSeparateSamplesBytes */
+} /* end tiffcrop_combineSeparateSamplesBytes */
 
-int combineSeparateSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                uint32_t rows, uint16_t spp, uint16_t bps,
-                                FILE *dumpfile, int format, int level)
+int tiffcrop_combineSeparateSamples8bits(uint8_t *in[], uint8_t *out,
+                                         uint32_t cols, uint32_t rows,
+                                         uint16_t spp, uint16_t bps,
+                                         FILE *dumpfile, int format, int level)
 {
     int ready_bits = 0;
     /* int    bytes_per_sample = 0; */
@@ -167,8 +170,10 @@ int combineSeparateSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
     }
 
     /* bytes_per_sample = (bps + 7) / 8; */
-    if (computeRowSize32(&src_rowsize, cols, 1, bps, __func__) ||
-        computeRowSize32(&dst_rowsize, cols, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&src_rowsize, cols, 1, bps,
+                                  "combineSeparateSamples8bits") ||
+        tiffcrop_computeRowSize32(&dst_rowsize, cols, spp, bps,
+                                  "combineSeparateSamples8bits"))
     {
         return (1);
     }
@@ -180,15 +185,17 @@ int combineSeparateSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         tmsize_t src_offset_s;
         ready_bits = 0;
         buff2 = 0;
-        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row, __func__);
-        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row, __func__);
-        src_offset =
-            _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s, __func__);
+        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row,
+                                             "combineSeparateSamples8bits");
+        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row,
+                                             "combineSeparateSamples8bits");
+        src_offset = _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s,
+                                             "combineSeparateSamples8bits");
         if ((dst_offset_s == 0 && row != 0) ||
             (src_offset_s == 0 && row != 0) ||
             (src_offset == 0 && src_offset_s != 0))
         {
-            TIFFError(__func__,
+            TIFFError("combineSeparateSamples8bits",
                       "Integer overflow detected while calculating row offset");
             return (1);
         }
@@ -196,7 +203,8 @@ int combineSeparateSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         for (col = 0; col < cols; col++)
         {
             /* Compute src byte(s) and bits within byte(s) */
-            if (computeBitOffset32(&bit_offset, col, 1, bps, __func__))
+            if (tiffcrop_computeBitOffset32(&bit_offset, col, 1, bps,
+                                            "combineSeparateSamples8bits"))
             {
                 return (1);
             }
@@ -209,11 +217,12 @@ int combineSeparateSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             {
                 {
                     tmsize_t total_src_offset =
-                        _TIFFAddSSize(NULL, src_offset, src_byte, __func__);
+                        _TIFFAddSSize(NULL, src_offset, src_byte,
+                                      "combineSeparateSamples8bits");
                     if (total_src_offset == 0 &&
                         (src_offset != 0 || src_byte != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("combineSeparateSamples8bits",
                                   "Integer overflow detected while calculating "
                                   "source offset");
                         return (1);
@@ -239,17 +248,19 @@ int combineSeparateSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
                 if ((dumpfile != NULL) && (level == 3))
                 {
-                    dump_info(dumpfile, format, "",
-                              "Row %3" PRIu32 ", Col %3" PRIu32
-                              ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
-                              row + 1u, col + 1u, s, src_byte, src_bit,
-                              (int64_t)(dst - out));
-                    dump_byte(dumpfile, format, "Match bits", matchbits);
-                    dump_byte(dumpfile, format, "Src   bits", *src);
-                    dump_byte(dumpfile, format, "Buff1 bits", buff1);
-                    dump_byte(dumpfile, format, "Buff2 bits", buff2);
-                    dump_info(dumpfile, format, "", "%s", action);
+                    tiffcrop_dump_info(
+                        dumpfile, format, "",
+                        "Row %3" PRIu32 ", Col %3" PRIu32 ", Samples %" PRIu16
+                        ", Src byte offset %3" PRIu32 "  bit offset %2" PRIu32
+                        "  Dst offset %3" PRId64,
+                        row + 1u, col + 1u, s, src_byte, src_bit,
+                        (int64_t)(dst - out));
+                    tiffcrop_dump_byte(dumpfile, format, "Match bits",
+                                       matchbits);
+                    tiffcrop_dump_byte(dumpfile, format, "Src   bits", *src);
+                    tiffcrop_dump_byte(dumpfile, format, "Buff1 bits", buff1);
+                    tiffcrop_dump_byte(dumpfile, format, "Buff2 bits", buff2);
+                    tiffcrop_dump_info(dumpfile, format, "", "%s", action);
                 }
             }
         }
@@ -260,31 +271,33 @@ int combineSeparateSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             *dst++ = buff1;
             if ((dumpfile != NULL) && (level == 3))
             {
-                dump_info(dumpfile, format, "",
-                          "Row %3" PRIu32 ", Col %3" PRIu32
-                          ", Src byte offset %3" PRIu32 "  bit offset %2" PRIu32
-                          "  Dst offset %3" PRId64,
-                          row + 1u, col + 1u, src_byte, src_bit,
-                          (int64_t)(dst - out));
-                dump_byte(dumpfile, format, "Final bits", buff1);
+                tiffcrop_dump_info(dumpfile, format, "",
+                                   "Row %3" PRIu32 ", Col %3" PRIu32
+                                   ", Src byte offset %3" PRIu32
+                                   "  bit offset %2" PRIu32
+                                   "  Dst offset %3" PRId64,
+                                   row + 1u, col + 1u, src_byte, src_bit,
+                                   (int64_t)(dst - out));
+                tiffcrop_dump_byte(dumpfile, format, "Final bits", buff1);
             }
         }
 
         if ((dumpfile != NULL) && (level >= 2))
         {
-            dump_info(dumpfile, format, "combineSeparateSamples8bits",
-                      "Output data");
-            dump_buffer(dumpfile, format, 1, dst_rowsize, row,
-                        out + dst_offset_s);
+            tiffcrop_dump_info(dumpfile, format, "combineSeparateSamples8bits",
+                               "Output data");
+            tiffcrop_dump_buffer(dumpfile, format, 1, dst_rowsize, row,
+                                 out + dst_offset_s);
         }
     }
 
     return (0);
-} /* end combineSeparateSamples8bits */
+} /* end tiffcrop_combineSeparateSamples8bits */
 
-int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                 uint32_t rows, uint16_t spp, uint16_t bps,
-                                 FILE *dumpfile, int format, int level)
+int tiffcrop_combineSeparateSamples16bits(uint8_t *in[], uint8_t *out,
+                                          uint32_t cols, uint32_t rows,
+                                          uint16_t spp, uint16_t bps,
+                                          FILE *dumpfile, int format, int level)
 {
     int ready_bits = 0 /*, bytes_per_sample = 0 */;
     uint32_t src_rowsize, dst_rowsize;
@@ -306,8 +319,10 @@ int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
     }
 
     /* bytes_per_sample = (bps + 7) / 8; */
-    if (computeRowSize32(&src_rowsize, cols, 1, bps, __func__) ||
-        computeRowSize32(&dst_rowsize, cols, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&src_rowsize, cols, 1, bps,
+                                  "combineSeparateSamples16bits") ||
+        tiffcrop_computeRowSize32(&dst_rowsize, cols, spp, bps,
+                                  "combineSeparateSamples16bits"))
     {
         return (1);
     }
@@ -319,15 +334,17 @@ int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         tmsize_t src_offset_s;
         ready_bits = 0;
         buff2 = 0;
-        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row, __func__);
-        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row, __func__);
-        src_offset =
-            _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s, __func__);
+        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row,
+                                             "combineSeparateSamples16bits");
+        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row,
+                                             "combineSeparateSamples16bits");
+        src_offset = _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s,
+                                             "combineSeparateSamples16bits");
         if ((dst_offset_s == 0 && row != 0) ||
             (src_offset_s == 0 && row != 0) ||
             (src_offset == 0 && src_offset_s != 0))
         {
-            TIFFError(__func__,
+            TIFFError("combineSeparateSamples16bits",
                       "Integer overflow detected while calculating row offset");
             return (1);
         }
@@ -335,7 +352,8 @@ int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         for (col = 0; col < cols; col++)
         {
             /* Compute src byte(s) and bits within byte(s) */
-            if (computeBitOffset32(&bit_offset, col, 1, bps, __func__))
+            if (tiffcrop_computeBitOffset32(&bit_offset, col, 1, bps,
+                                            "combineSeparateSamples16bits"))
             {
                 return (1);
             }
@@ -347,11 +365,12 @@ int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             {
                 {
                     tmsize_t total_src_offset =
-                        _TIFFAddSSize(NULL, src_offset, src_byte, __func__);
+                        _TIFFAddSSize(NULL, src_offset, src_byte,
+                                      "combineSeparateSamples16bits");
                     if (total_src_offset == 0 &&
                         (src_offset != 0 || src_byte != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("combineSeparateSamples16bits",
                                   "Integer overflow detected while calculating "
                                   "source offset");
                         return (1);
@@ -382,20 +401,24 @@ int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
                 if ((dumpfile != NULL) && (level == 3))
                 {
-                    dump_info(dumpfile, format, "",
-                              "Row %3" PRIu32 ", Col %3" PRIu32
-                              ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
-                              row + 1u, col + 1u, s, src_byte, src_bit,
-                              (int64_t)(dst - out));
+                    tiffcrop_dump_info(
+                        dumpfile, format, "",
+                        "Row %3" PRIu32 ", Col %3" PRIu32 ", Samples %" PRIu16
+                        ", Src byte offset %3" PRIu32 "  bit offset %2" PRIu32
+                        "  Dst offset %3" PRId64,
+                        row + 1u, col + 1u, s, src_byte, src_bit,
+                        (int64_t)(dst - out));
 
-                    dump_short(dumpfile, format, "Match bits", matchbits);
-                    dump_data(dumpfile, format, "Src   bits", src, 2);
-                    dump_short(dumpfile, format, "Buff1 bits", buff1);
-                    dump_short(dumpfile, format, "Buff2 bits", buff2);
-                    dump_byte(dumpfile, format, "Write byte", bytebuff);
-                    dump_info(dumpfile, format, "", "Ready bits:  %d, %s",
-                              ready_bits, action);
+                    tiffcrop_dump_short(dumpfile, format, "Match bits",
+                                        matchbits);
+                    tiffcrop_dump_data(dumpfile, format, "Src   bits", src, 2);
+                    tiffcrop_dump_short(dumpfile, format, "Buff1 bits", buff1);
+                    tiffcrop_dump_short(dumpfile, format, "Buff2 bits", buff2);
+                    tiffcrop_dump_byte(dumpfile, format, "Write byte",
+                                       bytebuff);
+                    tiffcrop_dump_info(dumpfile, format, "",
+                                       "Ready bits:  %d, %s", ready_bits,
+                                       action);
                 }
             }
         }
@@ -407,30 +430,31 @@ int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             *dst++ = bytebuff;
             if ((dumpfile != NULL) && (level == 3))
             {
-                dump_info(dumpfile, format, "",
-                          "Row %3u, Col %3u, Src byte offset %3u  bit offset "
-                          "%2u  Dst offset %3" PRId64,
-                          row + 1, col + 1, src_byte, src_bit,
-                          (int64_t)(dst - out));
-                dump_byte(dumpfile, format, "Final bits", bytebuff);
+                tiffcrop_dump_info(
+                    dumpfile, format, "",
+                    "Row %3u, Col %3u, Src byte offset %3u  bit offset "
+                    "%2u  Dst offset %3" PRId64,
+                    row + 1, col + 1, src_byte, src_bit, (int64_t)(dst - out));
+                tiffcrop_dump_byte(dumpfile, format, "Final bits", bytebuff);
             }
         }
 
         if ((dumpfile != NULL) && (level == 2))
         {
-            dump_info(dumpfile, format, "combineSeparateSamples16bits",
-                      "Output data");
-            dump_buffer(dumpfile, format, 1, dst_rowsize, row,
-                        out + dst_offset_s);
+            tiffcrop_dump_info(dumpfile, format, "combineSeparateSamples16bits",
+                               "Output data");
+            tiffcrop_dump_buffer(dumpfile, format, 1, dst_rowsize, row,
+                                 out + dst_offset_s);
         }
     }
 
     return (0);
-} /* end combineSeparateSamples16bits */
+} /* end tiffcrop_combineSeparateSamples16bits */
 
-int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                 uint32_t rows, uint16_t spp, uint16_t bps,
-                                 FILE *dumpfile, int format, int level)
+int tiffcrop_combineSeparateSamples24bits(uint8_t *in[], uint8_t *out,
+                                          uint32_t cols, uint32_t rows,
+                                          uint16_t spp, uint16_t bps,
+                                          FILE *dumpfile, int format, int level)
 {
     int ready_bits = 0 /*, bytes_per_sample = 0 */;
     uint32_t src_rowsize, dst_rowsize;
@@ -452,8 +476,10 @@ int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
     }
 
     /* bytes_per_sample = (bps + 7) / 8; */
-    if (computeRowSize32(&src_rowsize, cols, 1, bps, __func__) ||
-        computeRowSize32(&dst_rowsize, cols, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&src_rowsize, cols, 1, bps,
+                                  "combineSeparateSamples24bits") ||
+        tiffcrop_computeRowSize32(&dst_rowsize, cols, spp, bps,
+                                  "combineSeparateSamples24bits"))
     {
         return (1);
     }
@@ -465,15 +491,17 @@ int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         tmsize_t src_offset_s;
         ready_bits = 0;
         buff1 = buff2 = 0;
-        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row, __func__);
-        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row, __func__);
-        src_offset =
-            _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s, __func__);
+        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row,
+                                             "combineSeparateSamples24bits");
+        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row,
+                                             "combineSeparateSamples24bits");
+        src_offset = _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s,
+                                             "combineSeparateSamples24bits");
         if ((dst_offset_s == 0 && row != 0) ||
             (src_offset_s == 0 && row != 0) ||
             (src_offset == 0 && src_offset_s != 0))
         {
-            TIFFError(__func__,
+            TIFFError("combineSeparateSamples24bits",
                       "Integer overflow detected while calculating row offset");
             return (1);
         }
@@ -481,7 +509,8 @@ int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         for (col = 0; col < cols; col++)
         {
             /* Compute src byte(s) and bits within byte(s) */
-            if (computeBitOffset32(&bit_offset, col, 1, bps, __func__))
+            if (tiffcrop_computeBitOffset32(&bit_offset, col, 1, bps,
+                                            "combineSeparateSamples24bits"))
             {
                 return (1);
             }
@@ -493,11 +522,12 @@ int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             {
                 {
                     tmsize_t total_src_offset =
-                        _TIFFAddSSize(NULL, src_offset, src_byte, __func__);
+                        _TIFFAddSSize(NULL, src_offset, src_byte,
+                                      "combineSeparateSamples24bits");
                     if (total_src_offset == 0 &&
                         (src_offset != 0 || src_byte != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("combineSeparateSamples24bits",
                                   "Integer overflow detected while calculating "
                                   "source offset");
                         return (1);
@@ -531,20 +561,25 @@ int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
                 if ((dumpfile != NULL) && (level == 3))
                 {
-                    dump_info(dumpfile, format, "",
-                              "Row %3" PRIu32 ", Col %3" PRIu32
-                              ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
-                              row + 1u, col + 1u, s, src_byte, src_bit,
-                              (int64_t)(dst - out));
-                    dump_long(dumpfile, format, "Match bits ", matchbits);
-                    dump_data(dumpfile, format, "Src   bits ", src, 4);
-                    dump_long(dumpfile, format, "Buff1 bits ", buff1);
-                    dump_long(dumpfile, format, "Buff2 bits ", buff2);
-                    dump_byte(dumpfile, format, "Write bits1", bytebuff1);
-                    dump_byte(dumpfile, format, "Write bits2", bytebuff2);
-                    dump_info(dumpfile, format, "", "Ready bits:   %d, %s",
-                              ready_bits, action);
+                    tiffcrop_dump_info(
+                        dumpfile, format, "",
+                        "Row %3" PRIu32 ", Col %3" PRIu32 ", Samples %" PRIu16
+                        ", Src byte offset %3" PRIu32 "  bit offset %2" PRIu32
+                        "  Dst offset %3" PRId64,
+                        row + 1u, col + 1u, s, src_byte, src_bit,
+                        (int64_t)(dst - out));
+                    tiffcrop_dump_long(dumpfile, format, "Match bits ",
+                                       matchbits);
+                    tiffcrop_dump_data(dumpfile, format, "Src   bits ", src, 4);
+                    tiffcrop_dump_long(dumpfile, format, "Buff1 bits ", buff1);
+                    tiffcrop_dump_long(dumpfile, format, "Buff2 bits ", buff2);
+                    tiffcrop_dump_byte(dumpfile, format, "Write bits1",
+                                       bytebuff1);
+                    tiffcrop_dump_byte(dumpfile, format, "Write bits2",
+                                       bytebuff2);
+                    tiffcrop_dump_info(dumpfile, format, "",
+                                       "Ready bits:   %d, %s", ready_bits,
+                                       action);
                 }
             }
         }
@@ -562,36 +597,38 @@ int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
         if ((dumpfile != NULL) && (level == 3))
         {
-            dump_info(dumpfile, format, "",
-                      "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
-                      "Dst offset %3" PRId64,
-                      row + 1, col + 1, src_byte, src_bit,
-                      (int64_t)(dst - out));
+            tiffcrop_dump_info(
+                dumpfile, format, "",
+                "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
+                "Dst offset %3" PRId64,
+                row + 1, col + 1, src_byte, src_bit, (int64_t)(dst - out));
 
-            dump_long(dumpfile, format, "Match bits ", matchbits);
-            dump_data(dumpfile, format, "Src   bits ", src, 4);
-            dump_long(dumpfile, format, "Buff1 bits ", buff1);
-            dump_long(dumpfile, format, "Buff2 bits ", buff2);
-            dump_byte(dumpfile, format, "Write bits1", bytebuff1);
-            dump_byte(dumpfile, format, "Write bits2", bytebuff2);
-            dump_info(dumpfile, format, "", "Ready bits:  %2d", ready_bits);
+            tiffcrop_dump_long(dumpfile, format, "Match bits ", matchbits);
+            tiffcrop_dump_data(dumpfile, format, "Src   bits ", src, 4);
+            tiffcrop_dump_long(dumpfile, format, "Buff1 bits ", buff1);
+            tiffcrop_dump_long(dumpfile, format, "Buff2 bits ", buff2);
+            tiffcrop_dump_byte(dumpfile, format, "Write bits1", bytebuff1);
+            tiffcrop_dump_byte(dumpfile, format, "Write bits2", bytebuff2);
+            tiffcrop_dump_info(dumpfile, format, "", "Ready bits:  %2d",
+                               ready_bits);
         }
 
         if ((dumpfile != NULL) && (level == 2))
         {
-            dump_info(dumpfile, format, "combineSeparateSamples24bits",
-                      "Output data");
-            dump_buffer(dumpfile, format, 1, dst_rowsize, row,
-                        out + dst_offset_s);
+            tiffcrop_dump_info(dumpfile, format, "combineSeparateSamples24bits",
+                               "Output data");
+            tiffcrop_dump_buffer(dumpfile, format, 1, dst_rowsize, row,
+                                 out + dst_offset_s);
         }
     }
 
     return (0);
-} /* end combineSeparateSamples24bits */
+} /* end tiffcrop_combineSeparateSamples24bits */
 
-int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                 uint32_t rows, uint16_t spp, uint16_t bps,
-                                 FILE *dumpfile, int format, int level)
+int tiffcrop_combineSeparateSamples32bits(uint8_t *in[], uint8_t *out,
+                                          uint32_t cols, uint32_t rows,
+                                          uint16_t spp, uint16_t bps,
+                                          FILE *dumpfile, int format, int level)
 {
     int ready_bits = 0 /*, bytes_per_sample = 0, shift_width = 0 */;
     uint32_t src_rowsize, dst_rowsize, bit_offset, src_offset;
@@ -613,8 +650,10 @@ int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
     }
 
     /* bytes_per_sample = (bps + 7) / 8; */
-    if (computeRowSize32(&src_rowsize, cols, 1, bps, __func__) ||
-        computeRowSize32(&dst_rowsize, cols, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&src_rowsize, cols, 1, bps,
+                                  "combineSeparateSamples32bits") ||
+        tiffcrop_computeRowSize32(&dst_rowsize, cols, spp, bps,
+                                  "combineSeparateSamples32bits"))
     {
         return (1);
     }
@@ -627,15 +666,17 @@ int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         tmsize_t src_offset_s;
         ready_bits = 0;
         buff1 = buff2 = 0;
-        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row, __func__);
-        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row, __func__);
-        src_offset =
-            _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s, __func__);
+        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row,
+                                             "combineSeparateSamples32bits");
+        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row,
+                                             "combineSeparateSamples32bits");
+        src_offset = _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s,
+                                             "combineSeparateSamples32bits");
         if ((dst_offset_s == 0 && row != 0) ||
             (src_offset_s == 0 && row != 0) ||
             (src_offset == 0 && src_offset_s != 0))
         {
-            TIFFError(__func__,
+            TIFFError("combineSeparateSamples32bits",
                       "Integer overflow detected while calculating row offset");
             return (1);
         }
@@ -643,7 +684,8 @@ int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         for (col = 0; col < cols; col++)
         {
             /* Compute src byte(s) and bits within byte(s) */
-            if (computeBitOffset32(&bit_offset, col, 1, bps, __func__))
+            if (tiffcrop_computeBitOffset32(&bit_offset, col, 1, bps,
+                                            "combineSeparateSamples32bits"))
             {
                 return (1);
             }
@@ -655,11 +697,12 @@ int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             {
                 {
                     tmsize_t total_src_offset =
-                        _TIFFAddSSize(NULL, src_offset, src_byte, __func__);
+                        _TIFFAddSSize(NULL, src_offset, src_byte,
+                                      "combineSeparateSamples32bits");
                     if (total_src_offset == 0 &&
                         (src_offset != 0 || src_byte != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("combineSeparateSamples32bits",
                                   "Integer overflow detected while calculating "
                                   "source offset");
                         return (1);
@@ -704,18 +747,21 @@ int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
                 if ((dumpfile != NULL) && (level == 3))
                 {
-                    dump_info(dumpfile, format, "",
-                              "Row %3" PRIu32 ", Col %3" PRIu32
-                              ", Sample %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
-                              row + 1u, col + 1u, s, src_byte, src_bit,
-                              (int64_t)(dst - out));
-                    dump_wide(dumpfile, format, "Match bits ", matchbits);
-                    dump_data(dumpfile, format, "Src   bits ", src, 8);
-                    dump_wide(dumpfile, format, "Buff1 bits ", buff1);
-                    dump_wide(dumpfile, format, "Buff2 bits ", buff2);
-                    dump_info(dumpfile, format, "", "Ready bits:   %d, %s",
-                              ready_bits, action);
+                    tiffcrop_dump_info(
+                        dumpfile, format, "",
+                        "Row %3" PRIu32 ", Col %3" PRIu32 ", Sample %" PRIu16
+                        ", Src byte offset %3" PRIu32 "  bit offset %2" PRIu32
+                        "  Dst offset %3" PRId64,
+                        row + 1u, col + 1u, s, src_byte, src_bit,
+                        (int64_t)(dst - out));
+                    tiffcrop_dump_wide(dumpfile, format, "Match bits ",
+                                       matchbits);
+                    tiffcrop_dump_data(dumpfile, format, "Src   bits ", src, 8);
+                    tiffcrop_dump_wide(dumpfile, format, "Buff1 bits ", buff1);
+                    tiffcrop_dump_wide(dumpfile, format, "Buff2 bits ", buff2);
+                    tiffcrop_dump_info(dumpfile, format, "",
+                                       "Ready bits:   %d, %s", ready_bits,
+                                       action);
                 }
             }
         }
@@ -729,36 +775,38 @@ int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
         if ((dumpfile != NULL) && (level == 3))
         {
-            dump_info(dumpfile, format, "",
-                      "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
-                      "Dst offset %3" PRId64,
-                      row + 1, col + 1, src_byte, src_bit,
-                      (int64_t)(dst - out));
+            tiffcrop_dump_info(
+                dumpfile, format, "",
+                "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
+                "Dst offset %3" PRId64,
+                row + 1, col + 1, src_byte, src_bit, (int64_t)(dst - out));
 
-            dump_wide(dumpfile, format, "Match bits ", matchbits);
-            dump_data(dumpfile, format, "Src   bits ", src, 4);
-            dump_wide(dumpfile, format, "Buff1 bits ", buff1);
-            dump_wide(dumpfile, format, "Buff2 bits ", buff2);
-            dump_byte(dumpfile, format, "Write bits1", bytebuff1);
-            dump_byte(dumpfile, format, "Write bits2", bytebuff2);
-            dump_info(dumpfile, format, "", "Ready bits:  %2d", ready_bits);
+            tiffcrop_dump_wide(dumpfile, format, "Match bits ", matchbits);
+            tiffcrop_dump_data(dumpfile, format, "Src   bits ", src, 4);
+            tiffcrop_dump_wide(dumpfile, format, "Buff1 bits ", buff1);
+            tiffcrop_dump_wide(dumpfile, format, "Buff2 bits ", buff2);
+            tiffcrop_dump_byte(dumpfile, format, "Write bits1", bytebuff1);
+            tiffcrop_dump_byte(dumpfile, format, "Write bits2", bytebuff2);
+            tiffcrop_dump_info(dumpfile, format, "", "Ready bits:  %2d",
+                               ready_bits);
         }
 
         if ((dumpfile != NULL) && (level == 2))
         {
-            dump_info(dumpfile, format, "combineSeparateSamples32bits",
-                      "Output data");
-            dump_buffer(dumpfile, format, 1, dst_rowsize, row, out);
+            tiffcrop_dump_info(dumpfile, format, "combineSeparateSamples32bits",
+                               "Output data");
+            tiffcrop_dump_buffer(dumpfile, format, 1, dst_rowsize, row, out);
         }
     }
 
     return (0);
-} /* end combineSeparateSamples32bits */
+} /* end tiffcrop_combineSeparateSamples32bits */
 
-int combineSeparateTileSamplesBytes(unsigned char *srcbuffs[],
-                                    unsigned char *out, uint32_t cols,
-                                    uint32_t rows, uint32_t imagewidth,
-                                    uint32_t tw, uint16_t spp, uint16_t bps)
+int tiffcrop_combineSeparateTileSamplesBytes(unsigned char *srcbuffs[],
+                                             unsigned char *out, uint32_t cols,
+                                             uint32_t rows, uint32_t imagewidth,
+                                             uint32_t tw, uint16_t spp,
+                                             uint16_t bps)
 {
     int i, bytes_per_sample;
     uint32_t row, col, src_rowsize, dst_rowsize;
@@ -845,12 +893,14 @@ int combineSeparateTileSamplesBytes(unsigned char *srcbuffs[],
     }
 
     return (0);
-} /* end combineSeparateTileSamplesBytes */
+} /* end tiffcrop_combineSeparateTileSamplesBytes */
 
-int combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                    uint32_t rows, uint32_t imagewidth,
-                                    uint32_t tw, uint16_t spp, uint16_t bps,
-                                    FILE *dumpfile, int format, int level)
+int tiffcrop_combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out,
+                                             uint32_t cols, uint32_t rows,
+                                             uint32_t imagewidth, uint32_t tw,
+                                             uint16_t spp, uint16_t bps,
+                                             FILE *dumpfile, int format,
+                                             int level)
 {
     int ready_bits = 0;
     uint32_t src_rowsize, dst_rowsize, src_offset;
@@ -870,8 +920,10 @@ int combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         return (1);
     }
 
-    if (computeRowSize32(&src_rowsize, tw, 1, bps, __func__) ||
-        computeRowSize32(&dst_rowsize, imagewidth, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&src_rowsize, tw, 1, bps,
+                                  "combineSeparateTileSamples8bits") ||
+        tiffcrop_computeRowSize32(&dst_rowsize, imagewidth, spp, bps,
+                                  "combineSeparateTileSamples8bits"))
     {
         return (1);
     }
@@ -883,15 +935,17 @@ int combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         tmsize_t src_offset_s;
         ready_bits = 0;
         buff2 = 0;
-        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row, __func__);
-        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row, __func__);
-        src_offset =
-            _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s, __func__);
+        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row,
+                                             "combineSeparateTileSamples8bits");
+        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row,
+                                             "combineSeparateTileSamples8bits");
+        src_offset = _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s,
+                                             "combineSeparateTileSamples8bits");
         if ((dst_offset_s == 0 && row != 0) ||
             (src_offset_s == 0 && row != 0) ||
             (src_offset == 0 && src_offset_s != 0))
         {
-            TIFFError(__func__,
+            TIFFError("combineSeparateTileSamples8bits",
                       "Integer overflow detected while calculating row offset");
             return (1);
         }
@@ -899,7 +953,8 @@ int combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         for (col = 0; col < cols; col++)
         {
             /* Compute src byte(s) and bits within byte(s) */
-            if (computeBitOffset32(&bit_offset, col, 1, bps, __func__))
+            if (tiffcrop_computeBitOffset32(&bit_offset, col, 1, bps,
+                                            "combineSeparateTileSamples8bits"))
             {
                 return (1);
             }
@@ -912,11 +967,12 @@ int combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             {
                 {
                     tmsize_t total_src_offset =
-                        _TIFFAddSSize(NULL, src_offset, src_byte, __func__);
+                        _TIFFAddSSize(NULL, src_offset, src_byte,
+                                      "combineSeparateTileSamples8bits");
                     if (total_src_offset == 0 &&
                         (src_offset != 0 || src_byte != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("combineSeparateTileSamples8bits",
                                   "Integer overflow detected while calculating "
                                   "source offset");
                         return (1);
@@ -942,17 +998,19 @@ int combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
                 if ((dumpfile != NULL) && (level == 3))
                 {
-                    dump_info(dumpfile, format, "",
-                              "Row %3" PRIu32 ", Col %3" PRIu32
-                              ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
-                              row + 1u, col + 1u, s, src_byte, src_bit,
-                              (int64_t)(dst - out));
-                    dump_byte(dumpfile, format, "Match bits", matchbits);
-                    dump_byte(dumpfile, format, "Src   bits", *src);
-                    dump_byte(dumpfile, format, "Buff1 bits", buff1);
-                    dump_byte(dumpfile, format, "Buff2 bits", buff2);
-                    dump_info(dumpfile, format, "", "%s", action);
+                    tiffcrop_dump_info(
+                        dumpfile, format, "",
+                        "Row %3" PRIu32 ", Col %3" PRIu32 ", Samples %" PRIu16
+                        ", Src byte offset %3" PRIu32 "  bit offset %2" PRIu32
+                        "  Dst offset %3" PRId64,
+                        row + 1u, col + 1u, s, src_byte, src_bit,
+                        (int64_t)(dst - out));
+                    tiffcrop_dump_byte(dumpfile, format, "Match bits",
+                                       matchbits);
+                    tiffcrop_dump_byte(dumpfile, format, "Src   bits", *src);
+                    tiffcrop_dump_byte(dumpfile, format, "Buff1 bits", buff1);
+                    tiffcrop_dump_byte(dumpfile, format, "Buff2 bits", buff2);
+                    tiffcrop_dump_info(dumpfile, format, "", "%s", action);
                 }
             }
         }
@@ -963,31 +1021,34 @@ int combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             *dst++ = buff1;
             if ((dumpfile != NULL) && (level == 3))
             {
-                dump_info(dumpfile, format, "",
-                          "Row %3u, Col %3u, Src byte offset %3u  bit offset "
-                          "%2u  Dst offset %3" PRId64,
-                          row + 1, col + 1, src_byte, src_bit,
-                          (int64_t)(dst - out));
-                dump_byte(dumpfile, format, "Final bits", buff1);
+                tiffcrop_dump_info(
+                    dumpfile, format, "",
+                    "Row %3u, Col %3u, Src byte offset %3u  bit offset "
+                    "%2u  Dst offset %3" PRId64,
+                    row + 1, col + 1, src_byte, src_bit, (int64_t)(dst - out));
+                tiffcrop_dump_byte(dumpfile, format, "Final bits", buff1);
             }
         }
 
         if ((dumpfile != NULL) && (level >= 2))
         {
-            dump_info(dumpfile, format, "combineSeparateTileSamples8bits",
-                      "Output data");
-            dump_buffer(dumpfile, format, 1, dst_rowsize, row,
-                        out + dst_offset_s);
+            tiffcrop_dump_info(dumpfile, format,
+                               "combineSeparateTileSamples8bits",
+                               "Output data");
+            tiffcrop_dump_buffer(dumpfile, format, 1, dst_rowsize, row,
+                                 out + dst_offset_s);
         }
     }
 
     return (0);
-} /* end combineSeparateTileSamples8bits */
+} /* end tiffcrop_combineSeparateTileSamples8bits */
 
-int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                     uint32_t rows, uint32_t imagewidth,
-                                     uint32_t tw, uint16_t spp, uint16_t bps,
-                                     FILE *dumpfile, int format, int level)
+int tiffcrop_combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out,
+                                              uint32_t cols, uint32_t rows,
+                                              uint32_t imagewidth, uint32_t tw,
+                                              uint16_t spp, uint16_t bps,
+                                              FILE *dumpfile, int format,
+                                              int level)
 {
     int ready_bits = 0;
     uint32_t src_rowsize, dst_rowsize;
@@ -1008,8 +1069,10 @@ int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         return (1);
     }
 
-    if (computeRowSize32(&src_rowsize, tw, 1, bps, __func__) ||
-        computeRowSize32(&dst_rowsize, imagewidth, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&src_rowsize, tw, 1, bps,
+                                  "combineSeparateTileSamples16bits") ||
+        tiffcrop_computeRowSize32(&dst_rowsize, imagewidth, spp, bps,
+                                  "combineSeparateTileSamples16bits"))
     {
         return (1);
     }
@@ -1021,15 +1084,17 @@ int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         tmsize_t src_offset_s;
         ready_bits = 0;
         buff2 = 0;
-        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row, __func__);
-        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row, __func__);
-        src_offset =
-            _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s, __func__);
+        dst_offset_s = _TIFFComputeRowOffset(
+            NULL, dst_rowsize, row, "combineSeparateTileSamples16bits");
+        src_offset_s = _TIFFComputeRowOffset(
+            NULL, src_rowsize, row, "combineSeparateTileSamples16bits");
+        src_offset = _TIFFCastUInt64ToUInt32(
+            NULL, (uint64_t)src_offset_s, "combineSeparateTileSamples16bits");
         if ((dst_offset_s == 0 && row != 0) ||
             (src_offset_s == 0 && row != 0) ||
             (src_offset == 0 && src_offset_s != 0))
         {
-            TIFFError(__func__,
+            TIFFError("combineSeparateTileSamples16bits",
                       "Integer overflow detected while calculating row offset");
             return (1);
         }
@@ -1037,7 +1102,8 @@ int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         for (col = 0; col < cols; col++)
         {
             /* Compute src byte(s) and bits within byte(s) */
-            if (computeBitOffset32(&bit_offset, col, 1, bps, __func__))
+            if (tiffcrop_computeBitOffset32(&bit_offset, col, 1, bps,
+                                            "combineSeparateTileSamples16bits"))
             {
                 return (1);
             }
@@ -1049,11 +1115,12 @@ int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             {
                 {
                     tmsize_t total_src_offset =
-                        _TIFFAddSSize(NULL, src_offset, src_byte, __func__);
+                        _TIFFAddSSize(NULL, src_offset, src_byte,
+                                      "combineSeparateTileSamples16bits");
                     if (total_src_offset == 0 &&
                         (src_offset != 0 || src_byte != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("combineSeparateTileSamples16bits",
                                   "Integer overflow detected while calculating "
                                   "source offset");
                         return (1);
@@ -1083,20 +1150,24 @@ int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
                 if ((dumpfile != NULL) && (level == 3))
                 {
-                    dump_info(dumpfile, format, "",
-                              "Row %3" PRIu32 ", Col %3" PRIu32
-                              ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
-                              row + 1u, col + 1u, s, src_byte, src_bit,
-                              (int64_t)(dst - out));
+                    tiffcrop_dump_info(
+                        dumpfile, format, "",
+                        "Row %3" PRIu32 ", Col %3" PRIu32 ", Samples %" PRIu16
+                        ", Src byte offset %3" PRIu32 "  bit offset %2" PRIu32
+                        "  Dst offset %3" PRId64,
+                        row + 1u, col + 1u, s, src_byte, src_bit,
+                        (int64_t)(dst - out));
 
-                    dump_short(dumpfile, format, "Match bits", matchbits);
-                    dump_data(dumpfile, format, "Src   bits", src, 2);
-                    dump_short(dumpfile, format, "Buff1 bits", buff1);
-                    dump_short(dumpfile, format, "Buff2 bits", buff2);
-                    dump_byte(dumpfile, format, "Write byte", bytebuff);
-                    dump_info(dumpfile, format, "", "Ready bits:  %d, %s",
-                              ready_bits, action);
+                    tiffcrop_dump_short(dumpfile, format, "Match bits",
+                                        matchbits);
+                    tiffcrop_dump_data(dumpfile, format, "Src   bits", src, 2);
+                    tiffcrop_dump_short(dumpfile, format, "Buff1 bits", buff1);
+                    tiffcrop_dump_short(dumpfile, format, "Buff2 bits", buff2);
+                    tiffcrop_dump_byte(dumpfile, format, "Write byte",
+                                       bytebuff);
+                    tiffcrop_dump_info(dumpfile, format, "",
+                                       "Ready bits:  %d, %s", ready_bits,
+                                       action);
                 }
             }
         }
@@ -1108,31 +1179,34 @@ int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             *dst++ = bytebuff;
             if ((dumpfile != NULL) && (level == 3))
             {
-                dump_info(dumpfile, format, "",
-                          "Row %3u, Col %3u, Src byte offset %3u  bit offset "
-                          "%2u  Dst offset %3" PRId64,
-                          row + 1, col + 1, src_byte, src_bit,
-                          (int64_t)(dst - out));
-                dump_byte(dumpfile, format, "Final bits", bytebuff);
+                tiffcrop_dump_info(
+                    dumpfile, format, "",
+                    "Row %3u, Col %3u, Src byte offset %3u  bit offset "
+                    "%2u  Dst offset %3" PRId64,
+                    row + 1, col + 1, src_byte, src_bit, (int64_t)(dst - out));
+                tiffcrop_dump_byte(dumpfile, format, "Final bits", bytebuff);
             }
         }
 
         if ((dumpfile != NULL) && (level == 2))
         {
-            dump_info(dumpfile, format, "combineSeparateTileSamples16bits",
-                      "Output data");
-            dump_buffer(dumpfile, format, 1, dst_rowsize, row,
-                        out + dst_offset_s);
+            tiffcrop_dump_info(dumpfile, format,
+                               "combineSeparateTileSamples16bits",
+                               "Output data");
+            tiffcrop_dump_buffer(dumpfile, format, 1, dst_rowsize, row,
+                                 out + dst_offset_s);
         }
     }
 
     return (0);
-} /* end combineSeparateTileSamples16bits */
+} /* end tiffcrop_combineSeparateTileSamples16bits */
 
-int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                     uint32_t rows, uint32_t imagewidth,
-                                     uint32_t tw, uint16_t spp, uint16_t bps,
-                                     FILE *dumpfile, int format, int level)
+int tiffcrop_combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out,
+                                              uint32_t cols, uint32_t rows,
+                                              uint32_t imagewidth, uint32_t tw,
+                                              uint16_t spp, uint16_t bps,
+                                              FILE *dumpfile, int format,
+                                              int level)
 {
     int ready_bits = 0;
     uint32_t src_rowsize, dst_rowsize;
@@ -1153,8 +1227,10 @@ int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         return (1);
     }
 
-    if (computeRowSize32(&src_rowsize, tw, 1, bps, __func__) ||
-        computeRowSize32(&dst_rowsize, imagewidth, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&src_rowsize, tw, 1, bps,
+                                  "combineSeparateTileSamples24bits") ||
+        tiffcrop_computeRowSize32(&dst_rowsize, imagewidth, spp, bps,
+                                  "combineSeparateTileSamples24bits"))
     {
         return (1);
     }
@@ -1166,15 +1242,17 @@ int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         tmsize_t src_offset_s;
         ready_bits = 0;
         buff1 = buff2 = 0;
-        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row, __func__);
-        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row, __func__);
-        src_offset =
-            _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s, __func__);
+        dst_offset_s = _TIFFComputeRowOffset(
+            NULL, dst_rowsize, row, "combineSeparateTileSamples24bits");
+        src_offset_s = _TIFFComputeRowOffset(
+            NULL, src_rowsize, row, "combineSeparateTileSamples24bits");
+        src_offset = _TIFFCastUInt64ToUInt32(
+            NULL, (uint64_t)src_offset_s, "combineSeparateTileSamples24bits");
         if ((dst_offset_s == 0 && row != 0) ||
             (src_offset_s == 0 && row != 0) ||
             (src_offset == 0 && src_offset_s != 0))
         {
-            TIFFError(__func__,
+            TIFFError("combineSeparateTileSamples24bits",
                       "Integer overflow detected while calculating row offset");
             return (1);
         }
@@ -1182,7 +1260,8 @@ int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         for (col = 0; col < cols; col++)
         {
             /* Compute src byte(s) and bits within byte(s) */
-            if (computeBitOffset32(&bit_offset, col, 1, bps, __func__))
+            if (tiffcrop_computeBitOffset32(&bit_offset, col, 1, bps,
+                                            "combineSeparateTileSamples24bits"))
             {
                 return (1);
             }
@@ -1194,11 +1273,12 @@ int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             {
                 {
                     tmsize_t total_src_offset =
-                        _TIFFAddSSize(NULL, src_offset, src_byte, __func__);
+                        _TIFFAddSSize(NULL, src_offset, src_byte,
+                                      "combineSeparateTileSamples24bits");
                     if (total_src_offset == 0 &&
                         (src_offset != 0 || src_byte != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("combineSeparateTileSamples24bits",
                                   "Integer overflow detected while calculating "
                                   "source offset");
                         return (1);
@@ -1232,20 +1312,25 @@ int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
                 if ((dumpfile != NULL) && (level == 3))
                 {
-                    dump_info(dumpfile, format, "",
-                              "Row %3" PRIu32 ", Col %3" PRIu32
-                              ", Samples %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
-                              row + 1u, col + 1u, s, src_byte, src_bit,
-                              (int64_t)(dst - out));
-                    dump_long(dumpfile, format, "Match bits ", matchbits);
-                    dump_data(dumpfile, format, "Src   bits ", src, 4);
-                    dump_long(dumpfile, format, "Buff1 bits ", buff1);
-                    dump_long(dumpfile, format, "Buff2 bits ", buff2);
-                    dump_byte(dumpfile, format, "Write bits1", bytebuff1);
-                    dump_byte(dumpfile, format, "Write bits2", bytebuff2);
-                    dump_info(dumpfile, format, "", "Ready bits:   %d, %s",
-                              ready_bits, action);
+                    tiffcrop_dump_info(
+                        dumpfile, format, "",
+                        "Row %3" PRIu32 ", Col %3" PRIu32 ", Samples %" PRIu16
+                        ", Src byte offset %3" PRIu32 "  bit offset %2" PRIu32
+                        "  Dst offset %3" PRId64,
+                        row + 1u, col + 1u, s, src_byte, src_bit,
+                        (int64_t)(dst - out));
+                    tiffcrop_dump_long(dumpfile, format, "Match bits ",
+                                       matchbits);
+                    tiffcrop_dump_data(dumpfile, format, "Src   bits ", src, 4);
+                    tiffcrop_dump_long(dumpfile, format, "Buff1 bits ", buff1);
+                    tiffcrop_dump_long(dumpfile, format, "Buff2 bits ", buff2);
+                    tiffcrop_dump_byte(dumpfile, format, "Write bits1",
+                                       bytebuff1);
+                    tiffcrop_dump_byte(dumpfile, format, "Write bits2",
+                                       bytebuff2);
+                    tiffcrop_dump_info(dumpfile, format, "",
+                                       "Ready bits:   %d, %s", ready_bits,
+                                       action);
                 }
             }
         }
@@ -1263,37 +1348,41 @@ int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
         if ((dumpfile != NULL) && (level == 3))
         {
-            dump_info(dumpfile, format, "",
-                      "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
-                      "Dst offset %3" PRId64,
-                      row + 1, col + 1, src_byte, src_bit,
-                      (int64_t)(dst - out));
+            tiffcrop_dump_info(
+                dumpfile, format, "",
+                "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
+                "Dst offset %3" PRId64,
+                row + 1, col + 1, src_byte, src_bit, (int64_t)(dst - out));
 
-            dump_long(dumpfile, format, "Match bits ", matchbits);
-            dump_data(dumpfile, format, "Src   bits ", src, 4);
-            dump_long(dumpfile, format, "Buff1 bits ", buff1);
-            dump_long(dumpfile, format, "Buff2 bits ", buff2);
-            dump_byte(dumpfile, format, "Write bits1", bytebuff1);
-            dump_byte(dumpfile, format, "Write bits2", bytebuff2);
-            dump_info(dumpfile, format, "", "Ready bits:  %2d", ready_bits);
+            tiffcrop_dump_long(dumpfile, format, "Match bits ", matchbits);
+            tiffcrop_dump_data(dumpfile, format, "Src   bits ", src, 4);
+            tiffcrop_dump_long(dumpfile, format, "Buff1 bits ", buff1);
+            tiffcrop_dump_long(dumpfile, format, "Buff2 bits ", buff2);
+            tiffcrop_dump_byte(dumpfile, format, "Write bits1", bytebuff1);
+            tiffcrop_dump_byte(dumpfile, format, "Write bits2", bytebuff2);
+            tiffcrop_dump_info(dumpfile, format, "", "Ready bits:  %2d",
+                               ready_bits);
         }
 
         if ((dumpfile != NULL) && (level == 2))
         {
-            dump_info(dumpfile, format, "combineSeparateTileSamples24bits",
-                      "Output data");
-            dump_buffer(dumpfile, format, 1, dst_rowsize, row,
-                        out + dst_offset_s);
+            tiffcrop_dump_info(dumpfile, format,
+                               "combineSeparateTileSamples24bits",
+                               "Output data");
+            tiffcrop_dump_buffer(dumpfile, format, 1, dst_rowsize, row,
+                                 out + dst_offset_s);
         }
     }
 
     return (0);
-} /* end combineSeparateTileSamples24bits */
+} /* end tiffcrop_combineSeparateTileSamples24bits */
 
-int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                     uint32_t rows, uint32_t imagewidth,
-                                     uint32_t tw, uint16_t spp, uint16_t bps,
-                                     FILE *dumpfile, int format, int level)
+int tiffcrop_combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out,
+                                              uint32_t cols, uint32_t rows,
+                                              uint32_t imagewidth, uint32_t tw,
+                                              uint16_t spp, uint16_t bps,
+                                              FILE *dumpfile, int format,
+                                              int level)
 {
     int ready_bits = 0 /*, shift_width = 0 */;
     uint32_t src_rowsize, dst_rowsize, bit_offset, src_offset;
@@ -1314,8 +1403,10 @@ int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         return (1);
     }
 
-    if (computeRowSize32(&src_rowsize, tw, 1, bps, __func__) ||
-        computeRowSize32(&dst_rowsize, imagewidth, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&src_rowsize, tw, 1, bps,
+                                  "combineSeparateTileSamples32bits") ||
+        tiffcrop_computeRowSize32(&dst_rowsize, imagewidth, spp, bps,
+                                  "combineSeparateTileSamples32bits"))
     {
         return (1);
     }
@@ -1328,15 +1419,17 @@ int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         tmsize_t src_offset_s;
         ready_bits = 0;
         buff1 = buff2 = 0;
-        dst_offset_s = _TIFFComputeRowOffset(NULL, dst_rowsize, row, __func__);
-        src_offset_s = _TIFFComputeRowOffset(NULL, src_rowsize, row, __func__);
-        src_offset =
-            _TIFFCastUInt64ToUInt32(NULL, (uint64_t)src_offset_s, __func__);
+        dst_offset_s = _TIFFComputeRowOffset(
+            NULL, dst_rowsize, row, "combineSeparateTileSamples32bits");
+        src_offset_s = _TIFFComputeRowOffset(
+            NULL, src_rowsize, row, "combineSeparateTileSamples32bits");
+        src_offset = _TIFFCastUInt64ToUInt32(
+            NULL, (uint64_t)src_offset_s, "combineSeparateTileSamples32bits");
         if ((dst_offset_s == 0 && row != 0) ||
             (src_offset_s == 0 && row != 0) ||
             (src_offset == 0 && src_offset_s != 0))
         {
-            TIFFError(__func__,
+            TIFFError("combineSeparateTileSamples32bits",
                       "Integer overflow detected while calculating row offset");
             return (1);
         }
@@ -1344,7 +1437,8 @@ int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
         for (col = 0; col < cols; col++)
         {
             /* Compute src byte(s) and bits within byte(s) */
-            if (computeBitOffset32(&bit_offset, col, 1, bps, __func__))
+            if (tiffcrop_computeBitOffset32(&bit_offset, col, 1, bps,
+                                            "combineSeparateTileSamples32bits"))
             {
                 return (1);
             }
@@ -1356,11 +1450,12 @@ int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
             {
                 {
                     tmsize_t total_src_offset =
-                        _TIFFAddSSize(NULL, src_offset, src_byte, __func__);
+                        _TIFFAddSSize(NULL, src_offset, src_byte,
+                                      "combineSeparateTileSamples32bits");
                     if (total_src_offset == 0 &&
                         (src_offset != 0 || src_byte != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("combineSeparateTileSamples32bits",
                                   "Integer overflow detected while calculating "
                                   "source offset");
                         return (1);
@@ -1405,18 +1500,21 @@ int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
                 if ((dumpfile != NULL) && (level == 3))
                 {
-                    dump_info(dumpfile, format, "",
-                              "Row %3" PRIu32 ", Col %3" PRIu32
-                              ", Sample %" PRIu16 ", Src byte offset %3" PRIu32
-                              "  bit offset %2" PRIu32 "  Dst offset %3" PRId64,
-                              row + 1u, col + 1u, s, src_byte, src_bit,
-                              (int64_t)(dst - out));
-                    dump_wide(dumpfile, format, "Match bits ", matchbits);
-                    dump_data(dumpfile, format, "Src   bits ", src, 8);
-                    dump_wide(dumpfile, format, "Buff1 bits ", buff1);
-                    dump_wide(dumpfile, format, "Buff2 bits ", buff2);
-                    dump_info(dumpfile, format, "", "Ready bits:   %d, %s",
-                              ready_bits, action);
+                    tiffcrop_dump_info(
+                        dumpfile, format, "",
+                        "Row %3" PRIu32 ", Col %3" PRIu32 ", Sample %" PRIu16
+                        ", Src byte offset %3" PRIu32 "  bit offset %2" PRIu32
+                        "  Dst offset %3" PRId64,
+                        row + 1u, col + 1u, s, src_byte, src_bit,
+                        (int64_t)(dst - out));
+                    tiffcrop_dump_wide(dumpfile, format, "Match bits ",
+                                       matchbits);
+                    tiffcrop_dump_data(dumpfile, format, "Src   bits ", src, 8);
+                    tiffcrop_dump_wide(dumpfile, format, "Buff1 bits ", buff1);
+                    tiffcrop_dump_wide(dumpfile, format, "Buff2 bits ", buff2);
+                    tiffcrop_dump_info(dumpfile, format, "",
+                                       "Ready bits:   %d, %s", ready_bits,
+                                       action);
                 }
             }
         }
@@ -1430,28 +1528,30 @@ int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
 
         if ((dumpfile != NULL) && (level == 3))
         {
-            dump_info(dumpfile, format, "",
-                      "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
-                      "Dst offset %3" PRId64,
-                      row + 1, col + 1, src_byte, src_bit,
-                      (int64_t)(dst - out));
+            tiffcrop_dump_info(
+                dumpfile, format, "",
+                "Row %3u, Col %3u, Src byte offset %3u  bit offset %2u  "
+                "Dst offset %3" PRId64,
+                row + 1, col + 1, src_byte, src_bit, (int64_t)(dst - out));
 
-            dump_wide(dumpfile, format, "Match bits ", matchbits);
-            dump_data(dumpfile, format, "Src   bits ", src, 4);
-            dump_wide(dumpfile, format, "Buff1 bits ", buff1);
-            dump_wide(dumpfile, format, "Buff2 bits ", buff2);
-            dump_byte(dumpfile, format, "Write bits1", bytebuff1);
-            dump_byte(dumpfile, format, "Write bits2", bytebuff2);
-            dump_info(dumpfile, format, "", "Ready bits:  %2d", ready_bits);
+            tiffcrop_dump_wide(dumpfile, format, "Match bits ", matchbits);
+            tiffcrop_dump_data(dumpfile, format, "Src   bits ", src, 4);
+            tiffcrop_dump_wide(dumpfile, format, "Buff1 bits ", buff1);
+            tiffcrop_dump_wide(dumpfile, format, "Buff2 bits ", buff2);
+            tiffcrop_dump_byte(dumpfile, format, "Write bits1", bytebuff1);
+            tiffcrop_dump_byte(dumpfile, format, "Write bits2", bytebuff2);
+            tiffcrop_dump_info(dumpfile, format, "", "Ready bits:  %2d",
+                               ready_bits);
         }
 
         if ((dumpfile != NULL) && (level == 2))
         {
-            dump_info(dumpfile, format, "combineSeparateTileSamples32bits",
-                      "Output data");
-            dump_buffer(dumpfile, format, 1, dst_rowsize, row, out);
+            tiffcrop_dump_info(dumpfile, format,
+                               "combineSeparateTileSamples32bits",
+                               "Output data");
+            tiffcrop_dump_buffer(dumpfile, format, 1, dst_rowsize, row, out);
         }
     }
 
     return (0);
-} /* end combineSeparateTileSamples32bits */
+} /* end tiffcrop_combineSeparateTileSamples32bits */

@@ -69,7 +69,7 @@ class TiffcropLayouts : public testing::TestWithParam<Depth>
         {
             /* The 140 samples of a row, and the 12 of the last tile across,
              * end with more than 8 bits at hand.
-             * TODO(maintainer): cite the issue number once filed. */
+             * See issue #1324. */
             EXPECT_EQ(rasterOf(out), tiffcroptool::lastByteLost(image));
         }
         else
@@ -143,7 +143,7 @@ std::string hex(const toolsamples::Bytes &bytes)
     return text;
 }
 
-/* TODO(maintainer): cite the issue number once filed. */
+/* See issue #1324. */
 TEST(TiffcropPlanes, OneSampleOfSomeDepthsIsGarbled)
 {
     for (const Garbled &want : kGarbled)
@@ -189,33 +189,38 @@ void readsAWidePlane(uint16_t bits, bool tiled)
  *
  *   tiffcrop -s -p contig in.tif out.tif
  *
- * 7 bits, strips.  tiffcrop.c:5522:60: runtime error: unsigned integer
+ * 7 bits, strips.  tools/tiffcrop/combine.c,
+ * tiffcrop_combineSeparateSamples8bits(): runtime error: unsigned integer
  * overflow: 1 - 7 cannot be represented in type 'uint32_t' (the count of a
  * shift).
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropPlanes, DISABLED_SevenBitsInStrips) { readsAWidePlane(7, false); }
 
-/* 9 bits (also 12), strips.  tiffcrop.c:5689:62: runtime error: shift
- * exponent 32 is too large for 32-bit type 'int'.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+/* 9 bits (also 12), strips.  tools/tiffcrop/combine.c,
+ * tiffcrop_combineSeparateSamples16bits(): runtime error: shift exponent 32
+ * is too large for 32-bit type 'int'.
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropPlanes, DISABLED_NineBitsInStrips) { readsAWidePlane(9, false); }
 
-/* 17 bits, strips.  tiffcrop.c:5839:65: runtime error: shift exponent 32 is
- * too large for 32-bit type 'uint32_t'.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+/* 17 bits, strips.  tools/tiffcrop/combine.c,
+ * tiffcrop_combineSeparateSamples24bits(): runtime error: shift exponent 32
+ * is too large for 32-bit type 'uint32_t'.
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropPlanes, DISABLED_SeventeenBitsInStrips)
 {
     readsAWidePlane(17, false);
 }
 
-/* 7 bits, tiles.  tiffcrop.c:6231:60: runtime error: unsigned integer
- * overflow: 1 - 7 cannot be represented in type 'uint32_t'.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+/* 7 bits, tiles.  tools/tiffcrop/combine.c,
+ * tiffcrop_combineSeparateTileSamples8bits(): runtime error: unsigned
+ * integer overflow: 1 - 7 cannot be represented in type 'uint32_t'.
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropPlanes, DISABLED_SevenBitsInTiles) { readsAWidePlane(7, true); }
 
-/* 12 bits, tiles.  tiffcrop.c:6397:62: runtime error: shift exponent 32 is
- * too large for 32-bit type 'int'.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+/* 12 bits, tiles.  tools/tiffcrop/combine.c,
+ * tiffcrop_combineSeparateTileSamples16bits(): runtime error: shift exponent
+ * 32 is too large for 32-bit type 'int'.
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropPlanes, DISABLED_TwelveBitsInTiles) { readsAWidePlane(12, true); }
 
 } // namespace

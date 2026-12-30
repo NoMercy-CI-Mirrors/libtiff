@@ -35,13 +35,15 @@ namespace
 {
 
 /* A run which fails with the messages @p lines among those on standard
- * error. */
+ * error, the first of them at the start of a line, so that a module name is
+ * matched whole. */
 testing::AssertionResult fails(const std::vector<std::string> &options,
                                const std::string &in, const std::string &out,
                                const std::string &lines)
 {
     const ToolResult r = tiffcrop(options, {in, out});
-    if (r.signalled || r.exitCode != 1 || !contains(r.errors, lines))
+    if (r.signalled || r.exitCode != 1 ||
+        !contains("\n" + r.errors, "\n" + lines))
     {
         return testing::AssertionFailure()
                << "expected status 1 and " << lines << "\n"
@@ -215,7 +217,7 @@ TEST(TiffcropLarge, SelectionsWhoseBuffersSumPast32Bits)
 
 /* The widths of eight bilevel regions sum past 32 bits where their buffers do
  * not.  The count of computeInputPixelOffsets() wraps on the way, and
- * processCropSelections() then refuses the composite. */
+ * tiffcrop_processCropSelections() then refuses the composite. */
 TEST(TiffcropLarge, RegionsWhoseWidthsSumPast32Bits)
 {
     SKIP_WHERE_AN_UNSIGNED_WRAP_MAY_BE_REPORTED();
@@ -385,6 +387,7 @@ class TiffcropManySamples : public testing::TestWithParam<Many>
 TEST_P(TiffcropManySamples, WritingPlanesIsRefused)
 {
     SKIP_UNLESS_A_LARGE_IMAGE_FITS();
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "-c zip");
     const Many row = GetParam();
     Files files;
     const std::string in =
@@ -413,6 +416,7 @@ class TiffcropManySampleTiles : public testing::TestWithParam<Many>
 TEST_P(TiffcropManySampleTiles, WritingPlanesIsRefused)
 {
     SKIP_UNLESS_A_LARGE_IMAGE_FITS();
+    SKIP_WITHOUT_CODEC(COMPRESSION_ADOBE_DEFLATE, "-c zip");
     const Many row = GetParam();
     Files files;
     const uint32_t width = (manyWidth(row) + 15) / 16 * 16;
@@ -444,7 +448,7 @@ INSTANTIATE_TEST_SUITE_P(
 
 /* The routines which reverse a row start from its last sample.  The message
  * for -F horiz says "vertically".
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropLongRows, MirroringAndTurningAreRefused)
 {
     SKIP_WHERE_1_GIB_MAY_NOT_BE_ALLOCATED();

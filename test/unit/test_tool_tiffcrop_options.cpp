@@ -6,7 +6,7 @@
  * test_tool_tiffcrop_lists.cpp.
  *
  * Images of at most 100 by 150 pixels are read, and each run writes at most
- * 32 images, or 4 for a page size.
+ * 32 images, or 10 for a page size.
  */
 
 #include <cstdint>
@@ -70,7 +70,7 @@ TEST_F(TiffcropOptions, WithoutCompressionOptionTheInputSchemeIsKept)
     EXPECT_EQ(shortTag(out, TIFFTAG_COMPRESSION), COMPRESSION_NONE);
     EXPECT_EQ(rasterOf(out), image);
     /* Only the first four letters of "none" are compared.
-     * TODO(maintainer): cite the issue number once filed. */
+     * See issue #1324. */
     converted({"-c", "nonesuch"}, compressed, out);
     EXPECT_EQ(shortTag(out, TIFFTAG_COMPRESSION), COMPRESSION_NONE);
 }
@@ -94,12 +94,14 @@ TEST_F(TiffcropOptions, LzwCompressionAndPredictor)
     EXPECT_EQ(shortTag(out, TIFFTAG_PREDICTOR), 2);
     EXPECT_EQ(rasterOf(out), image);
     /* Only the first three letters are compared.
-     * TODO(maintainer): cite the issue number once filed. */
+     * See issue #1324. */
     converted({"-c", "lzwx"}, in, out);
     EXPECT_EQ(shortTag(out, TIFFTAG_COMPRESSION), COMPRESSION_LZW);
-    /* 65535 is the largest predictor the option takes. */
+    /* 65535, the largest value the option takes, is also how the tool holds
+     * "no predictor given": no Predictor tag is written. */
     converted({"-c", "lzw:65535"}, in, out);
     EXPECT_EQ(shortTag(out, TIFFTAG_COMPRESSION), COMPRESSION_LZW);
+    EXPECT_EQ(shortTag(out, TIFFTAG_PREDICTOR), 0xFFFF);
 }
 
 TEST_F(TiffcropOptions, DeflateCompressionAndPredictor)
@@ -128,7 +130,7 @@ TEST_F(TiffcropOptions, JpegCompressionColourModeAndQuality)
         EXPECT_EQ(shortTag(out, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_RGB) << mode;
     }
     /* A quality above 100 is accepted.
-     * TODO(maintainer): cite the issue number once filed. */
+     * See issue #1324. */
     converted({"-c", "jpeg:2147483647"}, colour, out);
     EXPECT_EQ(shortTag(out, TIFFTAG_COMPRESSION), COMPRESSION_JPEG);
 }
@@ -214,7 +216,7 @@ TEST_F(TiffcropOptions, RowsPerStripOfATiledInputIsThatAsked)
 
 /* Reading a stripped input stores its own number of rows where -r had put
  * one, so that the option has no effect on it.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropOptions, RowsPerStripIsIgnoredForAStrippedInput)
 {
     toolsamples::Layout strips;
@@ -356,7 +358,7 @@ TEST_F(TiffcropOptions, Rotation)
 
 /* The number is read with strtoul() and a base of 0: what follows it is not
  * looked at.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropOptions, RotationWithTrailingTextAndOtherBases)
 {
     converted({"-R", "90x"}, in, out);
@@ -438,7 +440,7 @@ TEST_F(TiffcropOptions, OutputResolution)
 
 /* A resolution of 1 or less is not used, and a negative margin of an output
  * page is taken as none; neither is refused.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropOptions, NegativeResolutionAndPageMarginAreAccepted)
 {
     const std::string inches = files.image(image, resolved(), "res.tif");
@@ -483,7 +485,7 @@ TEST_F(TiffcropPageOptions, PageSizeGivenAsWidthByLength)
 
 /* An empty name matches the last row of the paper table, and a page of no
  * size or a negative size is the size of the image; none is refused.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropPageOptions, EmptyAndNegativePageSizesAreAccepted)
 {
     for (const char *size : {"", "-1x-1"})
@@ -581,7 +583,7 @@ TEST_F(TiffcropOptions, DumpFilesAreNamedByStemAndFormat)
 
 /* A word which is none of those of the option is passed over, and so is a
  * dump format with no file to dump into.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropOptions, UnknownDumpWordIsAccepted)
 {
     for (const char *value : {"nosuch:1", "", "format:txt", "level:5"})

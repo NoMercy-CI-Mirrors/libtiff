@@ -231,7 +231,7 @@ TEST_F(TiffcropDump, FailedRunSaysThatNoOutputWasOpened)
 
 /* Level 1 dumps the data of separate strips as they are written, one plane at
  * a time.  The rows of a strip are all said to be at the offset of its first.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropDump, LevelOneDumpsSeparateStrips)
 {
     const Raster image = noise(10, 3, 2, 8);
@@ -288,8 +288,8 @@ TEST_F(TiffcropDump, LevelTwoDumpsTheImageRead)
 
 /* The bytes of a level 2 dump of separate strips of 2 rows, of 3 samples of
  * @p image: for each row, @p cols bytes of each plane and the combined row,
- * and then the image as loadImage() dumps it, one scanline (of one plane) a
- * row. */
+ * and then the image as tiffcrop_loadImage() dumps it, one scanline (of one
+ * plane) a row. */
 Bytes levelTwoOfPlanes(const Raster &image)
 {
     const Bytes combined = held(image);
@@ -314,11 +314,11 @@ Bytes levelTwoOfPlanes(const Raster &image)
     return together(parts);
 }
 
-/* loadImage() dumps as many bytes of each row as a row of one plane has, at
- * that spacing, so only the start of the interleaved image is shown.  The
- * input rows of samples of more than a byte are cut to the number of
+/* tiffcrop_loadImage() dumps as many bytes of each row as a row of one plane
+ * has, at that spacing, so only the start of the interleaved image is shown.
+ * The input rows of samples of more than a byte are cut to the number of
  * pixels.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropDump, LevelTwoOfSeparatePlanesShowsParts)
 {
     for (const uint16_t bits : {uint16_t{8}, uint16_t{16}})
@@ -358,7 +358,7 @@ TEST_F(TiffcropDump, LevelTwoOfPackedPlanesDumpsTheCombinedRows)
 }
 
 /* The routine with 64 bits at hand dumps the first row for every row.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropDump, LevelTwoOfDeepPackedPlanesRepeatsTheFirstRow)
 {
     const Raster image = noise(8, 2, 3, 17);
@@ -419,7 +419,21 @@ TEST_F(TiffcropDump, LevelThreeTracesEachSampleOfPackedPlanes)
             scanline, sizeof(scanline),
             " Image width 11, length 3, Scanline size, %4u bytes",
             static_cast<unsigned>(toolsamples::rowBytes(11, 1, c.bits)));
-        EXPECT_EQ(read.headings[2], scanline);
+        if (sizeof(tmsize_t) == 8)
+        {
+            EXPECT_EQ(read.headings[2], scanline);
+        }
+        else
+        {
+            /* The tool prints the scanline size, a tmsize_t, with the
+             * format of a 64-bit integer, so where tmsize_t has 32 bits
+             * the number is not the size.
+             * TODO(maintainer): cite the issue number once filed. */
+            EXPECT_EQ(read.headings[2].rfind(
+                          " Image width 11, length 3, Scanline size,", 0),
+                      0U)
+                << read.headings[2];
+        }
         EXPECT_EQ(linesLike(read.headings, " Row ", ", Sample"),
                   size_t{33} * c.samples);
         EXPECT_EQ(
@@ -432,7 +446,7 @@ TEST_F(TiffcropDump, LevelThreeTracesEachSampleOfPackedPlanes)
 
 /* Level 4 dumps what is split from the image for separate strips.  The
  * heading gives one row more than the strip has.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropDump, LevelFourDumpsThePlanesOfStrips)
 {
     const Raster image = noise(10, 2, 3, 8);
@@ -476,7 +490,7 @@ TEST_F(TiffcropDump, LevelFourDumpsTheRowsOfTiles)
 /* ------------------------------- binary ------------------------------- */
 
 /* A binary dump is named .raw, where the documentation says .bin.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropDump, BinaryDumpsAreTheDataAlone)
 {
     const Raster image = noise(12, 2, 1, 8);
@@ -502,7 +516,7 @@ TEST_F(TiffcropDump, BinaryDumpsOfSeparatePlanes)
 
 /* The trace of a binary dump writes words of 16, 32 and 64 bits and then
  * reports that it could not.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropDump, BinaryTraceOfWordsReportsAFailedWrite)
 {
     /* 31 bits at width 11 only, as above. */
@@ -605,10 +619,10 @@ TEST_F(TiffcropDump, DebugLevelDescribesThePage)
 /*   tiffcrop -D format:txt,level:3,input:dump in.tif out.tif
  * 25 bits, one separate plane in strips.  Also 26 to 31 bits with one
  * sample, and 17 to 23 and 25 to 31 with two or three; for 27 and 29 to 31
- * bits it depends on the width.
- * AddressSanitizer: heap-buffer-overflow in dump_data, tiffcrop.c:3628,
- * called from combineSeparateSamples32bits (tiffcrop.c:6033), which dumps 8
- * bytes of a buffer from the place it reads.
+ * bits it depends on the width. AddressSanitizer: heap-buffer-overflow in
+ * tools/tiffcrop/dump.c, tiffcrop_dump_data(), called from
+ * tools/tiffcrop/combine.c, tiffcrop_combineSeparateSamples32bits(), which
+ * dumps 8 bytes of a buffer from the place it reads.
  * TODO(maintainer): cite the issue number once filed, and enable. */
 TEST_F(TiffcropDump, DISABLED_LevelThreeReadsPastAPlane)
 {

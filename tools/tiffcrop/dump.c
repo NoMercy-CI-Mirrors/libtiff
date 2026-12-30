@@ -37,8 +37,8 @@
 #include "tiffiop.h"
 
 /* Debugging functions */
-int dump_data(FILE *dumpfile, int format, const char *dump_tag,
-              unsigned char *data, uint32_t count)
+int tiffcrop_dump_data(FILE *dumpfile, int format, const char *dump_tag,
+                       unsigned char *data, uint32_t count)
 {
     int j, k;
     uint32_t i;
@@ -78,8 +78,8 @@ int dump_data(FILE *dumpfile, int format, const char *dump_tag,
     return (0);
 }
 
-int dump_byte(FILE *dumpfile, int format, const char *dump_tag,
-              unsigned char data)
+int tiffcrop_dump_byte(FILE *dumpfile, int format, const char *dump_tag,
+                       unsigned char data)
 {
     int j, k;
     char dump_array[10];
@@ -114,7 +114,8 @@ int dump_byte(FILE *dumpfile, int format, const char *dump_tag,
     return (0);
 }
 
-int dump_short(FILE *dumpfile, int format, const char *dump_tag, uint16_t data)
+int tiffcrop_dump_short(FILE *dumpfile, int format, const char *dump_tag,
+                        uint16_t data)
 {
     int j, k;
     char dump_array[20];
@@ -153,7 +154,8 @@ int dump_short(FILE *dumpfile, int format, const char *dump_tag, uint16_t data)
     return (0);
 }
 
-int dump_long(FILE *dumpfile, int format, const char *dump_tag, uint32_t data)
+int tiffcrop_dump_long(FILE *dumpfile, int format, const char *dump_tag,
+                       uint32_t data)
 {
     int j, k;
     char dump_array[40];
@@ -191,7 +193,8 @@ int dump_long(FILE *dumpfile, int format, const char *dump_tag, uint32_t data)
     return (0);
 }
 
-int dump_wide(FILE *dumpfile, int format, const char *dump_tag, uint64_t data)
+int tiffcrop_dump_wide(FILE *dumpfile, int format, const char *dump_tag,
+                       uint64_t data)
 {
     int j, k;
     char dump_array[80];
@@ -230,8 +233,8 @@ int dump_wide(FILE *dumpfile, int format, const char *dump_tag, uint64_t data)
     return (0);
 }
 
-void dump_info(FILE *dumpfile, int format, const char *prefix, const char *msg,
-               ...)
+void tiffcrop_dump_info(FILE *dumpfile, int format, const char *prefix,
+                        const char *msg, ...)
 {
     if (format == DUMP_TEXT)
     {
@@ -244,8 +247,8 @@ void dump_info(FILE *dumpfile, int format, const char *prefix, const char *msg,
     }
 }
 
-int dump_buffer(FILE *dumpfile, int format, uint32_t rows, uint32_t width,
-                uint32_t row, unsigned char *buff)
+int tiffcrop_dump_buffer(FILE *dumpfile, int format, uint32_t rows,
+                         uint32_t width, uint32_t row, unsigned char *buff)
 {
     int k;
     uint32_t i;
@@ -280,18 +283,19 @@ int dump_buffer(FILE *dumpfile, int format, uint32_t rows, uint32_t width,
                           "offset");
                 return (1);
             }
-            dump_info(dumpfile, format, "",
-                      "Row %4" PRIu32 ", %" PRIu32 " bytes at offset %" PRIu64,
-                      row + i + 1u, width, dump_file_offset);
+            tiffcrop_dump_info(dumpfile, format, "",
+                               "Row %4" PRIu32 ", %" PRIu32
+                               " bytes at offset %" PRIu64,
+                               row + i + 1u, width, dump_file_offset);
         }
 
         for (k = (int)width; k >= 10; k -= 10, dump_ptr += 10)
         {
-            dump_data(dumpfile, format, "", dump_ptr, 10);
+            tiffcrop_dump_data(dumpfile, format, "", dump_ptr, 10);
         }
         if (k > 0)
         {
-            dump_data(dumpfile, format, "", dump_ptr, (uint32_t)k);
+            tiffcrop_dump_data(dumpfile, format, "", dump_ptr, (uint32_t)k);
         }
     }
     return (0);

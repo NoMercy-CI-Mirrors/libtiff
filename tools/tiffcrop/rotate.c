@@ -48,7 +48,8 @@ static int rotateContigSamples24bits(uint16_t, uint16_t, uint16_t, uint32_t,
 static int rotateContigSamples32bits(uint16_t, uint16_t, uint16_t, uint32_t,
                                      uint32_t, uint32_t, uint8_t *, uint8_t *);
 
-int correct_orientation(struct image_data *image, unsigned char **work_buff_ptr)
+int tiffcrop_correct_orientation(struct image_data *image,
+                                 unsigned char **work_buff_ptr)
 {
     uint16_t mirror, rotation;
     unsigned char *work_buff;
@@ -64,8 +65,8 @@ int correct_orientation(struct image_data *image, unsigned char **work_buff_ptr)
         (image->adjustments & MIRROR_VERT))
     {
         mirror = (uint16_t)(image->adjustments & MIRROR_BOTH);
-        if (mirrorImage(image->spp, image->bps, mirror, image->width,
-                        image->length, work_buff))
+        if (tiffcrop_mirrorImage(image->spp, image->bps, mirror, image->width,
+                                 image->length, work_buff))
         {
             TIFFError("correct_orientation", "Unable to mirror image");
             return (-1);
@@ -93,12 +94,12 @@ int correct_orientation(struct image_data *image, unsigned char **work_buff_ptr)
             return (-1);
         }
         /* Dummy variable in order not to switch two times the
-         * image->width,->length within rotateImage(),
+         * image->width,->length within tiffcrop_rotateImage(),
          * but switch xres, yres there. */
         uint32_t width = image->width;
         uint32_t length = image->length;
-        if (rotateImage(rotation, image, &width, &length, work_buff_ptr, NULL,
-                        TRUE))
+        if (tiffcrop_rotateImage(rotation, image, &width, &length,
+                                 work_buff_ptr, NULL, TRUE))
         {
             TIFFError("correct_orientation", "Unable to rotate image");
             return (-1);
@@ -107,7 +108,7 @@ int correct_orientation(struct image_data *image, unsigned char **work_buff_ptr)
     }
 
     return (0);
-} /* end correct_orientation */
+} /* end tiffcrop_correct_orientation */
 
 static int rotateContigSamples8bits(uint16_t rotation, uint16_t spp,
                                     uint16_t bps, uint32_t width,
@@ -129,7 +130,7 @@ static int rotateContigSamples8bits(uint16_t rotation, uint16_t spp,
         return (1);
     }
 
-    if (computeRowSize32(&rowsize, width, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&rowsize, width, spp, bps, __func__))
     {
         return (1);
     }
@@ -149,8 +150,8 @@ static int rotateContigSamples8bits(uint16_t rotation, uint16_t spp,
         }
         for (sample = 0; sample < spp; sample++)
         {
-            if (computeSampleBitOffset32(&bit_offset, col, sample, spp, bps,
-                                         __func__))
+            if (tiffcrop_computeSampleBitOffset32(&bit_offset, col, sample, spp,
+                                                  bps, __func__))
             {
                 return (1);
             }
@@ -229,7 +230,7 @@ static int rotateContigSamples16bits(uint16_t rotation, uint16_t spp,
         return (1);
     }
 
-    if (computeRowSize32(&rowsize, width, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&rowsize, width, spp, bps, __func__))
     {
         return (1);
     }
@@ -248,8 +249,8 @@ static int rotateContigSamples16bits(uint16_t rotation, uint16_t spp,
         }
         for (sample = 0; sample < spp; sample++)
         {
-            if (computeSampleBitOffset32(&bit_offset, col, sample, spp, bps,
-                                         __func__))
+            if (tiffcrop_computeSampleBitOffset32(&bit_offset, col, sample, spp,
+                                                  bps, __func__))
             {
                 return (1);
             }
@@ -332,7 +333,7 @@ static int rotateContigSamples24bits(uint16_t rotation, uint16_t spp,
         return (1);
     }
 
-    if (computeRowSize32(&rowsize, width, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&rowsize, width, spp, bps, __func__))
     {
         return (1);
     }
@@ -351,8 +352,8 @@ static int rotateContigSamples24bits(uint16_t rotation, uint16_t spp,
         }
         for (sample = 0; sample < spp; sample++)
         {
-            if (computeSampleBitOffset32(&bit_offset, col, sample, spp, bps,
-                                         __func__))
+            if (tiffcrop_computeSampleBitOffset32(&bit_offset, col, sample, spp,
+                                                  bps, __func__))
             {
                 return (1);
             }
@@ -443,7 +444,7 @@ static int rotateContigSamples32bits(uint16_t rotation, uint16_t spp,
         return (1);
     }
 
-    if (computeRowSize32(&rowsize, width, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&rowsize, width, spp, bps, __func__))
     {
         return (1);
     }
@@ -462,8 +463,8 @@ static int rotateContigSamples32bits(uint16_t rotation, uint16_t spp,
         }
         for (sample = 0; sample < spp; sample++)
         {
-            if (computeSampleBitOffset32(&bit_offset, col, sample, spp, bps,
-                                         __func__))
+            if (tiffcrop_computeSampleBitOffset32(&bit_offset, col, sample, spp,
+                                                  bps, __func__))
             {
                 return (1);
             }
@@ -540,10 +541,10 @@ static int rotateContigSamples32bits(uint16_t rotation, uint16_t spp,
 } /* end rotateContigSamples32bits */
 
 /* Rotate an image by a multiple of 90 degrees clockwise */
-int rotateImage(uint16_t rotation, struct image_data *image,
-                uint32_t *img_width, uint32_t *img_length,
-                unsigned char **ibuff_ptr, size_t *rot_buf_size,
-                int rot_image_params)
+int tiffcrop_rotateImage(uint16_t rotation, struct image_data *image,
+                         uint32_t *img_width, uint32_t *img_length,
+                         unsigned char **ibuff_ptr, size_t *rot_buf_size,
+                         int rot_image_params)
 {
     int shift_width;
     uint32_t bytes_per_pixel, bytes_per_sample;
@@ -564,8 +565,8 @@ int rotateImage(uint16_t rotation, struct image_data *image,
     spp = image->spp;
     bps = image->bps;
 
-    if (computeRowSize32(&rowsize, width, spp, bps, __func__) ||
-        computeRowSize32(&colsize, length, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&rowsize, width, spp, bps, "rotateImage") ||
+        tiffcrop_computeRowSize32(&colsize, length, spp, bps, "rotateImage"))
     {
         return (-1);
     }
@@ -618,7 +619,7 @@ int rotateImage(uint16_t rotation, struct image_data *image,
     }
 
     bytes_per_sample = (uint32_t)((bps + 7) / 8);
-    if (computeRowSize32(&bytes_per_pixel, 1, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&bytes_per_pixel, 1, spp, bps, "rotateImage"))
     {
         return (-1);
     }
@@ -646,8 +647,8 @@ int rotateImage(uint16_t rotation, struct image_data *image,
             return (-1);
     }
 
-    /* Add 3 padding bytes for extractContigSamplesShifted32bits */
-    rbuff = (unsigned char *)limitMalloc(allocsize);
+    /* Add 3 padding bytes for tiffcrop_extractContigSamplesShifted32bits */
+    rbuff = (unsigned char *)tiffcrop_limitMalloc(allocsize);
     if (!rbuff)
     {
         TIFFError("rotateImage",
@@ -675,12 +676,12 @@ int rotateImage(uint16_t rotation, struct image_data *image,
                     uint32_t dst_row = length - row - 1;
                     /* NOLINTBEGIN(readability-suspicious-call-argument):
                      * rowsize is the stride and dst_row the row */
-                    dst_offset =
-                        _TIFFComputeRowOffset(NULL, rowsize, dst_row, __func__);
+                    dst_offset = _TIFFComputeRowOffset(NULL, rowsize, dst_row,
+                                                       "rotateImage");
                     /* NOLINTEND(readability-suspicious-call-argument) */
                     if (dst_offset == 0 && dst_row != 0)
                     {
-                        TIFFError(__func__,
+                        TIFFError("rotateImage",
                                   "Integer overflow detected while calculating "
                                   "row offset");
                         _TIFFfree(rbuff);
@@ -693,7 +694,7 @@ int rotateImage(uint16_t rotation, struct image_data *image,
                             NULL, dst_col, pix_offset, "column offset");
                         if (col_offset == 0 && dst_col != 0)
                         {
-                            TIFFError(__func__,
+                            TIFFError("rotateImage",
                                       "Integer overflow detected while "
                                       "calculating column offset");
                             _TIFFfree(rbuff);
@@ -701,11 +702,11 @@ int rotateImage(uint16_t rotation, struct image_data *image,
                         }
                         {
                             tmsize_t total_dst_offset = _TIFFAddSSize(
-                                NULL, dst_offset, col_offset, __func__);
+                                NULL, dst_offset, col_offset, "rotateImage");
                             if (total_dst_offset == 0 &&
                                 (dst_offset != 0 || col_offset != 0))
                             {
-                                TIFFError(__func__,
+                                TIFFError("rotateImage",
                                           "Integer overflow detected while "
                                           "calculating rotation offset");
                                 _TIFFfree(rbuff);
@@ -726,17 +727,17 @@ int rotateImage(uint16_t rotation, struct image_data *image,
                 for (row = 0; row < length; row++)
                 {
                     uint32_t dst_row = length - row - 1;
-                    src_offset =
-                        _TIFFComputeRowOffset(NULL, rowsize, row, __func__);
+                    src_offset = _TIFFComputeRowOffset(NULL, rowsize, row,
+                                                       "rotateImage");
                     /* NOLINTBEGIN(readability-suspicious-call-argument):
                      * rowsize is the stride and dst_row the row */
-                    dst_offset =
-                        _TIFFComputeRowOffset(NULL, rowsize, dst_row, __func__);
+                    dst_offset = _TIFFComputeRowOffset(NULL, rowsize, dst_row,
+                                                       "rotateImage");
                     /* NOLINTEND(readability-suspicious-call-argument) */
                     if ((src_offset == 0 && row != 0) ||
                         (dst_offset == 0 && dst_row != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("rotateImage",
                                   "Integer overflow detected while calculating "
                                   "row offset");
                         _TIFFfree(rbuff);
@@ -749,22 +750,24 @@ int rotateImage(uint16_t rotation, struct image_data *image,
                         case 1:
                             if (bps == 1)
                             {
-                                if (reverseSamples8bits(spp, bps, width, src,
-                                                        dst))
+                                if (tiffcrop_reverseSamples8bits(
+                                        spp, bps, width, src, dst))
                                 {
                                     _TIFFfree(rbuff);
                                     return (-1);
                                 }
                                 break;
                             }
-                            if (reverseSamples16bits(spp, bps, width, src, dst))
+                            if (tiffcrop_reverseSamples16bits(spp, bps, width,
+                                                              src, dst))
                             {
                                 _TIFFfree(rbuff);
                                 return (-1);
                             }
                             break;
                         case 2:
-                            if (reverseSamples24bits(spp, bps, width, src, dst))
+                            if (tiffcrop_reverseSamples24bits(spp, bps, width,
+                                                              src, dst))
                             {
                                 _TIFFfree(rbuff);
                                 return (-1);
@@ -773,7 +776,8 @@ int rotateImage(uint16_t rotation, struct image_data *image,
                         case 3:
                         case 4:
                         case 5:
-                            if (reverseSamples32bits(spp, bps, width, src, dst))
+                            if (tiffcrop_reverseSamples32bits(spp, bps, width,
+                                                              src, dst))
                             {
                                 _TIFFfree(rbuff);
                                 return (-1);
@@ -797,20 +801,20 @@ int rotateImage(uint16_t rotation, struct image_data *image,
                 for (col = 0; col < width; col++)
                 {
                     tmsize_t src_row_offset = _TIFFComputeRowOffset(
-                        NULL, rowsize, length - 1, __func__);
+                        NULL, rowsize, length - 1, "rotateImage");
                     tmsize_t src_col_offset = _TIFFMultiplySSize(
                         NULL, col, bytes_per_pixel, "column offset");
                     src_offset = _TIFFAddSSize(NULL, src_row_offset,
-                                               src_col_offset, __func__);
-                    dst_offset =
-                        _TIFFComputeRowOffset(NULL, colsize, col, __func__);
+                                               src_col_offset, "rotateImage");
+                    dst_offset = _TIFFComputeRowOffset(NULL, colsize, col,
+                                                       "rotateImage");
                     if ((src_row_offset == 0 && length != 1) ||
                         (src_col_offset == 0 && col != 0) ||
                         (src_offset == 0 &&
                          (src_row_offset != 0 || src_col_offset != 0)) ||
                         (dst_offset == 0 && col != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("rotateImage",
                                   "Integer overflow detected while calculating "
                                   "rotation offset");
                         _TIFFfree(rbuff);
@@ -832,14 +836,14 @@ int rotateImage(uint16_t rotation, struct image_data *image,
             { /* non 8 bit per sample data */
                 for (col = 0; col < width; col++)
                 {
-                    src_offset = _TIFFComputeRowOffset(NULL, rowsize,
-                                                       length - 1, __func__);
-                    dst_offset =
-                        _TIFFComputeRowOffset(NULL, colsize, col, __func__);
+                    src_offset = _TIFFComputeRowOffset(
+                        NULL, rowsize, length - 1, "rotateImage");
+                    dst_offset = _TIFFComputeRowOffset(NULL, colsize, col,
+                                                       "rotateImage");
                     if ((src_offset == 0 && length != 1) ||
                         (dst_offset == 0 && col != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("rotateImage",
                                   "Integer overflow detected while calculating "
                                   "rotation offset");
                         _TIFFfree(rbuff);
@@ -921,12 +925,12 @@ int rotateImage(uint16_t rotation, struct image_data *image,
                     uint32_t dst_row = width - col - 1;
                     src_offset = _TIFFMultiplySSize(NULL, col, bytes_per_pixel,
                                                     "column offset");
-                    dst_offset =
-                        _TIFFComputeRowOffset(NULL, colsize, dst_row, __func__);
+                    dst_offset = _TIFFComputeRowOffset(NULL, colsize, dst_row,
+                                                       "rotateImage");
                     if ((src_offset == 0 && col != 0) ||
                         (dst_offset == 0 && dst_row != 0))
                     {
-                        TIFFError(__func__,
+                        TIFFError("rotateImage",
                                   "Integer overflow detected while calculating "
                                   "rotation offset");
                         _TIFFfree(rbuff);
@@ -950,11 +954,11 @@ int rotateImage(uint16_t rotation, struct image_data *image,
                 {
                     uint32_t dst_row = width - col - 1;
                     src_offset = 0;
-                    dst_offset =
-                        _TIFFComputeRowOffset(NULL, colsize, dst_row, __func__);
+                    dst_offset = _TIFFComputeRowOffset(NULL, colsize, dst_row,
+                                                       "rotateImage");
                     if (dst_offset == 0 && dst_row != 0)
                     {
-                        TIFFError(__func__,
+                        TIFFError("rotateImage",
                                   "Integer overflow detected while calculating "
                                   "rotation offset");
                         _TIFFfree(rbuff);
@@ -1032,4 +1036,4 @@ int rotateImage(uint16_t rotation, struct image_data *image,
     }
 
     return (0);
-} /* end rotateImage */
+} /* end tiffcrop_rotateImage */

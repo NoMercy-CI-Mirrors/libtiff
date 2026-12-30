@@ -282,337 +282,364 @@ extern "C"
 #endif
 
     /** @brief Whether the output is tiled, or -1 to follow the input. */
-    extern int outtiled;
+    extern int tiffcrop_outtiled;
 
     /** @brief Tile width of the output (-w). */
-    extern uint32_t tilewidth;
+    extern uint32_t tiffcrop_tilewidth;
 
     /** @brief Tile length of the output (-l). */
-    extern uint32_t tilelength;
+    extern uint32_t tiffcrop_tilelength;
 
     /** @brief PlanarConfiguration of the output (-p). */
-    extern uint16_t config;
+    extern uint16_t tiffcrop_config;
 
     /** @brief Compression of the output (-c). */
-    extern uint16_t compression;
+    extern uint16_t tiffcrop_compression;
 
     /** @brief Predictor of the output. */
-    extern uint16_t predictor;
+    extern uint16_t tiffcrop_predictor;
 
     /** @brief FillOrder of the output (-f). */
-    extern uint16_t fillorder;
+    extern uint16_t tiffcrop_fillorder;
 
     /** @brief Rows per strip of the output (-r). */
-    extern uint32_t rowsperstrip;
+    extern uint32_t tiffcrop_rowsperstrip;
 
     /** @brief Group 3 options of the output. */
-    extern uint32_t g3opts;
+    extern uint32_t tiffcrop_g3opts;
 
     /** @brief Non-zero to ignore read errors (-i). */
-    extern int ignore;
+    extern int tiffcrop_ignore;
 
     /** @brief Group 3 options given with -c. */
-    extern uint32_t defg3opts;
+    extern uint32_t tiffcrop_defg3opts;
 
     /** @brief JPEG quality. */
-    extern int quality;
+    extern int tiffcrop_quality;
 
     /** @brief JPEG colour mode. */
-    extern int jpegcolormode;
+    extern int tiffcrop_jpegcolormode;
 
     /** @brief Compression given with -c. */
-    extern uint16_t defcompression;
+    extern uint16_t tiffcrop_defcompression;
 
     /** @brief Predictor given with -c. */
-    extern uint16_t defpredictor;
+    extern uint16_t tiffcrop_defpredictor;
 
     /** @brief Number of the next output page. */
-    extern int pageNum;
+    extern int tiffcrop_pageNum;
 
     /** @brief Size of the read buffer, for bounds checks. */
-    extern tmsize_t check_buffsize;
+    extern tmsize_t tiffcrop_check_buffsize;
 
     /** @brief The allocation limit in bytes, or 0 for none (-k). */
-    extern tmsize_t maxMalloc;
+    extern tmsize_t tiffcrop_maxMalloc;
 
     /** @brief Allocate, refusing more than the -k limit. */
-    void *limitMalloc(tmsize_t s);
+    void *tiffcrop_limitMalloc(tmsize_t s);
 
     /** @brief Print the usage text and exit with the given status. */
-    void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
+    void tiffcrop_usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
     /** @brief Read the command line into the settings. */
-    void process_command_opts(int argc, char *argv[], char *mp, char *mode,
-                              uint32_t *dirnum, uint16_t *defconfig,
-                              uint16_t *deffillorder, uint32_t *deftilewidth,
-                              uint32_t *deftilelength,
-                              uint32_t *defrowsperstrip,
-                              struct crop_mask *crop_data, struct pagedef *page,
-                              struct dump_opts *dump, unsigned int *imagelist,
-                              unsigned int *image_count);
+    void tiffcrop_process_command_opts(
+        int argc, char *argv[], char *mp, char *mode, uint32_t *dirnum,
+        uint16_t *defconfig, uint16_t *deffillorder, uint32_t *deftilewidth,
+        uint32_t *deftilelength, uint32_t *defrowsperstrip,
+        struct crop_mask *crop_data, struct pagedef *page,
+        struct dump_opts *dump, unsigned int *imagelist,
+        unsigned int *image_count);
 
     /** @brief Open or continue the output file; 0, or 1 on error. */
-    int update_output_file(TIFF **tiffout, char *mode, int autoindex,
-                           char *outname, unsigned int *page);
+    int tiffcrop_update_output_file(TIFF **tiffout, char *mode, int autoindex,
+                                    char *outname, unsigned int *page);
 
     /** @brief Write bytes to a dump file as text or raw. */
-    int dump_data(FILE *dumpfile, int format, const char *dump_tag,
-                  unsigned char *data, uint32_t count);
+    int tiffcrop_dump_data(FILE *dumpfile, int format, const char *dump_tag,
+                           unsigned char *data, uint32_t count);
 
     /** @brief Write a byte to a dump file. */
-    int dump_byte(FILE *dumpfile, int format, const char *dump_tag,
-                  unsigned char data);
+    int tiffcrop_dump_byte(FILE *dumpfile, int format, const char *dump_tag,
+                           unsigned char data);
 
     /** @brief Write a 16-bit value to a dump file. */
-    int dump_short(FILE *dumpfile, int format, const char *dump_tag,
-                   uint16_t data);
+    int tiffcrop_dump_short(FILE *dumpfile, int format, const char *dump_tag,
+                            uint16_t data);
 
     /** @brief Write a 32-bit value to a dump file. */
-    int dump_long(FILE *dumpfile, int format, const char *dump_tag,
-                  uint32_t data);
+    int tiffcrop_dump_long(FILE *dumpfile, int format, const char *dump_tag,
+                           uint32_t data);
 
     /** @brief Write a 64-bit value to a dump file. */
-    int dump_wide(FILE *dumpfile, int format, const char *dump_tag,
-                  uint64_t data);
+    int tiffcrop_dump_wide(FILE *dumpfile, int format, const char *dump_tag,
+                           uint64_t data);
 
     /** @brief Write a formatted message to a dump file. */
-    void dump_info(FILE *dumpfile, int format, const char *prefix,
-                   const char *msg, ...)
+    void tiffcrop_dump_info(FILE *dumpfile, int format, const char *prefix,
+                            const char *msg, ...)
         TIFF_ATTRIBUTE((__format__(__printf__, 4, 5)));
 
     /** @brief Write rows of a buffer to a dump file. */
-    int dump_buffer(FILE *dumpfile, int format, uint32_t rows, uint32_t width,
-                    uint32_t row, unsigned char *buff);
+    int tiffcrop_dump_buffer(FILE *dumpfile, int format, uint32_t rows,
+                             uint32_t width, uint32_t row, unsigned char *buff);
 
     /** @brief The bit offset of a column of samples. */
-    int computeBitOffset32(uint32_t *offset, uint32_t col, uint16_t spp,
-                           uint16_t bps, const char *where);
+    int tiffcrop_computeBitOffset32(uint32_t *offset, uint32_t col,
+                                    uint16_t spp, uint16_t bps,
+                                    const char *where);
 
     /** @brief The bit offset of a sample in a column. */
-    int computeSampleBitOffset32(uint32_t *offset, uint32_t col,
-                                 tsample_t sample, uint16_t spp, uint16_t bps,
-                                 const char *where);
+    int tiffcrop_computeSampleBitOffset32(uint32_t *offset, uint32_t col,
+                                          tsample_t sample, uint16_t spp,
+                                          uint16_t bps, const char *where);
 
     /** @brief The bytes of a row of samples. */
-    int computeRowSize32(uint32_t *row_size, uint32_t width, uint16_t spp,
-                         uint16_t bps, const char *where);
+    int tiffcrop_computeRowSize32(uint32_t *row_size, uint32_t width,
+                                  uint16_t spp, uint16_t bps,
+                                  const char *where);
 
     /** @brief A buffer size with the oversize bytes added. */
-    int computePaddedSize(tmsize_t *padded_size, tmsize_t size,
-                          const char *where);
+    int tiffcrop_computePaddedSize(tmsize_t *padded_size, tmsize_t size,
+                                   const char *where);
 
     /** @brief The bytes of a cropped region. */
-    int computeCropBufferSize32(uint32_t *buffer_size, uint32_t width,
-                                uint32_t length, uint16_t spp, uint16_t bps,
-                                const char *where);
+    int tiffcrop_computeCropBufferSize32(uint32_t *buffer_size, uint32_t width,
+                                         uint32_t length, uint16_t spp,
+                                         uint16_t bps, const char *where);
 
     /** @brief Copy one sample of each pixel, whole bytes. */
-    int extractContigSamplesBytes(uint8_t *in, uint8_t *out, uint32_t cols,
-                                  tsample_t sample, uint16_t spp, uint16_t bps,
-                                  tsample_t count, uint32_t start,
-                                  uint32_t end);
+    int tiffcrop_extractContigSamplesBytes(uint8_t *in, uint8_t *out,
+                                           uint32_t cols, tsample_t sample,
+                                           uint16_t spp, uint16_t bps,
+                                           tsample_t count, uint32_t start,
+                                           uint32_t end);
 
     /** @brief Copy samples of up to 8 bits to a bit offset. */
-    int extractContigSamplesShifted8bits(uint8_t *in, uint8_t *out,
-                                         uint32_t cols, tsample_t sample,
-                                         uint16_t spp, uint16_t bps,
-                                         tsample_t count, uint32_t start,
-                                         uint32_t end, int shift);
+    int tiffcrop_extractContigSamplesShifted8bits(
+        uint8_t *in, uint8_t *out, uint32_t cols, tsample_t sample,
+        uint16_t spp, uint16_t bps, tsample_t count, uint32_t start,
+        uint32_t end, int shift);
 
     /** @brief Copy samples of up to 16 bits to a bit offset. */
-    int extractContigSamplesShifted16bits(uint8_t *in, uint8_t *out,
-                                          uint32_t cols, tsample_t sample,
-                                          uint16_t spp, uint16_t bps,
-                                          tsample_t count, uint32_t start,
-                                          uint32_t end, int shift);
+    int tiffcrop_extractContigSamplesShifted16bits(
+        uint8_t *in, uint8_t *out, uint32_t cols, tsample_t sample,
+        uint16_t spp, uint16_t bps, tsample_t count, uint32_t start,
+        uint32_t end, int shift);
 
     /** @brief Copy samples of up to 24 bits to a bit offset. */
-    int extractContigSamplesShifted24bits(uint8_t *in, uint8_t *out,
-                                          uint32_t cols, tsample_t sample,
-                                          uint16_t spp, uint16_t bps,
-                                          tsample_t count, uint32_t start,
-                                          uint32_t end, int shift);
+    int tiffcrop_extractContigSamplesShifted24bits(
+        uint8_t *in, uint8_t *out, uint32_t cols, tsample_t sample,
+        uint16_t spp, uint16_t bps, tsample_t count, uint32_t start,
+        uint32_t end, int shift);
 
     /** @brief Copy samples of up to 32 bits to a bit offset. */
-    int extractContigSamplesShifted32bits(uint8_t *in, uint8_t *out,
-                                          uint32_t cols, tsample_t sample,
-                                          uint16_t spp, uint16_t bps,
-                                          tsample_t count, uint32_t start,
-                                          uint32_t end, int shift);
+    int tiffcrop_extractContigSamplesShifted32bits(
+        uint8_t *in, uint8_t *out, uint32_t cols, tsample_t sample,
+        uint16_t spp, uint16_t bps, tsample_t count, uint32_t start,
+        uint32_t end, int shift);
 
     /** @brief Copy one sample plane to a strip buffer. */
-    int extractContigSamplesToBuffer(uint8_t *out, uint8_t *in, uint32_t rows,
-                                     uint32_t cols, tsample_t sample,
-                                     uint16_t spp, uint16_t bps,
-                                     struct dump_opts *dump);
+    int tiffcrop_extractContigSamplesToBuffer(uint8_t *out, uint8_t *in,
+                                              uint32_t rows, uint32_t cols,
+                                              tsample_t sample, uint16_t spp,
+                                              uint16_t bps,
+                                              struct dump_opts *dump);
 
     /** @brief Copy one sample plane to a tile buffer. */
-    int extractContigSamplesToTileBuffer(
+    int tiffcrop_extractContigSamplesToTileBuffer(
         uint8_t *out, uint8_t *in, uint32_t rows, uint32_t cols,
         uint32_t imagewidth, uint32_t local_tilewidth, tsample_t sample,
         uint16_t count, uint16_t spp, uint16_t bps, struct dump_opts *dump);
 
     /** @brief Interleave planes of whole-byte samples. */
-    int combineSeparateSamplesBytes(unsigned char *srcbuffs[],
-                                    unsigned char *out, uint32_t cols,
-                                    uint32_t rows, uint16_t spp, uint16_t bps,
-                                    FILE *dumpfile, int format, int level);
+    int tiffcrop_combineSeparateSamplesBytes(unsigned char *srcbuffs[],
+                                             unsigned char *out, uint32_t cols,
+                                             uint32_t rows, uint16_t spp,
+                                             uint16_t bps, FILE *dumpfile,
+                                             int format, int level);
 
     /** @brief Interleave planes of up to 8 bits. */
-    int combineSeparateSamples8bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                    uint32_t rows, uint16_t spp, uint16_t bps,
-                                    FILE *dumpfile, int format, int level);
+    int tiffcrop_combineSeparateSamples8bits(uint8_t *in[], uint8_t *out,
+                                             uint32_t cols, uint32_t rows,
+                                             uint16_t spp, uint16_t bps,
+                                             FILE *dumpfile, int format,
+                                             int level);
 
     /** @brief Interleave planes of up to 16 bits. */
-    int combineSeparateSamples16bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                     uint32_t rows, uint16_t spp, uint16_t bps,
-                                     FILE *dumpfile, int format, int level);
+    int tiffcrop_combineSeparateSamples16bits(uint8_t *in[], uint8_t *out,
+                                              uint32_t cols, uint32_t rows,
+                                              uint16_t spp, uint16_t bps,
+                                              FILE *dumpfile, int format,
+                                              int level);
 
     /** @brief Interleave planes of up to 24 bits. */
-    int combineSeparateSamples24bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                     uint32_t rows, uint16_t spp, uint16_t bps,
-                                     FILE *dumpfile, int format, int level);
+    int tiffcrop_combineSeparateSamples24bits(uint8_t *in[], uint8_t *out,
+                                              uint32_t cols, uint32_t rows,
+                                              uint16_t spp, uint16_t bps,
+                                              FILE *dumpfile, int format,
+                                              int level);
 
     /** @brief Interleave planes of up to 32 bits. */
-    int combineSeparateSamples32bits(uint8_t *in[], uint8_t *out, uint32_t cols,
-                                     uint32_t rows, uint16_t spp, uint16_t bps,
-                                     FILE *dumpfile, int format, int level);
+    int tiffcrop_combineSeparateSamples32bits(uint8_t *in[], uint8_t *out,
+                                              uint32_t cols, uint32_t rows,
+                                              uint16_t spp, uint16_t bps,
+                                              FILE *dumpfile, int format,
+                                              int level);
 
     /** @brief Interleave tile planes of whole-byte samples. */
-    int combineSeparateTileSamplesBytes(unsigned char *srcbuffs[],
-                                        unsigned char *out, uint32_t cols,
-                                        uint32_t rows, uint32_t imagewidth,
-                                        uint32_t tw, uint16_t spp,
-                                        uint16_t bps);
+    int tiffcrop_combineSeparateTileSamplesBytes(unsigned char *srcbuffs[],
+                                                 unsigned char *out,
+                                                 uint32_t cols, uint32_t rows,
+                                                 uint32_t imagewidth,
+                                                 uint32_t tw, uint16_t spp,
+                                                 uint16_t bps);
 
     /** @brief Interleave tile planes of up to 8 bits. */
-    int combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out,
-                                        uint32_t cols, uint32_t rows,
-                                        uint32_t imagewidth, uint32_t tw,
-                                        uint16_t spp, uint16_t bps,
-                                        FILE *dumpfile, int format, int level);
+    int tiffcrop_combineSeparateTileSamples8bits(uint8_t *in[], uint8_t *out,
+                                                 uint32_t cols, uint32_t rows,
+                                                 uint32_t imagewidth,
+                                                 uint32_t tw, uint16_t spp,
+                                                 uint16_t bps, FILE *dumpfile,
+                                                 int format, int level);
 
     /** @brief Interleave tile planes of up to 16 bits. */
-    int combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out,
-                                         uint32_t cols, uint32_t rows,
-                                         uint32_t imagewidth, uint32_t tw,
-                                         uint16_t spp, uint16_t bps,
-                                         FILE *dumpfile, int format, int level);
+    int tiffcrop_combineSeparateTileSamples16bits(uint8_t *in[], uint8_t *out,
+                                                  uint32_t cols, uint32_t rows,
+                                                  uint32_t imagewidth,
+                                                  uint32_t tw, uint16_t spp,
+                                                  uint16_t bps, FILE *dumpfile,
+                                                  int format, int level);
 
     /** @brief Interleave tile planes of up to 24 bits. */
-    int combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out,
-                                         uint32_t cols, uint32_t rows,
-                                         uint32_t imagewidth, uint32_t tw,
-                                         uint16_t spp, uint16_t bps,
-                                         FILE *dumpfile, int format, int level);
+    int tiffcrop_combineSeparateTileSamples24bits(uint8_t *in[], uint8_t *out,
+                                                  uint32_t cols, uint32_t rows,
+                                                  uint32_t imagewidth,
+                                                  uint32_t tw, uint16_t spp,
+                                                  uint16_t bps, FILE *dumpfile,
+                                                  int format, int level);
 
     /** @brief Interleave tile planes of up to 32 bits. */
-    int combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out,
-                                         uint32_t cols, uint32_t rows,
-                                         uint32_t imagewidth, uint32_t tw,
-                                         uint16_t spp, uint16_t bps,
-                                         FILE *dumpfile, int format, int level);
+    int tiffcrop_combineSeparateTileSamples32bits(uint8_t *in[], uint8_t *out,
+                                                  uint32_t cols, uint32_t rows,
+                                                  uint32_t imagewidth,
+                                                  uint32_t tw, uint16_t spp,
+                                                  uint16_t bps, FILE *dumpfile,
+                                                  int format, int level);
 
     /** @brief Set the page layout to its defaults. */
-    void initPageSetup(struct pagedef *page, struct pageseg *pagelist,
-                       struct buffinfo seg_buffs[]);
+    void tiffcrop_initPageSetup(struct pagedef *page, struct pageseg *pagelist,
+                                struct buffinfo seg_buffs[]);
 
     /** @brief Set the image description to its defaults. */
-    void initImageData(struct image_data *image);
+    void tiffcrop_initImageData(struct image_data *image);
 
     /** @brief Set the crop settings to their defaults. */
-    void initCropMasks(struct crop_mask *cps);
+    void tiffcrop_initCropMasks(struct crop_mask *cps);
 
     /** @brief Set the dump settings to their defaults. */
-    void initDumpOptions(struct dump_opts *dump);
+    void tiffcrop_initDumpOptions(struct dump_opts *dump);
 
     /** @brief Add to a 32-bit total, refusing overflow. */
-    int safeAccumUInt32(uint32_t *acc, uint32_t delta, const char *func,
-                        const char *what);
+    int tiffcrop_safeAccumUInt32(uint32_t *acc, uint32_t delta,
+                                 const char *func, const char *what);
 
     /** @brief Work out the regions which the options select. */
-    int getCropOffsets(struct image_data *image, struct crop_mask *crop,
-                       struct dump_opts *dump);
+    int tiffcrop_getCropOffsets(struct image_data *image,
+                                struct crop_mask *crop, struct dump_opts *dump);
 
     /** @brief Work out the sections of the output pages. */
-    int computeOutputPixelOffsets(struct crop_mask *crop,
-                                  struct image_data *image,
-                                  struct pagedef *page,
-                                  struct pageseg *sections,
-                                  struct dump_opts *dump);
+    int tiffcrop_computeOutputPixelOffsets(struct crop_mask *crop,
+                                           struct image_data *image,
+                                           struct pagedef *page,
+                                           struct pageseg *sections,
+                                           struct dump_opts *dump);
 
     /** @brief Read a whole directory into one contiguous buffer. */
-    int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
-                  unsigned char **read_ptr);
+    int tiffcrop_loadImage(TIFF *in, struct image_data *image,
+                           struct dump_opts *dump, unsigned char **read_ptr);
 
     /** @brief Turn an image upright from its Orientation. */
-    int correct_orientation(struct image_data *image,
-                            unsigned char **work_buff_ptr);
+    int tiffcrop_correct_orientation(struct image_data *image,
+                                     unsigned char **work_buff_ptr);
 
     /** @brief Copy one section of an image to a buffer. */
-    int extractImageSection(struct image_data *image, struct pageseg *section,
-                            unsigned char *src_buff, unsigned char *sect_buff);
+    int tiffcrop_extractImageSection(struct image_data *image,
+                                     struct pageseg *section,
+                                     unsigned char *src_buff,
+                                     unsigned char *sect_buff);
 
     /** @brief Write each selected region. */
-    int writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
-                        struct image_data *image, struct dump_opts *dump,
-                        struct buffinfo seg_buffs[], char *mp, char *filename,
-                        unsigned int *page, unsigned int total_pages);
+    int tiffcrop_writeSelections(TIFF *in, TIFF **out, struct crop_mask *crop,
+                                 struct image_data *image,
+                                 struct dump_opts *dump,
+                                 struct buffinfo seg_buffs[], char *mp,
+                                 char *filename, unsigned int *page,
+                                 unsigned int total_pages);
 
     /** @brief Write the sections of the output pages. */
-    int writeImageSections(TIFF *in, TIFF *out, struct image_data *image,
-                           struct pagedef *page, struct pageseg *sections,
-                           struct dump_opts *dump, unsigned char *src_buff,
-                           unsigned char **sect_buff_ptr);
+    int
+    tiffcrop_writeImageSections(TIFF *in, TIFF *out, struct image_data *image,
+                                struct pagedef *page, struct pageseg *sections,
+                                struct dump_opts *dump, unsigned char *src_buff,
+                                unsigned char **sect_buff_ptr);
 
     /** @brief Allocate or enlarge the section buffer. */
-    int createImageSection(uint32_t sectsize, unsigned char **sect_buff_ptr);
+    int tiffcrop_createImageSection(uint32_t sectsize,
+                                    unsigned char **sect_buff_ptr);
 
     /** @brief Extract and transform each selected region. */
-    int processCropSelections(struct image_data *image, struct crop_mask *crop,
-                              unsigned char **read_buff_ptr,
-                              struct buffinfo seg_buffs[]);
+    int tiffcrop_processCropSelections(struct image_data *image,
+                                       struct crop_mask *crop,
+                                       unsigned char **read_buff_ptr,
+                                       struct buffinfo seg_buffs[]);
 
     /** @brief Extract and transform the composite region. */
-    int createCroppedImage(struct image_data *image, struct crop_mask *crop,
-                           unsigned char **read_buff_ptr,
-                           unsigned char **crop_buff_ptr);
+    int tiffcrop_createCroppedImage(struct image_data *image,
+                                    struct crop_mask *crop,
+                                    unsigned char **read_buff_ptr,
+                                    unsigned char **crop_buff_ptr);
 
     /** @brief Write the cropped image as a directory. */
-    int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
-                          struct dump_opts *dump, uint32_t width,
-                          uint32_t length, unsigned char *crop_buff,
-                          int pagenum, int total_pages);
+    int tiffcrop_writeCroppedImage(TIFF *in, TIFF *out,
+                                   struct image_data *image,
+                                   struct dump_opts *dump, uint32_t width,
+                                   uint32_t length, unsigned char *crop_buff,
+                                   int pagenum, int total_pages);
 
     /** @brief Rotate an image, replacing its buffer. */
-    int rotateImage(uint16_t rotation, struct image_data *image,
-                    uint32_t *img_width, uint32_t *img_length,
-                    unsigned char **ibuff_ptr, size_t *rot_buf_size,
-                    int rot_image_params);
+    int tiffcrop_rotateImage(uint16_t rotation, struct image_data *image,
+                             uint32_t *img_width, uint32_t *img_length,
+                             unsigned char **ibuff_ptr, size_t *rot_buf_size,
+                             int rot_image_params);
 
     /** @brief Reverse the pixels of a row, up to 8 bits. */
-    int reverseSamples8bits(uint16_t spp, uint16_t bps, uint32_t width,
-                            uint8_t *ibuff, uint8_t *obuff);
+    int tiffcrop_reverseSamples8bits(uint16_t spp, uint16_t bps, uint32_t width,
+                                     uint8_t *ibuff, uint8_t *obuff);
 
     /** @brief Reverse the pixels of a row, up to 16 bits. */
-    int reverseSamples16bits(uint16_t spp, uint16_t bps, uint32_t width,
-                             uint8_t *ibuff, uint8_t *obuff);
+    int tiffcrop_reverseSamples16bits(uint16_t spp, uint16_t bps,
+                                      uint32_t width, uint8_t *ibuff,
+                                      uint8_t *obuff);
 
     /** @brief Reverse the pixels of a row, up to 24 bits. */
-    int reverseSamples24bits(uint16_t spp, uint16_t bps, uint32_t width,
-                             uint8_t *ibuff, uint8_t *obuff);
+    int tiffcrop_reverseSamples24bits(uint16_t spp, uint16_t bps,
+                                      uint32_t width, uint8_t *ibuff,
+                                      uint8_t *obuff);
 
     /** @brief Reverse the pixels of a row, up to 32 bits. */
-    int reverseSamples32bits(uint16_t spp, uint16_t bps, uint32_t width,
-                             uint8_t *ibuff, uint8_t *obuff);
+    int tiffcrop_reverseSamples32bits(uint16_t spp, uint16_t bps,
+                                      uint32_t width, uint8_t *ibuff,
+                                      uint8_t *obuff);
 
     /** @brief Mirror an image in place. */
-    int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror, uint32_t width,
-                    uint32_t length, unsigned char *ibuff);
+    int tiffcrop_mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror,
+                             uint32_t width, uint32_t length,
+                             unsigned char *ibuff);
 
     /** @brief Invert the samples of an image in place. */
-    int invertImage(uint16_t photometric, uint16_t spp, uint16_t bps,
-                    uint32_t width, uint32_t length, unsigned char *work_buff);
+    int tiffcrop_invertImage(uint16_t photometric, uint16_t spp, uint16_t bps,
+                             uint32_t width, uint32_t length,
+                             unsigned char *work_buff);
 
 #ifdef __cplusplus
 }

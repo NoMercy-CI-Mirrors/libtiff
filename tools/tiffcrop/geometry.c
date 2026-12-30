@@ -220,8 +220,9 @@ static int computeInputPixelOffsets(struct crop_mask *crop,
                 max_length = zlength;
             }
 
-            if (computeCropBufferSize32(&buffsize, zwidth, zlength, image->spp,
-                                        image->bps, "computeInputPixelOffsets"))
+            if (tiffcrop_computeCropBufferSize32(&buffsize, zwidth, zlength,
+                                                 image->spp, image->bps,
+                                                 "computeInputPixelOffsets"))
             {
                 return (-1);
             }
@@ -504,8 +505,8 @@ static int computeInputPixelOffsets(struct crop_mask *crop,
  * of the top left and lower right corners with range 1 to width or height.
  */
 
-int getCropOffsets(struct image_data *image, struct crop_mask *crop,
-                   struct dump_opts *dump)
+int tiffcrop_getCropOffsets(struct image_data *image, struct crop_mask *crop,
+                            struct dump_opts *dump)
 {
     struct offset offsets;
     int i;
@@ -555,15 +556,16 @@ int getCropOffsets(struct image_data *image, struct crop_mask *crop,
 
     if (dump->outfile != NULL)
     {
-        dump_info(dump->outfile, dump->format, "",
-                  "Margins: Top: %" PRIu32 "  Left: %" PRIu32
-                  "  Bottom: %" PRIu32 "  Right: %" PRIu32,
-                  offsets.tmargin, offsets.lmargin, offsets.bmargin,
-                  offsets.rmargin);
-        dump_info(dump->outfile, dump->format, "",
-                  "Crop region within margins: Adjusted Width:  %6" PRIu32
-                  "  Length: %6" PRIu32,
-                  offsets.crop_width, offsets.crop_length);
+        tiffcrop_dump_info(dump->outfile, dump->format, "",
+                           "Margins: Top: %" PRIu32 "  Left: %" PRIu32
+                           "  Bottom: %" PRIu32 "  Right: %" PRIu32,
+                           offsets.tmargin, offsets.lmargin, offsets.bmargin,
+                           offsets.rmargin);
+        tiffcrop_dump_info(
+            dump->outfile, dump->format, "",
+            "Crop region within margins: Adjusted Width:  %6" PRIu32
+            "  Length: %6" PRIu32,
+            offsets.crop_width, offsets.crop_length);
     }
 
     if (!(crop->crop_mode & CROP_ZONES)) /* no crop zones requested */
@@ -665,8 +667,9 @@ int getCropOffsets(struct image_data *image, struct crop_mask *crop,
                 crop->combined_length = zlength;
                 if (crop->exp_mode == COMPOSITE_IMAGES)
                 {
-                    if (safeAccumUInt32(&crop->combined_width, zwidth,
-                                        "getCropOffsets", "zone width"))
+                    if (tiffcrop_safeAccumUInt32(&crop->combined_width, zwidth,
+                                                 "getCropOffsets",
+                                                 "zone width"))
                     {
                         return -1;
                     }
@@ -731,8 +734,9 @@ int getCropOffsets(struct image_data *image, struct crop_mask *crop,
                 /* This is passed to extractCropZone or extractCompositeZones */
                 if (crop->exp_mode == COMPOSITE_IMAGES)
                 {
-                    if (safeAccumUInt32(&crop->combined_length, zlength,
-                                        "getCropOffsets", "zone length"))
+                    if (tiffcrop_safeAccumUInt32(&crop->combined_length,
+                                                 zlength, "getCropOffsets",
+                                                 "zone length"))
                     {
                         return -1;
                     }
@@ -806,8 +810,9 @@ int getCropOffsets(struct image_data *image, struct crop_mask *crop,
                 crop->combined_length = zlength;
                 if (crop->exp_mode == COMPOSITE_IMAGES)
                 {
-                    if (safeAccumUInt32(&crop->combined_width, zwidth,
-                                        "getCropOffsets", "zone width"))
+                    if (tiffcrop_safeAccumUInt32(&crop->combined_width, zwidth,
+                                                 "getCropOffsets",
+                                                 "zone width"))
                     {
                         return -1;
                     }
@@ -887,8 +892,9 @@ int getCropOffsets(struct image_data *image, struct crop_mask *crop,
                 /* This is passed to extractCropZone or extractCompositeZones */
                 if (crop->exp_mode == COMPOSITE_IMAGES)
                 {
-                    if (safeAccumUInt32(&crop->combined_length, zlength,
-                                        "getCropOffsets", "zone length"))
+                    if (tiffcrop_safeAccumUInt32(&crop->combined_length,
+                                                 zlength, "getCropOffsets",
+                                                 "zone length"))
                     {
                         return -1;
                     }
@@ -913,8 +919,9 @@ int getCropOffsets(struct image_data *image, struct crop_mask *crop,
                 break;
         } /* end switch statement */
 
-        if (computeCropBufferSize32(&buffsize, zwidth, zlength, image->spp,
-                                    image->bps, "getCropOffsets"))
+        if (tiffcrop_computeCropBufferSize32(&buffsize, zwidth, zlength,
+                                             image->spp, image->bps,
+                                             "getCropOffsets"))
         {
             return (-1);
         }
@@ -938,13 +945,13 @@ int getCropOffsets(struct image_data *image, struct crop_mask *crop,
 
         if (dump->outfile != NULL)
         {
-            dump_info(dump->outfile, dump->format, "",
-                      "Zone %d, width: %4" PRIu32 ", length: %4" PRIu32
-                      ", x1: %4" PRIu32 "  x2: %4" PRIu32 "  y1: %4" PRIu32
-                      "  y2: %4" PRIu32,
-                      i + 1, zwidth, zlength, crop->regionlist[i].x1,
-                      crop->regionlist[i].x2, crop->regionlist[i].y1,
-                      crop->regionlist[i].y2);
+            tiffcrop_dump_info(dump->outfile, dump->format, "",
+                               "Zone %d, width: %4" PRIu32 ", length: %4" PRIu32
+                               ", x1: %4" PRIu32 "  x2: %4" PRIu32
+                               "  y1: %4" PRIu32 "  y2: %4" PRIu32,
+                               i + 1, zwidth, zlength, crop->regionlist[i].x1,
+                               crop->regionlist[i].x2, crop->regionlist[i].y1,
+                               crop->regionlist[i].y2);
         }
         /* increment regions iterator */
         i++;
@@ -952,11 +959,13 @@ int getCropOffsets(struct image_data *image, struct crop_mask *crop,
     /* set number of generated regions out of given zones */
     crop->selections = (uint16_t)i;
     return (0);
-} /* end getCropOffsets */
+} /* end tiffcrop_getCropOffsets */
 
-int computeOutputPixelOffsets(struct crop_mask *crop, struct image_data *image,
-                              struct pagedef *page, struct pageseg *sections,
-                              struct dump_opts *dump)
+int tiffcrop_computeOutputPixelOffsets(struct crop_mask *crop,
+                                       struct image_data *image,
+                                       struct pagedef *page,
+                                       struct pageseg *sections,
+                                       struct dump_opts *dump)
 {
     double scale;
     double pwidth, plength;    /* Output page width and length in user units*/
@@ -1316,4 +1325,4 @@ int computeOutputPixelOffsets(struct crop_mask *crop, struct image_data *image,
         }
     }
     return (0);
-} /* end computeOutputPixelOffsets */
+} /* end tiffcrop_computeOutputPixelOffsets */

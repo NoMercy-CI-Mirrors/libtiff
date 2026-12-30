@@ -78,7 +78,8 @@ static int extractCompositeRegions(struct image_data *image,
     bytes_per_sample = ((bps + 7) / 8);
     {
         uint32_t bytes_per_pixel32;
-        if (computeRowSize32(&bytes_per_pixel32, 1, spp, bps, __func__))
+        if (tiffcrop_computeRowSize32(&bytes_per_pixel32, 1, spp, bps,
+                                      __func__))
         {
             return (1);
         }
@@ -162,8 +163,10 @@ static int extractCompositeRegions(struct image_data *image,
         crop->regionlist[i].width = crop_width;
         crop->regionlist[i].length = crop_length;
 
-        if (computeRowSize32(&src_rowsize, img_width, spp, bps, __func__) ||
-            computeRowSize32(&dst_rowsize, crop_width, count, bps, __func__))
+        if (tiffcrop_computeRowSize32(&src_rowsize, img_width, spp, bps,
+                                      __func__) ||
+            tiffcrop_computeRowSize32(&dst_rowsize, crop_width, count, bps,
+                                      __func__))
         {
             return (1);
         }
@@ -216,7 +219,7 @@ static int extractCompositeRegions(struct image_data *image,
                     switch (shift_width)
                     {
                         case 0:
-                            if (extractContigSamplesBytes(
+                            if (tiffcrop_extractContigSamplesBytes(
                                     src, dst, img_width, sample, spp, bps,
                                     count, first_col, last_col + 1))
                             {
@@ -229,7 +232,7 @@ static int extractCompositeRegions(struct image_data *image,
                         case 1:
                             if (bps == 1)
                             {
-                                if (extractContigSamplesShifted8bits(
+                                if (tiffcrop_extractContigSamplesShifted8bits(
                                         src, dst, img_width, sample, spp, bps,
                                         count, first_col, last_col + 1,
                                         (int)prev_trailing_bits))
@@ -241,7 +244,7 @@ static int extractCompositeRegions(struct image_data *image,
                                 }
                                 break;
                             }
-                            else if (extractContigSamplesShifted16bits(
+                            else if (tiffcrop_extractContigSamplesShifted16bits(
                                          src, dst, img_width, sample, spp, bps,
                                          count, first_col, last_col + 1,
                                          (int)prev_trailing_bits))
@@ -253,7 +256,7 @@ static int extractCompositeRegions(struct image_data *image,
                             }
                             break;
                         case 2:
-                            if (extractContigSamplesShifted24bits(
+                            if (tiffcrop_extractContigSamplesShifted24bits(
                                     src, dst, img_width, sample, spp, bps,
                                     count, first_col, last_col + 1,
                                     (int)prev_trailing_bits))
@@ -267,7 +270,7 @@ static int extractCompositeRegions(struct image_data *image,
                         case 3:
                         case 4:
                         case 5:
-                            if (extractContigSamplesShifted32bits(
+                            if (tiffcrop_extractContigSamplesShifted32bits(
                                     src, dst, img_width, sample, spp, bps,
                                     count, first_col, last_col + 1,
                                     (int)prev_trailing_bits))
@@ -291,8 +294,8 @@ static int extractCompositeRegions(struct image_data *image,
             case EDGE_RIGHT:
                 crop->combined_width += crop_width;
                 crop->combined_length = crop_length;
-                if (computeRowSize32(&dst_rowsize, composite_width, count, bps,
-                                     __func__))
+                if (tiffcrop_computeRowSize32(&dst_rowsize, composite_width,
+                                              count, bps, __func__))
                 {
                     return (1);
                 }
@@ -346,7 +349,7 @@ static int extractCompositeRegions(struct image_data *image,
                     switch (shift_width)
                     {
                         case 0:
-                            if (extractContigSamplesBytes(
+                            if (tiffcrop_extractContigSamplesBytes(
                                     src, dst, img_width, sample, spp, bps,
                                     count, first_col, last_col + 1))
                             {
@@ -359,7 +362,7 @@ static int extractCompositeRegions(struct image_data *image,
                         case 1:
                             if (bps == 1)
                             {
-                                if (extractContigSamplesShifted8bits(
+                                if (tiffcrop_extractContigSamplesShifted8bits(
                                         src, dst, img_width, sample, spp, bps,
                                         count, first_col, last_col + 1,
                                         (int)prev_trailing_bits))
@@ -371,7 +374,7 @@ static int extractCompositeRegions(struct image_data *image,
                                 }
                                 break;
                             }
-                            else if (extractContigSamplesShifted16bits(
+                            else if (tiffcrop_extractContigSamplesShifted16bits(
                                          src, dst, img_width, sample, spp, bps,
                                          count, first_col, last_col + 1,
                                          (int)prev_trailing_bits))
@@ -383,7 +386,7 @@ static int extractCompositeRegions(struct image_data *image,
                             }
                             break;
                         case 2:
-                            if (extractContigSamplesShifted24bits(
+                            if (tiffcrop_extractContigSamplesShifted24bits(
                                     src, dst, img_width, sample, spp, bps,
                                     count, first_col, last_col + 1,
                                     (int)prev_trailing_bits))
@@ -397,7 +400,7 @@ static int extractCompositeRegions(struct image_data *image,
                         case 3:
                         case 4:
                         case 5:
-                            if (extractContigSamplesShifted32bits(
+                            if (tiffcrop_extractContigSamplesShifted32bits(
                                     src, dst, img_width, sample, spp, bps,
                                     count, first_col, last_col + 1,
                                     (int)prev_trailing_bits))
@@ -487,7 +490,7 @@ static int extractSeparateRegion(struct image_data *image,
     count = spp;
 
     bytes_per_sample = (uint32_t)((bps + 7) / 8);
-    if (computeRowSize32(&bytes_per_pixel, 1, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&bytes_per_pixel, 1, spp, bps, __func__))
     {
         return (1);
     }
@@ -519,8 +522,9 @@ static int extractSeparateRegion(struct image_data *image,
     crop->regionlist[region].width = crop_width;
     crop->regionlist[region].length = crop_length;
 
-    if (computeRowSize32(&src_rowsize, img_width, spp, bps, __func__) ||
-        computeRowSize32(&dst_rowsize, crop_width, spp, bps, __func__))
+    if (tiffcrop_computeRowSize32(&src_rowsize, img_width, spp, bps,
+                                  __func__) ||
+        tiffcrop_computeRowSize32(&dst_rowsize, crop_width, spp, bps, __func__))
     {
         return (1);
     }
@@ -550,9 +554,9 @@ static int extractSeparateRegion(struct image_data *image,
         switch (shift_width)
         {
             case 0:
-                if (extractContigSamplesBytes(src, dst, img_width, sample, spp,
-                                              bps, count, first_col,
-                                              last_col + 1))
+                if (tiffcrop_extractContigSamplesBytes(src, dst, img_width,
+                                                       sample, spp, bps, count,
+                                                       first_col, last_col + 1))
                 {
                     TIFFError("extractSeparateRegion",
                               "Unable to extract row %" PRIu32, row);
@@ -562,7 +566,7 @@ static int extractSeparateRegion(struct image_data *image,
             case 1:
                 if (bps == 1)
                 {
-                    if (extractContigSamplesShifted8bits(
+                    if (tiffcrop_extractContigSamplesShifted8bits(
                             src, dst, img_width, sample, spp, bps, count,
                             first_col, last_col + 1, prev_trailing_bits))
                     {
@@ -572,7 +576,7 @@ static int extractSeparateRegion(struct image_data *image,
                     }
                     break;
                 }
-                else if (extractContigSamplesShifted16bits(
+                else if (tiffcrop_extractContigSamplesShifted16bits(
                              src, dst, img_width, sample, spp, bps, count,
                              first_col, last_col + 1, prev_trailing_bits))
                 {
@@ -582,7 +586,7 @@ static int extractSeparateRegion(struct image_data *image,
                 }
                 break;
             case 2:
-                if (extractContigSamplesShifted24bits(
+                if (tiffcrop_extractContigSamplesShifted24bits(
                         src, dst, img_width, sample, spp, bps, count, first_col,
                         last_col + 1, prev_trailing_bits))
                 {
@@ -594,7 +598,7 @@ static int extractSeparateRegion(struct image_data *image,
             case 3:
             case 4:
             case 5:
-                if (extractContigSamplesShifted32bits(
+                if (tiffcrop_extractContigSamplesShifted32bits(
                         src, dst, img_width, sample, spp, bps, count, first_col,
                         last_col + 1, prev_trailing_bits))
                 {
@@ -613,8 +617,10 @@ static int extractSeparateRegion(struct image_data *image,
     return (0);
 } /* end extractSeparateRegion */
 
-int extractImageSection(struct image_data *image, struct pageseg *section,
-                        unsigned char *src_buff, unsigned char *sect_buff)
+int tiffcrop_extractImageSection(struct image_data *image,
+                                 struct pageseg *section,
+                                 unsigned char *src_buff,
+                                 unsigned char *sect_buff)
 {
     unsigned char bytebuff1, bytebuff2;
 #ifdef DEVELMODE
@@ -669,11 +675,11 @@ int extractImageSection(struct image_data *image, struct pageseg *section,
 #ifdef DEVELMODE
     sect_length = last_row - first_row + 1;
 #endif
-    /* The read function loadImage() used copy separate plane data into a buffer
-     * as interleaved samples rather than separate planes so the same logic
-     * works to extract regions regardless of the way the data are organized in
-     * the input file. Furthermore, bytes and bits are arranged in buffer
-     * according to COMPRESSION=1 and FILLORDER=1
+    /* The read function tiffcrop_loadImage() used copy separate plane data into
+     * a buffer as interleaved samples rather than separate planes so the same
+     * logic works to extract regions regardless of the way the data are
+     * organized in the input file. Furthermore, bytes and bits are arranged in
+     * buffer according to COMPRESSION=1 and FILLORDER=1
      */
     /* row size in full bytes of source image */
     {
@@ -761,7 +767,7 @@ int extractImageSection(struct image_data *image, struct pageseg *section,
             TIFFError("", "Src offset: %8" PRIu32 ", Dst offset: %8" PRIu32,
                       src_offset, dst_offset);
 #endif
-            if (((int64_t)src_offset + full_bytes) >= check_buffsize)
+            if (((int64_t)src_offset + full_bytes) >= tiffcrop_check_buffsize)
             {
                 printf(
                     "Bad input. Preventing reading outside of input buffer.\n");
@@ -841,7 +847,7 @@ int extractImageSection(struct image_data *image, struct pageseg *section,
 
             if (shift1 == 0) /* the region is byte and sample aligned */
             {
-                if (((int64_t)offset1 + full_bytes) >= check_buffsize)
+                if (((int64_t)offset1 + full_bytes) >= tiffcrop_check_buffsize)
                 {
                     printf("Bad input. Preventing reading outside of input "
                            "buffer.\n");
@@ -874,7 +880,8 @@ int extractImageSection(struct image_data *image, struct pageseg *section,
                 {
                     /* Only copy higher bits of samples and mask lower bits of
                      * not wanted column samples to zero */
-                    if (((int64_t)offset1 + full_bytes) >= check_buffsize)
+                    if (((int64_t)offset1 + full_bytes) >=
+                        tiffcrop_check_buffsize)
                     {
                         printf("Bad input. Preventing reading outside of input "
                                "buffer.\n");
@@ -921,7 +928,7 @@ int extractImageSection(struct image_data *image, struct pageseg *section,
                      * shift1 bits before save to destination.*/
                     /* Attention: src_buff size needs to be some bytes larger
                      * than image size, because could read behind image here. */
-                    if (((int64_t)offset1 + j + 1) >= check_buffsize)
+                    if (((int64_t)offset1 + j + 1) >= tiffcrop_check_buffsize)
                     {
                         printf("Bad input. Preventing reading outside of input "
                                "buffer.\n");
@@ -993,10 +1000,11 @@ int extractImageSection(struct image_data *image, struct pageseg *section,
     }
 
     return (0);
-} /* end extractImageSection */
+} /* end tiffcrop_extractImageSection */
 
 /* Create a buffer to write one section at a time */
-int createImageSection(uint32_t sectsize, unsigned char **sect_buff_ptr)
+int tiffcrop_createImageSection(uint32_t sectsize,
+                                unsigned char **sect_buff_ptr)
 {
     unsigned char *sect_buff = NULL;
     unsigned char *new_buff = NULL;
@@ -1004,14 +1012,15 @@ int createImageSection(uint32_t sectsize, unsigned char **sect_buff_ptr)
     static uint32_t prev_sectsize = 0;
 
     sect_buff = *sect_buff_ptr;
-    if (computePaddedSize(&padded_sectsize, sectsize, "createImageSection"))
+    if (tiffcrop_computePaddedSize(&padded_sectsize, sectsize,
+                                   "createImageSection"))
     {
         return (-1);
     }
 
     if (!sect_buff)
     {
-        sect_buff = (unsigned char *)limitMalloc(padded_sectsize);
+        sect_buff = (unsigned char *)tiffcrop_limitMalloc(padded_sectsize);
         if (!sect_buff)
         {
             TIFFError("createImageSection",
@@ -1029,7 +1038,8 @@ int createImageSection(uint32_t sectsize, unsigned char **sect_buff_ptr)
             if (!new_buff)
             {
                 _TIFFfree(sect_buff);
-                sect_buff = (unsigned char *)limitMalloc(padded_sectsize);
+                sect_buff =
+                    (unsigned char *)tiffcrop_limitMalloc(padded_sectsize);
             }
             else
             {
@@ -1050,13 +1060,14 @@ int createImageSection(uint32_t sectsize, unsigned char **sect_buff_ptr)
     *sect_buff_ptr = sect_buff;
 
     return (0);
-} /* end createImageSection */
+} /* end tiffcrop_createImageSection */
 
 /* Process selections defined by regions, zones, margins, or fixed sized areas
  */
-int processCropSelections(struct image_data *image, struct crop_mask *crop,
-                          unsigned char **read_buff_ptr,
-                          struct buffinfo seg_buffs[])
+int tiffcrop_processCropSelections(struct image_data *image,
+                                   struct crop_mask *crop,
+                                   unsigned char **read_buff_ptr,
+                                   struct buffinfo seg_buffs[])
 {
     int i;
     uint32_t width, length, total_width, total_length;
@@ -1163,8 +1174,8 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
         }
 
         cropsize = (tmsize_t)total_size;
-        if (computePaddedSize(&padded_cropsize, cropsize,
-                              "processCropSelections"))
+        if (tiffcrop_computePaddedSize(&padded_cropsize, cropsize,
+                                       "processCropSelections"))
         {
             return (-1);
         }
@@ -1172,7 +1183,7 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
         crop_buff = seg_buffs[0].buffer;
         if (!crop_buff)
         {
-            crop_buff = (unsigned char *)limitMalloc(padded_cropsize);
+            crop_buff = (unsigned char *)tiffcrop_limitMalloc(padded_cropsize);
         }
         else
         {
@@ -1184,7 +1195,8 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
                 if (!next_buff)
                 {
                     _TIFFfree(crop_buff);
-                    crop_buff = (unsigned char *)limitMalloc(padded_cropsize);
+                    crop_buff =
+                        (unsigned char *)tiffcrop_limitMalloc(padded_cropsize);
                 }
                 else
                 {
@@ -1221,9 +1233,9 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
                     break;
                 case INVERT_DATA_ONLY:
                 case INVERT_DATA_AND_TAG:
-                    if (invertImage(image->photometric, image->spp, image->bps,
-                                    crop->combined_width, crop->combined_length,
-                                    crop_buff))
+                    if (tiffcrop_invertImage(image->photometric, image->spp,
+                                             image->bps, crop->combined_width,
+                                             crop->combined_length, crop_buff))
                     {
                         TIFFError("processCropSelections",
                                   "Failed to invert colorspace for composite "
@@ -1254,9 +1266,9 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
          * the same width */
         if (crop->crop_mode & CROP_MIRROR)
         {
-            if (mirrorImage(image->spp, image->bps, crop->mirror,
-                            crop->combined_width, crop->combined_length,
-                            crop_buff))
+            if (tiffcrop_mirrorImage(image->spp, image->bps, crop->mirror,
+                                     crop->combined_width,
+                                     crop->combined_length, crop_buff))
             {
                 TIFFError("processCropSelections",
                           "Failed to mirror composite regions %s",
@@ -1269,13 +1281,13 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
         if (crop->crop_mode & CROP_ROTATE) /* rotate should be last as it can
                                               reallocate the buffer */
         {
-            /* rotateImage() set up a new buffer and calculates its size
-             * individually. Therefore, seg_buffs size  needs to be updated
+            /* tiffcrop_rotateImage() set up a new buffer and calculates its
+             * size individually. Therefore, seg_buffs size  needs to be updated
              * accordingly. */
             size_t rot_buf_size = 0;
-            if (rotateImage(crop->rotation, image, &crop->combined_width,
-                            &crop->combined_length, &crop_buff, &rot_buf_size,
-                            FALSE))
+            if (tiffcrop_rotateImage(
+                    crop->rotation, image, &crop->combined_width,
+                    &crop->combined_length, &crop_buff, &rot_buf_size, FALSE))
             {
                 TIFFError("processCropSelections",
                           "Failed to rotate composite regions by %" PRIu32
@@ -1317,8 +1329,8 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
             }
 
             cropsize = (tmsize_t)total_size;
-            if (computePaddedSize(&padded_cropsize, cropsize,
-                                  "processCropSelections"))
+            if (tiffcrop_computePaddedSize(&padded_cropsize, cropsize,
+                                           "processCropSelections"))
             {
                 return (-1);
             }
@@ -1330,7 +1342,8 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
             crop_buff = seg_buffs[i].buffer;
             if (!crop_buff)
             {
-                crop_buff = (unsigned char *)limitMalloc(padded_cropsize);
+                crop_buff =
+                    (unsigned char *)tiffcrop_limitMalloc(padded_cropsize);
             }
             else
             {
@@ -1342,8 +1355,8 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
                     if (!next_buff)
                     {
                         _TIFFfree(crop_buff);
-                        crop_buff =
-                            (unsigned char *)limitMalloc(padded_cropsize);
+                        crop_buff = (unsigned char *)tiffcrop_limitMalloc(
+                            padded_cropsize);
                     }
                     else
                     {
@@ -1384,8 +1397,9 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
                         break;
                     case INVERT_DATA_ONLY:
                     case INVERT_DATA_AND_TAG:
-                        if (invertImage(image->photometric, image->spp,
-                                        image->bps, width, length, crop_buff))
+                        if (tiffcrop_invertImage(image->photometric, image->spp,
+                                                 image->bps, width, length,
+                                                 crop_buff))
                         {
                             TIFFError("processCropSelections",
                                       "Failed to invert colorspace for region");
@@ -1413,8 +1427,8 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
 
             if (crop->crop_mode & CROP_MIRROR)
             {
-                if (mirrorImage(image->spp, image->bps, crop->mirror, width,
-                                length, crop_buff))
+                if (tiffcrop_mirrorImage(image->spp, image->bps, crop->mirror,
+                                         width, length, crop_buff))
                 {
                     TIFFError("processCropSelections",
                               "Failed to mirror crop region %s",
@@ -1427,18 +1441,20 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
             if (crop->crop_mode & CROP_ROTATE) /* rotate should be last as it
                                                   can reallocate the buffer */
             {
-                /* rotateImage() changes image->width, ->length, ->xres and
+                /* tiffcrop_rotateImage() changes image->width, ->length, ->xres
+                 * and
                  * ->yres, what it schouldn't do here, when more than one
-                 * section is processed. ToDo: Therefore rotateImage() and its
-                 * usage has to be reworked (e.g. like mirrorImage()) !!
-                 * Furthermore, rotateImage() set up a new buffer and calculates
-                 * its size individually. Therefore, seg_buffs size  needs to be
+                 * section is processed. ToDo: Therefore tiffcrop_rotateImage()
+                 * and its usage has to be reworked (e.g. like
+                 * tiffcrop_mirrorImage()) !! Furthermore,
+                 * tiffcrop_rotateImage() set up a new buffer and calculates its
+                 * size individually. Therefore, seg_buffs size  needs to be
                  * updated accordingly. */
                 size_t rot_buf_size = 0;
-                if (rotateImage(crop->rotation, image,
-                                &crop->regionlist[i].width,
-                                &crop->regionlist[i].length, &crop_buff,
-                                &rot_buf_size, FALSE))
+                if (tiffcrop_rotateImage(crop->rotation, image,
+                                         &crop->regionlist[i].width,
+                                         &crop->regionlist[i].length,
+                                         &crop_buff, &rot_buf_size, FALSE))
                 {
                     TIFFError("processCropSelections",
                               "Failed to rotate crop region by %" PRIu16
@@ -1456,19 +1472,20 @@ int processCropSelections(struct image_data *image, struct crop_mask *crop,
         } /* for crop->selections loop */
     } /* Separated Images (else case) */
     return (0);
-} /* end processCropSelections */
+} /* end tiffcrop_processCropSelections */
 
 /* Copy the crop section of the data from the current image into a buffer
  * and adjust the IFD values to reflect the new size. If no cropping is
  * required, use the original read buffer as the crop buffer.
  *
  * There is quite a bit of redundancy between this routine and the more
- * specialized processCropSelections, but this provides
+ * specialized tiffcrop_processCropSelections, but this provides
  * the most optimized path when no Zones or Regions are required.
  */
-int createCroppedImage(struct image_data *image, struct crop_mask *crop,
-                       unsigned char **read_buff_ptr,
-                       unsigned char **crop_buff_ptr)
+int tiffcrop_createCroppedImage(struct image_data *image,
+                                struct crop_mask *crop,
+                                unsigned char **read_buff_ptr,
+                                unsigned char **crop_buff_ptr)
 {
     tsize_t cropsize;
     unsigned char *read_buff = NULL;
@@ -1491,14 +1508,15 @@ int createCroppedImage(struct image_data *image, struct crop_mask *crop,
     crop->combined_length = image->length;
 
     cropsize = crop->bufftotal;
-    if (computePaddedSize(&padded_cropsize, cropsize, "createCroppedImage"))
+    if (tiffcrop_computePaddedSize(&padded_cropsize, cropsize,
+                                   "createCroppedImage"))
     {
         return (-1);
     }
     crop_buff = *crop_buff_ptr;
     if (!crop_buff)
     {
-        crop_buff = (unsigned char *)limitMalloc(padded_cropsize);
+        crop_buff = (unsigned char *)tiffcrop_limitMalloc(padded_cropsize);
         if (!crop_buff)
         {
             TIFFError("createCroppedImage",
@@ -1517,7 +1535,8 @@ int createCroppedImage(struct image_data *image, struct crop_mask *crop,
             if (!new_buff)
             {
                 free(crop_buff);
-                crop_buff = (unsigned char *)limitMalloc(padded_cropsize);
+                crop_buff =
+                    (unsigned char *)tiffcrop_limitMalloc(padded_cropsize);
             }
             else
             {
@@ -1546,9 +1565,9 @@ int createCroppedImage(struct image_data *image, struct crop_mask *crop,
                 break;
             case INVERT_DATA_ONLY:
             case INVERT_DATA_AND_TAG:
-                if (invertImage(image->photometric, image->spp, image->bps,
-                                crop->combined_width, crop->combined_length,
-                                crop_buff))
+                if (tiffcrop_invertImage(image->photometric, image->spp,
+                                         image->bps, crop->combined_width,
+                                         crop->combined_length, crop_buff))
                 {
                     TIFFError("createCroppedImage",
                               "Failed to invert colorspace for image or "
@@ -1577,8 +1596,9 @@ int createCroppedImage(struct image_data *image, struct crop_mask *crop,
 
     if (crop->crop_mode & CROP_MIRROR)
     {
-        if (mirrorImage(image->spp, image->bps, crop->mirror,
-                        crop->combined_width, crop->combined_length, crop_buff))
+        if (tiffcrop_mirrorImage(image->spp, image->bps, crop->mirror,
+                                 crop->combined_width, crop->combined_length,
+                                 crop_buff))
         {
             TIFFError("createCroppedImage",
                       "Failed to mirror image or cropped selection %s",
@@ -1591,8 +1611,9 @@ int createCroppedImage(struct image_data *image, struct crop_mask *crop,
     if (crop->crop_mode &
         CROP_ROTATE) /* rotate should be last as it can reallocate the buffer */
     {
-        if (rotateImage(crop->rotation, image, &crop->combined_width,
-                        &crop->combined_length, crop_buff_ptr, NULL, TRUE))
+        if (tiffcrop_rotateImage(crop->rotation, image, &crop->combined_width,
+                                 &crop->combined_length, crop_buff_ptr, NULL,
+                                 TRUE))
         {
             TIFFError("createCroppedImage",
                       "Failed to rotate image or cropped selection by %" PRIu16
@@ -1609,4 +1630,4 @@ int createCroppedImage(struct image_data *image, struct crop_mask *crop,
     }
 
     return (0);
-} /* end createCroppedImage */
+} /* end tiffcrop_createCroppedImage */

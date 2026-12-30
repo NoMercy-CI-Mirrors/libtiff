@@ -57,9 +57,10 @@ static int extractContigSamples32bits(uint8_t *, uint8_t *, uint32_t, tsample_t,
  * scanline can be extracted by specifying a start and end value.
  */
 
-int extractContigSamplesBytes(uint8_t *in, uint8_t *out, uint32_t cols,
-                              tsample_t sample, uint16_t spp, uint16_t bps,
-                              tsample_t count, uint32_t start, uint32_t end)
+int tiffcrop_extractContigSamplesBytes(uint8_t *in, uint8_t *out, uint32_t cols,
+                                       tsample_t sample, uint16_t spp,
+                                       uint16_t bps, tsample_t count,
+                                       uint32_t start, uint32_t end)
 {
     int i, bytes_per_sample, sindex;
     uint32_t col, dst_rowsize, bit_offset, numcols;
@@ -104,7 +105,8 @@ int extractContigSamplesBytes(uint8_t *in, uint8_t *out, uint32_t cols,
         end = start + numcols;
     }
 
-    if (computeRowSize32(&dst_rowsize, end - start, count, bps, __func__))
+    if (tiffcrop_computeRowSize32(&dst_rowsize, end - start, count, bps,
+                                  "extractContigSamplesBytes"))
     {
         return (1);
     }
@@ -114,7 +116,8 @@ int extractContigSamplesBytes(uint8_t *in, uint8_t *out, uint32_t cols,
     if (count == spp)
     {
         uint32_t src_bit_offset;
-        if (computeBitOffset32(&src_bit_offset, start, spp, bps, __func__))
+        if (tiffcrop_computeBitOffset32(&src_bit_offset, start, spp, bps,
+                                        "extractContigSamplesBytes"))
         {
             return (1);
         }
@@ -128,9 +131,9 @@ int extractContigSamplesBytes(uint8_t *in, uint8_t *out, uint32_t cols,
             for (sindex = sample; (sindex < spp) && (sindex < (sample + count));
                  sindex++)
             {
-                if (computeSampleBitOffset32(&bit_offset, col,
-                                             (tsample_t)sindex, spp, bps,
-                                             __func__))
+                if (tiffcrop_computeSampleBitOffset32(
+                        &bit_offset, col, (tsample_t)sindex, spp, bps,
+                        "extractContigSamplesBytes"))
                 {
                     return (1);
                 }
@@ -146,7 +149,7 @@ int extractContigSamplesBytes(uint8_t *in, uint8_t *out, uint32_t cols,
     }
 
     return (0);
-} /* end extractContigSamplesBytes */
+} /* end tiffcrop_extractContigSamplesBytes */
 
 static int extractContigSamples8bits(uint8_t *in, uint8_t *out, uint32_t cols,
                                      tsample_t sample, uint16_t spp,
@@ -202,7 +205,7 @@ static int extractContigSamples8bits(uint8_t *in, uint8_t *out, uint32_t cols,
     buff2 = 0;
     for (col = start; col < end; col++)
     { /* Compute src byte(s) and bits within byte(s) */
-        if (computeBitOffset32(&bit_offset, col, spp, bps, __func__))
+        if (tiffcrop_computeBitOffset32(&bit_offset, col, spp, bps, __func__))
         {
             return (1);
         }
@@ -217,9 +220,9 @@ static int extractContigSamples8bits(uint8_t *in, uint8_t *out, uint32_t cols,
             else
             {
                 uint32_t sample_bit_offset;
-                if (computeSampleBitOffset32(&sample_bit_offset, col,
-                                             (tsample_t)sindex, spp, bps,
-                                             __func__))
+                if (tiffcrop_computeSampleBitOffset32(&sample_bit_offset, col,
+                                                      (tsample_t)sindex, spp,
+                                                      bps, __func__))
                 {
                     return (1);
                 }
@@ -311,7 +314,7 @@ static int extractContigSamples16bits(uint8_t *in, uint8_t *out, uint32_t cols,
 
     for (col = start; col < end; col++)
     { /* Compute src byte(s) and bits within byte(s) */
-        if (computeBitOffset32(&bit_offset, col, spp, bps, __func__))
+        if (tiffcrop_computeBitOffset32(&bit_offset, col, spp, bps, __func__))
         {
             return (1);
         }
@@ -326,9 +329,9 @@ static int extractContigSamples16bits(uint8_t *in, uint8_t *out, uint32_t cols,
             else
             {
                 uint32_t sample_bit_offset;
-                if (computeSampleBitOffset32(&sample_bit_offset, col,
-                                             (tsample_t)sindex, spp, bps,
-                                             __func__))
+                if (tiffcrop_computeSampleBitOffset32(&sample_bit_offset, col,
+                                                      (tsample_t)sindex, spp,
+                                                      bps, __func__))
                 {
                     return (1);
                 }
@@ -425,7 +428,7 @@ static int extractContigSamples24bits(uint8_t *in, uint8_t *out, uint32_t cols,
     for (col = start; col < end; col++)
     {
         /* Compute src byte(s) and bits within byte(s) */
-        if (computeBitOffset32(&bit_offset, col, spp, bps, __func__))
+        if (tiffcrop_computeBitOffset32(&bit_offset, col, spp, bps, __func__))
         {
             return (1);
         }
@@ -440,9 +443,9 @@ static int extractContigSamples24bits(uint8_t *in, uint8_t *out, uint32_t cols,
             else
             {
                 uint32_t sample_bit_offset;
-                if (computeSampleBitOffset32(&sample_bit_offset, col,
-                                             (tsample_t)sindex, spp, bps,
-                                             __func__))
+                if (tiffcrop_computeSampleBitOffset32(&sample_bit_offset, col,
+                                                      (tsample_t)sindex, spp,
+                                                      bps, __func__))
                 {
                     return (1);
                 }
@@ -555,7 +558,7 @@ static int extractContigSamples32bits(uint8_t *in, uint8_t *out, uint32_t cols,
     for (col = start; col < end; col++)
     {
         /* Compute src byte(s) and bits within byte(s) */
-        if (computeBitOffset32(&bit_offset, col, spp, bps, __func__))
+        if (tiffcrop_computeBitOffset32(&bit_offset, col, spp, bps, __func__))
         {
             return (1);
         }
@@ -570,9 +573,9 @@ static int extractContigSamples32bits(uint8_t *in, uint8_t *out, uint32_t cols,
             else
             {
                 uint32_t sample_bit_offset;
-                if (computeSampleBitOffset32(&sample_bit_offset, col,
-                                             (tsample_t)sindex, spp, bps,
-                                             __func__))
+                if (tiffcrop_computeSampleBitOffset32(&sample_bit_offset, col,
+                                                      (tsample_t)sindex, spp,
+                                                      bps, __func__))
                 {
                     return (1);
                 }
@@ -627,10 +630,11 @@ static int extractContigSamples32bits(uint8_t *in, uint8_t *out, uint32_t cols,
     return (0);
 } /* end extractContigSamples32bits */
 
-int extractContigSamplesShifted8bits(uint8_t *in, uint8_t *out, uint32_t cols,
-                                     tsample_t sample, uint16_t spp,
-                                     uint16_t bps, tsample_t count,
-                                     uint32_t start, uint32_t end, int shift)
+int tiffcrop_extractContigSamplesShifted8bits(uint8_t *in, uint8_t *out,
+                                              uint32_t cols, tsample_t sample,
+                                              uint16_t spp, uint16_t bps,
+                                              tsample_t count, uint32_t start,
+                                              uint32_t end, int shift)
 {
     int ready_bits = 0, sindex = 0;
     uint32_t col, src_byte, src_bit, bit_offset, numcols;
@@ -681,7 +685,8 @@ int extractContigSamplesShifted8bits(uint8_t *in, uint8_t *out, uint32_t cols,
     buff2 = 0;
     for (col = start; col < end; col++)
     { /* Compute src byte(s) and bits within byte(s) */
-        if (computeBitOffset32(&bit_offset, col, spp, bps, __func__))
+        if (tiffcrop_computeBitOffset32(&bit_offset, col, spp, bps,
+                                        "extractContigSamplesShifted8bits"))
         {
             return (1);
         }
@@ -696,9 +701,9 @@ int extractContigSamplesShifted8bits(uint8_t *in, uint8_t *out, uint32_t cols,
             else
             {
                 uint32_t sample_bit_offset;
-                if (computeSampleBitOffset32(&sample_bit_offset, col,
-                                             (tsample_t)sindex, spp, bps,
-                                             __func__))
+                if (tiffcrop_computeSampleBitOffset32(
+                        &sample_bit_offset, col, (tsample_t)sindex, spp, bps,
+                        "extractContigSamplesShifted8bits"))
                 {
                     return (1);
                 }
@@ -739,12 +744,13 @@ int extractContigSamplesShifted8bits(uint8_t *in, uint8_t *out, uint32_t cols,
     }
 
     return (0);
-} /* end extractContigSamplesShifted8bits */
+} /* end tiffcrop_extractContigSamplesShifted8bits */
 
-int extractContigSamplesShifted16bits(uint8_t *in, uint8_t *out, uint32_t cols,
-                                      tsample_t sample, uint16_t spp,
-                                      uint16_t bps, tsample_t count,
-                                      uint32_t start, uint32_t end, int shift)
+int tiffcrop_extractContigSamplesShifted16bits(uint8_t *in, uint8_t *out,
+                                               uint32_t cols, tsample_t sample,
+                                               uint16_t spp, uint16_t bps,
+                                               tsample_t count, uint32_t start,
+                                               uint32_t end, int shift)
 {
     int ready_bits = 0, sindex = 0;
     uint32_t col, src_byte, src_bit, bit_offset, numcols;
@@ -795,7 +801,8 @@ int extractContigSamplesShifted16bits(uint8_t *in, uint8_t *out, uint32_t cols,
     maskbits = (uint16_t)((uint16_t)-1 >> (16 - bps));
     for (col = start; col < end; col++)
     { /* Compute src byte(s) and bits within byte(s) */
-        if (computeBitOffset32(&bit_offset, col, spp, bps, __func__))
+        if (tiffcrop_computeBitOffset32(&bit_offset, col, spp, bps,
+                                        "extractContigSamplesShifted16bits"))
         {
             return (1);
         }
@@ -810,9 +817,9 @@ int extractContigSamplesShifted16bits(uint8_t *in, uint8_t *out, uint32_t cols,
             else
             {
                 uint32_t sample_bit_offset;
-                if (computeSampleBitOffset32(&sample_bit_offset, col,
-                                             (tsample_t)sindex, spp, bps,
-                                             __func__))
+                if (tiffcrop_computeSampleBitOffset32(
+                        &sample_bit_offset, col, (tsample_t)sindex, spp, bps,
+                        "extractContigSamplesShifted16bits"))
                 {
                     return (1);
                 }
@@ -861,12 +868,13 @@ int extractContigSamplesShifted16bits(uint8_t *in, uint8_t *out, uint32_t cols,
     }
 
     return (0);
-} /* end extractContigSamplesShifted16bits */
+} /* end tiffcrop_extractContigSamplesShifted16bits */
 
-int extractContigSamplesShifted24bits(uint8_t *in, uint8_t *out, uint32_t cols,
-                                      tsample_t sample, uint16_t spp,
-                                      uint16_t bps, tsample_t count,
-                                      uint32_t start, uint32_t end, int shift)
+int tiffcrop_extractContigSamplesShifted24bits(uint8_t *in, uint8_t *out,
+                                               uint32_t cols, tsample_t sample,
+                                               uint16_t spp, uint16_t bps,
+                                               tsample_t count, uint32_t start,
+                                               uint32_t end, int shift)
 {
     int ready_bits = 0, sindex = 0;
     uint32_t col, src_byte, src_bit, bit_offset, numcols;
@@ -927,7 +935,8 @@ int extractContigSamplesShifted24bits(uint8_t *in, uint8_t *out, uint32_t cols,
     for (col = start; col < end; col++)
     {
         /* Compute src byte(s) and bits within byte(s) */
-        if (computeBitOffset32(&bit_offset, col, spp, bps, __func__))
+        if (tiffcrop_computeBitOffset32(&bit_offset, col, spp, bps,
+                                        "extractContigSamplesShifted24bits"))
         {
             return (1);
         }
@@ -942,9 +951,9 @@ int extractContigSamplesShifted24bits(uint8_t *in, uint8_t *out, uint32_t cols,
             else
             {
                 uint32_t sample_bit_offset;
-                if (computeSampleBitOffset32(&sample_bit_offset, col,
-                                             (tsample_t)sindex, spp, bps,
-                                             __func__))
+                if (tiffcrop_computeSampleBitOffset32(
+                        &sample_bit_offset, col, (tsample_t)sindex, spp, bps,
+                        "extractContigSamplesShifted24bits"))
                 {
                     return (1);
                 }
@@ -996,12 +1005,13 @@ int extractContigSamplesShifted24bits(uint8_t *in, uint8_t *out, uint32_t cols,
     }
 
     return (0);
-} /* end extractContigSamplesShifted24bits */
+} /* end tiffcrop_extractContigSamplesShifted24bits */
 
-int extractContigSamplesShifted32bits(uint8_t *in, uint8_t *out, uint32_t cols,
-                                      tsample_t sample, uint16_t spp,
-                                      uint16_t bps, tsample_t count,
-                                      uint32_t start, uint32_t end, int shift)
+int tiffcrop_extractContigSamplesShifted32bits(uint8_t *in, uint8_t *out,
+                                               uint32_t cols, tsample_t sample,
+                                               uint16_t spp, uint16_t bps,
+                                               tsample_t count, uint32_t start,
+                                               uint32_t end, int shift)
 {
     int ready_bits = 0, sindex = 0 /*, shift_width = 0 */;
     uint32_t col, src_byte, src_bit, bit_offset, numcols;
@@ -1054,7 +1064,8 @@ int extractContigSamplesShifted32bits(uint8_t *in, uint8_t *out, uint32_t cols,
     for (col = start; col < end; col++)
     {
         /* Compute src byte(s) and bits within byte(s) */
-        if (computeBitOffset32(&bit_offset, col, spp, bps, __func__))
+        if (tiffcrop_computeBitOffset32(&bit_offset, col, spp, bps,
+                                        "extractContigSamplesShifted32bits"))
         {
             return (1);
         }
@@ -1069,9 +1080,9 @@ int extractContigSamplesShifted32bits(uint8_t *in, uint8_t *out, uint32_t cols,
             else
             {
                 uint32_t sample_bit_offset;
-                if (computeSampleBitOffset32(&sample_bit_offset, col,
-                                             (tsample_t)sindex, spp, bps,
-                                             __func__))
+                if (tiffcrop_computeSampleBitOffset32(
+                        &sample_bit_offset, col, (tsample_t)sindex, spp, bps,
+                        "extractContigSamplesShifted32bits"))
                 {
                     return (1);
                 }
@@ -1130,11 +1141,12 @@ int extractContigSamplesShifted32bits(uint8_t *in, uint8_t *out, uint32_t cols,
     }
 
     return (0);
-} /* end extractContigSamplesShifted32bits */
+} /* end tiffcrop_extractContigSamplesShifted32bits */
 
-int extractContigSamplesToBuffer(uint8_t *out, uint8_t *in, uint32_t rows,
-                                 uint32_t cols, tsample_t sample, uint16_t spp,
-                                 uint16_t bps, struct dump_opts *dump)
+int tiffcrop_extractContigSamplesToBuffer(uint8_t *out, uint8_t *in,
+                                          uint32_t rows, uint32_t cols,
+                                          tsample_t sample, uint16_t spp,
+                                          uint16_t bps, struct dump_opts *dump)
 {
     int shift_width, bytes_per_sample, bytes_per_pixel;
     uint32_t src_rowsize, row, first_col = 0;
@@ -1145,7 +1157,8 @@ int extractContigSamplesToBuffer(uint8_t *out, uint8_t *in, uint32_t rows,
     bytes_per_sample = ((bps + 7) / 8);
     {
         uint32_t bytes_per_pixel32;
-        if (computeRowSize32(&bytes_per_pixel32, 1, spp, bps, __func__))
+        if (tiffcrop_computeRowSize32(&bytes_per_pixel32, 1, spp, bps,
+                                      "extractContigSamplesToBuffer"))
         {
             return (1);
         }
@@ -1186,9 +1199,9 @@ int extractContigSamplesToBuffer(uint8_t *out, uint8_t *in, uint32_t rows,
 
     if ((dump->outfile != NULL) && (dump->level == 4))
     {
-        dump_info(dump->outfile, dump->format, "extractContigSamplesToBuffer",
-                  "Sample %" PRIu32 ", %" PRIu32 " rows", sample + 1u,
-                  rows + 1u);
+        tiffcrop_dump_info(
+            dump->outfile, dump->format, "extractContigSamplesToBuffer",
+            "Sample %" PRIu32 ", %" PRIu32 " rows", sample + 1u, rows + 1u);
     }
     for (row = 0; row < rows; row++)
     {
@@ -1209,8 +1222,9 @@ int extractContigSamplesToBuffer(uint8_t *out, uint8_t *in, uint32_t rows,
         switch (shift_width)
         {
             case 0:
-                if (extractContigSamplesBytes(src, dst, cols, sample, spp, bps,
-                                              count, first_col, cols))
+                if (tiffcrop_extractContigSamplesBytes(src, dst, cols, sample,
+                                                       spp, bps, count,
+                                                       first_col, cols))
                 {
                     return (1);
                 }
@@ -1255,18 +1269,18 @@ int extractContigSamplesToBuffer(uint8_t *out, uint8_t *in, uint32_t rows,
         }
         if ((dump->outfile != NULL) && (dump->level == 4))
         {
-            dump_buffer(dump->outfile, dump->format, 1, dst_rowsize, row, dst);
+            tiffcrop_dump_buffer(dump->outfile, dump->format, 1, dst_rowsize,
+                                 row, dst);
         }
     }
 
     return (0);
-} /* end extractContigSamplesToBuffer */
+} /* end tiffcrop_extractContigSamplesToBuffer */
 
-int extractContigSamplesToTileBuffer(uint8_t *out, uint8_t *in, uint32_t rows,
-                                     uint32_t cols, uint32_t imagewidth,
-                                     uint32_t local_tilewidth, tsample_t sample,
-                                     uint16_t count, uint16_t spp, uint16_t bps,
-                                     struct dump_opts *dump)
+int tiffcrop_extractContigSamplesToTileBuffer(
+    uint8_t *out, uint8_t *in, uint32_t rows, uint32_t cols,
+    uint32_t imagewidth, uint32_t local_tilewidth, tsample_t sample,
+    uint16_t count, uint16_t spp, uint16_t bps, struct dump_opts *dump)
 {
     int shift_width, bytes_per_sample, bytes_per_pixel;
     uint32_t src_rowsize, row;
@@ -1276,7 +1290,8 @@ int extractContigSamplesToTileBuffer(uint8_t *out, uint8_t *in, uint32_t rows,
     bytes_per_sample = ((bps + 7) / 8);
     {
         uint32_t bytes_per_pixel32;
-        if (computeRowSize32(&bytes_per_pixel32, 1, spp, bps, __func__))
+        if (tiffcrop_computeRowSize32(&bytes_per_pixel32, 1, spp, bps,
+                                      "extractContigSamplesToTileBuffer"))
         {
             return (1);
         }
@@ -1300,7 +1315,7 @@ int extractContigSamplesToTileBuffer(uint8_t *out, uint8_t *in, uint32_t rows,
 
     if ((dump->outfile != NULL) && (dump->level == 4))
     {
-        dump_info(
+        tiffcrop_dump_info(
             dump->outfile, dump->format, "extractContigSamplesToTileBuffer",
             "Sample %" PRIu32 ", %" PRIu32 " rows", sample + 1u, rows + 1u);
     }
@@ -1342,8 +1357,8 @@ int extractContigSamplesToTileBuffer(uint8_t *out, uint8_t *in, uint32_t rows,
         switch (shift_width)
         {
             case 0:
-                if (extractContigSamplesBytes(src, dst, cols, sample, spp, bps,
-                                              count, 0, cols))
+                if (tiffcrop_extractContigSamplesBytes(
+                        src, dst, cols, sample, spp, bps, count, 0, cols))
                 {
                     return (1);
                 }
@@ -1387,9 +1402,10 @@ int extractContigSamplesToTileBuffer(uint8_t *out, uint8_t *in, uint32_t rows,
         }
         if ((dump->outfile != NULL) && (dump->level == 4))
         {
-            dump_buffer(dump->outfile, dump->format, 1, dst_rowsize, row, dst);
+            tiffcrop_dump_buffer(dump->outfile, dump->format, 1, dst_rowsize,
+                                 row, dst);
         }
     }
 
     return (0);
-} /* end extractContigSamplesToTileBuffer */
+} /* end tiffcrop_extractContigSamplesToTileBuffer */

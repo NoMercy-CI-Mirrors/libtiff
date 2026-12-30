@@ -1,5 +1,5 @@
 /*
- * A reproducer for each place in tiffcrop.c where CI's sanitizer build
+ * A reproducer for each place in tools/tiffcrop/ where CI's sanitizer build
  * reports a command line of the selections.  Each is disabled, as that build
  * stops the tool there; they are kept so that a fixed tool can be checked
  * against them.  They assert what a build without the checks does.  Inputs
@@ -64,9 +64,10 @@ class TiffcropWraps : public testing::Test
  *
  *   tiffcrop -m 0,4294967290,0,10 in.tif out.tif
  *
- * tiffcrop.c:7462:22: runtime error: unsigned integer overflow: 4294967290 +
- * 10 cannot be represented in type 'uint32_t'.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 4294967290 + 10 cannot be represented in type
+ * 'uint32_t'.
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_SumOfLeftAndRightMargins)
 {
     refused({"-m", "0,4294967290,0,10"}, kTooWide);
@@ -77,9 +78,10 @@ TEST_F(TiffcropWraps, DISABLED_SumOfLeftAndRightMargins)
  *
  *   tiffcrop -m 4294967290,0,10,0 in.tif out.tif
  *
- * tiffcrop.c:7469:22: runtime error: unsigned integer overflow: 4294967290 +
- * 10 cannot be represented in type 'uint32_t'.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 4294967290 + 10 cannot be represented in type
+ * 'uint32_t'.
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_SumOfTopAndBottomMargins)
 {
     EXPECT_EQ(selected({"-m", "4294967290,0,10,0"}), crop(image, 0, 6, 11, 1));
@@ -89,8 +91,9 @@ TEST_F(TiffcropWraps, DISABLED_SumOfTopAndBottomMargins)
  *
  *   tiffcrop -m 0,0,0,11 in.tif out.tif
  *
- * tiffcrop.c:7586:47: runtime error: unsigned integer overflow: 0 - 1 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 0 - 1 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_RightMarginOfTheWholeWidth)
 {
     refused({"-m", "0,0,0,11"}, kTooWide);
@@ -98,8 +101,9 @@ TEST_F(TiffcropWraps, DISABLED_RightMarginOfTheWholeWidth)
 
 /*   tiffcrop -m 0,0,7,0 in.tif out.tif
  *
- * tiffcrop.c:7596:48: runtime error: unsigned integer overflow: 0 - 1 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 0 - 1 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_BottomMarginOfTheWholeLength)
 {
     refused({"-m", "0,0,7,0"}, kTooLong);
@@ -109,8 +113,9 @@ TEST_F(TiffcropWraps, DISABLED_BottomMarginOfTheWholeLength)
  *
  *   tiffcrop -X 0 in.tif out.tif
  *
- * tiffcrop.c:7590:39: runtime error: unsigned integer overflow: 0 - 1 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 0 - 1 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_WidthOfNothing)
 {
     refused({"-X", "0"}, kTooWide);
@@ -118,8 +123,9 @@ TEST_F(TiffcropWraps, DISABLED_WidthOfNothing)
 
 /*   tiffcrop -Y 0 in.tif out.tif
  *
- * tiffcrop.c:7600:40: runtime error: unsigned integer overflow: 0 - 1 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 0 - 1 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_LengthOfNothing)
 {
     refused({"-Y", "0"}, kTooLong);
@@ -127,8 +133,9 @@ TEST_F(TiffcropWraps, DISABLED_LengthOfNothing)
 
 /*   tiffcrop -E bottom -X 0 in.tif out.tif
  *
- * tiffcrop.c:7546:39: runtime error: unsigned integer overflow: 0 - 1 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 0 - 1 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_WidthOfNothingFromTheBottom)
 {
     refused({"-E", "bottom", "-X", "0"}, kTooWide);
@@ -136,8 +143,9 @@ TEST_F(TiffcropWraps, DISABLED_WidthOfNothingFromTheBottom)
 
 /*   tiffcrop -E bottom -Y 3 -m 0,0,7,0 in.tif out.tif
  *
- * tiffcrop.c:7549:44: runtime error: unsigned integer overflow: 0 - 1 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 0 - 1 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_BottomMarginFromTheBottom)
 {
     refused({"-E", "bottom", "-Y", "3", "-m", "0,0,7,0"}, kTooLong);
@@ -148,8 +156,9 @@ TEST_F(TiffcropWraps, DISABLED_BottomMarginFromTheBottom)
  *
  *   tiffcrop -E bottom -X 3 in.tif out.tif
  *
- * tiffcrop.c:7550:23: runtime error: unsigned integer overflow: 6 - 7 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 6 - 7 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_WholeLengthFromTheBottom)
 {
     EXPECT_EQ(selected({"-E", "bottom", "-X", "3"}), crop(image, 0, 0, 3, 7));
@@ -157,8 +166,9 @@ TEST_F(TiffcropWraps, DISABLED_WholeLengthFromTheBottom)
 
 /*   tiffcrop -E right -X 3 -m 0,0,0,11 in.tif out.tif
  *
- * tiffcrop.c:7560:43: runtime error: unsigned integer overflow: 0 - 1 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 0 - 1 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_RightMarginFromTheRight)
 {
     refused({"-E", "right", "-X", "3", "-m", "0,0,0,11"}, kTooWide);
@@ -169,8 +179,9 @@ TEST_F(TiffcropWraps, DISABLED_RightMarginFromTheRight)
  *
  *   tiffcrop -E right -Y 3 in.tif out.tif
  *
- * tiffcrop.c:7561:23: runtime error: unsigned integer overflow: 10 - 11 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 10 - 11 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_WholeWidthFromTheRight)
 {
     EXPECT_EQ(selected({"-E", "right", "-Y", "3"}), crop(image, 0, 0, 11, 3));
@@ -180,8 +191,9 @@ TEST_F(TiffcropWraps, DISABLED_WholeWidthFromTheRight)
  *
  *   tiffcrop -E bottom -Z 3:3 in.tif out.tif
  *
- * tiffcrop.c:7852:59: runtime error: unsigned integer overflow: 6 - 7 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, tiffcrop_getCropOffsets(): runtime error:
+ * unsigned integer overflow: 6 - 7 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_LastZoneFromTheBottom)
 {
     EXPECT_EQ(selected({"-E", "bottom", "-Z", "3:3"}),
@@ -193,8 +205,9 @@ TEST_F(TiffcropWraps, DISABLED_LastZoneFromTheBottom)
  *
  *   tiffcrop -E bottom -Z 1:20 in.tif out.tif
  *
- * tiffcrop.c:7877:50: runtime error: unsigned integer overflow: 6 - 7 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, tiffcrop_getCropOffsets(): runtime error:
+ * unsigned integer overflow: 6 - 7 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_ZoneOfLessThanAPixelFromTheBottom)
 {
     EXPECT_TRUE(tifftest::ranExactly(
@@ -208,8 +221,9 @@ TEST_F(TiffcropWraps, DISABLED_ZoneOfLessThanAPixelFromTheBottom)
  *
  *   tiffcrop -E right -Z 3:3 in.tif out.tif
  *
- * tiffcrop.c:7922:59: runtime error: unsigned integer overflow: 10 - 11 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, tiffcrop_getCropOffsets(): runtime error:
+ * unsigned integer overflow: 10 - 11 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_LastZoneFromTheRight)
 {
     EXPECT_EQ(selected({"-E", "right", "-Z", "3:3"}), crop(image, 0, 0, 4, 7));
@@ -219,9 +233,9 @@ TEST_F(TiffcropWraps, DISABLED_LastZoneFromTheRight)
  *
  *   tiffcrop -E bottom -m 0,1,0,0 -X 1e30 in.tif out.tif
  *
- * tiffcrop.c:7540:25: runtime error: unsigned integer overflow: 1 + 4294967295
- * ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 1 + 4294967295 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_WidthPast32BitsFromTheBottom)
 {
     refused({"-E", "bottom", "-m", "0,1,0,0", "-X", "1e30"}, kTooWide);
@@ -231,8 +245,9 @@ TEST_F(TiffcropWraps, DISABLED_WidthPast32BitsFromTheBottom)
  *
  *   tiffcrop -E bottom -m 0,0,0,11 in.tif out.tif
  *
- * tiffcrop.c:7542:47: runtime error: unsigned integer overflow: 0 - 1 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 0 - 1 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_RightMarginOfTheWholeWidthFromTheBottom)
 {
     refused({"-E", "bottom", "-m", "0,0,0,11"}, kTooWide);
@@ -242,9 +257,9 @@ TEST_F(TiffcropWraps, DISABLED_RightMarginOfTheWholeWidthFromTheBottom)
  *
  *   tiffcrop -E right -m 1,0,0,0 -X 3 -Y 1e30 in.tif out.tif
  *
- * tiffcrop.c:7571:25: runtime error: unsigned integer overflow: 1 + 4294967295
- * ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 1 + 4294967295 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_LengthPast32BitsFromTheRight)
 {
     refused({"-E", "right", "-m", "1,0,0,0", "-X", "3", "-Y", "1e30"},
@@ -255,8 +270,9 @@ TEST_F(TiffcropWraps, DISABLED_LengthPast32BitsFromTheRight)
  *
  *   tiffcrop -E right -m 0,0,7,0 -X 3 in.tif out.tif
  *
- * tiffcrop.c:7573:48: runtime error: unsigned integer overflow: 0 - 1 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 0 - 1 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_BottomMarginFromTheRight)
 {
     refused({"-E", "right", "-m", "0,0,7,0", "-X", "3"}, kTooLong);
@@ -266,8 +282,9 @@ TEST_F(TiffcropWraps, DISABLED_BottomMarginFromTheRight)
  *
  *   tiffcrop -E right -X 3 -Y 0 in.tif out.tif
  *
- * tiffcrop.c:7577:40: runtime error: unsigned integer overflow: 0 - 1 ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 0 - 1 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_LengthOfNothingFromTheRight)
 {
     refused({"-E", "right", "-X", "3", "-Y", "0"}, kTooLong);
@@ -277,9 +294,9 @@ TEST_F(TiffcropWraps, DISABLED_LengthOfNothingFromTheRight)
  *
  *   tiffcrop -m 0,1,0,0 -X 1e30 in.tif out.tif
  *
- * tiffcrop.c:7584:25: runtime error: unsigned integer overflow: 1 + 4294967295
- * ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 1 + 4294967295 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_WidthPast32Bits)
 {
     refused({"-m", "0,1,0,0", "-X", "1e30"}, kTooWide);
@@ -289,9 +306,9 @@ TEST_F(TiffcropWraps, DISABLED_WidthPast32Bits)
  *
  *   tiffcrop -m 1,0,0,0 -Y 1e30 in.tif out.tif
  *
- * tiffcrop.c:7594:25: runtime error: unsigned integer overflow: 1 + 4294967295
- * ...
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * tools/tiffcrop/geometry.c, computeInputPixelOffsets(): runtime error:
+ * unsigned integer overflow: 1 + 4294967295 ...
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST_F(TiffcropWraps, DISABLED_LengthPast32Bits)
 {
     refused({"-m", "1,0,0,0", "-Y", "1e30"}, kTooLong);
@@ -304,10 +321,10 @@ TEST_F(TiffcropWraps, DISABLED_LengthPast32Bits)
  *
  *   tiffcrop -E left -m 8,0,4294967290,0 in.tif out.tif
  *
- * The sanitizer build stops at tiffcrop.c:7469:22 (unsigned integer
- * overflow); with AddressSanitizer alone, ERROR: AddressSanitizer:
- * heap-buffer-overflow ... READ, in extractContigSamplesBytes
- * (tiffcrop.c:4036).
+ * The sanitizer build stops in tools/tiffcrop/geometry.c,
+ * computeInputPixelOffsets() (unsigned integer overflow); with
+ * AddressSanitizer alone, ERROR: AddressSanitizer: heap-buffer-overflow ...
+ * READ, in tools/tiffcrop/extract.c, tiffcrop_extractContigSamplesBytes().
  * TODO(maintainer): cite the issue number once filed, and enable. */
 TEST_F(TiffcropWraps, DISABLED_ReadOutsideTheImage)
 {

@@ -225,7 +225,7 @@ TEST(TiffcropRefused, RegionWithoutFourNumbers)
 
 /* The list is cut at each ':' as it is read, so that the message gives the
  * first region, not the one which is wrong or the whole list.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropRefused, MessageAboutRegionsShowsTheFirstOnly)
 {
     EXPECT_TRUE(refusedWith(
@@ -257,7 +257,7 @@ TEST(TiffcropRefused, ZoneWithoutColonAndNineZones)
 
 /* The entry is cut at its ':' before the numbers are read, so that the
  * message gives the position alone, also where the total is wrong.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropRefused, MessageAboutAZoneShowsThePositionOnly)
 {
     for (const char *value : {"1:x", "1:2:3", "1:", "1:2147483648"})
@@ -302,7 +302,7 @@ TEST(TiffcropRefused, ImageListPastItsLimit)
  * opened: a number more than one past the last image is refused by number;
  * the number just past the last passes that check and fails with another
  * message.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropRefused, FirstImageWhichTheFileDoesNotHave)
 {
     Files files;
@@ -367,7 +367,7 @@ TEST(TiffcropRefused, DumpOptions)
 /* What the tool prints of a -D value is what is left of it after it was cut at
  * ',' and at the ':' or '=' of the last word read: the word "level" or "debug"
  * only where it is the first, and never the value.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropRefused, MessageAboutADumpOptionShowsTheFirstWord)
 {
     EXPECT_TRUE(refusedWith({"-D", "format:txt,level:x"},
@@ -382,10 +382,10 @@ TEST(TiffcropRefused, MessageAboutADumpOptionShowsTheFirstWord)
  *
  *   tiffcrop -N 0 two.tif out.tif
  *
- * CI's sanitizer build stops there: tiffcrop.c:3299:53: runtime error:
- * unsigned integer overflow: 0 - 1 cannot be represented in type
+ * CI's sanitizer build stops in tools/tiffcrop/main.c, main(): runtime
+ * error: unsigned integer overflow: 0 - 1 cannot be represented in type
  * 'unsigned int'.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropRefused, DISABLED_ImageNumberZero)
 {
     Files files;
@@ -435,7 +435,7 @@ TEST(TiffcropRefused, SectionCounts)
 
 /* Sections need the resolution of the input, although they divide its
  * pixels.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropRefused, SectionsOfAnImageWithoutResolution)
 {
     const std::string refusal =
@@ -450,7 +450,7 @@ TEST(TiffcropRefused, SectionsOfAnImageWithoutResolution)
 /* The table which -P list prints, and which follows the message about an
  * unknown page: a heading and 48 names.  The request for the list ends with
  * status 1.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropRefused, PaperList)
 {
     const ToolResult list = tiffcrop({"-P", "list"}, {"a.tif", "b.tif"});

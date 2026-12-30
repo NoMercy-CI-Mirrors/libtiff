@@ -53,7 +53,7 @@ class TransformFiles : public testing::TestWithParam<Depth>
      * left to right.  Of 7 bits and one sample it uses the routines which have
      * 16 bits at hand and lose the last byte of a row; the widths here, 35,
      * 19, 13, 11 and 7 pixels, all end rows with more than 8 bits.
-     * TODO(maintainer): cite the issue number once filed. */
+     * See issue #1324. */
     Raster turned(const Raster &image) const
     {
         return GetParam().bits == 7 && GetParam().samples == 1
@@ -136,7 +136,7 @@ INSTANTIATE_TEST_SUITE_P(Depths, TiffcropTransforms,
                          testing::ValuesIn(tiffcroptool::allDepths()),
                          tiffcroptool::depthName);
 
-/* The depths which invertImage() takes. */
+/* The depths which tiffcrop_invertImage() takes. */
 class TiffcropInversion : public TransformFiles
 {
   protected:
@@ -231,7 +231,7 @@ TEST_P(TiffcropInversion, InvertsDividedRegions)
  * it inverts, and every image is written with what is left at the end: the
  * interpretation of the input again after two regions, the other after one or
  * three.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_P(TiffcropInversion, InterpretationOfDividedRegionsFollowsTheirNumber)
 {
     const Raster image = source();
@@ -271,7 +271,7 @@ class TiffcropInversionRefused : public TransformFiles
 };
 
 /* The documentation gives -I for bilevel and grayscale images, of any depth.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_P(TiffcropInversionRefused, TakesOnlySomeDepths)
 {
     const std::string in = input(source(), ByteOrder::little);

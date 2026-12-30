@@ -146,7 +146,7 @@ TEST(TiffcropDeep, OrientationWhichCannotBeTurnedIsReported)
 }
 
 /* -F horiz is named "vertically" in the message about a selection.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropDeepRefused, Mirroring)
 {
     Files files;
@@ -180,7 +180,7 @@ TEST(TiffcropDeepRefused, Mirroring)
 /* Two rows of three samples of 33 bits are not the image after being split
  * into a plane, or read from one and written as a plane or contiguous, with
  * status 0 and no sanitizer report.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropDeep, SomeDepthsAboveThirtyTwoAreGarbled)
 {
     /* Output observed from the tool, the same for each conversion of the 26
@@ -212,7 +212,7 @@ TEST(TiffcropDeep, SomeDepthsAboveThirtyTwoAreGarbled)
 
 /* The same for contiguous tiles of 35 bits.  The first of the 16 rows of 70
  * bytes is output observed from the tool.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST(TiffcropDeep, ContiguousTilesOfThirtyFiveBitsAreGarbled)
 {
     /* Output observed from the tool. */
@@ -254,36 +254,36 @@ void convertsDeep(const toolinputs::Image &image,
 }
 
 /*   tiffcrop -s -p separate in.tif out.tif
- * 34 bits, one sample in strips, 64 by 2.  tiffcrop.c:4524:65: runtime error:
- * shift exponent too large, in extractContigSamples32bits().
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * 34 bits, one sample in strips, 64 by 2.  In tools/tiffcrop/extract.c,
+ * extractContigSamples32bits(): runtime error: shift exponent too large.
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropDeep, DISABLED_ThirtyFourBitsSplitIntoPlanes)
 {
     convertsDeep(deep(34, 64, 2), {"-s", "-p", "separate"});
 }
 
 /*   tiffcrop -s in.tif out.tif
- * 37 bits, one sample in a tile of 16 by 16.  tiffcrop.c:5037:65, in
- * extractContigSamplesShifted32bits().
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * 37 bits, one sample in a tile of 16 by 16.  In tools/tiffcrop/extract.c,
+ * tiffcrop_extractContigSamplesShifted32bits().
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropDeep, DISABLED_ThirtySevenBitsInContiguousTiles)
 {
     convertsDeep(deep(37, 16, 16, 1, PLANARCONFIG_CONTIG, true), {"-s"});
 }
 
 /*   tiffcrop -s in.tif out.tif
- * 34 bits, one separate plane in strips, 64 by 2.  tiffcrop.c:6014:65, in
- * combineSeparateSamples32bits().
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * 34 bits, one separate plane in strips, 64 by 2.  In
+ * tools/tiffcrop/combine.c, tiffcrop_combineSeparateSamples32bits().
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropDeep, DISABLED_ThirtyFourBitsOfAPlaneInStrips)
 {
     convertsDeep(deep(34, 64, 2, 1, PLANARCONFIG_SEPARATE), {"-s"});
 }
 
 /*   tiffcrop -s in.tif out.tif
- * 37 bits, one separate plane in a tile.  tiffcrop.c:6724:65, in
- * combineSeparateTileSamples32bits().
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * 37 bits, one separate plane in a tile.  In tools/tiffcrop/combine.c,
+ * tiffcrop_combineSeparateTileSamples32bits().
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropDeep, DISABLED_ThirtySevenBitsOfAPlaneInTiles)
 {
     convertsDeep(deep(37, 16, 16, 1, PLANARCONFIG_SEPARATE, true), {"-s"});
@@ -305,19 +305,20 @@ void refusesDeep(const toolinputs::Image &image, const std::string &depth)
 }
 
 /*   tiffcrop -s in.tif out.tif
- * 59 bits, one separate plane in a tile.  tiffcrop.c:6682:51, a wrapped shift
- * count.
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * 59 bits, one separate plane in a tile.  In tools/tiffcrop/combine.c,
+ * tiffcrop_combineSeparateTileSamples32bits(): a wrapped shift count.
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropDeep, DISABLED_FiftyNineBitsOfAPlaneInTiles)
 {
     refusesDeep(deep(59, 16, 16, 1, PLANARCONFIG_SEPARATE, true), "59");
 }
 
 /*   tiffcrop -s in.tif out.tif
- * 63 bits, one separate plane in strips (59 and 61 to 63 bits).
- * tiffcrop.c:5972:51: runtime error: unsigned integer overflow: 57 - 63
- * cannot be represented in type 'uint32_t' (the count of a shift).
- * TODO(maintainer): cite the issue number once filed, and enable. */
+ * 63 bits, one separate plane in strips (59 and 61 to 63 bits). In
+ * tools/tiffcrop/combine.c, tiffcrop_combineSeparateSamples32bits(): runtime
+ * error: unsigned integer overflow: 57 - 63 cannot be represented in type
+ * 'uint32_t' (the count of a shift).
+ * TODO(maintainer): enable once issue #1324 is fixed. */
 TEST(TiffcropDeep, DISABLED_SixtyThreeBitsOfAPlaneInStrips)
 {
     refusesDeep(deep(63, 16, 2, 1, PLANARCONFIG_SEPARATE), "63");

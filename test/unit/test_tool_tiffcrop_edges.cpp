@@ -103,16 +103,18 @@ TEST_F(TiffcropEdges, LastZonesFromTheRightAndBottom)
 
 /* With no margin, one less than what there is from the right or bottom is all
  * of it, as with one (test_tool_tiffcrop_selection.cpp).
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropEdges, OneLessThanTheWholeIsTheWhole)
 {
     EXPECT_EQ(selected({"-E", "right", "-X", "10"}), image);
     EXPECT_EQ(selected({"-E", "bottom", "-Y", "6"}), image);
 }
 
-/* From the right and the bottom a width or length greater than what is left
- * is refused, where from the left and the top it is cut to what is left.
- * TODO(maintainer): cite the issue number once filed. */
+/* From the right and the bottom a width or length greater than the image less
+ * the margin at that edge is refused, where from the left and the top it is
+ * cut to what is left.  A smaller one which is greater than what both margins
+ * leave is not refused.
+ * See issue #1324. */
 TEST_F(TiffcropEdges, MoreThanIsThereIsRefusedFromTheRightAndBottom)
 {
     refused({"-E", "right", "-X", "12"}, kTooWide);
@@ -122,11 +124,16 @@ TEST_F(TiffcropEdges, MoreThanIsThereIsRefusedFromTheRightAndBottom)
     /* Eight columns and four rows are left of the margins. */
     refused({"-E", "right", "-m", "0,0,0,3", "-X", "9"}, kTooWide);
     refused({"-E", "bottom", "-m", "0,0,3,0", "-Y", "5"}, kTooLong);
+    /* The same with the margin on the far side is cut. */
+    EXPECT_EQ(selected({"-E", "right", "-m", "0,3,0,0", "-X", "9"}),
+              crop(image, 3, 0, 8, 7));
+    EXPECT_EQ(selected({"-E", "bottom", "-m", "3,0,0,0", "-Y", "5"}),
+              crop(image, 0, 3, 11, 4));
 }
 
 /* A width or length which is the size of the image less the margin at the
  * reference edge ignores the other margin.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropEdges, FarMarginIsIgnoredForTheSizeOfTheImage)
 {
     EXPECT_EQ(selected({"-E", "right", "-m", "0,3,0,0", "-X", "11"}), image);
@@ -157,7 +164,7 @@ TEST_F(TiffcropEdges, NothingIsRefused)
 /* A width or length of 2^32 or more, which without a margin is the whole of
  * the image, is refused where there is a margin at the near side: the sum of
  * the two wraps.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropEdges, HugeSizeWithAMarginIsRefused)
 {
     refused({"-m", "0,1,0,0", "-X", "1e30"}, kTooWide);
@@ -170,7 +177,7 @@ TEST_F(TiffcropEdges, HugeSizeWithAMarginIsRefused)
 /* A zone of less than a pixel from the bottom has no rows.  Alone, or apart,
  * it is refused as a buffer of the wrong size; in a composite with another it
  * is left out without a message.  The last such zone is one row.
- * TODO(maintainer): cite the issue number once filed. */
+ * See issue #1324. */
 TEST_F(TiffcropEdges, ZonesOfLessThanAPixelFromTheBottom)
 {
     EXPECT_TRUE(tifftest::ranExactly(
