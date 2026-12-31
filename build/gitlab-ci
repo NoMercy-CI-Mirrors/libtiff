@@ -40,8 +40,14 @@ autoconf_build()
     make install
     pkgconfig_test "$top_srcdir/autoconf-install" shared "$top_srcdir/pkgconfig-test-shared"
     pkgconfig_test "$top_srcdir/autoconf-install" static "$top_srcdir/pkgconfig-test-static"
-    make -j"$(ncpus)" check
-    make -j"$(ncpus)" distcheck
+    # distcheck configures, builds and checks the distribution again, so
+    # "make check" is not run here as well: the unit tests would be compiled
+    # and run twice.  It is given the options of this build, so that its
+    # check is the one this job is for.  Its hook builds the distribution
+    # with CMake and runs the tests with ctest, which runs as many at once as
+    # CTEST_PARALLEL_LEVEL says.
+    CTEST_PARALLEL_LEVEL="$(ncpus)" make -j"$(ncpus)" distcheck \
+        DISTCHECK_CONFIGURE_FLAGS="--enable-fatal-warnings --enable-extra-warnings --enable-cxx-compat-warnings --enable-unit-tests --enable-hardening --with-hardening-auto-var-init=pattern ${opts}"
     mkdir ../distribution
     cp tiff-*.tar.* tiff*.zip ../distribution
 }
