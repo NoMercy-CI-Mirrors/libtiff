@@ -871,6 +871,22 @@ is captured through a pipe, which the limit does not cover, so a
 diagnostic arrives whole and can be asserted however small the limit is.
 ``canLimitFileSize()`` is false where there is no such limit.
 
+A size-limited run does not contribute to the coverage figures.  The limit
+also applies to the counter files which an instrumented tool writes as it
+exits, its own and those of the library.  A counter file which is cut short
+is not repaired by a later run: each later process reports that it cannot
+merge into the file, on its standard error too, and records nothing there.
+The runner therefore sets ``GCOV_PREFIX``, and ``LLVM_PROFILE_FILE`` for
+Clang's source-based coverage, for such a run to a directory under the
+system's temporary directory which is created new for each run, and
+removes that directory afterwards.  It also sets ``GCOV_ERROR_FILE`` to
+``/dev/null``, so that GCC's coverage runtime does not report a counter
+file which the limit stops on the tool's standard error.  The handling of
+a failed write therefore counts towards the coverage only where a test
+reaches it in-process, for example with a write procedure which fails.
+What only a size-limited run of the tool reaches, such as that handling in
+its ``main()``, is not counted.
+
 The tool suites require the tools to be built (CMake
 ``tiff-tools``, Automake ``TIFF_TOOLS``).  They link only the public
 library, so they are all built into one program, ``unit_tools``, rather

@@ -8,7 +8,9 @@
  * deadlocking the test.  On POSIX systems standard error is a pipe, which
  * is read until the tool closes it, so that a limit on the size of files
  * does not cut short the error messages; a single pipe cannot deadlock
- * either.  Standard input is the null device, or for runToolWithStdin() and
+ * either.  Under such a limit the tool's coverage counters are written to
+ * a directory of the run's own, which is removed.  Standard input is the
+ * null device, or for runToolWithStdin() and
  * runToolWithStdinRaw() a file which the test names.  The capture files are
  * created in the current working directory (the test program's build
  * directory under CTest), which is writable wherever the tests can run at
@@ -27,9 +29,12 @@
 #define TIFF_TEST_TOOL_RUNNER_H
 
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #ifdef _WIN32
@@ -57,8 +62,9 @@
 #endif
 #endif
 
-#ifdef TIFFTEST_SPAWNS_TOOLS
-/* For posix_spawn(); <unistd.h> does not declare it. */
+#if !defined(_WIN32) && !defined(__CYGWIN__)
+/* The environment which a tool is started with; <unistd.h> does not declare
+ * it everywhere (Cygwin's does). */
 extern "C" char **environ;
 #endif
 
@@ -364,18 +370,62 @@ inline ToolResult runTool(const std::string &exe,
 
 #else /* POSIX */
 
-#ifdef TIFFTEST_SPAWNS_TOOLS
 namespace internal
 {
 
-/* Start @p exe with the standard descriptors @p inFd, @p outFd and @p errFd,
- * the null device for an @p inFd below 0.  @p errReadFd, the read end of the
- * pipe which @p errFd writes, is closed in the tool.  On failure return -1 and
- * set @p exitCode to 126 when @p fileSizeLimit cannot be set, and to 127 when
- * the program cannot be started. */
-inline pid_t spawnTool(const std::string &exe, char *const *argv, int inFd,
-                       int outFd, int errFd, int errReadFd,
-                       size_t fileSizeLimit, int &exitCode)
+/* A new, empty directory for one run of a tool, made here under the system's
+ * directory for temporary files with a name which mkdtemp() reserves; empty
+ * when that directory cannot be found or the new one cannot be made. */
+inline std::string reserveCoverageDir()
+{
+    std::error_code error;
+    const std::filesystem::path temporary =
+        std::filesystem::temp_directory_path(error);
+    if (error)
+    {
+        return std::string();
+    }
+    std::string name = (temporary / "tifftest-coverage-XXXXXX").string();
+    return mkdtemp(name.data()) != nullptr ? name : std::string();
+}
+
+/* The environment of this process, except that a coverage runtime is told to
+ * write below @p dir: GCOV_PREFIX for gcov instrumentation, LLVM_PROFILE_FILE
+ * for Clang's source-based coverage.  GCOV_ERROR_FILE keeps what GCC's runtime
+ * says of a counter file which the limit stops off the standard error. */
+inline std::vector<std::string>
+environmentWritingCoverageTo(const std::string &dir)
+{
+    const std::string gcov = "GCOV_PREFIX=";
+    const std::string llvm = "LLVM_PROFILE_FILE=";
+    const std::string errors = "GCOV_ERROR_FILE=";
+    std::vector<std::string> variables;
+    for (char **entry = environ; *entry != nullptr; entry++)
+    {
+        const std::string variable = *entry;
+        if (variable.compare(0, gcov.size(), gcov) != 0 &&
+            variable.compare(0, llvm.size(), llvm) != 0 &&
+            variable.compare(0, errors.size(), errors) != 0)
+        {
+            variables.push_back(variable);
+        }
+    }
+    variables.push_back(gcov + dir);
+    variables.push_back(llvm + dir + "/default.profraw");
+    variables.push_back(errors + "/dev/null");
+    return variables;
+}
+
+#ifdef TIFFTEST_SPAWNS_TOOLS
+/* Start @p exe with the environment @p envp, the standard descriptors
+ * @p inFd, @p outFd and @p errFd, the null device for an @p inFd below 0.
+ * @p errReadFd, the read end of the pipe which @p errFd writes, is closed in
+ * the tool.  On failure return -1 and set @p exitCode to 126 when
+ * @p fileSizeLimit cannot be set, and to 127 when the program cannot be
+ * started. */
+inline pid_t spawnTool(const std::string &exe, char *const *argv,
+                       char *const *envp, int inFd, int outFd, int errFd,
+                       int errReadFd, size_t fileSizeLimit, int &exitCode)
 {
     posix_spawn_file_actions_t actions;
     if (posix_spawn_file_actions_init(&actions) != 0)
@@ -425,7 +475,7 @@ inline pid_t spawnTool(const std::string &exe, char *const *argv, int inFd,
 
     pid_t pid = -1;
     if (failed == 0 &&
-        posix_spawn(&pid, exe.c_str(), &actions, nullptr, argv, environ) != 0)
+        posix_spawn(&pid, exe.c_str(), &actions, nullptr, argv, envp) != 0)
     {
         pid = -1;
     }
@@ -445,17 +495,22 @@ inline pid_t spawnTool(const std::string &exe, char *const *argv, int inFd,
     posix_spawn_file_actions_destroy(&actions);
     return pid;
 }
+#endif
 
 } // namespace internal
-#endif
 
 /* A @p fileSizeLimit other than 0 is the largest size, in bytes, of any
  * file the tool can write, including the file that captures its standard
  * output, but not its standard error, which is a pipe.  The pipe is read to
  * its end, so the run waits until every process which holds the tool's
- * standard error has exited, not for the tool alone.  Standard input is the
- * file @p inputPath, or the null device when that is empty.  A file or pipe
- * which cannot be opened is a tool which could not be started. */
+ * standard error has exited, not for the tool alone.  The limit would also
+ * cut short the counter files which an instrumented tool writes as it exits,
+ * so a coverage runtime is told to write them to a directory which is created
+ * new for the run, and which is removed after it: a limited run adds nothing
+ * to the coverage.  Standard input is the file @p inputPath, or the null
+ * device when that is empty.  A file or pipe which cannot be opened, or under
+ * a limit a coverage directory which cannot be made, is a setup failure: the
+ * result is that of a tool which could not be started. */
 inline ToolResult runTool(const std::string &exe,
                           const std::vector<std::string> &args,
                           bool rawStdout = false, size_t fileSizeLimit = 0,
@@ -466,7 +521,10 @@ inline ToolResult runTool(const std::string &exe,
     const int outFd = open(outPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
     const int inFd = inputPath.empty() ? -1 : open(inputPath.c_str(), O_RDONLY);
     int errPipe[2] = {-1, -1};
-    if (outFd < 0 || (!inputPath.empty() && inFd < 0) || pipe(errPipe) != 0)
+    const std::string coverageDir =
+        fileSizeLimit == 0 ? std::string() : internal::reserveCoverageDir();
+    if (outFd < 0 || (!inputPath.empty() && inFd < 0) ||
+        (fileSizeLimit != 0 && coverageDir.empty()) || pipe(errPipe) != 0)
     {
         if (outFd >= 0)
         {
@@ -477,6 +535,11 @@ inline ToolResult runTool(const std::string &exe,
             close(inFd);
         }
         (void)std::remove(outPath.c_str());
+        if (!coverageDir.empty())
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(coverageDir, ignored);
+        }
         return result;
     }
 
@@ -488,6 +551,18 @@ inline ToolResult runTool(const std::string &exe,
         argv.push_back(const_cast<char *>(arg.c_str()));
     }
     argv.push_back(nullptr);
+    std::vector<std::string> variables;
+    std::vector<char *> limitedEnvp;
+    if (fileSizeLimit != 0)
+    {
+        variables = internal::environmentWritingCoverageTo(coverageDir);
+        for (const std::string &variable : variables)
+        {
+            limitedEnvp.push_back(const_cast<char *>(variable.c_str()));
+        }
+        limitedEnvp.push_back(nullptr);
+    }
+    char *const *const envp = fileSizeLimit != 0 ? limitedEnvp.data() : environ;
 
 #ifdef TIFFTEST_SPAWNS_TOOLS
     /* fork() runs the handlers of the system libraries in the child, which
@@ -495,9 +570,17 @@ inline ToolResult runTool(const std::string &exe,
      * killed inside fork(), on a lock of the sanitizer.  posix_spawn() runs
      * no such handlers. */
     const pid_t pid =
-        internal::spawnTool(exe, argv.data(), inFd, outFd, errPipe[1],
+        internal::spawnTool(exe, argv.data(), envp, inFd, outFd, errPipe[1],
                             errPipe[0], fileSizeLimit, result.exitCode);
 #else
+    /* Called through a pointer which the compiler cannot see through: in a
+     * coverage build GCC replaces a direct call of execve() with one of its
+     * own, which first writes the counters of this process.  In the child
+     * that write would be under the file size limit, would report its failure
+     * on what is by then the tool's standard error, and could leave a counter
+     * file of the test program cut short. */
+    int (*volatile const startTool)(const char *, char *const *,
+                                    char *const *) = execve;
     const pid_t pid = fork();
     if (pid == 0)
     {
@@ -530,7 +613,7 @@ inline ToolResult runTool(const std::string &exe,
                 _exit(126);
             }
         }
-        execv(exe.c_str(), argv.data());
+        startTool(exe.c_str(), argv.data(), envp);
         _exit(127); /* exec failed */
     }
 #endif
@@ -559,6 +642,11 @@ inline ToolResult runTool(const std::string &exe,
     }
     close(errPipe[0]);
     result.output = internal::slurpAndRemove(outPath, rawStdout);
+    if (!coverageDir.empty())
+    {
+        std::error_code ignored;
+        std::filesystem::remove_all(coverageDir, ignored);
+    }
     return result;
 }
 

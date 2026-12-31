@@ -5,6 +5,7 @@
  */
 
 #include <cstdlib>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -234,6 +236,92 @@ std::vector<int> openDescriptors()
     return descriptors;
 }
 
+/* Sets, or with a null value removes, a variable of the test process, and
+ * puts back what was there. */
+class EnvironmentVariable
+{
+  public:
+    EnvironmentVariable(const char *variable, const char *value)
+        : name(variable)
+    {
+        const char *const before = std::getenv(variable);
+        wasSet = before != nullptr;
+        old = wasSet ? before : "";
+        EXPECT_EQ(value != nullptr ? setenv(variable, value, 1)
+                                   : unsetenv(variable),
+                  0);
+    }
+    /* A failure here cannot be reported: a destructor must not throw. */
+    ~EnvironmentVariable()
+    {
+        (void)(wasSet ? setenv(name.c_str(), old.c_str(), 1)
+                      : unsetenv(name.c_str()));
+    }
+    EnvironmentVariable(const EnvironmentVariable &) = delete;
+    EnvironmentVariable &operator=(const EnvironmentVariable &) = delete;
+
+  private:
+    const std::string name;
+    std::string old;
+    bool wasSet = false;
+};
+
+/* A directory which its owner cannot write to, removed with this object. */
+class UnwritableDirectory
+{
+  public:
+    explicit UnwritableDirectory(const std::string &directory)
+        : name(std::filesystem::absolute(directory).string()),
+          made(mkdir(name.c_str(), 0500) == 0)
+    {
+    }
+    /* A failure here cannot be reported: a destructor must not throw. */
+    ~UnwritableDirectory()
+    {
+        if (made)
+        {
+            (void)chmod(name.c_str(), 0700);
+            (void)rmdir(name.c_str());
+        }
+    }
+    UnwritableDirectory(const UnwritableDirectory &) = delete;
+    UnwritableDirectory &operator=(const UnwritableDirectory &) = delete;
+
+    bool ready() const { return made; }
+    const std::string &path() const { return name; }
+
+  private:
+    const std::string name;
+    const bool made;
+};
+
+/* The lines of @p text which begin with @p prefix, without it. */
+std::vector<std::string> linesAfter(const std::string &text,
+                                    const std::string &prefix)
+{
+    std::vector<std::string> found;
+    std::istringstream lines(text);
+    std::string line;
+    while (std::getline(lines, line))
+    {
+        if (line.compare(0, prefix.size(), prefix) == 0)
+        {
+            found.push_back(line.substr(prefix.size()));
+        }
+    }
+    return found;
+}
+
+/* Says where a coverage runtime would be told to write, whether that is
+ * there already, and then writes a file below it, as the runtime would. */
+const char *const writeCoverage =
+    "printf 'gcov=%s\\nllvm=%s\\nerrors=%s\\n' \"$GCOV_PREFIX\" "
+    "\"$LLVM_PROFILE_FILE\" \"$GCOV_ERROR_FILE\"; "
+    "if [ -e \"$GCOV_PREFIX\" ]; then echo there; else echo absent; fi; "
+    "mkdir -p \"${GCOV_PREFIX:?}/below\" && : >\"$GCOV_PREFIX/below/counters\" "
+    "&& "
+    "echo written";
+
 } // namespace
 
 TEST_F(ToolRunnerProcess, TheExitStatusAndEachStreamAreReported)
@@ -419,5 +507,196 @@ TEST_F(ToolRunnerProcess, TheTestKeepsNoDescriptorAfterALimitedRun)
         tifftest::runTool(names.name("no-such-tool"), {}, false, 4);
     EXPECT_EQ(notRun.exitCode, 127);
     EXPECT_EQ(openDescriptors(), before);
+}
+
+/* A tool under a limit would leave a counter file of its coverage cut short,
+ * so it is told to write to a directory which is there for that run only. */
+TEST_F(ToolRunnerProcess, ALimitedRunWritesItsCoverageToADirectoryOfItsOwn)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    const tifftest::ToolResult r =
+        tifftest::runTool(shell, {"-c", writeCoverage}, false, 1U << 20U);
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_TRUE(tifftest::contains(r.output, "there\nwritten\n")) << r.output;
+    const std::vector<std::string> gcov = linesAfter(r.output, "gcov=");
+    const std::vector<std::string> llvm = linesAfter(r.output, "llvm=");
+    ASSERT_EQ(gcov.size(), 1U);
+    ASSERT_EQ(llvm.size(), 1U);
+    ASSERT_FALSE(gcov[0].empty());
+    EXPECT_EQ(std::filesystem::path(gcov[0]).parent_path() / "",
+              std::filesystem::temp_directory_path() / "");
+    EXPECT_EQ(llvm[0], gcov[0] + "/default.profraw");
+    EXPECT_EQ(linesAfter(r.output, "errors="),
+              std::vector<std::string>{"/dev/null"});
+    EXPECT_FALSE(std::filesystem::exists(gcov[0]));
+}
+
+/* A directory with a counter file which was cut short is of no further use,
+ * so each run has another. */
+TEST_F(ToolRunnerProcess, TwoLimitedRunsWriteTheirCoverageApart)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    const std::vector<std::string> args = {"-c", writeCoverage};
+    const tifftest::ToolResult first =
+        tifftest::runTool(shell, args, false, 1U << 20U);
+    const tifftest::ToolResult second =
+        tifftest::runTool(shell, args, false, 1U << 20U);
+    ASSERT_EQ(first.exitCode, 0) << first.errors;
+    ASSERT_EQ(second.exitCode, 0) << second.errors;
+    ASSERT_EQ(linesAfter(first.output, "gcov=").size(), 1U);
+    ASSERT_EQ(linesAfter(second.output, "gcov=").size(), 1U);
+    EXPECT_NE(linesAfter(first.output, "gcov="),
+              linesAfter(second.output, "gcov="));
+}
+
+/* The directory is reserved for the run before the program starts, so where
+ * none can be made the program does not run. */
+TEST_F(ToolRunnerProcess,
+       ALimitedRunFailsItsSetupWhenNoCoverageDirectoryCanBeMade)
+{
+    if (!tifftest::canLimitFileSize() || geteuid() == 0)
+    {
+        GTEST_SKIP() << "file sizes cannot be limited, or the user is root";
+    }
+    tifftest::ScratchNames names("tool_runner_");
+    const UnwritableDirectory temporary(names.name("unwritable"));
+    ASSERT_TRUE(temporary.ready());
+    const EnvironmentVariable tmpdir("TMPDIR", temporary.path().c_str());
+
+    const tifftest::ToolResult r =
+        tifftest::runTool(shell, {"-c", "echo ran"}, false, 1U << 20U);
+    EXPECT_EQ(r.exitCode, -1);
+    EXPECT_FALSE(r.signalled);
+    EXPECT_EQ(r.output, "");
+    EXPECT_EQ(r.errors, "");
+}
+
+/* As above, where there is no directory for temporary files at all. */
+TEST_F(ToolRunnerProcess,
+       ALimitedRunFailsItsSetupWhenTheTemporaryDirectoryIsMissing)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchNames names("tool_runner_");
+    const std::string missing =
+        std::filesystem::absolute(names.name("missing")).string();
+    const EnvironmentVariable tmpdir("TMPDIR", missing.c_str());
+
+    const tifftest::ToolResult r =
+        tifftest::runTool(shell, {"-c", "echo ran"}, false, 1U << 20U);
+    EXPECT_EQ(r.exitCode, -1);
+    EXPECT_FALSE(r.signalled);
+    EXPECT_EQ(r.output, "");
+    EXPECT_EQ(r.errors, "");
+}
+
+/* The directory is made before the failure is found, here an input file which
+ * cannot be opened, so the runner has to remove it. */
+TEST_F(ToolRunnerProcess,
+       ALimitedRunWhichFailsItsSetupLeavesNoCoverageDirectory)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    tifftest::ScratchNames names("tool_runner_");
+    const std::string temporary =
+        std::filesystem::absolute(names.name("temporary")).string();
+    ASSERT_TRUE(std::filesystem::create_directory(temporary));
+    const std::string missing = names.name("missing");
+    {
+        const EnvironmentVariable tmpdir("TMPDIR", temporary.c_str());
+        const tifftest::ToolResult r = tifftest::runTool(
+            shell, {"-c", "echo ran"}, false, 1U << 20U, missing);
+        EXPECT_EQ(r.exitCode, -1);
+        EXPECT_FALSE(r.signalled);
+        EXPECT_EQ(r.output, "");
+        EXPECT_EQ(r.errors, "");
+    }
+    EXPECT_TRUE(std::filesystem::is_empty(temporary));
+    std::filesystem::remove_all(temporary);
+}
+
+TEST_F(ToolRunnerProcess, ALimitedRunIsGivenANewEmptyCoverageDirectory)
+{
+    if (!tifftest::canLimitFileSize())
+    {
+        GTEST_SKIP() << "file sizes cannot be limited";
+    }
+    const tifftest::ToolResult r = tifftest::runTool(
+        shell,
+        {"-c",
+         "printf '%s\\n' \"$GCOV_PREFIX\"; ls -A \"$GCOV_PREFIX\" | wc -l"},
+        false, 1U << 20U);
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    EXPECT_EQ(r.errors, "");
+    std::istringstream lines(r.output);
+    std::string directory;
+    int entries = -1;
+    ASSERT_TRUE(std::getline(lines, directory)) << r.output;
+    ASSERT_TRUE(lines >> entries) << r.output;
+    EXPECT_EQ(entries, 0);
+    const std::string name =
+        std::filesystem::path(directory).filename().string();
+    EXPECT_EQ(name.rfind("tifftest-coverage-", 0), 0U) << directory;
+    EXPECT_FALSE(std::filesystem::exists(directory));
+}
+
+TEST_F(ToolRunnerProcess, AnUnlimitedRunHasTheCoverageVariablesOfTheTest)
+{
+    const std::string script = "printf '%s,%s,%s' \"${GCOV_PREFIX-unset}\" "
+                               "\"${LLVM_PROFILE_FILE-unset}\" "
+                               "\"${GCOV_ERROR_FILE-unset}\"";
+    {
+        const EnvironmentVariable gcov("GCOV_PREFIX", "gcov of the test");
+        const EnvironmentVariable llvm("LLVM_PROFILE_FILE", "llvm of the test");
+        const EnvironmentVariable errors("GCOV_ERROR_FILE",
+                                         "errors of the test");
+        EXPECT_TRUE(tifftest::ranExactly(
+            run(script), 0,
+            "gcov of the test,llvm of the test,errors of the test", ""));
+    }
+    const EnvironmentVariable gcov("GCOV_PREFIX", nullptr);
+    const EnvironmentVariable llvm("LLVM_PROFILE_FILE", nullptr);
+    const EnvironmentVariable errors("GCOV_ERROR_FILE", nullptr);
+    EXPECT_TRUE(tifftest::ranExactly(run(script), 0, "unset,unset,unset", ""));
+}
+
+/* env shows the environment as it was given, where a shell would keep one of
+ * two entries of a name.  The other variables are those of the test. */
+TEST_F(ToolRunnerProcess, ALimitedRunReplacesTheCoverageVariablesOfTheTest)
+{
+    const std::string env = "/usr/bin/env";
+    if (!tifftest::canLimitFileSize() || !tifftest::fileExists(env))
+    {
+        GTEST_SKIP() << "file sizes cannot be limited, or " << env
+                     << " is not there";
+    }
+    const EnvironmentVariable gcov("GCOV_PREFIX", "gcov of the test");
+    const EnvironmentVariable llvm("LLVM_PROFILE_FILE", "llvm of the test");
+    const EnvironmentVariable errors("GCOV_ERROR_FILE", "errors of the test");
+    const EnvironmentVariable other("TIFFTEST_RUNNER_PROBE", "kept");
+    const tifftest::ToolResult r = tifftest::runTool(env, {}, false, 1U << 20U);
+    ASSERT_EQ(r.exitCode, 0) << r.errors;
+    const std::vector<std::string> prefix =
+        linesAfter(r.output, "GCOV_PREFIX=");
+    const std::vector<std::string> file =
+        linesAfter(r.output, "LLVM_PROFILE_FILE=");
+    ASSERT_EQ(prefix.size(), 1U);
+    ASSERT_EQ(file.size(), 1U);
+    EXPECT_NE(prefix[0], "gcov of the test");
+    EXPECT_EQ(file[0], prefix[0] + "/default.profraw");
+    EXPECT_EQ(linesAfter(r.output, "GCOV_ERROR_FILE="),
+              std::vector<std::string>{"/dev/null"});
+    EXPECT_EQ(linesAfter(r.output, "TIFFTEST_RUNNER_PROBE="),
+              std::vector<std::string>{"kept"});
 }
 #endif
