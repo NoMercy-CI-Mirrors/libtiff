@@ -1,0 +1,34 @@
+# Tag Image File Format (TIFF) Software
+#
+# Process this file with automake to produce Makefile.in.
+#
+# tiff2rgba, split into modules (see "Tool layout" in
+# doc/sphinx/project/unit-tests.rst).  main() is in main.c, and the rest is
+# in the convenience library libtool_tiff2rgba.la, which the unit tests
+# also link.
+
+EXTRA_DIST = CMakeLists.txt
+
+AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_srcdir)/port \
+	-I$(top_srcdir)/tools -I$(srcdir)
+
+if HAVE_RPATH
+AM_LDFLAGS = $(LIBDIR)
+endif
+
+if TIFF_TOOLS
+bin_PROGRAMS = tiff2rgba
+noinst_LTLIBRARIES = libtool_tiff2rgba.la
+endif
+
+libtool_tiff2rgba_la_SOURCES = \
+	blocks.c \
+	convert.c \
+	options.c \
+	whole.c \
+	tiff2rgba.h
+libtool_tiff2rgba_la_LIBADD = ../libtool_common.la
+
+tiff2rgba_SOURCES = main.c
+tiff2rgba_LDADD = libtool_tiff2rgba.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la

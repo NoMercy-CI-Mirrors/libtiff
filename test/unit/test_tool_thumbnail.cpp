@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the thumbnail command-line tool (tools/thumbnail.c),
+ * Black-box tests of the thumbnail command-line tool (tools/thumbnail/),
  * run as a child process through tool_runner.h.  (The tiffcp suite also
  * runs thumbnail as one stage of a pipeline.)
  *

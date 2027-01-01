@@ -97,6 +97,11 @@ clang-format-check:
 linux-ac:
   stage: build
   dependencies: []
+  # After the Autotools build, distcheck builds the distribution twice more,
+  # with CMake and with Autotools, each time with the unit tests.  On a runner
+  # of four processors which is running other jobs, that takes more than the
+  # default hour.
+  timeout: 1h 30m
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
   script:

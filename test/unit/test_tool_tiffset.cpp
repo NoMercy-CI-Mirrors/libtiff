@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the tiffset command-line tool (tools/tiffset.c), run
+ * Black-box tests of the tiffset command-line tool (tools/tiffset/), run
  * as a child process through tool_runner.h.
  *
  * tiffset modifies its file in place, so every test works on a scratch
@@ -15,9 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <limits>
-#include <sstream>
 #include <string>
 #include <system_error>
 
@@ -28,7 +26,14 @@
 #include "tiffio.h"
 #include "tool_cli.h"
 #include "tool_runner.h"
+#include "tool_tiffset.h"
 
+using tiffsettool::curve;
+using tiffsettool::curveArgs;
+using tiffsettool::description;
+using tiffsettool::ramp;
+using tiffsettool::readFile;
+using tiffsettool::runOn;
 using tifftest::failsWith;
 using tifftest::imagePath;
 using tifftest::runTool;
@@ -42,33 +47,6 @@ namespace
 
 const char *const kUsage = "usage: tiffset [options] filename";
 const char *const kSource = "minisblack-1c-8b.tiff";
-
-std::string readFile(const std::string &path)
-{
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-/* The ImageDescription of directory @p dir, or "<none>". */
-std::string description(const std::string &path, tdir_t dir = 0)
-{
-    std::string value = "<none>";
-    TIFF *tif = TIFFOpen(path.c_str(), "r");
-    if (tif == nullptr)
-    {
-        return "<cannot open>";
-    }
-    const char *text = nullptr;
-    if (TIFFSetDirectory(tif, dir) &&
-        TIFFGetField(tif, TIFFTAG_IMAGEDESCRIPTION, &text) && text != nullptr)
-    {
-        value = text;
-    }
-    TIFFClose(tif);
-    return value;
-}
 
 /* The uint16_t value of @p tag in the first directory, or -1. */
 int shortField(const std::string &path, ttag_t tag)
@@ -143,60 +121,6 @@ std::string asShotProfile(const std::string &path)
     }
     TIFFClose(tif);
     return value;
-}
-
-/* Curve @p index (0 to 2) of the TransferFunction or ColorMap @p tag in the
- * first directory, with 2**BitsPerSample values, or empty if it is not set. */
-std::vector<uint16_t> curve(const std::string &path, ttag_t tag, int index)
-{
-    std::vector<uint16_t> values;
-    TIFF *tif = TIFFOpen(path.c_str(), "r");
-    if (tif == nullptr)
-    {
-        return values;
-    }
-    uint16_t bps = 0;
-    const uint16_t *curves[3] = {nullptr, nullptr, nullptr};
-    if (TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bps) == 1 &&
-        bps <= 16 &&
-        TIFFGetField(tif, tag, &curves[0], &curves[1], &curves[2]) == 1 &&
-        curves[index] != nullptr)
-    {
-        values.assign(curves[index], curves[index] + (size_t{1} << bps));
-    }
-    TIFFClose(tif);
-    return values;
-}
-
-/* The values i * @p step (modulo 65536) for i in [@p first, @p last). */
-std::vector<uint16_t> ramp(unsigned first, unsigned last, unsigned step)
-{
-    std::vector<uint16_t> values;
-    for (unsigned i = first; i < last; i++)
-    {
-        values.push_back(static_cast<uint16_t>(i * step % 65536U));
-    }
-    return values;
-}
-
-/* The arguments that set @p tag to @p count values ramp(0, count, step),
- * without the file name. */
-std::vector<std::string> curveArgs(const char *tag, unsigned count,
-                                   unsigned step)
-{
-    std::vector<std::string> args = {"-s", tag, std::to_string(count)};
-    for (const uint16_t value : ramp(0, count, step))
-    {
-        args.push_back(std::to_string(value));
-    }
-    return args;
-}
-
-/* Run tiffset with @p args followed by the file @p path. */
-ToolResult runOnFile(std::vector<std::string> args, const std::string &path)
-{
-    args.push_back(path);
-    return runTool("tiffset", args);
 }
 
 class TiffSet : public ::testing::Test
@@ -734,7 +658,7 @@ TEST_F(TiffSet, InvalidCountFails)
 TEST_F(TiffSet, SetTransferFunctionGray)
 {
     const ToolResult result =
-        runOnFile(curveArgs("TransferFunction", 256, 3), copy_);
+        runOn(curveArgs("TransferFunction", 256, 3), copy_);
     ASSERT_EQ(result.exitCode, 0) << result.errors;
     EXPECT_EQ(result.errors, "");
     EXPECT_EQ(curve(copy_, TIFFTAG_TRANSFERFUNCTION, 0), ramp(0, 256, 3));
@@ -743,8 +667,7 @@ TEST_F(TiffSet, SetTransferFunctionGray)
 TEST_F(TiffSet, SetTransferFunctionRgbThreeCurves)
 {
     const std::string rgb = copyImage("rgb-3c-8b.tiff");
-    const ToolResult result =
-        runOnFile(curveArgs("TransferFunction", 768, 1), rgb);
+    const ToolResult result = runOn(curveArgs("TransferFunction", 768, 1), rgb);
     ASSERT_EQ(result.exitCode, 0) << result.errors;
     EXPECT_EQ(result.errors, "");
     EXPECT_EQ(curve(rgb, TIFFTAG_TRANSFERFUNCTION, 0), ramp(0, 256, 1));
@@ -757,8 +680,7 @@ TEST_F(TiffSet, SetTransferFunctionRgbThreeCurves)
 TEST_F(TiffSet, SetTransferFunctionRgbOneCurveForAll)
 {
     const std::string rgb = copyImage("rgb-3c-8b.tiff");
-    const ToolResult result =
-        runOnFile(curveArgs("TransferFunction", 256, 2), rgb);
+    const ToolResult result = runOn(curveArgs("TransferFunction", 256, 2), rgb);
     ASSERT_EQ(result.exitCode, 0) << result.errors;
     EXPECT_EQ(result.errors, "");
     for (int i = 0; i < 3; i++)
@@ -773,11 +695,11 @@ TEST_F(TiffSet, SetTransferFunctionGrayAlphaOneCurve)
 {
     const std::string gray = copyImage("minisblack-2c-8b-alpha.tiff");
     const ToolResult result =
-        runOnFile(curveArgs("TransferFunction", 256, 1), gray);
+        runOn(curveArgs("TransferFunction", 256, 1), gray);
     ASSERT_EQ(result.exitCode, 0) << result.errors;
     EXPECT_EQ(curve(gray, TIFFTAG_TRANSFERFUNCTION, 0), ramp(0, 256, 1));
     EXPECT_TRUE(
-        failsWith(runOnFile(curveArgs("TransferFunction", 768, 1), gray), 1,
+        failsWith(runOn(curveArgs("TransferFunction", 768, 1), gray), 1,
                   "Expected 256 values for TransferFunction tag, got 768"));
 }
 
@@ -793,13 +715,13 @@ TEST_F(TiffSet, SetTransferFunctionWrongCountFails)
 TEST_F(TiffSet, SetTransferFunctionRgbWrongCountFails)
 {
     const std::string rgb = copyImage("rgb-3c-8b.tiff");
-    EXPECT_TRUE(failsWith(runOnFile(curveArgs("TransferFunction", 512, 1), rgb),
-                          1, "Expected 768 or 256 values"));
+    EXPECT_TRUE(failsWith(runOn(curveArgs("TransferFunction", 512, 1), rgb), 1,
+                          "Expected 768 or 256 values"));
     EXPECT_TRUE(curve(rgb, TIFFTAG_TRANSFERFUNCTION, 0).empty());
 }
 
-/* No test passes 65536 values: the command line would be too long for
- * Windows. */
+/* The count is refused before the values are read.  All 65536 are passed by
+ * TiffsetCurves.SixteenBitImage, where the command line can hold them. */
 TEST_F(TiffSet, SetTransferFunction16BitWrongCountFails)
 {
     const std::string gray16 = copyImage("minisblack-1c-16b.tiff");
@@ -837,7 +759,7 @@ TEST_F(TiffSet, SetCurveOver16BitsFails)
 TEST_F(TiffSet, SetColorMap)
 {
     const std::string palette = copyImage("palette-1c-8b.tiff");
-    const ToolResult result = runOnFile(curveArgs("ColorMap", 768, 5), palette);
+    const ToolResult result = runOn(curveArgs("ColorMap", 768, 5), palette);
     ASSERT_EQ(result.exitCode, 0) << result.errors;
     EXPECT_EQ(result.errors, "");
     EXPECT_EQ(curve(palette, TIFFTAG_COLORMAP, 0), ramp(0, 256, 5));
@@ -854,7 +776,7 @@ TEST_F(TiffSet, SetColorMapWrongCountFails)
         runTool("tiffset", {"-s", "ColorMap", "3", "0", "1", "2", palette}), 1,
         "Expected 768 values for ColorMap tag, got 3"));
     /* One curve is not enough for a colour map. */
-    EXPECT_TRUE(failsWith(runOnFile(curveArgs("ColorMap", 256, 1), palette), 1,
+    EXPECT_TRUE(failsWith(runOn(curveArgs("ColorMap", 256, 1), palette), 1,
                           "Expected 768 values for ColorMap tag, got 256"));
     EXPECT_EQ(curve(palette, TIFFTAG_COLORMAP, 0), before);
 }
@@ -863,10 +785,10 @@ TEST_F(TiffSet, SetCurveInvalidValueFails)
 {
     std::vector<std::string> args = curveArgs("TransferFunction", 256, 1);
     args[3 + 100] = "65536";
-    EXPECT_TRUE(failsWith(runOnFile(args, copy_), 1,
+    EXPECT_TRUE(failsWith(runOn(args, copy_), 1,
                           "Invalid value 65536 for TransferFunction tag"));
     args[3 + 100] = "x";
-    EXPECT_TRUE(failsWith(runOnFile(args, copy_), 1,
+    EXPECT_TRUE(failsWith(runOn(args, copy_), 1,
                           "Invalid value x for TransferFunction tag"));
     EXPECT_TRUE(curve(copy_, TIFFTAG_TRANSFERFUNCTION, 0).empty());
 }
@@ -887,7 +809,7 @@ TEST_F(TiffSet, SetCurveTooFewValuesFails)
 {
     std::vector<std::string> args = curveArgs("TransferFunction", 256, 1);
     args.pop_back();
-    EXPECT_TRUE(failsWith(runOnFile(args, copy_), 1,
+    EXPECT_TRUE(failsWith(runOn(args, copy_), 1,
                           "Number of tag values is not enough. Expected 256 "
                           "values for TransferFunction tag, got 255"));
     EXPECT_TRUE(curve(copy_, TIFFTAG_TRANSFERFUNCTION, 0).empty());
@@ -897,7 +819,7 @@ TEST_F(TiffSet, SetTransferFunctionThenAnother)
 {
     std::vector<std::string> args = curveArgs("TransferFunction", 256, 1);
     args.insert(args.end(), {"-s", "270", "after"});
-    const ToolResult result = runOnFile(args, copy_);
+    const ToolResult result = runOn(args, copy_);
     ASSERT_EQ(result.exitCode, 0) << result.errors;
     EXPECT_EQ(curve(copy_, TIFFTAG_TRANSFERFUNCTION, 0), ramp(0, 256, 1));
     EXPECT_EQ(description(copy_), "after");

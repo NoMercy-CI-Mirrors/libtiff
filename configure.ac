@@ -1851,7 +1851,27 @@ AC_CONFIG_FILES([Makefile \
 		 test/Makefile \
 		 test/unit/Makefile \
 		 test/system/Makefile \
-		 tools/Makefile])
+		 tools/Makefile \
+		 tools/fax2ps/Makefile \
+		 tools/fax2tiff/Makefile \
+		 tools/pal2rgb/Makefile \
+		 tools/ppm2tiff/Makefile \
+		 tools/raw2tiff/Makefile \
+		 tools/rgb2ycbcr/Makefile \
+		 tools/thumbnail/Makefile \
+		 tools/tiff2bw/Makefile \
+		 tools/tiff2pdf/Makefile \
+		 tools/tiff2ps/Makefile \
+		 tools/tiff2rgba/Makefile \
+		 tools/tiffcmp/Makefile \
+		 tools/tiffcp/Makefile \
+		 tools/tiffcrop/Makefile \
+		 tools/tiffdither/Makefile \
+		 tools/tiffdump/Makefile \
+		 tools/tiffinfo/Makefile \
+		 tools/tiffmedian/Makefile \
+		 tools/tiffset/Makefile \
+		 tools/tiffsplit/Makefile])
 AC_OUTPUT
 
 dnl ---------------------------------------------------------------------------

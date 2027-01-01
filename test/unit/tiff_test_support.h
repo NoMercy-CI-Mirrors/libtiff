@@ -9,6 +9,7 @@
 #ifndef TIFF_TEST_SUPPORT_H
 #define TIFF_TEST_SUPPORT_H
 
+#include <bit>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -22,6 +23,12 @@
 
 namespace tifftest
 {
+
+/* Whether the host is big-endian, and so writes TIFF files in that order. */
+inline bool hostIsBigEndian()
+{
+    return std::endian::native == std::endian::big;
+}
 
 /**
  * A TIFF file held in memory, accessed through TIFFClientOpenExt().
@@ -234,6 +241,63 @@ class GlobalDiagnostics
  * Returns nullptr if no temporary file could be created.
  */
 FILE *openScratchFile();
+
+/** What a call wrote to standard output and to standard error. */
+struct Output
+{
+    std::string out;
+    std::string err;
+};
+
+namespace internal
+{
+
+/* The capture of both standard streams, which are restored when this object
+ * goes out of scope, however that happens. */
+class CapturedStreams
+{
+  public:
+    CapturedStreams()
+    {
+        testing::internal::CaptureStdout();
+        testing::internal::CaptureStderr();
+    }
+    ~CapturedStreams()
+    {
+        if (!taken_)
+        {
+            take();
+        }
+    }
+    CapturedStreams(const CapturedStreams &) = delete;
+    CapturedStreams &operator=(const CapturedStreams &) = delete;
+
+    /* Restore the streams and return what they received. */
+    Output take()
+    {
+        taken_ = true;
+        Output output;
+        output.err = testing::internal::GetCapturedStderr();
+        output.out = testing::internal::GetCapturedStdout();
+        return output;
+    }
+
+  private:
+    bool taken_ = false;
+};
+
+} // namespace internal
+
+/**
+ * Run @p call with standard output and standard error captured, and return
+ * what it wrote to each.  The call must not end the process.
+ */
+template <typename Call> Output capture(const Call &call)
+{
+    internal::CapturedStreams streams;
+    call();
+    return streams.take();
+}
 
 } // namespace tifftest
 

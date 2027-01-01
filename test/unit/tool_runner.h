@@ -8,23 +8,33 @@
  * deadlocking the test.  On POSIX systems standard error is a pipe, which
  * is read until the tool closes it, so that a limit on the size of files
  * does not cut short the error messages; a single pipe cannot deadlock
- * either.  Standard input is the null device.  The capture files are
+ * either.  Under such a limit the tool's coverage counters are written to
+ * a directory of the run's own, which is removed.  Standard input is the
+ * null device, or for runToolWithStdin() and
+ * runToolWithStdinRaw() a file which the test names.  The capture files are
  * created in the current working directory (the test program's build
  * directory under CTest), which is writable wherever the tests can run at
  * all, and are removed as soon as they are read.
  *
  * TIFFTEST_TOOLS_DIR must be defined by the build as the directory
  * holding the tool executables; toolPath() composes the full path (with
- * the .exe suffix on Windows).  Under Autotools the entries may be
- * libtool wrapper scripts, which execute like any other program.
+ * the .exe suffix on Windows).  A tool which has been split into modules
+ * is built in a directory of its own, which the build names in
+ * TIFFTEST_SPLIT_TOOL_DIRS: a string of <tool>=<directory> entries
+ * separated by '|', with optional spaces around each separator.  Under
+ * Autotools the entries may be libtool wrapper scripts, which execute
+ * like any other program.
  */
 #ifndef TIFF_TEST_TOOL_RUNNER_H
 #define TIFF_TEST_TOOL_RUNNER_H
 
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #ifdef _WIN32
@@ -42,6 +52,20 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#if TARGET_OS_OSX
+/* Tools are started with posix_spawn() (see runTool()). */
+#define TIFFTEST_SPAWNS_TOOLS 1
+#include <spawn.h>
+#endif
+#endif
+#endif
+
+#if !defined(_WIN32) && !defined(__CYGWIN__)
+/* The environment which a tool is started with; <unistd.h> does not declare
+ * it everywhere (Cygwin's does). */
+extern "C" char **environ;
 #endif
 
 namespace tifftest
@@ -58,12 +82,66 @@ struct ToolResult
     std::string errors; /* captured standard error */
 };
 
+namespace internal
+{
+
+/* The directory given for `name` in `table`, a string in the form of
+ * TIFFTEST_SPLIT_TOOL_DIRS, or an empty string when it has no entry for
+ * that tool. */
+inline std::string splitToolDir(const std::string &table,
+                                const std::string &name)
+{
+    const char *const blank = " \t";
+    std::string::size_type start = 0;
+    while (start <= table.size())
+    {
+        std::string::size_type end = table.find('|', start);
+        if (end == std::string::npos)
+        {
+            end = table.size();
+        }
+        const std::string::size_type first =
+            table.find_first_not_of(blank, start);
+        if (first < end && table.compare(first, name.size(), name) == 0 &&
+            first + name.size() < end && table[first + name.size()] == '=')
+        {
+            const std::string::size_type dir = first + name.size() + 1;
+            const std::string::size_type last =
+                table.find_last_not_of(blank, end - 1);
+            return last >= dir ? table.substr(dir, last - dir + 1)
+                               : std::string();
+        }
+        start = end + 1;
+    }
+    return std::string();
+}
+
+} // namespace internal
+
+/* The directory holding the tool executable `name` (or, with
+ * TIFFTEST_TOOLS_BUNDLE, its application bundle): TIFFTEST_TOOLS_DIR,
+ * except for the tools which are built in a directory of their own,
+ * which TIFFTEST_SPLIT_TOOL_DIRS lists. */
+inline std::string toolDir(const char *name)
+{
+#ifdef TIFFTEST_SPLIT_TOOL_DIRS
+    std::string dir = internal::splitToolDir(TIFFTEST_SPLIT_TOOL_DIRS, name);
+    if (!dir.empty())
+    {
+        return dir;
+    }
+#else
+    (void)name;
+#endif
+    return TIFFTEST_TOOLS_DIR;
+}
+
 /* The full path of the tool executable `name`.  With
  * TIFFTEST_TOOLS_BUNDLE, each tool is an application bundle,
- * <name>.app/<name>, in TIFFTEST_TOOLS_DIR. */
+ * <name>.app/<name>, in its directory. */
 inline std::string toolPath(const char *name)
 {
-    std::string path = TIFFTEST_TOOLS_DIR;
+    std::string path = toolDir(name);
     path += '/';
 #ifdef TIFFTEST_TOOLS_BUNDLE
     path += name;
@@ -177,9 +255,13 @@ inline std::string quoteArgument(const std::string &arg)
     return quoted;
 }
 
+/* Standard input is the file @p inputPath, or the null device when that is
+ * empty.  A file which cannot be opened is a tool which could not be
+ * started. */
 inline ToolResult runTool(const std::string &exe,
                           const std::vector<std::string> &args,
-                          bool rawStdout = false)
+                          bool rawStdout = false,
+                          const std::string &inputPath = std::string())
 {
     ToolResult result;
     const std::string outPath = internal::captureName("out");
@@ -202,11 +284,25 @@ inline ToolResult runTool(const std::string &exe,
     HANDLE hErr =
         CreateFileA(errPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa,
                     CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    HANDLE hIn = CreateFileA("NUL", GENERIC_READ, 0, &sa, OPEN_EXISTING,
-                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    /* A file is shared for reading, as the test may read it too. */
+    HANDLE hIn =
+        inputPath.empty()
+            ? CreateFileA("NUL", GENERIC_READ, 0, &sa, OPEN_EXISTING,
+                          FILE_ATTRIBUTE_NORMAL, nullptr)
+            : CreateFileA(inputPath.c_str(), GENERIC_READ, FILE_SHARE_READ, &sa,
+                          OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (hOut == INVALID_HANDLE_VALUE || hErr == INVALID_HANDLE_VALUE ||
         hIn == INVALID_HANDLE_VALUE)
     {
+        for (HANDLE handle : {hIn, hOut, hErr})
+        {
+            if (handle != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(handle);
+            }
+        }
+        (void)std::remove(outPath.c_str());
+        (void)std::remove(errPath.c_str());
         return result;
     }
 
@@ -274,47 +370,236 @@ inline ToolResult runTool(const std::string &exe,
 
 #else /* POSIX */
 
+namespace internal
+{
+
+/* A new, empty directory for one run of a tool, made here under the system's
+ * directory for temporary files with a name which mkdtemp() reserves; empty
+ * when that directory cannot be found or the new one cannot be made. */
+inline std::string reserveCoverageDir()
+{
+    std::error_code error;
+    const std::filesystem::path temporary =
+        std::filesystem::temp_directory_path(error);
+    if (error)
+    {
+        return std::string();
+    }
+    std::string name = (temporary / "tifftest-coverage-XXXXXX").string();
+    return mkdtemp(name.data()) != nullptr ? name : std::string();
+}
+
+/* The environment of this process, except that a coverage runtime is told to
+ * write below @p dir: GCOV_PREFIX for gcov instrumentation, LLVM_PROFILE_FILE
+ * for Clang's source-based coverage.  GCOV_ERROR_FILE keeps what GCC's runtime
+ * says of a counter file which the limit stops off the standard error. */
+inline std::vector<std::string>
+environmentWritingCoverageTo(const std::string &dir)
+{
+    const std::string gcov = "GCOV_PREFIX=";
+    const std::string llvm = "LLVM_PROFILE_FILE=";
+    const std::string errors = "GCOV_ERROR_FILE=";
+    std::vector<std::string> variables;
+    for (char **entry = environ; *entry != nullptr; entry++)
+    {
+        const std::string variable = *entry;
+        if (variable.compare(0, gcov.size(), gcov) != 0 &&
+            variable.compare(0, llvm.size(), llvm) != 0 &&
+            variable.compare(0, errors.size(), errors) != 0)
+        {
+            variables.push_back(variable);
+        }
+    }
+    variables.push_back(gcov + dir);
+    variables.push_back(llvm + dir + "/default.profraw");
+    variables.push_back(errors + "/dev/null");
+    return variables;
+}
+
+#ifdef TIFFTEST_SPAWNS_TOOLS
+/* Start @p exe with the environment @p envp, the standard descriptors
+ * @p inFd, @p outFd and @p errFd, the null device for an @p inFd below 0.
+ * @p errReadFd, the read end of the pipe which @p errFd writes, is closed in
+ * the tool.  On failure return -1 and set @p exitCode to 126 when
+ * @p fileSizeLimit cannot be set, and to 127 when the program cannot be
+ * started. */
+inline pid_t spawnTool(const std::string &exe, char *const *argv,
+                       char *const *envp, int inFd, int outFd, int errFd,
+                       int errReadFd, size_t fileSizeLimit, int &exitCode)
+{
+    posix_spawn_file_actions_t actions;
+    if (posix_spawn_file_actions_init(&actions) != 0)
+    {
+        exitCode = 127;
+        return -1;
+    }
+    int failed = inFd < 0 ? posix_spawn_file_actions_addopen(
+                                &actions, 0, "/dev/null", O_RDONLY, 0)
+                          : posix_spawn_file_actions_adddup2(&actions, inFd, 0);
+    failed |= posix_spawn_file_actions_adddup2(&actions, outFd, 1);
+    failed |= posix_spawn_file_actions_adddup2(&actions, errFd, 2);
+    /* The tool keeps only its three standard descriptors. */
+    for (const int fd : {inFd, outFd, errFd, errReadFd})
+    {
+        if (fd > 2)
+        {
+            failed |= posix_spawn_file_actions_addclose(&actions, fd);
+        }
+    }
+
+    /* The child inherits the limit and the ignored signal, under which a
+     * write past the limit fails with EFBIG.  Set them here for the time of
+     * the call, in which this process writes no file. */
+    struct rlimit before = {};
+    void (*handler)(int) = SIG_DFL;
+    if (fileSizeLimit != 0)
+    {
+        struct rlimit limit = {};
+        handler = signal(SIGXFSZ, SIG_IGN);
+        if (handler == SIG_ERR || getrlimit(RLIMIT_FSIZE, &before) != 0)
+        {
+            failed = 1;
+            exitCode = 126;
+        }
+        else
+        {
+            limit = before;
+            limit.rlim_cur = static_cast<rlim_t>(fileSizeLimit);
+            if (setrlimit(RLIMIT_FSIZE, &limit) != 0)
+            {
+                failed = 1;
+                exitCode = 126;
+            }
+        }
+    }
+
+    pid_t pid = -1;
+    if (failed == 0 &&
+        posix_spawn(&pid, exe.c_str(), &actions, nullptr, argv, envp) != 0)
+    {
+        pid = -1;
+    }
+    if (pid < 0 && exitCode != 126)
+    {
+        exitCode = 127;
+    }
+
+    if (fileSizeLimit != 0 && handler != SIG_ERR)
+    {
+        if (exitCode != 126)
+        {
+            (void)setrlimit(RLIMIT_FSIZE, &before);
+        }
+        (void)signal(SIGXFSZ, handler);
+    }
+    posix_spawn_file_actions_destroy(&actions);
+    return pid;
+}
+#endif
+
+} // namespace internal
+
 /* A @p fileSizeLimit other than 0 is the largest size, in bytes, of any
  * file the tool can write, including the file that captures its standard
- * output, but not its standard error, which is a pipe. */
+ * output, but not its standard error, which is a pipe.  The pipe is read to
+ * its end, so the run waits until every process which holds the tool's
+ * standard error has exited, not for the tool alone.  The limit would also
+ * cut short the counter files which an instrumented tool writes as it exits,
+ * so a coverage runtime is told to write them to a directory which is created
+ * new for the run, and which is removed after it: a limited run adds nothing
+ * to the coverage.  Standard input is the file @p inputPath, or the null
+ * device when that is empty.  A file or pipe which cannot be opened, or under
+ * a limit a coverage directory which cannot be made, is a setup failure: the
+ * result is that of a tool which could not be started. */
 inline ToolResult runTool(const std::string &exe,
                           const std::vector<std::string> &args,
-                          bool rawStdout = false, size_t fileSizeLimit = 0)
+                          bool rawStdout = false, size_t fileSizeLimit = 0,
+                          const std::string &inputPath = std::string())
 {
     ToolResult result;
     const std::string outPath = internal::captureName("out");
     const int outFd = open(outPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
-    if (outFd < 0)
+    const int inFd = inputPath.empty() ? -1 : open(inputPath.c_str(), O_RDONLY);
+    int errPipe[2] = {-1, -1};
+    const std::string coverageDir =
+        fileSizeLimit == 0 ? std::string() : internal::reserveCoverageDir();
+    if (outFd < 0 || (!inputPath.empty() && inFd < 0) ||
+        (fileSizeLimit != 0 && coverageDir.empty()) || pipe(errPipe) != 0)
     {
-        return result;
-    }
-    int errPipe[2];
-    if (pipe(errPipe) != 0)
-    {
-        close(outFd);
+        if (outFd >= 0)
+        {
+            close(outFd);
+        }
+        if (inFd >= 0)
+        {
+            close(inFd);
+        }
         (void)std::remove(outPath.c_str());
+        if (!coverageDir.empty())
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(coverageDir, ignored);
+        }
         return result;
     }
 
+    /* Built here, as the child of a fork must not allocate. */
+    std::vector<char *> argv;
+    argv.push_back(const_cast<char *>(exe.c_str()));
+    for (const std::string &arg : args)
+    {
+        argv.push_back(const_cast<char *>(arg.c_str()));
+    }
+    argv.push_back(nullptr);
+    std::vector<std::string> variables;
+    std::vector<char *> limitedEnvp;
+    if (fileSizeLimit != 0)
+    {
+        variables = internal::environmentWritingCoverageTo(coverageDir);
+        for (const std::string &variable : variables)
+        {
+            limitedEnvp.push_back(const_cast<char *>(variable.c_str()));
+        }
+        limitedEnvp.push_back(nullptr);
+    }
+    char *const *const envp = fileSizeLimit != 0 ? limitedEnvp.data() : environ;
+
+#ifdef TIFFTEST_SPAWNS_TOOLS
+    /* fork() runs the handlers of the system libraries in the child, which
+     * allocate.  Under AddressSanitizer on macOS the child is then sometimes
+     * killed inside fork(), on a lock of the sanitizer.  posix_spawn() runs
+     * no such handlers. */
+    const pid_t pid =
+        internal::spawnTool(exe, argv.data(), envp, inFd, outFd, errPipe[1],
+                            errPipe[0], fileSizeLimit, result.exitCode);
+#else
+    /* Called through a pointer which the compiler cannot see through: in a
+     * coverage build GCC replaces a direct call of execve() with one of its
+     * own, which first writes the counters of this process.  In the child
+     * that write would be under the file size limit, would report its failure
+     * on what is by then the tool's standard error, and could leave a counter
+     * file of the test program cut short. */
+    int (*volatile const startTool)(const char *, char *const *,
+                                    char *const *) = execve;
     const pid_t pid = fork();
     if (pid == 0)
     {
-        const int nullFd = open("/dev/null", O_RDONLY);
-        if (nullFd >= 0)
+        const int stdinFd =
+            inputPath.empty() ? open("/dev/null", O_RDONLY) : inFd;
+        if (stdinFd >= 0)
         {
-            dup2(nullFd, 0);
+            dup2(stdinFd, 0);
         }
         dup2(outFd, 1);
         dup2(errPipe[1], 2);
-        close(errPipe[0]);
-        close(errPipe[1]);
-        std::vector<char *> argv;
-        argv.push_back(const_cast<char *>(exe.c_str()));
-        for (const std::string &arg : args)
+        /* The tool keeps only its three standard descriptors. */
+        for (const int fd : {stdinFd, outFd, errPipe[0], errPipe[1]})
         {
-            argv.push_back(const_cast<char *>(arg.c_str()));
+            if (fd > 2)
+            {
+                close(fd);
+            }
         }
-        argv.push_back(nullptr);
         if (fileSizeLimit != 0)
         {
             /* A write past the limit raises SIGXFSZ, or fails with EFBIG
@@ -328,11 +613,16 @@ inline ToolResult runTool(const std::string &exe,
                 _exit(126);
             }
         }
-        execv(exe.c_str(), argv.data());
+        startTool(exe.c_str(), argv.data(), envp);
         _exit(127); /* exec failed */
     }
+#endif
     close(outFd);
     close(errPipe[1]);
+    if (inFd >= 0)
+    {
+        close(inFd);
+    }
     if (pid > 0)
     {
         result.errors =
@@ -352,6 +642,11 @@ inline ToolResult runTool(const std::string &exe,
     }
     close(errPipe[0]);
     result.output = internal::slurpAndRemove(outPath, rawStdout);
+    if (!coverageDir.empty())
+    {
+        std::error_code ignored;
+        std::filesystem::remove_all(coverageDir, ignored);
+    }
     return result;
 }
 
@@ -370,6 +665,47 @@ inline ToolResult runToolRaw(const char *name,
                              const std::vector<std::string> &args)
 {
     return runTool(toolPath(name), args, true);
+}
+
+namespace internal
+{
+
+/* runToolWithStdin() and runToolWithStdinRaw() for the executable @p exe. */
+inline ToolResult runWithStdin(const std::string &exe,
+                               const std::vector<std::string> &args,
+                               const std::string &inputPath, bool rawStdout)
+{
+    /* An empty path means the null device to runTool(). */
+    if (inputPath.empty())
+    {
+        return ToolResult();
+    }
+#ifdef _WIN32
+    return runTool(exe, args, rawStdout, inputPath);
+#else
+    return runTool(exe, args, rawStdout, 0, inputPath);
+#endif
+}
+
+} // namespace internal
+
+/* As runTool, but the tool reads the file @p inputPath as its standard
+ * input.  When that cannot be opened the tool is not run, and the result is
+ * that of a tool that could not be started. */
+inline ToolResult runToolWithStdin(const char *name,
+                                   const std::vector<std::string> &args,
+                                   const std::string &inputPath)
+{
+    return internal::runWithStdin(toolPath(name), args, inputPath, false);
+}
+
+/* As runToolWithStdin, but the captured stdout keeps its bytes exactly as
+ * the tool wrote them, as with runToolRaw. */
+inline ToolResult runToolWithStdinRaw(const char *name,
+                                      const std::vector<std::string> &args,
+                                      const std::string &inputPath)
+{
+    return internal::runWithStdin(toolPath(name), args, inputPath, true);
 }
 
 /* Whether runToolWithFileSizeLimit() can limit file sizes here. */

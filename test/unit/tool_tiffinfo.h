@@ -1,0 +1,264 @@
+/*
+ * Helpers shared by the files of the black-box tests of the tiffinfo
+ * command-line tool (test_tool_tiffinfo*.cpp).
+ */
+#ifndef TIFF_TEST_TOOL_TIFFINFO_H
+#define TIFF_TEST_TOOL_TIFFINFO_H
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "raw_tiff.h"
+#include "tiff_test_support.h"
+#include "tiffinfo_images.h"
+#include "tiffio.h"
+#include "tool_cli.h"
+#include "tool_runner.h"
+
+namespace tiffinfotool
+{
+
+using tiffinfoimages::addImage;
+using tiffinfoimages::arrayEntry;
+using tiffinfoimages::Bytes;
+using tiffinfoimages::kOpaque;
+using tiffinfoimages::Layout;
+using tiffinfoimages::missingChunk;
+using tifftest::ErrorCapture;
+using tifftest::RawTiff;
+using tifftest::ToolResult;
+
+inline ToolResult runTiffinfo(const std::vector<std::string> &args)
+{
+    return tifftest::runTool("tiffinfo", args);
+}
+
+/* Removes the named file on destruction, so that each test cleans up its
+ * input files even when an assertion fails. */
+class TempFile
+{
+  public:
+    explicit TempFile(std::string path) : path_(std::move(path)) {}
+    ~TempFile() { (void)std::remove(path_.c_str()); }
+    TempFile(const TempFile &) = delete;
+    TempFile &operator=(const TempFile &) = delete;
+    const std::string &path() const { return path_; }
+
+  private:
+    std::string path_;
+};
+
+struct TiffCloser
+{
+    void operator()(TIFF *tif) const
+    {
+        if (tif != nullptr)
+        {
+            TIFFClose(tif);
+        }
+    }
+};
+using TiffPtr = std::unique_ptr<TIFF, TiffCloser>;
+
+/* Whether `line` occurs in `text` as a complete line. */
+inline bool hasLine(const std::string &text, const std::string &line)
+{
+    const std::string padded = "\n" + text;
+    return padded.find("\n" + line + "\n") != std::string::npos;
+}
+
+/* Expect each of `lines` to occur as a complete line, in the given order. */
+inline void expectLinesInOrder(const std::string &text,
+                               const std::vector<std::string> &lines)
+{
+    const std::string padded = "\n" + text;
+    size_t pos = 0;
+    for (const std::string &line : lines)
+    {
+        const std::string needle = "\n" + line + "\n";
+        const size_t at = padded.find(needle, pos);
+        EXPECT_NE(at, std::string::npos)
+            << "complete line not found in order: \"" << line << "\"\noutput:\n"
+            << text;
+        if (at == std::string::npos)
+        {
+            return;
+        }
+        pos = at + 1;
+    }
+}
+
+/* Expect each of `pieces` to occur as a substring, in the given order. */
+inline void expectInOrder(const std::string &text,
+                          const std::vector<std::string> &pieces)
+{
+    size_t pos = 0;
+    for (const std::string &piece : pieces)
+    {
+        const size_t at = text.find(piece, pos);
+        EXPECT_NE(at, std::string::npos)
+            << "substring not found in order: \"" << piece << "\"\noutput:\n"
+            << text;
+        if (at == std::string::npos)
+        {
+            return;
+        }
+        pos = at + piece.size();
+    }
+}
+
+using tifftest::countOf;
+
+/* Set the tags of an 8-bit single-sample greyscale image. */
+inline void setGreyFields(TIFF *tif, uint32_t width, uint32_t length,
+                          uint32_t rowsPerStrip)
+{
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, uint16_t{8}), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, uint16_t{1}), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC,
+                           uint16_t{PHOTOMETRIC_MINISBLACK}),
+              1);
+    ASSERT_EQ(
+        TIFFSetField(tif, TIFFTAG_COMPRESSION, uint16_t{COMPRESSION_NONE}), 1);
+    ASSERT_EQ(
+        TIFFSetField(tif, TIFFTAG_PLANARCONFIG, uint16_t{PLANARCONFIG_CONTIG}),
+        1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rowsPerStrip), 1);
+}
+
+/*
+ * Write a width x length 8-bit greyscale image, one byte per pixel.
+ * `extra` may set further fields before the pixel data is written.
+ */
+inline void writeGreyFile(const std::string &path, uint32_t width,
+                          uint32_t length, uint32_t rowsPerStrip,
+                          const std::vector<uint8_t> &pixels,
+                          const std::function<void(TIFF *)> &extra = nullptr)
+{
+    ASSERT_EQ(pixels.size(), size_t{width} * length);
+    ErrorCapture cap;
+    TiffPtr tif(TIFFOpenExt(path.c_str(), "w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(
+        setGreyFields(tif.get(), width, length, rowsPerStrip));
+    if (extra)
+    {
+        extra(tif.get());
+    }
+    std::vector<uint8_t> row(width);
+    for (uint32_t y = 0; y < length; y++)
+    {
+        std::copy_n(pixels.begin() + static_cast<std::ptrdiff_t>(y) * width,
+                    width, row.begin());
+        ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), y, 0), 1);
+    }
+    tif.reset();
+    EXPECT_TRUE(cap.errors().empty());
+}
+
+using tifftest::writeBytes;
+
+/* Write a two-pixel-wide SubIFD below a four-pixel-wide main directory,
+ * uncompressed, so that no codec need be configured. */
+inline void writeSubIfdFile(const std::string &path)
+{
+    ErrorCapture cap;
+    TiffPtr tif(TIFFOpenExt(path.c_str(), "w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setGreyFields(tif.get(), 4, 1, 1));
+    uint64_t subOffsets[1] = {0};
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBIFD, uint16_t{1}, subOffsets),
+              1);
+    uint8_t mainPixels[4] = {1, 2, 3, 4};
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, mainPixels, 4), 4);
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    /* The next directory written becomes the SubIFD, and the library
+     * patches the main directory's SubIFD offset. */
+    ASSERT_NO_FATAL_FAILURE(setGreyFields(tif.get(), 2, 1, 1));
+    uint8_t subPixels[2] = {9, 8};
+    ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, subPixels, 2), 2);
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    tif.reset();
+    EXPECT_TRUE(cap.errors().empty());
+}
+
+/* Write a file holding the one image. */
+inline void writeImage(const std::string &path, const Layout &layout,
+                       const std::vector<Bytes> &chunks,
+                       const std::vector<size_t> &missing = {})
+{
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    addImage(raw, layout, chunks, missing);
+    writeBytes(path, raw.bytes());
+}
+
+/*
+ * What `options` add to the listing of the first directory of `path`: the
+ * data dump, which follows the listing.  `-0` selects the directory, so
+ * that no banner or blank line surrounds it.
+ */
+inline std::string dumpOf(const std::vector<std::string> &options,
+                          const std::string &path, ToolResult *result = nullptr)
+{
+    const ToolResult listing = runTiffinfo({"-0", path});
+    std::vector<std::string> args = {"-0"};
+    args.insert(args.end(), options.begin(), options.end());
+    args.push_back(path);
+    const ToolResult dumped = runTiffinfo(args);
+    if (result != nullptr)
+    {
+        *result = dumped;
+    }
+    if (listing.output.empty() ||
+        dumped.output.compare(0, listing.output.size(), listing.output) != 0)
+    {
+        ADD_FAILURE() << "the output does not begin with the listing:\n"
+                      << dumped.output << dumped.errors;
+        return std::string();
+    }
+    return dumped.output.substr(listing.output.size());
+}
+
+/* The usage text which follows the library's version. */
+inline std::string usageText()
+{
+    return std::string(TIFFGetVersion()) +
+           "\n\n"
+           "Display information about TIFF files\n\n"
+           "usage: tiffinfo [options] input...\n"
+           "where options are:\n"
+           " -D\t\tread data\n"
+           " -i\t\tignore read errors\n"
+           " -c\t\tdisplay data for grey/color response curve or colormap\n"
+           " -d\t\tdisplay raw/decoded image data\n"
+           " -f lsb2msb\tforce lsb-to-msb FillOrder for input\n"
+           " -f msb2lsb\tforce msb-to-lsb FillOrder for input\n"
+           " -h\t\tdisplay this help and exit\n"
+           " -j\t\tshow JPEG tables\n"
+           " -o offset\tdisplay only the directory at offset\n"
+           " -r\t\tread/display raw image data instead of decoded data\n"
+           " -s\t\tdisplay strip offsets and byte counts\n"
+           " -w\t\tdisplay raw data in words rather than bytes\n"
+           " -z\t\tenable strip chopping\n"
+           " -A size\tset the cumulative checked allocation limit per TIFF in "
+           "MiB\n"
+           " -M size\tset the memory allocation limit in MiB. 0 to disable "
+           "limit\n"
+           " -<number>\tdisplay only directory <number> (the first is 0)\n"
+           " -W\t\twarn about unknown tags\n";
+}
+
+} // namespace tiffinfotool
+
+#endif /* TIFF_TEST_TOOL_TIFFINFO_H */

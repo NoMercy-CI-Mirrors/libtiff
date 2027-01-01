@@ -242,47 +242,47 @@ Tools
     * - Label
       - Use for
     * - ``tool:fax2ps``
-      - fax2ps (fax to PostScript; tools/fax2ps.c, doc/tools/fax2ps.rst)
+      - fax2ps (fax to PostScript; tools/fax2ps/, doc/tools/fax2ps.rst)
     * - ``tool:fax2tiff``
-      - fax2tiff (fax to TIFF; tools/fax2tiff.c, doc/tools/fax2tiff.rst)
+      - fax2tiff (fax to TIFF; tools/fax2tiff/, doc/tools/fax2tiff.rst)
     * - ``tool:pal2rgb``
-      - pal2rgb (palette to RGB; tools/pal2rgb.c, doc/tools/pal2rgb.rst)
+      - pal2rgb (palette to RGB; tools/pal2rgb/, doc/tools/pal2rgb.rst)
     * - ``tool:ppm2tiff``
-      - ppm2tiff (PPM/PGM/PBM to TIFF; tools/ppm2tiff.c, doc/tools/ppm2tiff.rst)
+      - ppm2tiff (PPM/PGM/PBM to TIFF; tools/ppm2tiff/, doc/tools/ppm2tiff.rst)
     * - ``tool:raw2tiff``
-      - raw2tiff (raw data to TIFF; tools/raw2tiff.c, doc/tools/raw2tiff.rst)
+      - raw2tiff (raw data to TIFF; tools/raw2tiff/, doc/tools/raw2tiff.rst)
     * - ``tool:rgb2ycbcr``
-      - rgb2ycbcr (RGB to YCbCr; tools/rgb2ycbcr.c, doc/tools/rgb2ycbcr.rst)
+      - rgb2ycbcr (RGB to YCbCr; tools/rgb2ycbcr/, doc/tools/rgb2ycbcr.rst)
     * - ``tool:thumbnail``
-      - thumbnail (make thumbnail; tools/thumbnail.c, doc/tools/thumbnail.rst)
+      - thumbnail (make thumbnail; tools/thumbnail/, doc/tools/thumbnail.rst)
     * - ``tool:tiff2bw``
-      - tiff2bw (to greyscale; tools/tiff2bw.c, doc/tools/tiff2bw.rst)
+      - tiff2bw (to greyscale; tools/tiff2bw/, doc/tools/tiff2bw.rst)
     * - ``tool:tiff2pdf``
-      - tiff2pdf (TIFF to PDF; tools/tiff2pdf.c, doc/tools/tiff2pdf.rst)
+      - tiff2pdf (TIFF to PDF; tools/tiff2pdf/, doc/tools/tiff2pdf.rst)
     * - ``tool:tiff2ps``
-      - tiff2ps (TIFF to PostScript; tools/tiff2ps.c, doc/tools/tiff2ps.rst)
+      - tiff2ps (TIFF to PostScript; tools/tiff2ps/, doc/tools/tiff2ps.rst)
     * - ``tool:tiff2rgba``
-      - tiff2rgba (TIFF to RGBA; tools/tiff2rgba.c, doc/tools/tiff2rgba.rst)
+      - tiff2rgba (TIFF to RGBA; tools/tiff2rgba/, doc/tools/tiff2rgba.rst)
     * - ``tool:tiffcmp``
-      - tiffcmp (compare; tools/tiffcmp.c, doc/tools/tiffcmp.rst)
+      - tiffcmp (compare; tools/tiffcmp/, doc/tools/tiffcmp.rst)
     * - ``tool:tiffcp``
-      - tiffcp (copy/convert; tools/tiffcp.c, doc/tools/tiffcp.rst)
+      - tiffcp (copy/convert; tools/tiffcp/, doc/tools/tiffcp.rst)
     * - ``tool:tiffcrop``
-      - tiffcrop (crop/rotate/extract; tools/tiffcrop.c, doc/tools/tiffcrop.rst)
+      - tiffcrop (crop/rotate/extract; tools/tiffcrop/, doc/tools/tiffcrop.rst)
     * - ``tool:tiffdither``
-      - tiffdither (dither; tools/tiffdither.c, doc/tools/tiffdither.rst)
+      - tiffdither (dither; tools/tiffdither/, doc/tools/tiffdither.rst)
     * - ``tool:tiffdump``
-      - tiffdump (dump raw directory; tools/tiffdump.c, doc/tools/tiffdump.rst)
+      - tiffdump (dump raw directory; tools/tiffdump/, doc/tools/tiffdump.rst)
     * - ``tool:tiffgt``
       - tiffgt (OpenGL viewer; tools/tiffgt.c, doc/tools/tiffgt.rst)
     * - ``tool:tiffinfo``
-      - tiffinfo (print info; tools/tiffinfo.c, doc/tools/tiffinfo.rst)
+      - tiffinfo (print info; tools/tiffinfo/, doc/tools/tiffinfo.rst)
     * - ``tool:tiffmedian``
-      - tiffmedian (median-cut quantise; tools/tiffmedian.c, doc/tools/tiffmedian.rst)
+      - tiffmedian (median-cut quantise; tools/tiffmedian/, doc/tools/tiffmedian.rst)
     * - ``tool:tiffset``
-      - tiffset (set tags; tools/tiffset.c, doc/tools/tiffset.rst)
+      - tiffset (set tags; tools/tiffset/, doc/tools/tiffset.rst)
     * - ``tool:tiffsplit``
-      - tiffsplit (split multi-page; tools/tiffsplit.c, doc/tools/tiffsplit.rst)
+      - tiffsplit (split multi-page; tools/tiffsplit/, doc/tools/tiffsplit.rst)
     * - ``tool:common``
       - Shared tool infrastructure (tools/tiff_tools.c/.h, port/ getopt, tools build)
     * - ``tool:archived``

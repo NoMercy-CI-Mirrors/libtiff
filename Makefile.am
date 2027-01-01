@@ -54,9 +54,9 @@ distcheck-hook:
 	if [ -x "$(CMAKE)" ]; then \
 	  mkdir $(distdir)/_build/cmake \
 	  && cd $(distdir)/_build/cmake \
-	  && cmake -Dsphinx=OFF ../.. \
+	  && cmake -Dsphinx=OFF -DCMAKE_UNITY_BUILD=ON ../.. \
 	  && $(MAKE) \
-	  && ctest -V \
+	  && ctest --output-on-failure \
 	  && $(MAKE) DESTDIR=../../_inst/cmake install ; \
 	fi
 	rm -rf $(distdir)/_build/cmake

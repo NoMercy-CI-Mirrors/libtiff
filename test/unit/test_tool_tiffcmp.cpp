@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the tiffcmp command-line tool (tools/tiffcmp.c), run
+ * Black-box tests of the tiffcmp command-line tool (tools/tiffcmp/), run
  * as a child process through tool_runner.h.
  *
  * tiffcmp's exit status is 0 when the files are the same, 1 when any

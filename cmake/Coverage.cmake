@@ -23,9 +23,12 @@
 # OF THIS SOFTWARE.
 
 # With -Dcoverage=ON, all targets are built with --coverage (GCC or Clang),
-# and a "coverage" target runs gcovr over the libtiff/ sources after the tests
-# have been run (e.g. by ctest), writing HTML, Cobertura XML and a text summary
-# to <builddir>/coverage/.
+# and a "coverage" target runs gcovr (8.4 or later) after the tests have been
+# run (e.g. by ctest).  It reports the sources in libtiff/, tools/, port/,
+# contrib/addtiffo/ and contrib/iptcutil/, writing HTML, Cobertura XML, a JSON
+# summary and a text summary to <builddir>/coverage/.  It prints line coverage
+# per directory (if a Python interpreter is found) followed by the text
+# summary.  The text output shows line coverage only.
 
 if(coverage)
   if(NOT CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
@@ -52,12 +55,37 @@ if(coverage)
 
   find_program(GCOVR_EXECUTABLE gcovr)
   if(GCOVR_EXECUTABLE)
+    set(COVERAGE_SUMMARY_COMMAND)
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+      set(COVERAGE_SUMMARY_COMMAND
+        COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_SOURCE_DIR}/build/coverage-summary.py"
+                "coverage/summary.json")
+    else()
+      message(STATUS "Python 3 not found; the 'coverage' target will not print per-directory totals")
+    endif()
+
+    # gcovr matches the filters, which are regular expressions, against file
+    # names with all symbolic links resolved: build them from the resolved
+    # source directory, with its special characters escaped.
+    file(REAL_PATH "${CMAKE_SOURCE_DIR}" COVERAGE_SOURCE_REGEX)
+    string(REGEX REPLACE "([][+.*()^$?{}|\\\\])" "\\\\\\1"
+           COVERAGE_SOURCE_REGEX "${COVERAGE_SOURCE_REGEX}")
+
     add_custom_target(coverage
       COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/coverage"
       COMMAND "${GCOVR_EXECUTABLE}"
               --root "${CMAKE_SOURCE_DIR}"
               ${GCOVR_GCOV_ARGS}
-              --filter "${CMAKE_SOURCE_DIR}/libtiff/"
+              --filter "${COVERAGE_SOURCE_REGEX}/libtiff/"
+              --filter "${COVERAGE_SOURCE_REGEX}/tools/"
+              --filter "${COVERAGE_SOURCE_REGEX}/port/"
+              --filter "${COVERAGE_SOURCE_REGEX}/contrib/addtiffo/"
+              --filter "${COVERAGE_SOURCE_REGEX}/contrib/iptcutil/"
+              # a source file which a test includes is compiled twice, and
+              # its lines must be counted only once
+              --merge-lines
               # tif_jpeg.c is compiled twice (8/12-bit) with differing lines
               --merge-mode-functions merge-use-line-min
               # search the build tree (not --root) for .gcda/.gcno files; this
@@ -65,7 +93,10 @@ if(coverage)
               "${CMAKE_BINARY_DIR}"
               --html-details "coverage/index.html"
               --cobertura "coverage/cobertura.xml"
-              --txt
+              --json-summary "coverage/summary.json"
+              --txt "coverage/summary.txt"
+      ${COVERAGE_SUMMARY_COMMAND}
+      COMMAND ${CMAKE_COMMAND} -E cat "coverage/summary.txt"
       WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
       COMMENT "Generating code coverage report in ${CMAKE_BINARY_DIR}/coverage"
       VERBATIM)

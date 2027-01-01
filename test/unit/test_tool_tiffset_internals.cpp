@@ -1,0 +1,253 @@
+/*
+ * In-process tests of the tiffset modules (tools/tiffset/), linked against
+ * the tool_tiffset library.  This file checks the reset of the tool's
+ * variables, and tests options.c, alloc.c and field.c; value.c and curve.c
+ * are tested in test_tool_tiffset_internals_<module>.cpp.  The command-line
+ * behaviour is tested by test_tool_tiffset*.cpp, which run the program.
+ *
+ * main() is not in the library: its option loop, the storing of the values
+ * of every tag but the curves and the rewriting of the directory are tested
+ * only by running the program.
+ */
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <set>
+#include <string>
+
+#include <gtest/gtest.h>
+
+#include "tiffset_internals.h"
+#include "tool_state_scan.h"
+
+using tiffsetinternals::capture;
+using tiffsetinternals::FakeField;
+using tiffsetinternals::Output;
+using tiffsetinternals::TiffsetImage;
+using tiffsetinternals::TiffsetState;
+
+namespace
+{
+
+/* -------------------------------------------------------------------- */
+/* The variables of the tool and their reset                             */
+
+TOOLSTATE_TESTS(TiffsetInternalsState, TIFFSET_STATE,
+                TIFFTEST_TIFFSET_SOURCE_DIR, "tiffset.h");
+
+/* -------------------------------------------------------------------- */
+/* options.c                                                             */
+
+using TiffsetInternalsOptions = TiffsetState;
+
+TEST_F(TiffsetInternalsOptions, OnlyTheTwoHelpOptionsAskForHelp)
+{
+    EXPECT_NE(tiffset_IsHelpOption("-h"), 0);
+    EXPECT_NE(tiffset_IsHelpOption("--help"), 0);
+    for (const char *other : {"", "-", "h", "-H", "-help", "--h", "-hx",
+                              "--help=", "--Help", " -h", "-h "})
+    {
+        EXPECT_EQ(tiffset_IsHelpOption(other), 0) << '"' << other << '"';
+    }
+}
+
+/* The usage text itself is compared by the command-line tests. */
+#ifdef GTEST_HAS_DEATH_TEST
+
+using TiffsetInternalsDeathTest = TiffsetState;
+
+TEST_F(TiffsetInternalsDeathTest, UsageExitsWithTheStatusGiven)
+{
+    for (const int status : {EXIT_FAILURE, 3})
+    {
+        EXPECT_EXIT(
+            {
+                std::fputs("calling\n", stderr);
+                tiffset_usage(status);
+            },
+            ::testing::ExitedWithCode(status), "calling\nLIBTIFF, Version ");
+    }
+}
+
+#endif /* GTEST_HAS_DEATH_TEST */
+
+/* -------------------------------------------------------------------- */
+/* alloc.c                                                               */
+
+using TiffsetInternalsAlloc = TiffsetState;
+
+std::string refused(long long size, long long limit)
+{
+    return "MemoryLimitError: allocation of " + std::to_string(size) +
+           " bytes is forbidden. Limit is " + std::to_string(limit) +
+           ".\n                  use -m option to change limit.\n";
+}
+
+/* What tiffset_limitMalloc(@p size) wrote, and whether it gave a block of
+ * that size, which is written to and freed. */
+Output allocate(tmsize_t size, bool &given)
+{
+    return capture(
+        [size, &given]
+        {
+            void *block = tiffset_limitMalloc(size);
+            given = block != nullptr;
+            if (block != nullptr)
+            {
+                std::memset(block, 0xA5, static_cast<size_t>(size));
+                _TIFFfree(block);
+            }
+        });
+}
+
+TEST_F(TiffsetInternalsAlloc, TheLimitItselfIsAllowed)
+{
+    tiffset_maxMalloc = 100;
+    bool given = false;
+    const Output output = allocate(100, given);
+    EXPECT_TRUE(given);
+    EXPECT_EQ(output.out, "");
+    EXPECT_EQ(output.err, "");
+}
+
+TEST_F(TiffsetInternalsAlloc, MoreThanTheLimitIsRefused)
+{
+    tiffset_maxMalloc = 100;
+    bool given = true;
+    const Output output = allocate(101, given);
+    EXPECT_FALSE(given);
+    EXPECT_EQ(output.out, "");
+    EXPECT_EQ(output.err, refused(101, 100));
+}
+
+TEST_F(TiffsetInternalsAlloc, TheStartUpLimitIs256MiB)
+{
+    constexpr tmsize_t limit = 256 * 1024 * 1024;
+    bool given = true;
+    const Output output = allocate(limit + 1, given);
+    EXPECT_FALSE(given);
+    EXPECT_EQ(output.err, refused(limit + 1, limit));
+}
+
+TEST_F(TiffsetInternalsAlloc, ZeroDisablesTheLimit)
+{
+    tiffset_maxMalloc = 0;
+    bool given = false;
+    const Output output = allocate(4096, given);
+    EXPECT_TRUE(given);
+    EXPECT_EQ(output.err, "");
+}
+
+TEST_F(TiffsetInternalsAlloc, ANegativeSizeIsRefusedWithAndWithoutALimit)
+{
+    for (const tmsize_t limit : {tmsize_t{100}, tmsize_t{0}})
+    {
+        tiffset_maxMalloc = limit;
+        bool given = true;
+        const Output output = allocate(-1, given);
+        EXPECT_FALSE(given);
+        EXPECT_EQ(output.err, refused(-1, limit));
+    }
+}
+
+/* _TIFFmalloc() gives no block of no bytes, and the tool says nothing. */
+TEST_F(TiffsetInternalsAlloc, NoBytesGivesNoBlock)
+{
+    bool given = true;
+    const Output output = allocate(0, given);
+    EXPECT_FALSE(given);
+    EXPECT_EQ(output.err, "");
+}
+
+/* -------------------------------------------------------------------- */
+/* field.c                                                               */
+
+using TiffsetInternalsField = TiffsetImage;
+
+std::string notRecognised(const std::string &name)
+{
+    return "Field name \"" + name + "\" is not recognised.\n";
+}
+
+TEST_F(TiffsetInternalsField, ATagIsFoundByNameAndByNumber)
+{
+    const TIFFField *description = field(TIFFTAG_IMAGEDESCRIPTION);
+    ASSERT_NE(description, nullptr);
+    for (const char *name : {"ImageDescription", "270"})
+    {
+        const TIFFField *found = nullptr;
+        const Output output =
+            capture([this, name, &found]
+                    { found = tiffset_GetField(tif_.get(), name); });
+        EXPECT_EQ(found, description) << name;
+        EXPECT_EQ(output.out, "");
+        EXPECT_EQ(output.err, "");
+    }
+}
+
+/* A number which is not a tag from 1 to 2**32-1 in decimal is looked up as
+ * a name, which no field has. */
+TEST_F(TiffsetInternalsField, AnUnknownNameOrNumberIsReported)
+{
+    for (const char *name : {"NoSuchTag", "imagedescription", "65000", "0",
+                             "-270", "0x10E", "270x", "4294967296", ""})
+    {
+        const TIFFField *found = field(TIFFTAG_IMAGEWIDTH);
+        const Output output =
+            capture([this, name, &found]
+                    { found = tiffset_GetField(tif_.get(), name); });
+        EXPECT_EQ(found, nullptr) << name;
+        EXPECT_EQ(output.out, "");
+        EXPECT_EQ(output.err, notRecognised(name));
+    }
+}
+
+/* Each set/get type, for each kind of count: only a variable count which is
+ * not passed, of an integer type or a double, takes a single value. */
+TEST_F(TiffsetInternalsField, TheSingleValueRuleForEveryKindOfField)
+{
+    const std::set<TIFFSetGetFieldType> single = {
+        TIFF_SETGET_UINT8,  TIFF_SETGET_SINT8,  TIFF_SETGET_UINT16,
+        TIFF_SETGET_SINT16, TIFF_SETGET_UINT32, TIFF_SETGET_SINT32,
+        TIFF_SETGET_UINT64, TIFF_SETGET_SINT64, TIFF_SETGET_DOUBLE};
+    for (int i = TIFF_SETGET_UNDEFINED; i <= TIFF_SETGET_OTHER; i++)
+    {
+        const auto type = static_cast<TIFFSetGetFieldType>(i);
+        for (const int count : {1, 2, TIFF_VARIABLE, TIFF_VARIABLE2, TIFF_SPP})
+        {
+            for (const unsigned char passed : {0, 1})
+            {
+                const FakeField fake(TIFF_LONG, type, static_cast<short>(count),
+                                     passed);
+                const bool expected = count == TIFF_VARIABLE && !passed &&
+                                      single.count(type) != 0;
+                EXPECT_EQ(tiffset_IsSingleValueField(fake.get()) != 0, expected)
+                    << "set/get type " << i << ", count " << count
+                    << ", passed " << int{passed};
+            }
+        }
+    }
+}
+
+TEST_F(TiffsetInternalsField, TheSingleValueRuleForTagsOfLibtiff)
+{
+    for (const uint32_t tag :
+         {TIFFTAG_SAMPLEFORMAT, TIFFTAG_MINSAMPLEVALUE, TIFFTAG_MAXSAMPLEVALUE,
+          TIFFTAG_DATATYPE, TIFFTAG_SMINSAMPLEVALUE, TIFFTAG_SMAXSAMPLEVALUE})
+    {
+        ASSERT_NE(field(tag), nullptr) << tag;
+        EXPECT_NE(tiffset_IsSingleValueField(field(tag)), 0) << tag;
+    }
+    for (const uint32_t tag :
+         {TIFFTAG_IMAGEWIDTH, TIFFTAG_PAGENUMBER, TIFFTAG_EXTRASAMPLES,
+          TIFFTAG_IMAGEDESCRIPTION, TIFFTAG_XMLPACKET, TIFFTAG_COLORMAP,
+          TIFFTAG_XRESOLUTION})
+    {
+        ASSERT_NE(field(tag), nullptr) << tag;
+        EXPECT_EQ(tiffset_IsSingleValueField(field(tag)), 0) << tag;
+    }
+}
+
+} // namespace
