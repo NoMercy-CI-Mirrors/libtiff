@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the tiff2rgba command-line tool (tools/tiff2rgba.c),
+ * Black-box tests of the tiff2rgba command-line tool (tools/tiff2rgba/),
  * run as a child process through tool_runner.h.
  *
  * These tests replace the tiff2rgba shell scripts and their CMake twins,
@@ -46,15 +46,6 @@ using tifftest::ToolResult;
 
 namespace
 {
-
-/* GTEST_SKIP() only returns from the function it appears in, so the
- * guard must be a macro used directly in the test body. */
-#define SKIP_WITHOUT_CODEC(compression, name)                                  \
-    do                                                                         \
-    {                                                                          \
-        if (!TIFFIsCODECConfigured(compression))                               \
-            GTEST_SKIP() << (name) << " support is not configured";            \
-    } while (0)
 
 /* Read a single uint16 tag; 0 when absent. */
 uint16_t readTag16(const std::string &path, uint32_t tag)
@@ -103,8 +94,8 @@ TEST_P(Tiff2RgbaConvert, OutputIsTheRgbaRenderingOfTheSource)
     EXPECT_EQ(readTag16(out, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_RGB);
     EXPECT_EQ(readTag16(out, TIFFTAG_BITSPERSAMPLE), 8);
     EXPECT_EQ(readTag16(out, TIFFTAG_SAMPLESPERPIXEL), 4);
-    /* The tool's default output compression (tools/tiff2rgba.c), or none
-     * when runTiff2RgbaOk() had to replace it. */
+    /* The tool's default output compression (tools/tiff2rgba/options.c), or
+     * none when runTiff2RgbaOk() had to replace it. */
     EXPECT_EQ(readTag16(out, TIFFTAG_COMPRESSION),
               TIFFIsCODECConfigured(COMPRESSION_PACKBITS) ? COMPRESSION_PACKBITS
                                                           : COMPRESSION_NONE);
@@ -173,7 +164,7 @@ TEST(Tiff2RgbaOptions, BackgroundCompositesUnassociatedAlpha)
      * source with transparent regions.  With -n the tool composites
      * each pixel against the -B background before dropping alpha:
      * out = (c*a + background*(255-a)) / 255, truncating
-     * (tools/tiff2rgba.c, the no_alpha loop). */
+     * (tools/tiff2rgba/whole.c, the no_alpha loop). */
     const std::string source = imagePath("32bpp-None.tiff");
     const std::string out = "tool_tiff2rgba_background.tiff";
 

@@ -26,7 +26,8 @@
 
 EXTRA_DIST = \
 	CMakeLists.txt \
-	README
+	README \
+	coverage-summary.py
 
 SUBDIRS = 
 

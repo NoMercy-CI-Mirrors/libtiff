@@ -20,11 +20,17 @@
 #ifndef TIFF_TEST_TOOL_CLI_H
 #define TIFF_TEST_TOOL_CLI_H
 
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <system_error>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -35,7 +41,9 @@
 #endif
 
 #include "tiffio.h"
+#include "tool_codecs.h"
 #include "tool_runner.h"
+#include "tool_unreadable_input.h"
 
 namespace tifftest
 {
@@ -50,6 +58,19 @@ enum class Stream
 inline bool contains(const std::string &text, const std::string &phrase)
 {
     return text.find(phrase) != std::string::npos;
+}
+
+/* The number of times @p piece, which is not empty, occurs in @p text,
+ * without overlap. */
+inline size_t countOf(const std::string &text, const std::string &piece)
+{
+    size_t count = 0;
+    for (size_t pos = text.find(piece); pos != std::string::npos;
+         pos = text.find(piece, pos + piece.size()))
+    {
+        count++;
+    }
+    return count;
 }
 
 inline bool fileExists(const std::string &path)
@@ -101,9 +122,36 @@ inline bool isFifo(const std::string &path)
     return std::filesystem::is_fifo(path, ec);
 }
 
+/* Wait, for up to five seconds, until the file @p path can be written anew,
+ * which leaves it empty.  Windows refuses to truncate a file which another
+ * process still has open or mapped, and under Cygwin a tool which has just
+ * exited can hold its input for a moment after waitpid() has returned: a
+ * test which writes a file again straight after running a tool on it would
+ * fail now and then with "Permission denied".  Opening the file for update
+ * is not refused then, so the truncation itself is tried.  Elsewhere this
+ * does nothing. */
+inline void waitUntilReplaceable(const std::string &path)
+{
+#if defined(_WIN32) || defined(__CYGWIN__)
+    for (int attempt = 0; attempt < 100; attempt++)
+    {
+        std::FILE *probe = std::fopen(path.c_str(), "wb");
+        if (probe != nullptr)
+        {
+            std::fclose(probe);
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+#else
+    (void)path;
+#endif
+}
+
 /* Write @p text to @p path (binary mode); false on failure. */
 inline bool writeTextFile(const std::string &path, const std::string &text)
 {
+    waitUntilReplaceable(path);
     std::FILE *f = std::fopen(path.c_str(), "wb");
     if (f == nullptr)
     {
@@ -111,6 +159,37 @@ inline bool writeTextFile(const std::string &path, const std::string &text)
     }
     const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
     return std::fclose(f) == 0 && ok;
+}
+
+/* @p path can be opened for reading.  A test which has taken the read
+ * permission from a file asks this, as the superuser, and a process with a
+ * privilege which overrides the permissions, can open it all the same. */
+inline bool canBeRead(const std::string &path)
+{
+    std::FILE *f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr)
+    {
+        return false;
+    }
+    (void)std::fclose(f);
+    return true;
+}
+
+/* The contents of @p path; empty when it cannot be read. */
+inline std::string readFile(const std::string &path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+/* Write @p bytes to @p path; a failure is a fatal test failure. */
+inline void writeBytes(const std::string &path,
+                       const std::vector<uint8_t> &bytes)
+{
+    ASSERT_TRUE(writeTextFile(path, std::string(bytes.begin(), bytes.end())))
+        << path;
 }
 
 /* The command line @p args for a tool that compresses its output with
@@ -149,6 +228,25 @@ inline std::string describeRun(const ToolResult &r)
 }
 
 } // namespace internal
+
+/*
+ * The whole of a run: the tool exited normally with @p exitCode, having
+ * written exactly @p output on stdout and @p errors on stderr.
+ */
+inline testing::AssertionResult ranExactly(const ToolResult &r, int exitCode,
+                                           const std::string &output,
+                                           const std::string &errors)
+{
+    if (r.signalled || r.exitCode != exitCode || r.output != output ||
+        r.errors != errors)
+    {
+        return testing::AssertionFailure()
+               << "expected exit status " << exitCode << "\n--- stdout ---\n"
+               << output << "\n--- stderr ---\n"
+               << errors << "\n=== got " << internal::describeRun(r);
+    }
+    return testing::AssertionSuccess();
+}
 
 /*
  * The tool printed its usage text (identified by @p marker) on @p where,
@@ -343,6 +441,39 @@ class ScratchFiles
 
   private:
     std::vector<std::filesystem::path> names_;
+};
+
+/*
+ * The scratch files of one test, removed when it ends.  Their names are
+ * @p prefix followed by the suite name, the test name and the name asked
+ * for, so that no two tests share one.
+ */
+class ScratchNames
+{
+  public:
+    explicit ScratchNames(std::string prefix) : prefix_(std::move(prefix)) {}
+
+    /* The name ending in @p suffix, of a file which does not exist yet. */
+    std::string name(const std::string &suffix)
+    {
+        const testing::TestInfo *info =
+            testing::UnitTest::GetInstance()->current_test_info();
+        std::string test =
+            std::string(info->test_suite_name()) + "_" + info->name();
+        /* A parameterized test's names hold slashes. */
+        for (char &c : test)
+        {
+            if (c == '/')
+            {
+                c = '_';
+            }
+        }
+        return files_.add(prefix_ + test + "_" + suffix);
+    }
+
+  private:
+    std::string prefix_;
+    ScratchFiles files_;
 };
 
 } // namespace tifftest

@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the tiffdump command-line tool (tools/tiffdump.c),
+ * Black-box tests of the tiffdump command-line tool (tools/tiffdump/),
  * run as a child process through tool_runner.h.
  *
  * Replaces tiffdump.sh and the CMake add_reader_test(tiffdump ...): where

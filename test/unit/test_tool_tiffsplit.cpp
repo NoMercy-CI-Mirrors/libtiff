@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the tiffsplit command-line tool (tools/tiffsplit.c),
+ * Black-box tests of the tiffsplit command-line tool (tools/tiffsplit/),
  * run as a child process through tool_runner.h.
  *
  * The tests characterise the current behaviour: the exit status, the
@@ -17,7 +17,8 @@
  * not match the tool, which has a seven-digit decimal counter and a -M
  * option; the tests pin what the tool does.  Crossing a counter boundary
  * (x -> y on the default prefix) needs 9999999 output files and is not
- * affordable as a test.
+ * affordable as a test here; test_tool_tiffsplit_internals.cpp does it in
+ * process.
  */
 
 #include <algorithm>
@@ -31,10 +32,13 @@
 
 #include <gtest/gtest.h>
 
+#include "raw_tiff.h"
+#include "tiff_test_support.h"
 #include "tiffio.h"
 #include "tool_cli.h"
 #include "tool_runner.h"
 
+using tifftest::RawTiff;
 using tifftest::runTool;
 using tifftest::ToolResult;
 
@@ -48,7 +52,7 @@ bool contains(const std::string &text, const std::string &phrase)
 
 /* The name tiffsplit generates for the n-th output file (1-based): the
  * prefix, a seven-digit zero-padded decimal number, and ".tif" (see
- * newfilename() in tools/tiffsplit.c). */
+ * tiffsplit_newfilename() in tools/tiffsplit/filename.c). */
 std::string splitName(const std::string &prefix, unsigned n)
 {
     char number[16];
@@ -166,6 +170,127 @@ std::vector<uint8_t> readRawStrip(TIFF *tif)
     return raw;
 }
 
+/* Both handles hold the tag, with the same scalar value. */
+template <typename T> void expectSameValue(TIFF *in, TIFF *out, uint32_t tag)
+{
+    T expected{};
+    T actual{};
+    ASSERT_EQ(TIFFGetField(in, tag, &expected), 1) << "input tag " << tag;
+    ASSERT_EQ(TIFFGetField(out, tag, &actual), 1) << "output tag " << tag;
+    EXPECT_EQ(actual, expected) << "tag " << tag;
+}
+
+/* As expectSameValue(), for an ASCII tag. */
+void expectSameString(TIFF *in, TIFF *out, uint32_t tag)
+{
+    const char *expected = nullptr;
+    const char *actual = nullptr;
+    ASSERT_EQ(TIFFGetField(in, tag, &expected), 1) << "input tag " << tag;
+    ASSERT_EQ(TIFFGetField(out, tag, &actual), 1) << "output tag " << tag;
+    EXPECT_STREQ(actual, expected) << "tag " << tag;
+}
+
+/* Set the image size, sample layout and compression of the current
+ * directory. */
+void setBasicFields(TIFF *tif, uint32_t width, uint32_t length,
+                    uint16_t bitsPerSample, uint16_t samplesPerPixel,
+                    uint16_t photometric, uint16_t compression)
+{
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bitsPerSample), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, samplesPerPixel), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, photometric), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, compression), 1);
+}
+
+/* Write every strip of the current directory with a fixed pattern, then
+ * the directory itself. */
+void writeStripsAndDirectory(TIFF *tif)
+{
+    const std::vector<uint8_t> pattern(static_cast<size_t>(TIFFStripSize(tif)),
+                                       0x5a);
+    for (uint32_t s = 0; s < TIFFNumberOfStrips(tif); s++)
+    {
+        std::vector<uint8_t> strip = pattern;
+        ASSERT_NE(TIFFWriteEncodedStrip(tif, s, strip.data(),
+                                        static_cast<tmsize_t>(strip.size())),
+                  -1)
+            << s;
+    }
+    ASSERT_EQ(TIFFWriteDirectory(tif), 1);
+}
+
+/* A two-strile greyscale image assembled byte by byte, so that the byte
+ * counts need not agree with the image: either two 32-byte strips (8x8,
+ * four rows each) or two 256-byte tiles (32x16, 16x16 tiles). */
+struct RawImage
+{
+    bool tiled;
+    uint16_t compression;
+    size_t dataSize;    /* bytes actually stored for each strile */
+    uint32_t byteCount; /* byte count declared for each strile */
+    bool writeCounts;   /* whether the byte counts tag is written at all */
+};
+
+/* The bytes stored for each strile of a RawImage. */
+std::vector<uint8_t> rawStrileData(size_t size, unsigned strile)
+{
+    std::vector<uint8_t> data(size);
+    for (size_t i = 0; i < data.size(); i++)
+    {
+        data[i] = static_cast<uint8_t>(static_cast<size_t>(strile) * 101 + i);
+    }
+    return data;
+}
+
+void writeRawImage(const std::string &path, const RawImage &image)
+{
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    uint32_t offsets[2] = {0, 0};
+    for (unsigned i = 0; i < 2; i++)
+    {
+        const std::vector<uint8_t> data = rawStrileData(image.dataSize, i);
+        offsets[i] =
+            static_cast<uint32_t>(raw.addData(data.data(), data.size()));
+    }
+
+    std::vector<RawTiff::Entry> entries = {
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {image.tiled ? 32u : 8u}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {image.tiled ? 16u : 8u}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {image.compression}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+    };
+    if (image.tiled)
+    {
+        entries.push_back(raw.entryLong(TIFFTAG_TILEWIDTH, {16}));
+        entries.push_back(raw.entryLong(TIFFTAG_TILELENGTH, {16}));
+        entries.push_back(
+            raw.entryLong(TIFFTAG_TILEOFFSETS, {offsets[0], offsets[1]}));
+    }
+    else
+    {
+        entries.push_back(raw.entryLong(TIFFTAG_ROWSPERSTRIP, {4}));
+        entries.push_back(
+            raw.entryLong(TIFFTAG_STRIPOFFSETS, {offsets[0], offsets[1]}));
+    }
+    if (image.writeCounts)
+    {
+        entries.push_back(raw.entryLong(image.tiled ? TIFFTAG_TILEBYTECOUNTS
+                                                    : TIFFTAG_STRIPBYTECOUNTS,
+                                        {image.byteCount, image.byteCount}));
+    }
+    raw.addIfd(entries);
+
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char *>(raw.bytes().data()),
+              static_cast<std::streamsize>(raw.bytes().size()));
+    out.close();
+    ASSERT_FALSE(out.fail());
+}
+
 /* Creates inputs in the working directory and removes them, and every
  * output file under the registered prefixes, when the test ends. */
 class TiffSplit : public ::testing::Test
@@ -216,6 +341,62 @@ class TiffSplit : public ::testing::Test
         }
         std::sort(names.begin(), names.end());
         return names;
+    }
+
+    /* Split a RawImage whose byte counts are larger than its strips or
+     * tiles but which holds that much data: the tool must grow its buffer
+     * and copy each strile whole. */
+    void expectOversizedStrilesCopied(bool tiled)
+    {
+        const std::string name = tiled ? "tile" : "strip";
+        const std::string input = regFile("tsplit-grow-" + name + "-in.tif");
+        const std::string prefix = regPrefix("tsplit-grow-" + name + "-out-");
+        const uint32_t size = tiled ? 300 : 48;
+        ASSERT_NO_FATAL_FAILURE(
+            writeRawImage(input, {tiled, COMPRESSION_NONE, size, size, true}));
+
+        const ToolResult result = runTool("tiffsplit", {input, prefix});
+        EXPECT_EQ(result.exitCode, 0);
+        EXPECT_FALSE(result.signalled);
+
+        TIFF *out = TIFFOpen(splitName(prefix, 1).c_str(), "r");
+        ASSERT_NE(out, nullptr);
+        for (unsigned i = 0; i < 2; i++)
+        {
+            std::vector<uint8_t> data(size);
+            const tmsize_t read =
+                tiled ? TIFFReadRawTile(out, i, data.data(), size)
+                      : TIFFReadRawStrip(out, i, data.data(), size);
+            EXPECT_EQ(read, static_cast<tmsize_t>(size)) << i;
+            EXPECT_EQ(data, rawStrileData(size, i)) << i;
+        }
+        TIFFClose(out);
+    }
+
+    /* Split a RawImage that cannot be copied, and check the tool's copy
+     * error and the diagnostics that precede it. */
+    void expectCopyError(const RawImage &image,
+                         const std::vector<std::string> &options,
+                         const std::vector<std::string> &diagnostics)
+    {
+        const std::string input = regFile("tsplit-copyerr-in.tif");
+        const std::string prefix = regPrefix("tsplit-copyerr-out-");
+        ASSERT_NO_FATAL_FAILURE(writeRawImage(input, image));
+
+        std::vector<std::string> args = options;
+        args.push_back(input);
+        args.push_back(prefix);
+        const ToolResult result = runTool("tiffsplit", args);
+        EXPECT_EQ(result.exitCode, 1);
+        EXPECT_FALSE(result.signalled);
+        for (const std::string &diagnostic : diagnostics)
+        {
+            EXPECT_TRUE(contains(result.errors, diagnostic))
+                << diagnostic << " not in stderr: " << result.errors;
+        }
+        EXPECT_TRUE(contains(result.errors, "tiffsplit: Error: Could not copy "
+                                            "data from input to output."));
+        EXPECT_EQ(result.output, splitName(prefix, 1) + "\n");
     }
 
   private:
@@ -481,8 +662,8 @@ TEST_F(TiffSplit, SplitCopiesKnownTagsAndPixelsPerPage)
         /* Surprise: Copyright is not in the CopyField list, although
          * Artist, Software, DateTime and the other descriptive strings
          * are, so the copyright notice is silently dropped from every
-         * output file (tools/tiffsplit.c tiffcp(); the manual's BUGS
-         * section does warn that only "known tags" are copied). */
+         * output file (tools/tiffsplit/copy.c tiffsplit_tiffcp(); the manual's
+         * BUGS section does warn that only "known tags" are copied). */
         EXPECT_EQ(TIFFGetField(r, TIFFTAG_COPYRIGHT, &stringv), 0);
 
         /* The pixel data is identical to the source page. */
@@ -496,7 +677,8 @@ TEST_F(TiffSplit, DefaultPrefixIsXWithSevenDigitDecimalSuffix)
     /* The documentation (doc/tools/tiffsplit.rst) describes a base-26
      * letter suffix, xaaa.tif .. xzzz.tif; the tool actually generates a
      * seven-digit decimal counter per prefix letter: x0000001.tif,
-     * x0000002.tif, ... (newfilename() in tools/tiffsplit.c). */
+     * x0000002.tif, ... (tiffsplit_newfilename() in
+     * tools/tiffsplit/filename.c). */
     const std::string input = regFile("tsplit-defprefix-in.tif");
     regPrefix("x00000");
 
@@ -626,7 +808,7 @@ TEST_F(TiffSplit, TiledPageIsCopiedWithTileTagsAndData)
     EXPECT_EQ(result.output, splitName(prefix, 1) + "\n");
 
     /* The output is tiled with the tile tags copied and every tile's
-     * data identical (cpTiles() in tools/tiffsplit.c). */
+     * data identical (cpTiles() in tools/tiffsplit/copy.c). */
     TIFF *out = TIFFOpen(splitName(prefix, 1).c_str(), "r");
     ASSERT_NE(out, nullptr);
     EXPECT_NE(TIFFIsTiled(out), 0);
@@ -656,8 +838,8 @@ TEST_F(TiffSplit, OverlongPrefixIsRejected)
         writeSimplePage(w, 4, 3, pagePixels(0, 4, 3), COMPRESSION_NONE));
     TIFFClose(w);
 
-    /* The prefix buffer is char fname[8192], and a prefix longer than
-     * sizeof(fname) - 8 = 8184 is rejected up front, leaving room for
+    /* The prefix buffer is char tiffsplit_fname[8192], and a prefix longer than
+     * sizeof(tiffsplit_fname) - 8 = 8184 is rejected up front, leaving room for
      * the seven digits and the terminator. */
     const ToolResult rejected =
         runTool("tiffsplit", {input, std::string(8185, 'p')});
@@ -808,6 +990,433 @@ TEST_F(TiffSplit, MemoryLimitBlocksOversizedStripAllocation)
      * failed, and the truncated output file is left behind. */
     EXPECT_EQ(result.output, splitName(prefix, 1) + "\n");
     EXPECT_TRUE(std::filesystem::exists(splitName(prefix, 1)));
+}
+
+/*
+ * Every tag in tiffsplit_tiffcp()'s CopyField list that needs no particular
+ * codec: one striped page with separate planes, one palette page and one tiled
+ * page.  The codec-specific tags have tests of their own below.  Note that
+ * ICCProfile is not in the list (see UnlistedTagsAreDropped).
+ */
+TEST_F(TiffSplit, EveryCopiedTagSurvives)
+{
+    const std::string input = regFile("tsplit-alltags-in.tif");
+    const std::string prefix = regPrefix("tsplit-alltags-out-");
+
+    TIFF *w = TIFFOpen(input.c_str(), "w");
+    ASSERT_NE(w, nullptr);
+
+    ASSERT_NO_FATAL_FAILURE(
+        setBasicFields(w, 16, 8, 8, 4, PHOTOMETRIC_RGB, COMPRESSION_NONE));
+    const uint16_t extra = EXTRASAMPLE_UNASSALPHA;
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 1, &extra), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_PLANARCONFIG, PLANARCONFIG_SEPARATE), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_ROWSPERSTRIP, 4), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_THRESHHOLDING, THRESHHOLD_HALFTONE), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_FILLORDER, FILLORDER_LSB2MSB), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_ORIENTATION, ORIENTATION_BOTRIGHT), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_MINSAMPLEVALUE, 3), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_MAXSAMPLEVALUE, 201), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_XRESOLUTION, 120.0), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_YRESOLUTION, 240.0), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_RESOLUTIONUNIT, RESUNIT_CENTIMETER), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_XPOSITION, 1.5), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_YPOSITION, 2.5), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_IMAGEDEPTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_PAGENUMBER, 2, 9), 1);
+    const std::pair<uint32_t, const char *> strings[] = {
+        {TIFFTAG_ARTIST, "an artist"},
+        {TIFFTAG_IMAGEDESCRIPTION, "a description"},
+        {TIFFTAG_MAKE, "a make"},
+        {TIFFTAG_MODEL, "a model"},
+        {TIFFTAG_SOFTWARE, "some software"},
+        {TIFFTAG_DATETIME, "2026:12:23 12:34:56"},
+        {TIFFTAG_HOSTCOMPUTER, "a host"},
+        {TIFFTAG_PAGENAME, "a page name"},
+        {TIFFTAG_DOCUMENTNAME, "a document name"},
+        {TIFFTAG_FAXSUBADDRESS, "a subaddress"},
+        {TIFFTAG_FAXDCS, "a dcs"},
+    };
+    for (const auto &[tag, value] : strings)
+    {
+        ASSERT_EQ(TIFFSetField(w, tag, value), 1) << tag;
+    }
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_FAXRECVPARAMS, 0x12345678u), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_FAXRECVTIME, 4242u), 1);
+    ASSERT_NO_FATAL_FAILURE(writeStripsAndDirectory(w));
+
+    ASSERT_NO_FATAL_FAILURE(
+        setBasicFields(w, 8, 8, 8, 1, PHOTOMETRIC_PALETTE, COMPRESSION_NONE));
+    std::vector<uint16_t> red(256), green(256), blue(256);
+    for (size_t i = 0; i < 256; i++)
+    {
+        red[i] = static_cast<uint16_t>(i * 257);
+        green[i] = static_cast<uint16_t>(65535 - i * 257);
+        blue[i] = static_cast<uint16_t>(i * 17);
+    }
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_COLORMAP, red.data(), green.data(),
+                           blue.data()),
+              1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_ROWSPERSTRIP, 8), 1);
+    ASSERT_NO_FATAL_FAILURE(writeStripsAndDirectory(w));
+
+    ASSERT_NO_FATAL_FAILURE(setBasicFields(
+        w, 16, 16, 8, 1, PHOTOMETRIC_MINISBLACK, COMPRESSION_NONE));
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_TILEWIDTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_TILELENGTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_IMAGEDEPTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_TILEDEPTH, 1), 1);
+    std::vector<uint8_t> tile(256, 0x33);
+    ASSERT_EQ(TIFFWriteEncodedTile(w, 0, tile.data(), 256), 256);
+    TIFFClose(w);
+
+    const ToolResult result = runTool("tiffsplit", {input, prefix});
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_FALSE(result.signalled);
+    EXPECT_TRUE(result.errors.empty()) << "stderr was: " << result.errors;
+
+    TIFF *in = TIFFOpen(input.c_str(), "r");
+    ASSERT_NE(in, nullptr);
+    {
+        SCOPED_TRACE("striped page");
+        TIFF *out = TIFFOpen(splitName(prefix, 1).c_str(), "r");
+        ASSERT_NE(out, nullptr);
+        for (const uint32_t tag :
+             {TIFFTAG_SUBFILETYPE, TIFFTAG_IMAGEWIDTH, TIFFTAG_IMAGELENGTH,
+              TIFFTAG_ROWSPERSTRIP, TIFFTAG_IMAGEDEPTH, TIFFTAG_FAXRECVPARAMS,
+              TIFFTAG_FAXRECVTIME})
+        {
+            expectSameValue<uint32_t>(in, out, tag);
+        }
+        for (const uint32_t tag :
+             {TIFFTAG_BITSPERSAMPLE, TIFFTAG_SAMPLESPERPIXEL,
+              TIFFTAG_COMPRESSION, TIFFTAG_PHOTOMETRIC, TIFFTAG_THRESHHOLDING,
+              TIFFTAG_FILLORDER, TIFFTAG_ORIENTATION, TIFFTAG_MINSAMPLEVALUE,
+              TIFFTAG_MAXSAMPLEVALUE, TIFFTAG_RESOLUTIONUNIT,
+              TIFFTAG_PLANARCONFIG, TIFFTAG_SAMPLEFORMAT})
+        {
+            expectSameValue<uint16_t>(in, out, tag);
+        }
+        for (const uint32_t tag : {TIFFTAG_XRESOLUTION, TIFFTAG_YRESOLUTION,
+                                   TIFFTAG_XPOSITION, TIFFTAG_YPOSITION})
+        {
+            expectSameValue<float>(in, out, tag);
+        }
+        for (const auto &entry : strings)
+        {
+            expectSameString(in, out, entry.first);
+        }
+        uint16_t count = 0;
+        uint16_t *types = nullptr;
+        ASSERT_EQ(TIFFGetField(out, TIFFTAG_EXTRASAMPLES, &count, &types), 1);
+        ASSERT_EQ(count, 1);
+        EXPECT_EQ(types[0], EXTRASAMPLE_UNASSALPHA);
+        uint16_t page = 0;
+        uint16_t total = 0;
+        ASSERT_EQ(TIFFGetField(out, TIFFTAG_PAGENUMBER, &page, &total), 1);
+        EXPECT_EQ(page, 2);
+        EXPECT_EQ(total, 9);
+        TIFFClose(out);
+    }
+    {
+        SCOPED_TRACE("palette page");
+        TIFF *out = TIFFOpen(splitName(prefix, 2).c_str(), "r");
+        ASSERT_NE(out, nullptr);
+        uint16_t *outRed = nullptr;
+        uint16_t *outGreen = nullptr;
+        uint16_t *outBlue = nullptr;
+        ASSERT_EQ(
+            TIFFGetField(out, TIFFTAG_COLORMAP, &outRed, &outGreen, &outBlue),
+            1);
+        EXPECT_EQ(std::vector<uint16_t>(outRed, outRed + 256), red);
+        EXPECT_EQ(std::vector<uint16_t>(outGreen, outGreen + 256), green);
+        EXPECT_EQ(std::vector<uint16_t>(outBlue, outBlue + 256), blue);
+        TIFFClose(out);
+    }
+    {
+        SCOPED_TRACE("tiled page");
+        ASSERT_EQ(TIFFSetDirectory(in, 2), 1);
+        TIFF *out = TIFFOpen(splitName(prefix, 3).c_str(), "r");
+        ASSERT_NE(out, nullptr);
+        for (const uint32_t tag : {TIFFTAG_TILEWIDTH, TIFFTAG_TILELENGTH,
+                                   TIFFTAG_IMAGEDEPTH, TIFFTAG_TILEDEPTH})
+        {
+            expectSameValue<uint32_t>(in, out, tag);
+        }
+        TIFFClose(out);
+    }
+    TIFFClose(in);
+}
+
+TEST_F(TiffSplit, FaxCodecTagsSurvive)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_CCITTFAX3) ||
+        !TIFFIsCODECConfigured(COMPRESSION_CCITTFAX4))
+    {
+        GTEST_SKIP() << "CCITT codecs not configured";
+    }
+
+    const std::string input = regFile("tsplit-fax-in.tif");
+    const std::string prefix = regPrefix("tsplit-fax-out-");
+    TIFF *w = TIFFOpen(input.c_str(), "w");
+    ASSERT_NE(w, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setBasicFields(
+        w, 16, 8, 1, 1, PHOTOMETRIC_MINISWHITE, COMPRESSION_CCITTFAX3));
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_GROUP3OPTIONS, GROUP3OPT_2DENCODING), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_BADFAXLINES, 5u), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_CLEANFAXDATA, CLEANFAXDATA_REGENERATED),
+              1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_CONSECUTIVEBADFAXLINES, 2u), 1);
+    ASSERT_NO_FATAL_FAILURE(writeStripsAndDirectory(w));
+    ASSERT_NO_FATAL_FAILURE(setBasicFields(
+        w, 16, 8, 1, 1, PHOTOMETRIC_MINISWHITE, COMPRESSION_CCITTFAX4));
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_GROUP4OPTIONS, 0u), 1);
+    ASSERT_NO_FATAL_FAILURE(writeStripsAndDirectory(w));
+    TIFFClose(w);
+
+    const ToolResult result = runTool("tiffsplit", {input, prefix});
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_FALSE(result.signalled);
+    EXPECT_TRUE(result.errors.empty()) << "stderr was: " << result.errors;
+
+    TIFF *in = TIFFOpen(input.c_str(), "r");
+    ASSERT_NE(in, nullptr);
+    TIFF *out = TIFFOpen(splitName(prefix, 1).c_str(), "r");
+    ASSERT_NE(out, nullptr);
+    expectSameValue<uint32_t>(in, out, TIFFTAG_GROUP3OPTIONS);
+    expectSameValue<uint32_t>(in, out, TIFFTAG_BADFAXLINES);
+    expectSameValue<uint32_t>(in, out, TIFFTAG_CONSECUTIVEBADFAXLINES);
+    /* Looks wrong: CleanFaxData is a uint16_t tag, but tiffsplit_tiffcp()
+     * copies it through a uint32_t variable.  On a little-endian host the value
+     * lands in the right half; on a big-endian host it would not, so the
+     * value is only checked on little-endian hosts.
+     * TODO(maintainer): cite the issue number once filed. */
+    if (!tifftest::hostIsBigEndian())
+    {
+        expectSameValue<uint16_t>(in, out, TIFFTAG_CLEANFAXDATA);
+    }
+    TIFFClose(out);
+
+    ASSERT_EQ(TIFFSetDirectory(in, 1), 1);
+    out = TIFFOpen(splitName(prefix, 2).c_str(), "r");
+    ASSERT_NE(out, nullptr);
+    expectSameValue<uint32_t>(in, out, TIFFTAG_GROUP4OPTIONS);
+    TIFFClose(out);
+    TIFFClose(in);
+}
+
+TEST_F(TiffSplit, PredictorTagSurvives)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+
+    const std::string input = regFile("tsplit-predictor-in.tif");
+    const std::string prefix = regPrefix("tsplit-predictor-out-");
+    TIFF *w = TIFFOpen(input.c_str(), "w");
+    ASSERT_NE(w, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setBasicFields(
+        w, 16, 8, 8, 1, PHOTOMETRIC_MINISBLACK, COMPRESSION_LZW));
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL), 1);
+    ASSERT_NO_FATAL_FAILURE(writeStripsAndDirectory(w));
+    TIFFClose(w);
+
+    const ToolResult result = runTool("tiffsplit", {input, prefix});
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_FALSE(result.signalled);
+
+    TIFF *in = TIFFOpen(input.c_str(), "r");
+    ASSERT_NE(in, nullptr);
+    TIFF *out = TIFFOpen(splitName(prefix, 1).c_str(), "r");
+    ASSERT_NE(out, nullptr);
+    expectSameValue<uint16_t>(in, out, TIFFTAG_PREDICTOR);
+    TIFFClose(out);
+    TIFFClose(in);
+}
+
+TEST_F(TiffSplit, JpegTablesSurvive)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
+    {
+        GTEST_SKIP() << "JPEG codec not configured";
+    }
+
+    const std::string input = regFile("tsplit-jpeg-in.tif");
+    const std::string prefix = regPrefix("tsplit-jpeg-out-");
+    TIFF *w = TIFFOpen(input.c_str(), "w");
+    ASSERT_NE(w, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setBasicFields(
+        w, 16, 16, 8, 1, PHOTOMETRIC_MINISBLACK, COMPRESSION_JPEG));
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_ROWSPERSTRIP, 16), 1);
+    ASSERT_NO_FATAL_FAILURE(writeStripsAndDirectory(w));
+    TIFFClose(w);
+
+    const ToolResult result = runTool("tiffsplit", {input, prefix});
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_FALSE(result.signalled);
+    EXPECT_TRUE(result.errors.empty()) << "stderr was: " << result.errors;
+
+    TIFF *in = TIFFOpen(input.c_str(), "r");
+    ASSERT_NE(in, nullptr);
+    TIFF *out = TIFFOpen(splitName(prefix, 1).c_str(), "r");
+    ASSERT_NE(out, nullptr);
+    uint32_t inCount = 0;
+    uint32_t outCount = 0;
+    const uint8_t *inTables = nullptr;
+    const uint8_t *outTables = nullptr;
+    ASSERT_EQ(TIFFGetField(in, TIFFTAG_JPEGTABLES, &inCount, &inTables), 1);
+    ASSERT_EQ(TIFFGetField(out, TIFFTAG_JPEGTABLES, &outCount, &outTables), 1);
+    ASSERT_GT(inCount, 0u);
+    EXPECT_EQ(std::vector<uint8_t>(outTables, outTables + outCount),
+              std::vector<uint8_t>(inTables, inTables + inCount));
+    EXPECT_EQ(readRawStrip(out), readRawStrip(in));
+    TIFFClose(out);
+    TIFFClose(in);
+}
+
+/*
+ * Looks wrong: tags that are not in the CopyField list are lost, among
+ * them some that the pixel data depends on.  Without YCbCrSubsampling an
+ * output of 1x1 subsampled data is read with the 2x2 default.
+ * See issue #1330.
+ */
+TEST_F(TiffSplit, UnlistedTagsAreDropped)
+{
+    const std::string input = regFile("tsplit-unlisted-in.tif");
+    const std::string prefix = regPrefix("tsplit-unlisted-out-");
+    TIFF *w = TIFFOpen(input.c_str(), "w");
+    ASSERT_NE(w, nullptr);
+    ASSERT_NO_FATAL_FAILURE(
+        setBasicFields(w, 8, 8, 8, 3, PHOTOMETRIC_YCBCR, COMPRESSION_NONE));
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_YCBCRSUBSAMPLING, 1, 1), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_ROWSPERSTRIP, 8), 1);
+    const std::vector<uint8_t> profile(32, 0x42);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_ICCPROFILE, 32u, profile.data()), 1);
+    const float white[2] = {0.25f, 0.5f};
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_WHITEPOINT, white), 1);
+    ASSERT_NO_FATAL_FAILURE(writeStripsAndDirectory(w));
+    TIFFClose(w);
+
+    const ToolResult result = runTool("tiffsplit", {input, prefix});
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_FALSE(result.signalled);
+
+    TIFF *out = TIFFOpen(splitName(prefix, 1).c_str(), "r");
+    ASSERT_NE(out, nullptr);
+    uint32_t count = 0;
+    const void *data = nullptr;
+    EXPECT_EQ(TIFFGetField(out, TIFFTAG_ICCPROFILE, &count, &data), 0);
+    const float *outWhite = nullptr;
+    EXPECT_EQ(TIFFGetField(out, TIFFTAG_WHITEPOINT, &outWhite), 0);
+    uint16_t horizontal = 0;
+    uint16_t vertical = 0;
+    EXPECT_EQ(
+        TIFFGetField(out, TIFFTAG_YCBCRSUBSAMPLING, &horizontal, &vertical), 0);
+    EXPECT_EQ(TIFFGetFieldDefaulted(out, TIFFTAG_YCBCRSUBSAMPLING, &horizontal,
+                                    &vertical),
+              1);
+    EXPECT_EQ(horizontal, 2);
+    EXPECT_EQ(vertical, 2);
+    TIFFClose(out);
+}
+
+TEST_F(TiffSplit, OversizedRawStripIsCopiedWhole)
+{
+    expectOversizedStrilesCopied(false);
+}
+
+TEST_F(TiffSplit, OversizedRawTileIsCopiedWhole)
+{
+    expectOversizedStrilesCopied(true);
+}
+
+TEST_F(TiffSplit, CorruptStripFailsWithCopyError)
+{
+    /* Each strip claims 100000 bytes of a file of a few hundred. */
+    expectCopyError({false, COMPRESSION_NONE, 32, 100000, true}, {},
+                    {"Read error"});
+}
+
+TEST_F(TiffSplit, CorruptTileFailsWithCopyError)
+{
+    expectCopyError({true, COMPRESSION_NONE, 256, 100000, true}, {},
+                    {"Read error"});
+}
+
+TEST_F(TiffSplit, MemoryLimitBlocksStripReallocation)
+{
+    /* The decoded strip is within the limit; its byte count is not. */
+    expectCopyError(
+        {false, COMPRESSION_NONE, 32, 2u * 1024 * 1024, true}, {"-M", "1"},
+        {"MemoryLimitError: re-allocation of 2097152 bytes is forbidden",
+         "use -M option to change limit",
+         "tiffsplit: Error: Can't re-allocate 2097152 bytes for strip-size."});
+}
+
+TEST_F(TiffSplit, MemoryLimitBlocksTileReallocation)
+{
+    expectCopyError(
+        {true, COMPRESSION_NONE, 256, 2u * 1024 * 1024, true}, {"-M", "1"},
+        {"MemoryLimitError: re-allocation of 2097152 bytes is forbidden",
+         "use -M option to change limit",
+         "tiffsplit: Error: Can't re-allocate 2097152 bytes for tile-size."});
+}
+
+/* Old-style JPEG is the one scheme for which the library does not estimate
+ * missing byte counts, so it is how the tool's own check is reached. */
+TEST_F(TiffSplit, MissingStripByteCountsFail)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "old-style JPEG codec not configured";
+    }
+    expectCopyError({false, COMPRESSION_OJPEG, 32, 0, false}, {},
+                    {"tiffsplit: strip byte counts are missing"});
+}
+
+TEST_F(TiffSplit, MissingTileByteCountsFail)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "old-style JPEG codec not configured";
+    }
+    expectCopyError({true, COMPRESSION_OJPEG, 256, 0, false}, {},
+                    {"tiffsplit: tile byte counts are missing"});
+}
+
+TEST_F(TiffSplit, MemoryLimitBlocksOversizedTileAllocation)
+{
+    /* One 1200x1200 tile is 1440000 bytes, over a 1 MiB limit. */
+    constexpr uint32_t kDim = 1200;
+    constexpr size_t kTileSize = static_cast<size_t>(kDim) * kDim;
+    const std::string input = regFile("tsplit-mtile-in.tif");
+    const std::string prefix = regPrefix("tsplit-mtile-out-");
+    std::vector<uint8_t> tile(kTileSize, 7);
+    TIFF *w = TIFFOpen(input.c_str(), "w");
+    ASSERT_NE(w, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setBasicFields(
+        w, kDim, kDim, 8, 1, PHOTOMETRIC_MINISBLACK, COMPRESSION_NONE));
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_TILEWIDTH, kDim), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_TILELENGTH, kDim), 1);
+    ASSERT_EQ(TIFFWriteEncodedTile(w, 0, tile.data(), kTileSize),
+              static_cast<tmsize_t>(kTileSize));
+    TIFFClose(w);
+
+    const ToolResult result = runTool("tiffsplit", {"-M", "1", input, prefix});
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_FALSE(result.signalled);
+    EXPECT_TRUE(contains(result.errors, "MemoryLimitError: allocation of "
+                                        "1440000 bytes is forbidden"))
+        << "stderr was: " << result.errors;
+    EXPECT_TRUE(contains(result.errors, "tiffsplit: Error: Can't allocate "
+                                        "1440000 bytes for tile-size."))
+        << "stderr was: " << result.errors;
+    EXPECT_TRUE(contains(result.errors, "tiffsplit: Error: Could not copy "
+                                        "data from input to output."));
+    EXPECT_EQ(result.output, splitName(prefix, 1) + "\n");
 }
 
 TEST_F(TiffSplit, OutputByteOrderFollowsInput)

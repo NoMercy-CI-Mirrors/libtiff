@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the pal2rgb command-line tool (tools/pal2rgb.c), run
+ * Black-box tests of the pal2rgb command-line tool (tools/pal2rgb/), run
  * as a child process through tool_runner.h.
  *
  * The CLI tests characterise how pal2rgb handles bad command lines (see

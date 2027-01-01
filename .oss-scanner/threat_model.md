@@ -87,14 +87,17 @@ The image is built by `build/oss-scanner`, with three CMake trees in
 `cmake-build-oss-scanner/` at the top of the source tree (`/src`):
 
 - `cmake-build-oss-scanner/release`: RelWithDebInfo, as maintainers
-  build it. The tools are in `cmake-build-oss-scanner/release/tools/`.
+  build it. The tools are in `cmake-build-oss-scanner/release/tools/`. A
+  tool whose source is `tools/<tool>.c` is built as `tools/<tool>` there;
+  one whose source is a directory `tools/<tool>/` is built as
+  `tools/<tool>/<tool>`.
 - `cmake-build-oss-scanner/asan`: Debug, with AddressSanitizer and
   UndefinedBehaviorSanitizer (all reports fatal). Use the tools in
-  `cmake-build-oss-scanner/asan/tools/` to reproduce a problem on a
-  crafted file, for example
-  `cmake-build-oss-scanner/asan/tools/tiffinfo -D -j -c -r -s -w file.tif`,
-  `cmake-build-oss-scanner/asan/tools/tiffcp file.tif out.tif`, or
-  `cmake-build-oss-scanner/asan/tools/tiff2rgba file.tif out.tif`.
+  `cmake-build-oss-scanner/asan/tools/` (laid out as in the release tree)
+  to reproduce a problem on a crafted file, for example
+  `cmake-build-oss-scanner/asan/tools/tiffinfo/tiffinfo -D -j -c -r -s -w file.tif`,
+  `cmake-build-oss-scanner/asan/tools/tiffcp/tiffcp file.tif out.tif`, or
+  `cmake-build-oss-scanner/asan/tools/tiff2rgba/tiff2rgba file.tif out.tif`.
   Unsigned wrap-around is not checked and leaks are not detected in this
   tree (see below).
 - `cmake-build-oss-scanner/fuzz`: the OSS-Fuzz harnesses from
@@ -114,9 +117,10 @@ that tree's test suite;
 `ctest --test-dir cmake-build-oss-scanner/asan -R <name>` runs one test.
 All tests are GoogleTest programs: library and codec tests in
 `test/unit/test_*.cpp`, tool tests in `test/unit/test_tool_<tool>.cpp`
-(which run the tools as child processes), and tests over the image
-corpus in `test/system/`. Malformed inputs are assembled in the tests
-with `RawTiff` (`test/unit/raw_tiff.h`).
+(or `test_tool_<tool>_<group>.cpp`; they run the tools as child
+processes), and tests over the image corpus in `test/system/`. Malformed
+inputs are assembled in the tests with `RawTiff`
+(`test/unit/raw_tiff.h`).
 
 The library limits how much memory a single allocation, and all
 allocations together, may use while reading a file

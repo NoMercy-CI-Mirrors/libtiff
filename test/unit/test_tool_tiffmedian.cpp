@@ -1,6 +1,6 @@
 /*
  * Black-box tests of the tiffmedian command-line tool
- * (tools/tiffmedian.c), run as a child process through tool_runner.h.
+ * (tools/tiffmedian/), run as a child process through tool_runner.h.
  *
  * Port of test_tiffmedian_samples.c (regression test for input sample
  * layout handling): tiffmedian accepts RGB images with BitsPerSample 8

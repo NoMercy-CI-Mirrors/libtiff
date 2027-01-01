@@ -24,7 +24,9 @@ EXTRA_DIST = \
 	tiff_image_compare.h \
 	tiff_test_support.h \
 	tool_cli.h \
-	tool_runner.h
+	tool_codecs.h \
+	tool_runner.h \
+	tool_unreadable_input.h
 
 if TIFF_UNITTESTS
 
@@ -79,6 +81,27 @@ endif
 # the public library, so they are built into one program, unit_tools.
 if TIFF_TOOLS
 check_PROGRAMS += unit_tools unit_tools_common
+# In-process tests of the tools which have been split into modules.
+check_PROGRAMS += unit_tool_tiffsplit_internals
+check_PROGRAMS += unit_tool_fax2tiff_internals
+check_PROGRAMS += unit_tool_fax2ps_internals
+check_PROGRAMS += unit_tool_tiff2ps_internals
+check_PROGRAMS += unit_tool_tiffcrop_internals
+check_PROGRAMS += unit_tool_pal2rgb_internals
+check_PROGRAMS += unit_tool_ppm2tiff_internals
+check_PROGRAMS += unit_tool_raw2tiff_internals
+check_PROGRAMS += unit_tool_rgb2ycbcr_internals
+check_PROGRAMS += unit_tool_thumbnail_internals
+check_PROGRAMS += unit_tool_tiffmedian_internals
+check_PROGRAMS += unit_tool_tiff2rgba_internals
+check_PROGRAMS += unit_tool_tiffdither_internals
+check_PROGRAMS += unit_tool_tiff2bw_internals
+check_PROGRAMS += unit_tool_tiff2pdf_internals
+check_PROGRAMS += unit_tool_tiffcmp_internals
+check_PROGRAMS += unit_tool_tiffcp_internals
+check_PROGRAMS += unit_tool_tiffdump_internals
+check_PROGRAMS += unit_tool_tiffinfo_internals
+check_PROGRAMS += unit_tool_tiffset_internals
 endif
 
 # The addtiffo and iptcutil suites drive contrib tools, which are only
@@ -359,14 +382,118 @@ unit_tools_SOURCES = test_tool_tiffcp.cpp test_tool_tiffdump.cpp \
 	test_tool_tiffmedian.cpp test_tool_pal2rgb.cpp test_tool_tiffcmp.cpp \
 	test_tool_tiffset.cpp test_tool_tiffdither.cpp test_tool_raw2tiff.cpp \
 	test_tool_rgb2ycbcr.cpp test_tool_thumbnail.cpp test_tool_fax2ps.cpp \
-	tool_cli.h tool_runner.h tool_test_images.h
+	test_tool_runner.cpp test_tool_postscript.cpp \
+	test_tool_samples.cpp \
+	test_tool_tiff2pdf_cmyk.cpp test_tool_tiff2pdf_errors.cpp \
+	test_tool_tiff2pdf_geometry.cpp test_tool_tiff2pdf_image.cpp \
+	test_tool_tiff2pdf_jpeg_strips.cpp test_tool_tiff2pdf_jpeg_tiles.cpp \
+	test_tool_tiff2pdf_options.cpp test_tool_tiff2pdf_structure.cpp \
+	test_tool_tiff2pdf_ycbcr.cpp test_tool_tiff2pdf_ycbcr_jpeg.cpp \
+	test_tool_tiffcrop_args.cpp test_tool_tiffcrop_edges.cpp \
+	test_tool_tiffcrop_depths.cpp test_tool_tiffcrop_export.cpp \
+	test_tool_tiffcrop_layouts.cpp \
+	test_tool_tiffcrop_lists.cpp test_tool_tiffcrop_multi.cpp \
+	test_tool_tiffcrop_options.cpp test_tool_tiffcrop_refused.cpp \
+	test_tool_tiffcrop_sections.cpp test_tool_tiffcrop_selection.cpp \
+	test_tool_tiffcrop_units.cpp test_tool_tiffcrop_wraps.cpp \
+	test_tool_tiffcrop_transforms.cpp test_tool_tiffcrop_zones.cpp \
+	test_tool_tiffcrop_dump.cpp test_tool_tiffcrop_orientations.cpp \
+	test_tool_tiffcrop_read.cpp test_tool_tiffcrop_tags.cpp \
+	test_tool_tiffcrop_write.cpp test_tool_tiffcrop_deep.cpp \
+	test_tool_tiffcrop_failures.cpp test_tool_tiffcrop_large.cpp \
+	test_tool_tiff2bw_args.cpp test_tool_tiff2bw_convert.cpp \
+	test_tool_tiff2bw_output.cpp \
+	test_tool_pal2rgb_args.cpp test_tool_pal2rgb_convert.cpp \
+	test_tool_pal2rgb_output.cpp \
+	test_tool_fax2tiff_args.cpp test_tool_fax2tiff_convert.cpp \
+	test_tool_fax2tiff_damaged.cpp test_tool_fax2tiff_pages.cpp \
+	test_tool_fax2tiff_tags.cpp \
+	test_tool_fax2ps_args.cpp test_tool_fax2ps_convert.cpp \
+	test_tool_fax2ps_pages.cpp test_tool_fax2ps_refused.cpp \
+	test_tool_tiff2ps_args.cpp test_tool_tiff2ps_compression.cpp \
+	test_tool_tiff2ps_data_refused.cpp test_tool_tiff2ps_dsc.cpp \
+	test_tool_tiff2ps_layout.cpp test_tool_tiff2ps_level1.cpp \
+	test_tool_tiff2ps_level2.cpp test_tool_tiff2ps_pages.cpp \
+	test_tool_tiff2ps_palette.cpp test_tool_tiff2ps_reader.cpp \
+	test_tool_tiff2ps_refused.cpp \
+	test_tool_ppm2tiff_args.cpp test_tool_ppm2tiff_compression.cpp \
+	test_tool_ppm2tiff_header.cpp test_tool_ppm2tiff_samples.cpp \
+	test_tool_ppm2tiff_stdin.cpp \
+	test_tool_raw2tiff_args.cpp test_tool_raw2tiff_compression.cpp \
+	test_tool_raw2tiff_guess.cpp test_tool_raw2tiff_refused.cpp \
+	test_tool_raw2tiff_samples.cpp test_tool_raw2tiff_tags.cpp \
+	test_tool_rgb2ycbcr_args.cpp test_tool_rgb2ycbcr_convert.cpp \
+	test_tool_rgb2ycbcr_refused.cpp test_tool_rgb2ycbcr_tags.cpp \
+	test_tool_thumbnail_args.cpp test_tool_thumbnail_copy.cpp \
+	test_tool_thumbnail_refused.cpp test_tool_thumbnail_scale.cpp \
+	test_tool_thumbnail_tags.cpp \
+	test_tool_tiff2rgba_args.cpp test_tool_tiff2rgba_errors.cpp \
+	test_tool_tiff2rgba_layout.cpp test_tool_tiff2rgba_output.cpp \
+	test_tool_tiff2rgba_paths.cpp \
+	test_tool_tiffcmp_args.cpp test_tool_tiffcmp_data.cpp \
+	test_tool_tiffcmp_directories.cpp test_tool_tiffcmp_tags.cpp \
+	test_tool_tiffcp_codecs.cpp test_tool_tiffcp_convert.cpp \
+	test_tool_tiffcp_errors.cpp test_tool_tiffcp_exif.cpp \
+	test_tool_tiffcp_images.cpp test_tool_tiffcp_options.cpp \
+	test_tool_tiffcp_routines.cpp test_tool_tiffcp_separate.cpp \
+	test_tool_tiffcp_tags.cpp \
+	test_tool_tiffdither_args.cpp test_tool_tiffdither_dither.cpp \
+	test_tool_tiffdither_input.cpp test_tool_tiffdither_output.cpp \
+	test_tool_tiffdump_args.cpp test_tool_tiffdump_directories.cpp \
+	test_tool_tiffdump_header.cpp test_tool_tiffdump_types.cpp \
+	test_tool_tiffinfo_args.cpp test_tool_tiffinfo_data.cpp \
+	test_tool_tiffinfo_directories.cpp test_tool_tiffinfo_errors.cpp \
+	test_tool_tiffinfo_options.cpp \
+	test_tool_tiffmedian_args.cpp test_tool_tiffmedian_quantize.cpp \
+	test_tool_tiffmedian_refused.cpp test_tool_tiffmedian_tags.cpp \
+	test_tool_tiffset_args.cpp test_tool_tiffset_inputs.cpp \
+	test_tool_tiffset_types.cpp \
+	tool_cli.h tool_codecs.h tool_runner.h tool_test_images.h \
+	tool_tiff2pdf.h tool_tiff2pdf_jpeg.h tool_tiffcp.h tool_tiffcp_image.h \
+	tool_tiffdump.h tiffdump_format.h tool_tiffinfo.h tiffinfo_images.h \
+	tool_tiffset.h tool_tiffcmp.h tiffcmp_inputs.h tool_inputs.h \
+	tool_tiff2bw.h tool_converter_inputs.h \
+	tool_converter_outputs.h tool_converter_readback.h tool_converter_tags.h \
+	tool_pal2rgb.h \
+	tool_sanitizers.h rgb2ycbcr_inputs.h tool_tiff2rgba.h tool_tiffdither.h tiffdither_inputs.h \
+	tool_rgb2ycbcr.h tool_thumbnail.h thumbnail_inputs.h tool_tiffmedian.h \
+	tiffmedian_inputs.h tool_ppm2tiff.h ppm2tiff_inputs.h \
+	tool_raw2tiff.h raw2tiff_inputs.h tool_fax2tiff.h fax2tiff_inputs.h \
+	tool_postscript.h tool_bits.h tool_unreadable_input.h \
+	tool_fax2ps.h fax2ps_inputs.h \
+	tool_fax2ps_reader.h tool_tiff2ps.h tiff2ps_inputs.h tiff2ps_steps.h \
+	tool_samples.h tool_scratch_file.h tool_tiffcrop.h tiffcrop_inputs.h
 # tiffgt is only built with OpenGL and GLUT; its suite tests the argument
 # checks that run before the viewer needs a display.
 if HAVE_OPENGL
 unit_tools_SOURCES += test_tool_tiffgt.cpp
 endif
+# The tools which have been split into modules are built in a directory
+# each: <tool>=<directory>, separated by '|' (see tool_runner.h).
+split_tool_dirs = \
+	fax2ps=$(abs_top_builddir)/tools/fax2ps | \
+	fax2tiff=$(abs_top_builddir)/tools/fax2tiff | \
+	pal2rgb=$(abs_top_builddir)/tools/pal2rgb | \
+	ppm2tiff=$(abs_top_builddir)/tools/ppm2tiff | \
+	raw2tiff=$(abs_top_builddir)/tools/raw2tiff | \
+	rgb2ycbcr=$(abs_top_builddir)/tools/rgb2ycbcr | \
+	thumbnail=$(abs_top_builddir)/tools/thumbnail | \
+	tiff2bw=$(abs_top_builddir)/tools/tiff2bw | \
+	tiff2pdf=$(abs_top_builddir)/tools/tiff2pdf | \
+	tiff2ps=$(abs_top_builddir)/tools/tiff2ps | \
+	tiff2rgba=$(abs_top_builddir)/tools/tiff2rgba | \
+	tiffcmp=$(abs_top_builddir)/tools/tiffcmp | \
+	tiffcp=$(abs_top_builddir)/tools/tiffcp | \
+	tiffcrop=$(abs_top_builddir)/tools/tiffcrop | \
+	tiffdither=$(abs_top_builddir)/tools/tiffdither | \
+	tiffdump=$(abs_top_builddir)/tools/tiffdump | \
+	tiffinfo=$(abs_top_builddir)/tools/tiffinfo | \
+	tiffmedian=$(abs_top_builddir)/tools/tiffmedian | \
+	tiffset=$(abs_top_builddir)/tools/tiffset | \
+	tiffsplit=$(abs_top_builddir)/tools/tiffsplit
 unit_tools_CPPFLAGS = $(AM_CPPFLAGS) \
-	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
+	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"' \
+	-DTIFFTEST_SPLIT_TOOL_DIRS='"$(split_tool_dirs)"'
 # 16-bit lossless JPEG: libjpeg-turbo >= 3.0
 if HAVE_JPEGTURBO_LOSSLESS_16
 unit_tools_CPPFLAGS += -DTIFFTEST_HAVE_JPEG16
@@ -379,6 +506,440 @@ unit_tools_common_SOURCES = test_tools_common.cpp tools_common.c
 unit_tools_common_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/tools
 unit_tools_common_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+# The in-process tests of a tool which has been split into modules link its
+# convenience library libtool_<tool>.la (tools/<tool>/, built before test/ in the
+# top-level SUBDIRS).  Each tool has a program of its own, which links only
+# that tool's library.
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_ppm2tiff_internals_SOURCES = \
+	test_tool_ppm2tiff_internals.cpp \
+	test_tool_ppm2tiff_internals_header.cpp \
+	test_tool_ppm2tiff_internals_pack.cpp \
+	ppm2tiff_internals.h \
+	ppm2tiff_inputs.h \
+	tiff_image_compare.h \
+	tool_scratch_file.h \
+	tool_state_scan.h
+unit_tool_ppm2tiff_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/ppm2tiff \
+	-DTIFFTEST_PPM2TIFF_SOURCE_DIR='"$(abs_top_srcdir)/tools/ppm2tiff"'
+unit_tool_ppm2tiff_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/ppm2tiff/libtool_ppm2tiff.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_raw2tiff_internals_SOURCES = \
+	test_tool_raw2tiff_internals.cpp \
+	test_tool_raw2tiff_internals_guess.cpp \
+	test_tool_raw2tiff_internals_swab.cpp \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	raw2tiff_internals.h \
+	raw2tiff_inputs.h \
+	tool_scratch_file.h \
+	tool_bits.h \
+	tool_state_scan.h
+unit_tool_raw2tiff_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/raw2tiff \
+	-DTIFFTEST_RAW2TIFF_SOURCE_DIR='"$(abs_top_srcdir)/tools/raw2tiff"'
+unit_tool_raw2tiff_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/raw2tiff/libtool_raw2tiff.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_fax2tiff_internals_SOURCES = \
+	test_tool_fax2tiff_internals.cpp \
+	test_tool_fax2tiff_internals_copy.cpp \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	fax2tiff_internals.h \
+	fax2tiff_inputs.h \
+	tool_codecs.h \
+	tool_scratch_file.h \
+	tool_bits.h \
+	tool_unreadable_input.h \
+	tool_state_scan.h
+unit_tool_fax2tiff_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/fax2tiff \
+	-DTIFFTEST_FAX2TIFF_SOURCE_DIR='"$(abs_top_srcdir)/tools/fax2tiff"'
+unit_tool_fax2tiff_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/fax2tiff/libtool_fax2tiff.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_fax2ps_internals_SOURCES = \
+	test_tool_fax2ps_internals.cpp \
+	test_tool_fax2ps_internals_runs.cpp \
+	test_tool_fax2ps_internals_select.cpp \
+	fax2ps_internals.h \
+	fax2ps_inputs.h \
+	fax2tiff_inputs.h \
+	tool_bits.h \
+	tool_fax2ps_reader.h \
+	tool_memory_input.h \
+	tool_inputs.h \
+	tool_postscript.h \
+	tool_state_scan.h
+unit_tool_fax2ps_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/fax2ps \
+	-DTIFFTEST_FAX2PS_SOURCE_DIR='"$(abs_top_srcdir)/tools/fax2ps"'
+unit_tool_fax2ps_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/fax2ps/libtool_fax2ps.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffcrop_internals_SOURCES = \
+	test_tool_tiffcrop_internals.cpp \
+	test_tool_tiffcrop_internals_combine.cpp \
+	test_tool_tiffcrop_internals_dump.cpp \
+	test_tool_tiffcrop_internals_extract.cpp \
+	test_tool_tiffcrop_internals_geometry.cpp \
+	test_tool_tiffcrop_internals_mirror.cpp \
+	test_tool_tiffcrop_internals_options.cpp \
+	test_tool_tiffcrop_internals_read.cpp \
+	test_tool_tiffcrop_internals_regions.cpp \
+	test_tool_tiffcrop_internals_rotate.cpp \
+	test_tool_tiffcrop_internals_write.cpp \
+	tiffcrop_internals.h \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	raw_tiff.h \
+	tool_bits.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_inputs.h \
+	tool_memory_input.h \
+	tool_samples.h \
+	tool_sanitizers.h \
+	tool_scratch_file.h \
+	tool_state_scan.h
+unit_tool_tiffcrop_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffcrop \
+	-DTIFFTEST_TIFFCROP_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffcrop"'
+unit_tool_tiffcrop_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffcrop/libtool_tiffcrop.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiff2ps_internals_SOURCES = \
+	test_tool_tiff2ps_internals.cpp \
+	test_tool_tiff2ps_internals_ascii85.cpp \
+	test_tool_tiff2ps_internals_dsc.cpp \
+	test_tool_tiff2ps_internals_failure.cpp \
+	test_tool_tiff2ps_internals_layout.cpp \
+	test_tool_tiff2ps_internals_level1.cpp \
+	test_tool_tiff2ps_internals_level2.cpp \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	tiff2ps_internals.h \
+	tiff2ps_inputs.h \
+	tiff2ps_steps.h \
+	raw_tiff.h \
+	tool_inputs.h \
+	tool_memory_input.h \
+	tool_postscript.h \
+	tool_scratch_file.h \
+	tool_state_scan.h
+unit_tool_tiff2ps_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiff2ps \
+	-DTIFFTEST_TIFF2PS_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiff2ps"'
+unit_tool_tiff2ps_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiff2ps/libtool_tiff2ps.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+unit_tool_tiffsplit_internals_SOURCES = \
+	test_tool_tiffsplit_internals.cpp \
+	tool_codecs.h
+unit_tool_tiffsplit_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffsplit
+unit_tool_tiffsplit_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffsplit/libtool_tiffsplit.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiff2rgba_internals_SOURCES = \
+	test_tool_tiff2rgba_internals.cpp \
+	test_tool_tiff2rgba_internals_blocks.cpp \
+	test_tool_tiff2rgba_internals_convert.cpp \
+	test_tool_tiff2rgba_internals_whole.cpp \
+	tiff2rgba_internals.h \
+	tool_sanitizers.h \
+	tool_converter_internals.h \
+	tool_memory_input.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h \
+	tool_codecs.h
+unit_tool_tiff2rgba_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiff2rgba \
+	-DTIFFTEST_TIFF2RGBA_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiff2rgba"'
+unit_tool_tiff2rgba_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiff2rgba/libtool_tiff2rgba.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffdither_internals_SOURCES = \
+	test_tool_tiffdither_internals.cpp \
+	test_tool_tiffdither_internals_dither.cpp \
+	tiffdither_internals.h \
+	tiffdither_inputs.h \
+	tool_converter_internals.h \
+	tool_memory_input.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_tiffdither_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffdither \
+	-DTIFFTEST_TIFFDITHER_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffdither"'
+unit_tool_tiffdither_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffdither/libtool_tiffdither.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffmedian_internals_SOURCES = \
+	test_tool_tiffmedian_internals.cpp \
+	test_tool_tiffmedian_internals_boxes.cpp \
+	test_tool_tiffmedian_internals_colormap.cpp \
+	test_tool_tiffmedian_internals_quant.cpp \
+	tiffmedian_internals.h \
+	tiffmedian_inputs.h \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	tool_converter_internals.h \
+	tool_memory_input.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_tiffmedian_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffmedian \
+	-DTIFFTEST_TIFFMEDIAN_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffmedian"'
+unit_tool_tiffmedian_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffmedian/libtool_tiffmedian.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_thumbnail_internals_SOURCES = \
+	test_tool_thumbnail_internals.cpp \
+	test_tool_thumbnail_internals_copy.cpp \
+	test_tool_thumbnail_internals_generate.cpp \
+	test_tool_thumbnail_internals_scale.cpp \
+	test_tool_thumbnail_internals_tags.cpp \
+	thumbnail_internals.h \
+	thumbnail_inputs.h \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	tool_codecs.h \
+	tool_converter_internals.h \
+	tool_memory_input.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_converter_tags.h \
+	tool_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_thumbnail_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/thumbnail \
+	-DTIFFTEST_THUMBNAIL_SOURCE_DIR='"$(abs_top_srcdir)/tools/thumbnail"'
+unit_tool_thumbnail_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/thumbnail/libtool_thumbnail.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_rgb2ycbcr_internals_SOURCES = \
+	test_tool_rgb2ycbcr_internals.cpp \
+	test_tool_rgb2ycbcr_internals_convert.cpp \
+	test_tool_rgb2ycbcr_internals_luma.cpp \
+	test_tool_rgb2ycbcr_internals_raster.cpp \
+	rgb2ycbcr_internals.h \
+	rgb2ycbcr_inputs.h \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h \
+	tool_codecs.h \
+	tool_converter_internals.h \
+	tool_memory_input.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_rgb2ycbcr_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/rgb2ycbcr \
+	-DTIFFTEST_RGB2YCBCR_SOURCE_DIR='"$(abs_top_srcdir)/tools/rgb2ycbcr"'
+unit_tool_rgb2ycbcr_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/rgb2ycbcr/libtool_rgb2ycbcr.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_pal2rgb_internals_SOURCES = \
+	test_tool_pal2rgb_internals.cpp \
+	test_tool_pal2rgb_internals_cmap.cpp \
+	test_tool_pal2rgb_internals_tags.cpp \
+	pal2rgb_internals.h \
+	tool_converter_internals.h \
+	tool_memory_input.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_converter_tags.h \
+	tool_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h \
+	tool_codecs.h
+unit_tool_pal2rgb_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/pal2rgb \
+	-DTIFFTEST_PAL2RGB_SOURCE_DIR='"$(abs_top_srcdir)/tools/pal2rgb"'
+unit_tool_pal2rgb_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/pal2rgb/libtool_pal2rgb.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiff2bw_internals_SOURCES = \
+	test_tool_tiff2bw_internals.cpp \
+	test_tool_tiff2bw_internals_convert.cpp \
+	test_tool_tiff2bw_internals_tags.cpp \
+	tiff2bw_internals.h \
+	tool_converter_internals.h \
+	tool_memory_input.h \
+	tool_converter_inputs.h \
+	tool_converter_readback.h \
+	tool_converter_tags.h \
+	tool_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_tiff2bw_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiff2bw \
+	-DTIFFTEST_TIFF2BW_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiff2bw"'
+unit_tool_tiff2bw_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiff2bw/libtool_tiff2bw.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+unit_tool_tiff2pdf_internals_SOURCES = \
+	test_tool_tiff2pdf_internals.cpp \
+	test_tool_tiff2pdf_internals_jpeg.cpp \
+	test_tool_tiff2pdf_internals_page.cpp \
+	test_tool_tiff2pdf_internals_pdf.cpp \
+	test_tool_tiff2pdf_internals_read.cpp \
+	test_tool_tiff2pdf_internals_image.cpp \
+	test_tool_tiff2pdf_internals_failure.cpp \
+	tiff2pdf_internals.h \
+	tool_allocation_refusal.cpp \
+	tool_allocation_refusal.h
+unit_tool_tiff2pdf_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiff2pdf
+unit_tool_tiff2pdf_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiff2pdf/libtool_tiff2pdf.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffcmp_internals_SOURCES = \
+	test_tool_tiffcmp_internals.cpp \
+	test_tool_tiffcmp_internals_diff.cpp \
+	test_tool_tiffcmp_internals_compare.cpp \
+	tiffcmp_internals.h \
+	tiffcmp_inputs.h \
+	tool_memory_input.h \
+	tool_inputs.h \
+	raw_tiff.h \
+	tool_state_scan.h \
+	tool_codecs.h
+unit_tool_tiffcmp_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffcmp \
+	-DTIFFTEST_TIFFCMP_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffcmp"'
+unit_tool_tiffcmp_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffcmp/libtool_tiffcmp.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffcp_internals_SOURCES = \
+	test_tool_tiffcp_internals.cpp \
+	test_tool_tiffcp_internals_input.cpp \
+	test_tool_tiffcp_internals_copy.cpp \
+	test_tool_tiffcp_internals_buffer.cpp \
+	test_tool_tiffcp_internals_directory.cpp \
+	test_tool_tiffcp_internals_tags.cpp \
+	test_tool_tiffcp_internals_exif.cpp \
+	tiffcp_internals.h \
+	tool_scratch_file.h \
+	tool_state_scan.h \
+	tool_codecs.h
+unit_tool_tiffcp_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffcp \
+	-DTIFFTEST_TIFFCP_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffcp"'
+unit_tool_tiffcp_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffcp/libtool_tiffcp.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffdump_internals_SOURCES = \
+	test_tool_tiffdump_internals.cpp \
+	test_tool_tiffdump_internals_print.cpp \
+	test_tool_tiffdump_internals_dump.cpp \
+	tiffdump_internals.h \
+	tiffdump_format.h \
+	tool_state_scan.h
+unit_tool_tiffdump_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffdump \
+	-DTIFFTEST_TIFFDUMP_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffdump"'
+unit_tool_tiffdump_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffdump/libtool_tiffdump.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffinfo_internals_SOURCES = \
+	test_tool_tiffinfo_internals.cpp \
+	test_tool_tiffinfo_internals_data.cpp \
+	test_tool_tiffinfo_internals_rawdata.cpp \
+	test_tool_tiffinfo_internals_info.cpp \
+	tiffinfo_internals.h \
+	tiffinfo_images.h \
+	raw_tiff.h \
+	tool_state_scan.h
+unit_tool_tiffinfo_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffinfo \
+	-DTIFFTEST_TIFFINFO_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffinfo"'
+unit_tool_tiffinfo_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffinfo/libtool_tiffinfo.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
+
+# The test of the reset of the tool's variables reads its sources.
+unit_tool_tiffset_internals_SOURCES = \
+	test_tool_tiffset_internals.cpp \
+	test_tool_tiffset_internals_value.cpp \
+	test_tool_tiffset_internals_curve.cpp \
+	tiffset_internals.h \
+	tool_state_scan.h
+unit_tool_tiffset_internals_CPPFLAGS = $(AM_CPPFLAGS) \
+	-I$(top_srcdir)/tools -I$(top_srcdir)/tools/tiffset \
+	-DTIFFTEST_TIFFSET_SOURCE_DIR='"$(abs_top_srcdir)/tools/tiffset"'
+unit_tool_tiffset_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/tools/tiffset/libtool_tiffset.la \
+	$(top_builddir)/libtiff/libtiff.la $(top_builddir)/port/libport.la \
+	$(GTEST_LIBS)
 
 unit_tool_addtiffo_SOURCES = test_tool_addtiffo.cpp tool_runner.h
 unit_tool_addtiffo_CPPFLAGS = $(AM_CPPFLAGS) \
@@ -404,8 +965,9 @@ unit_api_pin_completeness: Makefile
 	chmod +x $@-t && mv $@-t $@
 
 # The tiffcp suite drives the thumbnail tool and the rgb2ycbcr suite
-# drives rgb2ycbcr; both are EXTRA_PROGRAMS members of tools/ that only
-# its own "make check" reaches, so build them from here too.
+# drives rgb2ycbcr; both are EXTRA_PROGRAMS members, of tools/thumbnail/ and
+# of tools/rgb2ycbcr/, that only their own "make check" reaches, so build
+# them from here too.
 # check_SCRIPTS is made before check-TESTS runs (check-local is not); the
 # phony target is never up to date, which keeps the recursive make
 # current when tools/ sources change.
@@ -413,7 +975,9 @@ if TIFF_TOOLS
 check_SCRIPTS += tools-extra
 .PHONY: tools-extra
 tools-extra:
-	$(MAKE) -C $(top_builddir)/tools thumbnail$(EXEEXT) rgb2ycbcr$(EXEEXT)
+	$(MAKE) -C $(top_builddir)/tools libtool_common.la
+	$(MAKE) -C $(top_builddir)/tools/thumbnail thumbnail$(EXEEXT)
+	$(MAKE) -C $(top_builddir)/tools/rgb2ycbcr rgb2ycbcr$(EXEEXT)
 endif
 
 TESTS = $(check_PROGRAMS) unit_api_pin_completeness

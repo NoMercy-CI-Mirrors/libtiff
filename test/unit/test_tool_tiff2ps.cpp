@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the tiff2ps command-line tool (tools/tiff2ps.c),
+ * Black-box tests of the tiff2ps command-line tool (tools/tiff2ps/),
  * run as a child process through tool_runner.h.
  *
  * These tests replace the tiff2ps shell scripts and their CMake twins:

@@ -1,6 +1,6 @@
 /*
- * Black-box tests of the tiffcrop command-line tool (tools/tiffcrop.c),
- * run as a child process through tool_runner.h.
+ * Black-box tests of the tiffcrop command-line tool (tools/tiffcrop/), run
+ * as a child process through tool_runner.h.
  *
  * These tests replace the tiffcrop shell scripts and their CMake twins,
  * and extend them: where the scripts checked only the exit status plus a
@@ -48,15 +48,6 @@ using tifftest::ToolResult;
 
 namespace
 {
-
-/* GTEST_SKIP() only returns from the function it appears in, so the
- * guard must be a macro used directly in the test body. */
-#define SKIP_WITHOUT_CODEC(compression, name)                                  \
-    do                                                                         \
-    {                                                                          \
-        if (!TIFFIsCODECConfigured(compression))                               \
-            GTEST_SKIP() << (name) << " support is not configured";            \
-    } while (0)
 
 /* Read a single uint16 tag; 0 when absent. */
 uint16_t readTag16(const std::string &path, uint32_t tag)
@@ -271,9 +262,9 @@ INSTANTIATE_TEST_SUITE_P(Images, TiffcropExtract,
 /* Composite zone selection from the left edge: zone seg:total covers the
  * columns [floor(W*(seg-1)/total), max(same, floor(W*seg/total)-1)], and
  * the selected zones' columns are spliced together in the order given
- * (tools/tiffcrop.c getCropOffsets, EDGE_LEFT).  On tiny images zones
- * can overlap (each clamps to column 0), so the composite can be wider
- * than the source. */
+ * (tools/tiffcrop/geometry.c, tiffcrop_getCropOffsets(), EDGE_LEFT).  On
+ * tiny images zones can overlap (each clamps to column 0), so the
+ * composite can be wider than the source. */
 DecodedImage zoneComposite(const DecodedImage &src,
                            const std::vector<int> &segments, int total)
 {
@@ -793,8 +784,8 @@ struct ShiftCase
 };
 
 /* With spp 3, bps 4 reaches the 24-bit routines (shift_width 2) and
- * bps 12 the 32-bit ones (shift_width 3); see rotateImage().  bps 29 also
- * reaches the 32-bit ones (shift_width 5), with samples that start late
+ * bps 12 the 32-bit ones (shift_width 3); see tiffcrop_rotateImage().  bps 29
+ * also reaches the 32-bit ones (shift_width 5), with samples that start late
  * enough in a byte to span five bytes. */
 constexpr ShiftCase kShiftCases[] = {
     {"r90_4", 4, PLANARCONFIG_CONTIG, false, {"-R", "90"}},
@@ -905,7 +896,7 @@ bool hasYcbcrTags(const std::string &path)
     return found;
 }
 
-/* #1144: loadImage() selects JPEGCOLORMODE_RGB for JPEG input, so the
+/* #1144: tiffcrop_loadImage() selects JPEGCOLORMODE_RGB for JPEG input, so the
  * buffer holds full-size RGB samples.  Writing them with a non-JPEG
  * compression used to copy PHOTOMETRIC_YCBCR and the 2:2 subsampling to
  * the output, and libtiff then sized the output tiles for subsampled data:
@@ -976,7 +967,7 @@ TEST(TiffcropJpegYcbcr, JpegRgbOutputHasNoYcbcrTags)
     EXPECT_FALSE(hasYcbcrTags(out));
 }
 
-/* OJPEG input does not go through JPEGCOLORMODE_RGB: loadImage() sees
+/* OJPEG input does not go through JPEGCOLORMODE_RGB: tiffcrop_loadImage() sees
  * the subsampling tag and refuses the copy outright.  Pin that clean
  * refusal: were OJPEG input ever loaded here, it would need the same
  * RGB relabelling as JPEG input, or mis-sized output buffers. */

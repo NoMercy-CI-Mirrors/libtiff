@@ -30,39 +30,21 @@ EXTRA_DIST = \
 	CMakeLists.txt \
 	tif_tools_versioninfo.rc
 
+# A tool which has been split into modules has a directory of its own, built
+# after this one, as it links libtool_common.la.
+SUBDIRS = . fax2ps fax2tiff pal2rgb ppm2tiff raw2tiff rgb2ycbcr thumbnail tiff2bw tiff2pdf tiff2ps tiff2rgba tiffcmp tiffcp tiffcrop tiffdither tiffdump tiffinfo tiffmedian tiffset tiffsplit
+
 if TIFF_TOOLS
-bin_PROGRAMS = \
-	fax2ps \
-	fax2tiff \
-	pal2rgb \
-	ppm2tiff \
-	raw2tiff \
-	tiff2bw \
-	tiff2pdf \
-	tiff2ps \
-	tiff2rgba \
-	tiffcmp \
-	tiffcp \
-	tiffcrop \
-	tiffdither \
-	tiffdump \
-	tiffinfo \
-	tiffmedian \
-	tiffset \
-	tiffsplit
+bin_PROGRAMS =
 if HAVE_OPENGL
 bin_PROGRAMS += tiffgt
 endif
 endif
 
-EXTRA_PROGRAMS = rgb2ycbcr thumbnail
-
-# Executable programs which need to be built in order to support tests
-if TIFF_TESTS
-check_PROGRAMS = \
-	rgb2ycbcr \
-	thumbnail
-endif
+# The functions shared by the tools, for the tools which have been split into
+# modules (tiffgt compiles tiff_tools.c itself).  Built even without the
+# tools, as the tests build rgb2ycbcr and thumbnail.
+noinst_LTLIBRARIES = libtool_common.la
 
 if HAVE_RPATH
 AM_LDFLAGS = $(LIBDIR)
@@ -70,71 +52,16 @@ endif
 
 TIFF_TOOLS_COMMON = tiff_tools.c tiff_tools.h
 
-fax2ps_SOURCES = fax2ps.c $(TIFF_TOOLS_COMMON)
-fax2ps_LDADD = $(LIBTIFF) $(LIBPORT)
-
-fax2tiff_SOURCES = fax2tiff.c $(TIFF_TOOLS_COMMON)
-fax2tiff_LDADD = $(LIBTIFF) $(LIBPORT)
-
-pal2rgb_SOURCES = pal2rgb.c $(TIFF_TOOLS_COMMON)
-pal2rgb_LDADD = $(LIBTIFF) $(LIBPORT)
-
-ppm2tiff_SOURCES = ppm2tiff.c $(TIFF_TOOLS_COMMON)
-ppm2tiff_LDADD = $(LIBTIFF) $(LIBPORT)
-
-raw2tiff_SOURCES = raw2tiff.c $(TIFF_TOOLS_COMMON)
-raw2tiff_LDADD = $(LIBTIFF) $(LIBPORT)
-
-rgb2ycbcr_SOURCES = rgb2ycbcr.c $(TIFF_TOOLS_COMMON)
-rgb2ycbcr_LDADD = $(LIBTIFF) $(LIBPORT)
-
-thumbnail_SOURCES = thumbnail.c $(TIFF_TOOLS_COMMON)
-thumbnail_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiff2bw_SOURCES = tiff2bw.c $(TIFF_TOOLS_COMMON)
-tiff2bw_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiff2pdf_SOURCES = tiff2pdf.c $(TIFF_TOOLS_COMMON)
-tiff2pdf_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiff2ps_SOURCES = tiff2ps.c $(TIFF_TOOLS_COMMON)
-tiff2ps_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiff2rgba_SOURCES = tiff2rgba.c $(TIFF_TOOLS_COMMON)
-tiff2rgba_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiffcmp_SOURCES = tiffcmp.c $(TIFF_TOOLS_COMMON)
-tiffcmp_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiffcp_SOURCES = tiffcp.c $(TIFF_TOOLS_COMMON)
-tiffcp_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiffcrop_SOURCES = tiffcrop.c $(TIFF_TOOLS_COMMON)
-tiffcrop_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiffdither_SOURCES = tiffdither.c $(TIFF_TOOLS_COMMON)
-tiffdither_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiffdump_SOURCES = tiffdump.c
-tiffdump_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiffinfo_SOURCES = tiffinfo.c $(TIFF_TOOLS_COMMON)
-tiffinfo_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiffmedian_SOURCES = tiffmedian.c $(TIFF_TOOLS_COMMON)
-tiffmedian_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiffset_SOURCES = tiffset.c $(TIFF_TOOLS_COMMON)
-tiffset_LDADD = $(LIBTIFF) $(LIBPORT)
-
-tiffsplit_SOURCES = tiffsplit.c $(TIFF_TOOLS_COMMON)
-tiffsplit_LDADD = $(LIBTIFF) $(LIBPORT)
+libtool_common_la_SOURCES = $(TIFF_TOOLS_COMMON)
+# Per-target flags give this object a name of its own, as tiff_tools.c is
+# also compiled, without libtool, into tiffgt.
+libtool_common_la_CPPFLAGS = $(AM_CPPFLAGS)
 
 tiffgt_SOURCES = tiffgt.c $(TIFF_TOOLS_COMMON)
 tiffgt_CFLAGS = $(CFLAGS) $(GLUT_CFLAGS) $(AM_CFLAGS)
 tiffgt_LDADD = $(LIBTIFF) $(LIBPORT) $(X_LIBS) $(GLUT_LIBS)
 
-AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_srcdir)/port
+AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_srcdir)/port -I$(srcdir)
 
 echo:
 	(echo $(CFLAGS))

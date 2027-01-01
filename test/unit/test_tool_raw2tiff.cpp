@@ -1,5 +1,5 @@
 /*
- * Black-box tests of the raw2tiff command-line tool (tools/raw2tiff.c),
+ * Black-box tests of the raw2tiff command-line tool (tools/raw2tiff/),
  * run as a child process through tool_runner.h.
  *
  * The tests write small raw sample files, convert them, and read the
@@ -10,17 +10,23 @@
  * removed before and after each test.
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "raw2tiff_inputs.h"
 #include "tiffio.h"
 #include "tool_cli.h"
 #include "tool_runner.h"
 
+using raw2tifftool::bandInterleaved;
+using raw2tifftool::greyRamp;
+using raw2tifftool::rgbGradient;
 using tifftest::contains;
 using tifftest::failsWith;
 using tifftest::runTool;
@@ -39,17 +45,6 @@ void writeBytes(const std::string &path, const std::vector<uint8_t> &bytes)
     ASSERT_TRUE(
         tifftest::writeTextFile(path, std::string(bytes.begin(), bytes.end())))
         << path;
-}
-
-/* A 16 x 4 greyscale ramp, one byte per sample. */
-std::vector<uint8_t> greyRamp()
-{
-    std::vector<uint8_t> bytes(16 * 4);
-    for (size_t i = 0; i < bytes.size(); i++)
-    {
-        bytes[i] = static_cast<uint8_t>(i * 3 + 1);
-    }
-    return bytes;
 }
 
 uint16_t readTag16(const std::string &path, uint32_t tag)
@@ -79,57 +74,26 @@ uint32_t readTag32(const std::string &path, uint32_t tag)
 /* Every decoded scanline of @p path, concatenated. */
 std::vector<uint8_t> readAllScanlines(const std::string &path)
 {
-    std::vector<uint8_t> all;
     TIFF *tif = TIFFOpen(path.c_str(), "r");
     if (tif == nullptr)
     {
         ADD_FAILURE() << "cannot open " << path;
-        return all;
+        return {};
     }
     uint32_t length = 0;
     TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &length);
-    std::vector<uint8_t> line(static_cast<size_t>(TIFFScanlineSize(tif)));
+    const auto rowSize = static_cast<size_t>(TIFFScanlineSize(tif));
+    std::vector<uint8_t> all(rowSize * length);
     for (uint32_t row = 0; row < length; row++)
     {
-        if (TIFFReadScanline(tif, line.data(), row, 0) < 0)
+        if (TIFFReadScanline(tif, all.data() + row * rowSize, row, 0) < 0)
         {
             ADD_FAILURE() << "cannot read row " << row << " of " << path;
             break;
         }
-        all.insert(all.end(), line.begin(), line.end());
     }
     TIFFClose(tif);
     return all;
-}
-
-/* A 16 x 16 RGB image with smooth gradients, pixel interleaved. */
-std::vector<uint8_t> rgbGradient()
-{
-    std::vector<uint8_t> bytes;
-    for (uint32_t row = 0; row < 16; row++)
-    {
-        for (uint32_t col = 0; col < 16; col++)
-        {
-            bytes.push_back(static_cast<uint8_t>(col * 16));
-            bytes.push_back(static_cast<uint8_t>(row * 16));
-            bytes.push_back(static_cast<uint8_t>(128 + col * 4));
-        }
-    }
-    return bytes;
-}
-
-/* The same image with each band stored in turn. */
-std::vector<uint8_t> bandInterleaved(const std::vector<uint8_t> &pixels)
-{
-    std::vector<uint8_t> bytes;
-    for (size_t band = 0; band < 3; band++)
-    {
-        for (size_t i = band; i < pixels.size(); i += 3)
-        {
-            bytes.push_back(pixels[i]);
-        }
-    }
-    return bytes;
 }
 
 /* Decode a 16 x 16 file as RGBA, and compare it with pixel-interleaved
@@ -353,9 +317,9 @@ TEST(Raw2TiffConvert, HeaderIsSkipped)
     ScratchFiles scratch;
     const std::string raw = scratch.add("tool_raw2tiff_header.raw");
     const std::string out = scratch.add("tool_raw2tiff_header_out.tif");
-    std::vector<uint8_t> bytes(8, 0xEE);
     const std::vector<uint8_t> ramp = greyRamp();
-    bytes.insert(bytes.end(), ramp.begin(), ramp.end());
+    std::vector<uint8_t> bytes(8 + ramp.size(), 0xEE);
+    std::copy(ramp.begin(), ramp.end(), bytes.begin() + 8);
     writeBytes(raw, bytes);
     runRaw2TiffOk({"-H", "8", "-w", "16", "-l", "4", raw, out});
     EXPECT_EQ(readAllScanlines(out), ramp);
@@ -363,28 +327,30 @@ TEST(Raw2TiffConvert, HeaderIsSkipped)
 
 TEST(Raw2TiffConvert, PixelAndBandInterleavingAgree)
 {
-    constexpr uint32_t width = 4;
-    constexpr uint32_t length = 2;
-    constexpr uint32_t bands = 3;
-    std::vector<uint8_t> pixel; /* row, column, band */
-    std::vector<uint8_t> band;  /* band, row, column */
-    for (uint32_t row = 0; row < length; row++)
+    constexpr size_t width = 4;
+    constexpr size_t length = 2;
+    constexpr size_t bands = 3;
+    std::vector<uint8_t> pixel(width * length * bands); /* row, column, band */
+    std::vector<uint8_t> band(width * length * bands);  /* band, row, column */
+    for (size_t row = 0; row < length; row++)
     {
-        for (uint32_t col = 0; col < width; col++)
+        for (size_t col = 0; col < width; col++)
         {
-            for (uint32_t b = 0; b < bands; b++)
+            for (size_t b = 0; b < bands; b++)
             {
-                pixel.push_back(static_cast<uint8_t>(b * 100 + row * 10 + col));
+                pixel[(row * width + col) * bands + b] =
+                    static_cast<uint8_t>(b * 100 + row * 10 + col);
             }
         }
     }
-    for (uint32_t b = 0; b < bands; b++)
+    for (size_t b = 0; b < bands; b++)
     {
-        for (uint32_t row = 0; row < length; row++)
+        for (size_t row = 0; row < length; row++)
         {
-            for (uint32_t col = 0; col < width; col++)
+            for (size_t col = 0; col < width; col++)
             {
-                band.push_back(static_cast<uint8_t>(b * 100 + row * 10 + col));
+                band[(b * length + row) * width + col] =
+                    static_cast<uint8_t>(b * 100 + row * 10 + col);
             }
         }
     }
@@ -410,14 +376,13 @@ TEST(Raw2TiffConvert, SixteenBitSwap)
     /* Write each 16-bit sample byte-swapped relative to this host, so
      * that -s restores the intended values whatever the host order. */
     const uint16_t values[] = {0x0102, 0x0304, 0xA0B0, 0xFFFE};
-    std::vector<uint8_t> bytes;
-    for (uint16_t value : values)
+    std::vector<uint8_t> bytes(sizeof(values));
+    for (size_t i = 0; i < 4; i++)
     {
         const uint16_t swapped =
-            static_cast<uint16_t>((value >> 8) | (value << 8));
-        const uint8_t *p = reinterpret_cast<const uint8_t *>(&swapped);
-        bytes.push_back(p[0]);
-        bytes.push_back(p[1]);
+            static_cast<uint16_t>((values[i] >> 8) | (values[i] << 8));
+        std::memcpy(bytes.data() + i * sizeof(swapped), &swapped,
+                    sizeof(swapped));
     }
     ScratchFiles scratch;
     const std::string raw = scratch.add("tool_raw2tiff_swap.raw");

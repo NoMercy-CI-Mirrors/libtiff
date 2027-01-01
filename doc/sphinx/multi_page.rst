@@ -155,7 +155,7 @@ additionally, as Adobe PageMaker® 6.0 TIFF Technical Notes suggests.
 Reading Multi Page TIFF
 -----------------------
 
-For a reading example see code of `tools/tiffinfo.c` or below:
+For a reading example see code of ``tools/tiffinfo/main.c`` or below:
 
 .. highlight:: c
 

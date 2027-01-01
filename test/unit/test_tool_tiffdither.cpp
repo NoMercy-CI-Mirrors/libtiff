@@ -1,6 +1,6 @@
 /*
  * Black-box tests of the tiffdither command-line tool
- * (tools/tiffdither.c), run as a child process through tool_runner.h.
+ * (tools/tiffdither/), run as a child process through tool_runner.h.
  *
  * tiffdither converts an 8-bit greyscale image to bilevel with
  * Floyd-Steinberg error diffusion: a sample is set when its value plus the

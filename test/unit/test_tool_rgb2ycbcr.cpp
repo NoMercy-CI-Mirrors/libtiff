@@ -1,11 +1,11 @@
 /*
- * Black-box tests of the rgb2ycbcr command-line tool (tools/rgb2ycbcr.c),
+ * Black-box tests of the rgb2ycbcr command-line tool (tools/rgb2ycbcr/),
  * run as a child process through tool_runner.h.
  *
  * rgb2ycbcr has no help option: -h sets the horizontal subsampling, so a
  * bare -h is an option missing its value.  An input that cannot be opened
- * is skipped without failing the run, leaving an output file with no
- * directories; the test pins that.
+ * fails the run and removes the output.  The other files of the suites are
+ * test_tool_rgb2ycbcr_*.cpp.
  *
  * Files are named "tool_rgb2ycbcr_<test>_*" in the working directory and
  * removed before and after each test.
