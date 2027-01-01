@@ -247,26 +247,17 @@ coverage:
         coverage_format: cobertura
         path: cmake-build/coverage/cobertura.xml
 
-# Build the OSS-Fuzz harnesses exactly as the production OSS-Fuzz build
-# does (contrib/oss-fuzz/build.sh) and run each one over its seed corpus,
-# so that a broken harness fails here instead of breaking OSS-Fuzz.
+# Use the production OSS-Fuzz build script with a subset of its codec
+# dependencies, then run each harness over its seed corpus.
 linux-fuzzers:
   stage: build
   dependencies: []
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
   script:
-    # The OSS-Fuzz container has none of these optional codecs, and
-    # build.sh's link line does not list them, so remove them to build the
-    # same libtiff configuration that OSS-Fuzz builds.
-    - apt-get remove -y libzstd-dev libwebp-dev liblerc-dev libdeflate-dev libopenjp2-7-dev
-      libjxl-dev
-      || true
-    # Nor does it have GoogleTest.  build.sh runs a plain "make", which
-    # would otherwise build (but not run) every unit test program with the
-    # sanitizers, doubling the time this job takes.
-    - apt-get remove -y googletest libgtest-dev libgmock-dev || true
-    - '! find /usr -name GTestConfig.cmake | grep .'
+    # The fuzz build enables codecs from its source tree and disables tests.
+    # XZ's autogen.sh needs autopoint.
+    - apt-get update && apt-get install -y autopoint
     - sh build/gitlab-ci-fuzz
 
 # Build and test libtiff exactly as Anthropic's oss-scanner does

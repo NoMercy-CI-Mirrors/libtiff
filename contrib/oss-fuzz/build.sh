@@ -407,17 +407,12 @@ then
 
         rm -rf "${JBIGKIT_BUILD}"
         mkdir -p "${JBIGKIT_BUILD}"
-        cd "${JBIGKIT_BUILD}"
-        
-        lndir "${JBIGKIT_SRC}"
-
-        cd ./libjbig
-
-        sed -i 's/^CC =/# CC =/g' Makefile
-        sed -i 's/^CFLAGS =/# CFLAGS =/g' Makefile
+        cp -R "${JBIGKIT_SRC}/libjbig" "${JBIGKIT_BUILD}/"
+        cd "${JBIGKIT_BUILD}/libjbig"
         make clean
-        make
+        make CC="${CC}" CFLAGS="${CFLAGS} -fPIC"
 
+        mkdir -p "${WORK}/lib" "${WORK}/include"
         cp -p -- *.a "${WORK}/lib/"
         cp -p -- *.h "${WORK}/include/"
     )
@@ -603,9 +598,7 @@ if ($enable_lcms)
 then
     LIBTIFF_EXTRA_LIBS="${LIBTIFF_EXTRA_LIBS} $(pkg-config --static --libs-only-L lcms2) $(pkg-config --static --libs-only-l lcms2)"
 fi
-# Force LIBS=-lc++ so that test for C++ library Lerc works
-LIBTIFF_EXTRA_LIBS="${LIBTIFF_EXTRA_LIBS} -lc++"
-   
+
 if ($enable_tiff)
 then
     printf "\n\n=== Building libtiff...\n"
@@ -626,6 +619,7 @@ then
                 -DCMAKE_CXX_FLAGS="${CXXFLAGS} -fPIC" \
                 -DCMAKE_C_COMPILER="${CC}" \
                 -DCMAKE_C_FLAGS="${CFLAGS} -fPIC" \
+                -DCMAKE_PREFIX_PATH="${WORK}" \
                 -DCMAKE_INSTALL_PREFIX="${WORK}" \
                 -DCMAKE_VERBOSE_MAKEFILE:BOOL=TRUE \
                 -DBUILD_SHARED_LIBS=OFF \
@@ -663,7 +657,8 @@ then
 
         else
 
-            # Use Autotools
+            # The Autotools C link probes for static C++ codecs need
+            # OSS-Fuzz's C++ runtime.
             cd "${LIBTIFF_SRC}"
             sed -i 's/2\.71/2\.69/' configure.ac
             autoreconf -fiv
@@ -673,7 +668,7 @@ then
                           CPPFLAGS="-I${WORK}/include" \
                           CFLAGS="${CFLAGS} -fPIC" \
                           LDFLAGS="${LDFLAGS:-} -L${WORK}/lib" \
-                          LIBS="${LIBTIFF_EXTRA_LIBS}" \
+                          LIBS="${LIBTIFF_EXTRA_LIBS} -lc++" \
                           --disable-contrib \
                           --disable-ld-version-script \
                           --disable-docs \

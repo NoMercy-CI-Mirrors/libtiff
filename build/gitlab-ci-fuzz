@@ -1,24 +1,18 @@
 #!/bin/sh
 # Build and smoke-test the OSS-Fuzz fuzzing harnesses.
 #
-# This reproduces the OSS-Fuzz build environment (see
-# https://github.com/google/oss-fuzz/tree/master/projects/libtiff) closely
-# enough to run contrib/oss-fuzz/build.sh unmodified: the same dependency
-# sources are cloned into $SRC and the same environment variables are set.
+# Set up the OSS-Fuzz build environment and fetch a subset of its codec
+# sources: https://github.com/google/oss-fuzz/tree/master/projects/libtiff
 # Every produced fuzzer is then run once over its seed corpus (or over the
 # test images when it has none), so a harness that does not compile, link
 # or run cleanly fails this job instead of breaking the production
 # OSS-Fuzz build after a merge.
 #
-# Note: contrib/oss-fuzz/build.sh configures an in-tree CMake build of the
-# current checkout, so run this in a disposable tree such as a CI checkout.
-
 set -e
 set -x
 
 LIBTIFF="$(pwd)"
-# $FUZZBASE must live outside the checkout: $SRC/libtiff is a symlink to
-# the checkout, so a $FUZZBASE inside it would create a directory cycle.
+# Keep dependency builds and generated corpora outside the checkout.
 FUZZBASE="${FUZZBASE:-$(mktemp -d)}"
 
 mkdir -p "$FUZZBASE/src" "$FUZZBASE/work" "$FUZZBASE/out"
@@ -29,6 +23,9 @@ export OUT="$FUZZBASE/out"
 export ARCHITECTURE="${ARCHITECTURE:-x86_64}"
 export CC="${CC:-clang}"
 export CXX="${CXX:-clang++}"
+export SANITIZER=address
+export FUZZING_ENGINE=libfuzzer
+export FUZZER_LDFLAGS=''
 
 # The flags OSS-Fuzz uses for its combined build, with UBSan made fatal so
 # that undefined behaviour fails the job.
@@ -41,11 +38,12 @@ export LIB_FUZZING_ENGINE="-fsanitize=fuzzer"
 
 ln -s "$LIBTIFF" "$SRC/libtiff"
 
-# The same dependency sources as the OSS-Fuzz project Dockerfile.
+# Use the OSS-Fuzz sources for zlib, JPEG, JBIG and LZMA.
 git clone --depth 1 https://github.com/madler/zlib "$SRC/zlib"
 git clone --depth 1 https://github.com/libjpeg-turbo/libjpeg-turbo \
     "$SRC/libjpeg-turbo"
 git clone https://www.cl.cam.ac.uk/~mgk25/git/jbigkit "$SRC/jbigkit"
+git clone --depth 1 https://github.com/tukaani-project/xz "$SRC/xz"
 
 # The AFL example TIFFs used to seed the corpus.  Fall back to the test
 # images if the download is unavailable: the corpus content is not what
@@ -55,12 +53,8 @@ if ! curl -fsSL --max-time 60 -o "$SRC/afl_testcases.tgz" \
     tar czf "$SRC/afl_testcases.tgz" -C "$LIBTIFF/test" images
 fi
 
-# Run from the real checkout, not through the $SRC/libtiff symlink, so
-# that CMake sees consistent source paths.  Run with the same options as
-# the build.sh shebang (OSS-Fuzz's compile driver also runs it under
-# bash -eu); invoking it as "bash script" would silently drop them.
-cd "$LIBTIFF"
-bash -eu contrib/oss-fuzz/build.sh
+# Run with the options from the build.sh shebang and stage the corpus in WORK.
+(cd "$WORK" && bash -eu "$LIBTIFF/contrib/oss-fuzz/build.sh")
 
 # Every *fuzzer.cc must have produced a binary: build.sh runs under -eu so
 # it should have failed already, but a missing binary must never pass.
